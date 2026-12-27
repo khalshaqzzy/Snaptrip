@@ -187,6 +187,8 @@ export function MoneyStrip({
         className={cx(
           'mt-2 flex flex-wrap justify-between gap-x-3 gap-y-0.5 text-xs @max-[24rem]:text-2xs',
           !tall && '@min-[40rem]:hidden',
+          // Its line is there from the start, so the page below does not move when it fills.
+          pending && 'min-h-[1lh]',
         )}
       >
         <StripKey money={m} short={missing > 0 && parts > 1} className="" />

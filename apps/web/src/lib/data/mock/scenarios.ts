@@ -634,7 +634,7 @@ const coldStart: Scenario = async (api) => {
         destination: chosen.destinations.value[0] ?? null,
         others: [],
         dates: chosen.dates.value ?? null,
-        travelers: null,
+        party: null,
         budgetIdr: chosen.targetBudgetIdr.value,
         origin: chosen.origin.value,
         days: chosen.dates.value
@@ -649,7 +649,7 @@ const coldStart: Scenario = async (api) => {
           days: answer.days ?? before.days,
           dates: answer.dates ?? before.dates,
           around: answer.around ?? before.around,
-          travelers: answer.travelers ?? before.travelers,
+          party: answer.party ?? before.party,
           budgetIdr: answer.budgetIdr ?? before.budgetIdr,
         }
       : answer;
@@ -676,10 +676,12 @@ const coldStart: Scenario = async (api) => {
     parsed.days ?? (existing.days.length > 0 ? existing.days.length : null) ?? bp?.days.length ?? 3;
   const startDefault =
     parsed.around ?? new Date(Date.now() + 45 * 864e5).toISOString().slice(0, 10);
+  // "Make it 3 days" keeps the first day and moves the last one.
+  const from = existing.brief.dates.value?.startDate ?? startDefault;
   const dates = parsed.dates ??
-    existing.brief.dates.value ?? {
-      startDate: startDefault,
-      endDate: addDays(startDefault, dayCount - 1),
+    (parsed.days === null ? existing.brief.dates.value : null) ?? {
+      startDate: from,
+      endDate: addDays(from, dayCount - 1),
     };
   const datesProvenance = parsed.dates
     ? 'stated'
@@ -693,12 +695,13 @@ const coldStart: Scenario = async (api) => {
       ? existing.brief.origin.provenance
       : 'assumed';
   const party =
-    parsed.travelers === null && existing.brief.travelers.provenance === 'stated'
+    parsed.party ??
+    (existing.brief.travelers.provenance === 'stated'
       ? existing.brief.travelers.value
-      : { adults: parsed.travelers ?? 2, children: 0, infants: 0 };
+      : { adults: 2, children: 0, infants: 0 });
   // Infants sit on a lap and share a bed.
   const travelersCount = party.adults + party.children;
-  const travelersProvenance = parsed.travelers
+  const travelersProvenance = parsed.party
     ? 'stated'
     : existing.brief.travelers.provenance === 'stated'
       ? 'stated'
@@ -2355,8 +2358,10 @@ async function changeDetails(api: ScenarioApi, fact: TripFact): Promise<Outcome>
     const was = travelersOf(doc);
     const now = Math.min(9, Math.max(1, fact.count ?? was + fact.by));
     if (now === was) return done(`Your plan is for ${people(was)} already`);
-    const { children, infants } = travelers.value;
-    const adults = Math.max(1, now - children - infants);
+    const { adults, children, infants } = fact.party ?? {
+      ...travelers.value,
+      adults: Math.max(1, now - travelers.value.children - travelers.value.infants),
+    };
     const estimates = openEstimates(doc);
     api.edit([
       {

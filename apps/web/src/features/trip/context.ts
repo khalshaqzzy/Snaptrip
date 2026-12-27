@@ -117,7 +117,8 @@ export function useTripModel(
       live,
       checking: query.isFetching || version !== savedVersion || doc.version !== savedVersion,
       liveFailed: query.isError,
-      findings: settling ? [] : diagnoseTrip(doc, live),
+      // A trip without a stop has nothing that could go wrong yet.
+      findings: settling || !Object.keys(doc.items).length ? [] : diagnoseTrip(doc, live),
       ledger: computeLedger(doc),
       planning,
       settling,

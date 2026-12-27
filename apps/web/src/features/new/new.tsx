@@ -1,17 +1,18 @@
 import { KNOWN_PLACES, MAX_SETUP_DAYS, setupPrompt } from '@snaptrip/shared';
-import { ArrowLeftIcon, CalendarBlankIcon, CaretDownIcon } from '@phosphor-icons/react';
+import { ArrowLeftIcon, CalendarBlankIcon, CaretDownIcon, UsersIcon } from '@phosphor-icons/react';
 import { useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { errorText } from '../../lib/data/client.js';
 import { mediaUrl } from '../../lib/data/media.js';
 import { addDays, dateSpan, plural, shortIdr } from '../../lib/format.js';
-import { useDebounced, useTitle } from '../../lib/hooks.js';
+import { useMediaQuery, useTitle } from '../../lib/hooks.js';
 import { Button } from '../../ui/button.js';
 import { TripCalendar } from '../../ui/calendar.js';
 import { Combobox } from '../../ui/combobox.js';
 import { cx } from '../../ui/cx.js';
 import { Notice } from '../../ui/feedback.js';
 import { CountField, Field, Select, Textarea } from '../../ui/fields.js';
+import { Reveal } from '../../ui/motion.js';
 import { Obj } from '../../ui/objects.js';
 import { Popover } from '../../ui/overlay.js';
 import { Segmented } from '../../ui/segmented.js';
@@ -40,8 +41,16 @@ export default function NewTripPage() {
   const where = shown.where.trim();
   const people = peopleIn(shown);
   const budget = budgetOf(shown.budget, people);
-  const settled = useDebounced(where, 250);
-  const photo = usePlacePhoto(nameOf(where) ?? (settled || undefined)) ?? null;
+  // An amount that needs another look is not a budget yet.
+  const known = budget.error ? null : budget.idr;
+  // Half a word is no name for a trip, so it waits for a known place or the end of the typing.
+  const [typing, setTyping] = useState(false);
+  const last = useRef(where);
+  if (!where || !typing || nameOf(where)) last.current = where;
+  const place = last.current;
+  const photo = usePlacePhoto(nameOf(place) ?? (place || undefined)) ?? null;
+
+  const wide = useMediaQuery('(min-width: 64rem)');
 
   const submit = () => {
     if (busy) return;
@@ -66,7 +75,7 @@ export default function NewTripPage() {
       )}
       <Button type="submit" form={FORM} size="lg" busy={busy} className="w-full">
         <span className="truncate">
-          {where ? `Plan ${tripName(where, shown.days)}` : 'Plan this trip'}
+          {place ? `Plan ${tripName(place, shown.days)}` : 'Plan this trip'}
         </span>
       </Button>
     </>
@@ -85,19 +94,7 @@ export default function NewTripPage() {
           </p>
         </div>
       </header>
-      <div className="mt-3.5 grid items-start gap-x-6 gap-y-3 md:mt-5 lg:grid-cols-[minmax(0,1fr)_24rem] xl:grid-cols-[minmax(0,1fr)_27rem]">
-        <div className="lg:sticky lg:top-20 lg:col-start-2 lg:row-start-1">
-          <Outline
-            draft={shown}
-            budgetIdr={budget.idr}
-            photo={photo}
-            moving={busy}
-            action={action}
-          />
-          <p className="mt-2.5 text-center text-sm text-slate max-lg:hidden">
-            Nothing is booked. You can change everything later.
-          </p>
-        </div>
+      <div className="mt-3.5 grid grid-cols-[minmax(0,1fr)] items-start gap-x-6 gap-y-3 md:mt-5 lg:grid-cols-[minmax(0,1fr)_24rem] xl:grid-cols-[minmax(0,1fr)_27rem]">
         <form
           id={FORM}
           ref={form}
@@ -112,45 +109,26 @@ export default function NewTripPage() {
             value={shown.where}
             error={tried && !where ? 'Add a city or an island' : undefined}
             onChange={(next) => set({ where: next })}
+            onTyping={setTyping}
           />
-          <div className="grid grid-cols-[minmax(0,1fr)_8.5rem] gap-3 sm:grid-cols-[minmax(0,1fr)_10rem]">
+          <div className="grid grid-cols-[minmax(0,1fr)_8.5rem] gap-x-3 gap-y-4 sm:grid-cols-[minmax(0,1fr)_8.5rem_minmax(0,1fr)]">
             <When draft={shown} onChange={(startDate) => set({ startDate })} />
             <CountField
               label="How long"
+              unit="days"
               min={1}
               max={MAX_SETUP_DAYS}
               value={shown.days}
               text={plural(shown.days, 'day')}
               onChange={(days) => set({ days })}
             />
-          </div>
-          <div className="grid grid-cols-3 gap-3">
-            <CountField
-              label="Adults"
-              min={1}
-              max={9}
-              value={shown.adults}
-              onChange={(adults) => set({ adults })}
-            />
-            <CountField
-              label="Children"
-              min={0}
-              max={8}
-              value={shown.children}
-              onChange={(children) => set({ children })}
-            />
-            <CountField
-              label="Infants"
-              min={0}
-              max={4}
-              value={shown.infants}
-              onChange={(infants) => set({ infants })}
-            />
+            <Who draft={shown} onChange={set} />
           </div>
           <div className="grid gap-x-3 gap-y-4 sm:grid-cols-2">
             <BudgetField
               value={shown.budget}
               people={people}
+              tried={tried}
               placeholder="e.g. 8,5jt"
               onChange={(next) => set({ budget: next })}
             />
@@ -210,13 +188,21 @@ export default function NewTripPage() {
             )}
           </Field>
         </form>
+        <div className="min-w-0 max-lg:order-first lg:sticky lg:top-20 lg:col-start-2 lg:row-start-1">
+          <Reveal open={wide || place !== ''}>
+            <Outline draft={shown} budgetIdr={known} photo={photo} moving={busy} action={action} />
+          </Reveal>
+          <p className="mt-2.5 text-center text-sm text-slate max-lg:hidden">
+            Nothing is booked. You can change everything later.
+          </p>
+        </div>
       </div>
       <div className="foot pb-safe fixed inset-x-0 bottom-0 z-30 bg-paper px-4 pt-3 lg:hidden">
         <div className="mx-auto max-w-160">
           <p className="mb-2 truncate text-center text-xs text-slate">
             {[
               plural(people, 'person', 'people'),
-              budget.idr !== null && `${shortIdr(budget.idr)} for everyone`,
+              known !== null && `${shortIdr(known)} for everyone`,
               shown.origin.trim() && `from ${shown.origin.trim()}`,
             ]
               .filter(Boolean)
@@ -263,10 +249,12 @@ function Where({
   value,
   error,
   onChange,
+  onTyping,
 }: {
   value: string;
   error: string | undefined;
   onChange: (value: string) => void;
+  onTyping: (typing: boolean) => void;
 }) {
   const popular = usePopularPlaces();
   const photoOf = (name: string) => popular?.find((p) => p.name === name)?.photo;
@@ -287,26 +275,29 @@ function Where({
   };
   return (
     <div className="flex flex-col gap-2.5">
-      <Field label="City or island" error={error}>
-        {(p) => (
-          <Combobox
-            {...p}
-            value={value}
-            onChange={onChange}
-            options={KNOWN_PLACES.map(({ name, country }) => ({
-              value: name,
-              detail: country,
-              art: thumb(name, 'size-7 rounded-sm'),
-            }))}
-            start={thumb(chosen ?? '', 'size-9 rounded-sm')}
-            maxLength={100}
-            placeholder="e.g. Bali"
-            // On phones the keyboard would cover the page before it has been seen.
-            autoFocus={!value && matchMedia('(pointer: fine)').matches}
-            inputClassName="h-12! text-lg! font-medium placeholder:font-normal"
-          />
-        )}
-      </Field>
+      <div onFocus={() => onTyping(true)} onBlur={() => onTyping(false)}>
+        <Field label="City or island" error={error}>
+          {(p) => (
+            <Combobox
+              {...p}
+              value={value}
+              onChange={onChange}
+              options={KNOWN_PLACES.map(({ name, country }) => ({
+                value: name,
+                detail: country,
+                art: thumb(name, 'size-7 rounded-sm'),
+              }))}
+              start={thumb(chosen ?? '', 'size-9 rounded-sm')}
+              waits
+              maxLength={100}
+              placeholder="e.g. Bali"
+              // On phones the keyboard would cover the page before it has been seen.
+              autoFocus={!value && matchMedia('(pointer: fine)').matches}
+              inputClassName="h-12! text-lg! font-medium placeholder:font-normal"
+            />
+          )}
+        </Field>
+      </div>
       <div
         role="group"
         aria-label="Popular places"
@@ -320,13 +311,18 @@ function Where({
                 className="h-9 w-24 shrink-0 animate-breathe rounded-full bg-well"
               />
             ))
-          : popular.slice(0, 8).map(({ name }) => (
+          : popular.slice(0, 8).map(({ name }, i) => (
               <button
                 key={name}
                 type="button"
                 aria-pressed={name === chosen}
                 onClick={() => onChange(name)}
-                className="hit flex h-9 shrink-0 items-center gap-2 rounded-full bg-well pr-3.5 pl-1 text-sm font-medium transition-[background-color,color,scale] duration-150 hover:bg-rule active:scale-[0.97] aria-pressed:bg-ink aria-pressed:text-white"
+                // A mouse cannot push the row along, so there it has only what fits.
+                className={cx(
+                  i > 4 && 'lg:max-xl:hidden',
+                  i > 5 && 'xl:hidden',
+                  'hit flex h-9 shrink-0 items-center gap-2 rounded-full bg-well pr-3.5 pl-1 text-sm font-medium transition-[background-color,color,scale] duration-150 hover:bg-rule active:scale-[0.97] aria-pressed:bg-ink aria-pressed:text-white',
+                )}
               >
                 {thumb(name, 'size-7 rounded-full')}
                 {name}
@@ -337,9 +333,13 @@ function Where({
   );
 }
 
+const opener =
+  'flex h-10 w-full items-center gap-2 rounded-md bg-paper px-3 text-left ring-1 ring-edge transition-[box-shadow] duration-150 ring-inset hover:ring-slate aria-expanded:ring-2 aria-expanded:ring-ink';
+
 function When({ draft, onChange }: { draft: Draft; onChange: (startDate: string) => void }) {
   const [open, setOpen] = useState(false);
   const { startDate, days } = draft;
+  const text = startDate ? dateSpan(startDate, addDays(startDate, days - 1)) : 'Any dates';
   return (
     <Field label="When">
       {(p) => (
@@ -348,17 +348,13 @@ function When({ draft, onChange }: { draft: Draft; onChange: (startDate: string)
           onOpenChange={setOpen}
           label="Choose the first day"
           trigger={
-            <button
-              id={p.id}
-              type="button"
-              className="flex h-10 w-full items-center gap-2 rounded-md bg-paper px-3 text-left ring-1 ring-edge transition-[box-shadow] duration-150 ring-inset hover:ring-slate aria-expanded:ring-2 aria-expanded:ring-ink"
-            >
+            <button id={p.id} type="button" aria-label={`When: ${text}`} className={opener}>
               <CalendarBlankIcon
                 className="size-4 shrink-0 text-slate max-[24rem]:hidden"
                 aria-hidden
               />
               <span className={cx('min-w-0 flex-1 truncate', !startDate && 'text-slate')}>
-                {startDate ? dateSpan(startDate, addDays(startDate, days - 1)) : 'Any dates'}
+                {text}
               </span>
               <CaretDownIcon weight="bold" className="size-3 shrink-0 text-slate" aria-hidden />
             </button>
@@ -389,6 +385,66 @@ function When({ draft, onChange }: { draft: Draft; onChange: (startDate: string)
         </Popover>
       )}
     </Field>
+  );
+}
+
+/** One field for the whole group. Most trips never have to open it. */
+function Who({ draft, onChange }: { draft: Draft; onChange: (patch: Partial<Draft>) => void }) {
+  const { adults, children, infants } = draft;
+  const text = [
+    plural(adults, 'adult'),
+    children > 0 && plural(children, 'child', 'children'),
+    infants > 0 && plural(infants, 'infant'),
+  ]
+    .filter(Boolean)
+    .join(', ');
+  return (
+    <div className="max-sm:col-span-2">
+      <Field label="Who">
+        {(p) => (
+          <Popover
+            label="Who is going"
+            align="end"
+            className="flex flex-col gap-3"
+            trigger={
+              <button id={p.id} type="button" aria-label={`Who: ${text}`} className={opener}>
+                <UsersIcon className="size-4 shrink-0 text-slate max-[24rem]:hidden" aria-hidden />
+                <span className="min-w-0 flex-1 truncate">{text}</span>
+                <CaretDownIcon weight="bold" className="size-3 shrink-0 text-slate" aria-hidden />
+              </button>
+            }
+          >
+            <CountField
+              row
+              label="Adults"
+              hint="12 and older"
+              min={1}
+              max={9}
+              value={adults}
+              onChange={(adults) => onChange({ adults })}
+            />
+            <CountField
+              row
+              label="Children"
+              hint="2 to 11"
+              min={0}
+              max={8}
+              value={children}
+              onChange={(children) => onChange({ children })}
+            />
+            <CountField
+              row
+              label="Infants"
+              hint="Under 2, on a lap"
+              min={0}
+              max={4}
+              value={infants}
+              onChange={(infants) => onChange({ infants })}
+            />
+          </Popover>
+        )}
+      </Field>
+    </div>
   );
 }
 

@@ -13,7 +13,7 @@ export interface ToolUse {
   tool: string;
   /** What it is doing, then what came out of it. */
   text: string;
-  state: 'running' | 'ok' | 'degraded' | 'failed';
+  state: 'running' | 'ok' | 'degraded' | 'failed' | 'stopped';
   /** The step it was started for. */
   step: string | null;
 }
@@ -65,10 +65,12 @@ export function joinReceipts(a: StoredReceipt | null, b: StoredReceipt): StoredR
     if (old?.action === 'added' && c.action === 'removed') rows.delete(key);
     else {
       const value = c.value ?? old?.value;
+      const from = old?.from ?? c.from;
       rows.set(key, {
         ...c,
         action: old?.action === 'added' ? 'added' : c.action,
         // From before the first save to after the last one.
+        ...(from && { from }),
         ...(value && { value: { was: (old?.value ?? value).was, is: value.is } }),
       });
     }
@@ -82,6 +84,9 @@ export function joinReceipts(a: StoredReceipt | null, b: StoredReceipt): StoredR
     ...(b.stopsPerDay && { stopsPerDay: b.stopsPerDay }),
   };
 }
+
+const halted = (tools: readonly ToolUse[]) =>
+  tools.map((t) => (t.state === 'running' ? { ...t, state: 'stopped' as const } : t));
 
 /** One event further. Pure, so a replay and a live stream always end in the same place. */
 export function advance(turn: Turn, event: RunEvent): Turn {
@@ -126,11 +131,13 @@ export function advance(turn: Turn, event: RunEvent): Turn {
       return next;
     case 'run.finished': {
       const { receipt, ...end } = event.data;
-      return { ...next, receipt: receipt ?? turn.receipt, end };
+      // What was still being looked up when it ended will not come any more.
+      return { ...next, tools: halted(turn.tools), receipt: receipt ?? turn.receipt, end };
     }
     case 'run.error':
       return {
         ...next,
+        tools: halted(turn.tools),
         end: { status: 'failed', message: event.data.error.message, suggestions: [] },
       };
   }
@@ -199,6 +206,9 @@ export function routeOf({ steps, tools, end }: Pick<Turn, 'steps' | 'tools' | 'e
   }
   return out;
 }
+
+/** Whether a run plans the days one by one, as a first plan does. */
+export const daysIn = (turn: Turn) => turn.steps.some((s) => DAY_STEP.test(s.label));
 
 /** Days of a first plan that are still to come. */
 export function daysToPlan(turn: Turn | null): ReadonlySet<number> {

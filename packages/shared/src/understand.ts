@@ -1,5 +1,5 @@
 import { addDays, daysBetween } from './time.js';
-import type { DateRange } from './trip.js';
+import type { DateRange, Travelers } from './trip.js';
 
 // Reads the plain facts of a message without a model, in English and Indonesian. It fills in the
 // form for a new trip, and it stands in for the model in the mock.
@@ -14,6 +14,8 @@ export interface ParsedPrompt {
   /** Where to start when the message names a month or a weekend, but no day. */
   around: string | null;
   travelers: number | null;
+  /** The same people by age, when the message names children or infants. */
+  party: Travelers | null;
   budgetIdr: number | null;
 }
 
@@ -248,10 +250,13 @@ export function dayIn(prompt: string, nowMs: number): string | null {
   const today = new Date(nowMs).toISOString().slice(0, 10);
   const iso = /\b\d{4}-\d{2}-\d{2}\b/.exec(prompt)?.[0];
   if (iso) return iso;
-  for (const [, a, b] of prompt.matchAll(/\b(\d{1,2}|[a-z]{3,9})\s+(\d{1,2}|[a-z]{3,9})\b/gi)) {
+  for (const [, a, b, said] of prompt.matchAll(
+    /\b(\d{1,2}|[a-z]{3,9})\s+(\d{1,2}|[a-z]{3,9})\b(?:,?\s+(20\d{2})\b)?/gi,
+  )) {
     const [day, name] = /^\d/.test(a!) ? [a!, b!] : [b!, a!];
     const month = MONTHS[name.toLowerCase()];
     if (!month || !/^\d/.test(day)) continue;
+    if (said) return isoDate(Number(said), month, Number(day));
     const year = Number(today.slice(0, 4));
     const date = isoDate(year, month, Number(day));
     return date && date <= today ? isoDate(year + 1, month, Number(day)) : date;
@@ -300,27 +305,47 @@ function parseLoosely(
   return { dates: null, around: name ? inMonth(10) : null };
 }
 
-function parseTravelers(prompt: string): number | null {
+const NUMBER = '(\\d|an?|one|two|three|four|five|six|satu|dua|tiga|empat|lima|enam)';
+const NUMBERS: Record<string, number> = {
+  ...{ a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6 },
+  ...{ satu: 1, dua: 2, tiga: 3, empat: 4, lima: 5, enam: 6 },
+};
+const numberOf = (said: string) => NUMBERS[said.toLowerCase()] ?? Number(said);
+const CHILDREN = new RegExp(
+  `\\b${NUMBER}\\s+(?:small |young |little )?(?:kids?|child(?:ren)?|toddlers?|anak(?:-anak)?|balita)\\b(?!-)`,
+  'i',
+);
+const INFANTS = new RegExp(`\\b${NUMBER}\\s+(?:infants?|baby|babies|bayi)\\b(?!-)`, 'i');
+
+function parseAdults(prompt: string): number | null {
   const num =
     /\b(?:for\s+|untuk\s+)?(\d)\s*(?:people|persons?|pax|adults?|travelers?|travellers?|orang|dewasa)\b/i.exec(
       prompt,
     );
-  if (num) return Math.max(1, Math.min(9, Number(num[1])));
+  if (num) return Number(num[1]);
   // "for two", "untuk 4", but not "for 4 days".
   const party =
     /\b(?:for|untuk|buat)\s+(?:the\s+)?(\d|two|three|four|five|six|dua|tiga|empat|lima|enam)\b(?!\s*-?\s*(?:full\s+)?(?:days?|nights?|weeks?|hari|malam|minggu))/i.exec(
       prompt,
     )?.[1];
-  if (party) {
-    const words = ['two', 'three', 'four', 'five', 'six', 'dua', 'tiga', 'empat', 'lima', 'enam'];
-    const word = words.indexOf(party.toLowerCase());
-    return Math.max(1, Math.min(9, word >= 0 ? (word % 5) + 2 : Number(party)));
-  }
-  const family = /\b(?:family|keluarga)\s+(?:of\s+)?(\d)\b/i.exec(prompt);
-  if (family) return Math.max(1, Math.min(9, Number(family[1])));
+  if (party) return numberOf(party);
   if (/\b(couple|berdua)\b/i.test(prompt)) return 2;
   if (/\b(solo|sendiri|alone)\b/i.test(prompt)) return 1;
   return null;
+}
+
+/** Who goes. Children and infants pay other fares, so they are never counted as adults. */
+function parseParty(prompt: string): Travelers | null {
+  const [kids, babies] = [CHILDREN, INFANTS].map((re) => numberOf(re.exec(prompt)?.[1] ?? '0'));
+  const children = Math.min(8, kids!);
+  const infants = Math.min(4, babies!);
+  const between = (n: number) => Math.max(1, Math.min(9, n));
+  // "A family of 4 with 2 kids" counts everyone. "2 people and 2 kids" counts the adults.
+  const family = /\b(?:family|keluarga)\s+(?:of\s+)?(\d)\b/i.exec(prompt);
+  if (family) return { adults: between(Number(family[1]) - children - infants), children, infants };
+  const adults = parseAdults(prompt.replace(CHILDREN, ' ').replace(INFANTS, ' '));
+  if (adults === null && !children && !infants) return null;
+  return { adults: between(adults ?? 2), children, infants };
 }
 
 function parseBudgetIdr(prompt: string): number | null {
@@ -355,22 +380,76 @@ export function parseTripPrompt(prompt: string, nowMs = Date.now()): ParsedPromp
   const destination = parseDestination(stripped);
   const others = placesIn(prompt).filter((city) => destination !== null && city !== destination);
   const loose = parseLoosely(prompt, new Date(nowMs).toISOString().slice(0, 10), parseDays(prompt));
-  const dates = parseDates(prompt, nowMs) ?? loose.dates;
-  const days = dates ? daysBetween(dates.startDate, dates.endDate) + 1 : parseDays(prompt);
-  const travelers = parseTravelers(prompt);
-  const budgetIdr = parseBudgetIdr(prompt);
-  return { destination, others, origin, days, dates, around: loose.around, travelers, budgetIdr };
+  const said = parseDays(prompt);
+  // "5 days from 28 February" is a range too. Without a length the day only says where to start.
+  const day = dayIn(prompt, nowMs);
+  const dates =
+    parseDates(prompt, nowMs) ??
+    (day && said ? { startDate: day, endDate: addDays(day, said - 1) } : loose.dates);
+  const days = dates ? daysBetween(dates.startDate, dates.endDate) + 1 : said;
+  const party = parseParty(prompt);
+  return {
+    destination,
+    others,
+    origin,
+    days,
+    dates,
+    around: dates ? null : (day ?? loose.around),
+    travelers: party && party.adults + party.children + party.infants,
+    party,
+    budgetIdr: parseBudgetIdr(prompt),
+  };
 }
 
-/** The parts of a message that say more than the facts read from it, such as "love coffee". */
-export function wishesIn(prompt: string, nowMs = Date.now()): string {
-  const says = (part: string) =>
-    Object.values(parseTripPrompt(part, nowMs)).some((v) =>
-      Array.isArray(v) ? v.length > 0 : v !== null,
-    );
+/** "In March" or "early March": when a message names a month but no day, so no field can hold it. */
+export const monthIn = (prompt: string): string | null =>
+  new RegExp(
+    `\\b(?:(?:in|early|mid|late|di|bulan)\\s+)?(?:${Object.keys(MONTHS)
+      .filter((m) => m.length > 3 || m === 'may' || m === 'mei')
+      .join('|')})\\b`,
+    'i',
+  ).exec(prompt)?.[0] ?? null;
+
+/** Words that only carry the facts. What is left of a sentence without them is a wish. */
+const CARRIERS = new RegExp(
+  `^(?:${[
+    'i|we|me|us|our|my|the|a|an|to|in|on|at|for|from|of|and|with|by|around|about|per|each|all|everyone|together',
+    'want|wants|like|would|love|go|going|visit|see|plan|planning|make|please|can|you|help|need|starting|start|starts|leave|leaving',
+    'trip|holiday|vacation|getaway|days?|nights?|weeks?|weekend|long|next|this|coming|early|mid|late|tomorrow',
+    'people|persons?|pax|adults?|travell?ers?|orang|dewasa|kids?|child|children|toddlers?|infants?|baby|babies|anak|balita|bayi|family|couple|solo|alone|small|young|little',
+    'budget|max|maximum|under|maks|anggaran|rp|idr|rupiah|million|mil|juta|jt|m',
+    'ke|di|dari|untuk|buat|dan|dengan|mau|ingin|liburan|jalan|hari|malam|minggu|seminggu|akhir|pekan|depan|ini|besok|berdua|sendiri|keluarga|bulan|sampai',
+    ...Object.keys(NUMBERS),
+    ...Object.keys(MONTHS),
+    ...KNOWN_PLACES.flatMap((p) => `${p.name} ${p.country}`.toLowerCase().split(' ')),
+    'medan|semarang|makassar|denpasar|jogja|yogya|jogjakarta|singapura',
+  ].join('|')})$`,
+  'i',
+);
+
+/**
+ * What a message says beyond the facts read from it, such as "love coffee". Only words whose fact
+ * has a field are left out, so nothing the traveler wrote is lost.
+ */
+export function wishesIn(prompt: string): string {
   return prompt
     .split(/[,.;\n]\s+/)
-    .map((part) => part.trim().replace(/[.,;]$/, ''))
-    .filter((part) => part && !says(part))
+    .map((part) => {
+      const words = part
+        .trim()
+        .replace(/[.,;]$/, '')
+        .split(/\s+/);
+      const says = words.map(
+        (w) => /[a-z]/i.test(w) && !CARRIERS.test(w.replace(/[^\p{L}]/gu, '')),
+      );
+      // "Love coffee" says more than "coffee", so a part without a fact stays whole.
+      const facts = holdsFact(part);
+      const first = says.indexOf(true);
+      if (first < 0) return '';
+      return (facts ? words.slice(first, says.lastIndexOf(true) + 1) : words).join(' ');
+    })
+    .filter(Boolean)
     .join(', ');
 }
+const holdsFact = (part: string) =>
+  Object.values(parseTripPrompt(part)).some((v) => (Array.isArray(v) ? v.length > 0 : v !== null));

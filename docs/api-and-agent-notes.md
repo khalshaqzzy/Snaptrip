@@ -56,6 +56,7 @@ A receipt is stored with the run. It must stay true when the plan changes again.
 
 - `changes[].stop` is the stop right after the change, `changes[].was` the old name of a replaced stop.
 - `changes[].value` is what a number or date was and is: budget, travelers, dates, a price, nights.
+- `changes[].from` is the day and time a stop had before it was moved or got another time.
 - `stopsPerDay` and `projectedIdr` are the shape and the total of the plan right after the changes.
 - A stop added and removed in one turn is left out. A change of price alone is `priced`.
 - Receipts hold no Google travel times. The browser adds the live part.
@@ -74,8 +75,8 @@ A receipt is stored with the run. It must stay true when the plan changes again.
   the whole list at once and again whenever a step changes.
 - A tool belongs to the step that is active when it starts. `label` says what it is doing and `summary` what came out
   of it, both in a few words without internal names.
-- Text may come in pieces of any size. The browser sets the pace.
-
+- Text may come in pieces of any size. The browser sets the pace. The first text after the steps closes the route, so
+  send no more steps after it.
 - `Run.scope` and `runs.stopAndSend.scope` keep which stop or day a message was about.
 - `run.finished.suggestions` has at most two entries, and `ask_user.choices` two to four.
 
@@ -119,6 +120,9 @@ belongs in the agent's instructions and its tests.
 
 ### Ask when it is unclear
 
+- Children and infants named in a sentence are their own numbers, not adults. One day with a length is a first and a
+  last day; a day without a length is only roughly when.
+- “Make it 3 days” keeps the first day and moves the last.
 - When only a country is named, ask where in it, and keep the days, people and budget said before.
 - Match a stop by name only when one fits clearly better. When several fit, show them and carry out the first
   request with the one chosen. When none fits, change nothing.

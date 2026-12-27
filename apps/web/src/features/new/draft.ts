@@ -1,5 +1,7 @@
 import {
+  dayIn,
   MAX_SETUP_DAYS,
+  monthIn,
   parseIdr,
   parseTripPrompt,
   wishesIn,
@@ -58,14 +60,16 @@ export const keepDraft = (draft: Partial<Draft>) =>
 /** What a sentence says, put in the fields. The rest of it becomes the note. */
 export function draftFromPrompt(prompt: string): Partial<Draft> {
   const said = parseTripPrompt(prompt);
+  const startDate = said.dates?.startDate ?? dayIn(prompt, Date.now());
+  const month = startDate ? null : monthIn(prompt);
   return {
     ...(said.destination && { where: said.destination }),
-    ...(said.dates && { startDate: said.dates.startDate }),
+    ...(startDate && { startDate }),
     ...(said.days && { days: Math.min(MAX_SETUP_DAYS, said.days) }),
-    ...(said.travelers && { adults: said.travelers }),
+    ...said.party,
     ...(said.origin && { origin: said.origin }),
     ...(said.budgetIdr && { budget: formatIdr(said.budgetIdr) }),
-    note: said.destination ? wishesIn(prompt) : prompt,
+    note: said.destination ? [month, wishesIn(prompt)].filter(Boolean).join(', ') : prompt,
   };
 }
 

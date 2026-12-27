@@ -11,6 +11,7 @@ export function BudgetField({
   hint,
   placeholder,
   optional = false,
+  tried = false,
   onChange,
 }: {
   value: string;
@@ -19,6 +20,8 @@ export function BudgetField({
   hint?: string | undefined;
   placeholder: string;
   optional?: boolean;
+  /** The form was sent with it, so what is wrong with it is said while it is corrected too. */
+  tried?: boolean;
   onChange: (value: string) => void;
 }) {
   const [typing, setTyping] = useState(false);
@@ -28,9 +31,9 @@ export function BudgetField({
     <Field
       label="Budget for everyone"
       optional={optional}
-      error={typing ? undefined : error}
+      error={typing && !tried ? undefined : error}
       action={
-        !typing && suggestion ? (
+        (tried || !typing) && suggestion ? (
           <Button size="sm" variant="soft" onClick={() => onChange(formatIdr(suggestion))}>
             Use {formatIdr(suggestion)}
           </Button>

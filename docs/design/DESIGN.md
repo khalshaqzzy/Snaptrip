@@ -151,20 +151,24 @@ The suitcase (Indonesian: *koper*) is the brand mark and the face of the assista
   that the map becomes a view of its own while Koper is open. On tablets Koper lies over a dimmed page. Closed, its latest word waits in the
   attention slot, and a dot on its face says there is news.
 - While it plans, its steps are a route. The line is grey for the preparations and takes the colour of each day
-  after that. A step is an empty circle, then a ring that turns around its object, then the object itself with what
-  came out of it (“4 stops, Rp 980 rb”). What it looks up stands under the step, up to three at a time. Trips longer
-  than a week group the days that are far from the one under way.
+  after that, and a knob marks where it is. A step is an empty circle, then a ring that turns around its object, then
+  the object itself with what came out of it: a day shows its date, its stops as objects and its cost. The step under way
+  says what limits it (“Back in time for the 18:10 flight”). What it looks up stands under the step, up to three at a
+  time. Trips longer than a week group the days that are far from the one under way.
 - The title says what the work is about and how long it has taken. After eight seconds without news it says that the
   page can be left. Raw reasoning is never shown.
-- When it is done the route stays for a moment and closes to one line (“Checked places, flights and travel times in
-  14 s”), which opens it again. A run that ended early keeps its route open, because it says how far it came.
+- When the answer starts, the route closes to one line (“Checked places, flights and travel times in 14 s”), which
+  opens it again. The answer is written in the place it keeps, and its results follow once the words are there. Nothing
+  shows up early and moves later.
+- A run that ended early keeps its route open, because it says how far it came. A lookup that was cut off gets a dash,
+  not a tick. After a stopped first draft the first suggestion is “Plan the other 2 days”.
 - An answer is written out in whole words at a steady pace, however the network cuts it. What was there before the page
   opened is not written again.
 - “Left for you” lists what remains: confirm assumed dates, fill free days, book flights and stays. One line while
   closed, with the next thing named. It waits while Koper plans or asks, and is not there for a trip that has nothing
   left.
 - Each answer ends with what changed: stops first, a stop and its price as one line, one Undo for all of
-  it. Undo says how much it took back and what it kept because the traveler edited it.
+  it. A moved stop shows both times (“07:50 → 15:00”). Undo says how much it took back and what it kept because the traveler edited it.
 - An answer keeps showing what it changed at that moment. When the stop changed again, it says “Replaced since”
   or “Moved since”.
 - Budget, people and dates can be changed in words. A changed fact is one line: what it was, what it is, Undo
@@ -192,7 +196,9 @@ The suitcase (Indonesian: *koper*) is the brand mark and the face of the assista
 - A question comes with choices and can also be answered in words. A change that needs approval shows
   what would be different and why it asks.
 - Stop is always in reach. It is the send button, which turns into Stop during a run and widens to “Stop and send” when
-  there are words to send. Before there is a plan, the question stands on the page and the panel only points at it.
+  there are words to send.
+- Before there is a plan, Koper's question is the page, with a photo for each place, and the panel stays away.
+- On a phone the strip under the trip shows what Koper looks up until the first stop is there, and one line after that.
 
 ### Choosing and booking
 
@@ -240,7 +246,8 @@ CSS and a few small helpers in `apps/web/src/ui`.
   replaced stay in place, dimmed, until the new ones are here.
 - One photo leads from page to page. It grows from the card in Explore into the story, from the row in My trips or the
   outline of a new trip into the head of the trip, and back. The next page is fetched before it opens, for at most
-  0.6 s, so the photo has somewhere to go.
+  0.6 s, so the photo has somewhere to go. The trip's name travels as a layer of its own, so it is never seen twice.
+- Pages without a shared photo fade through: the old one leaves in 90 ms before the new one comes in.
 - A plan arrives in the order it happens: its object lands and stops follow 80 ms apart. The total turns to its new
   value. While costs are still coming in, the line next to it stays neutral instead of changing between green and amber.
 - Another day comes in from the side it is on. A moved stop glides there; a dragged one is there already.
@@ -310,7 +317,13 @@ button. Anything that can be taken back offers Undo instead of asking first.
 - The form stands beside an outline that holds only what was chosen, so it never looks like a plan that does not exist.
   Its button names the trip: “Plan 4 days in Bali”. On phones the outline is a small card on top and the button stays at
   the bottom.
-- The calendar shows the trip itself: the chosen first day and the days after it, each in its colour.
+- When, how long and who share one row. “Who” opens adults, children and infants with their ages, and the field says the
+  total.
+- The calendar shows the trip itself: the chosen first day and the days after it, each in its colour. It opens on the
+  next month when less than a week is left of this one.
+- The outline takes a name and a photo once the place is known, not while it is being typed. On phones it appears with
+  the place.
+- A budget that cannot be read is said when the traveler sends the form, not at the first letter.
 - “Fill in the details” on Home opens the page with everything the sentence already says. What is left of the sentence
   becomes the note.
 - What was filled in survives a reload and signing in.

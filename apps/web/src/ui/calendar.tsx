@@ -30,15 +30,21 @@ export function TripCalendar({
   min: string;
   onPick: (date: string) => void;
 }) {
-  const [focused, setFocused] = useState(start ?? min);
-  const [month, setMonth] = useState(firstOf(start ?? min));
+  // The last days of a month are hardly a choice, so then it opens on the next one.
+  const next = shiftMonth(min, 1);
+  const opening = start ?? (addDays(min, 7) > next ? next : min);
+  const [focused, setFocused] = useState(opening);
+  const [month, setMonth] = useState(firstOf(opening));
   const [pointed, setPointed] = useState<string | null>(null);
   const grid = useRef<HTMLDivElement>(null);
-  const moved = useRef(false);
+  // Opens on its day, so the arrow keys work at once.
+  const moved = useRef(true);
   useEffect(() => {
     if (!moved.current) return;
     moved.current = false;
-    grid.current?.querySelector<HTMLElement>(`[data-date="${focused}"]`)?.focus();
+    grid.current
+      ?.querySelector<HTMLElement>(`[data-date="${focused}"]`)
+      ?.focus({ preventScroll: true });
   }, [focused]);
 
   const go = (date: string) => {

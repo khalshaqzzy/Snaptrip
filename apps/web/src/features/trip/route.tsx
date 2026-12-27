@@ -1,13 +1,13 @@
-import { bookingOf, itemsInDay, type TripDocument } from '@snaptrip/shared';
+import { bookingOf, itemEnd, itemsInDay, type Item, type TripDocument } from '@snaptrip/shared';
 import { MinusIcon, WarningIcon, XIcon } from '@phosphor-icons/react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { plural, shortIdr } from '../../lib/format.js';
+import { clock, dayOfMonth, plural, shortIdr, weekday } from '../../lib/format.js';
 import { cx, dayClass } from '../../ui/cx.js';
-import { Swap } from '../../ui/motion.js';
+import { Reveal, Swap } from '../../ui/motion.js';
 import { Obj, objectFor, objectsForDays, type ObjectName } from '../../ui/objects.js';
 import { Rolling } from '../../ui/rolling.js';
 import { useTrip } from './context.js';
-import { routeOf, type RouteRow, type StepState, type Turn } from './turns.js';
+import { routeOf, type RouteRow, type StepState, type ToolUse, type Turn } from './turns.js';
 
 /** Seconds since a run began, for as long as it goes on. */
 export function Elapsed({ since }: { since: string }) {
@@ -22,7 +22,7 @@ export function Elapsed({ since }: { since: string }) {
   if (seconds > 3599) return null;
   const text = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
   return (
-    <span aria-hidden className="shrink-0 text-sm font-medium text-slate">
+    <span aria-hidden className="shrink-0 text-base font-semibold text-slate">
       <Rolling>{text}</Rolling>
     </span>
   );
@@ -55,19 +55,27 @@ const objectOf = (row: RouteRow, days: readonly (ObjectName | undefined)[]): Obj
     ? (days[row.days[0] - 1] ?? 'map')
     : (STEP_OBJECTS.find(([is]) => is.test(row.label))?.[1] ?? objectFor(row.label));
 
-/** What a planned day came to, from the plan itself. */
-function dayText(doc: TripDocument, [from, to]: [number, number], working: boolean): string | null {
-  const stops = doc.days
+/** The stops a step planned, from the plan itself. */
+const stopsOf = (doc: TripDocument, [from, to]: [number, number]): Item[] =>
+  doc.days
     .slice(from - 1, to)
     .flatMap((d) => itemsInDay(doc, d.id))
     .filter((i) => i.type !== 'note');
+
+/** What a planned day came to. */
+function dayText(doc: TripDocument, days: [number, number], working: boolean): string | null {
+  const stops = stopsOf(doc, days);
   // While Koper works, the step can be done before the trip with its stops has arrived.
   if (!stops.length) return working ? null : 'Free';
   const cost = stops.reduce(
     (sum, i) => sum + (i.type === 'flight' ? 0 : (bookingOf(doc, i)?.amountIdr ?? 0)),
     0,
   );
-  return [plural(stops.length, 'stop'), cost > 0 && shortIdr(cost)].filter(Boolean).join(', ');
+  // One day shows its stops as pictures, so there only the cost is left to say.
+  const pictured = days[0] === days[1] && cost > 0;
+  return [!pictured && plural(stops.length, 'stop'), cost > 0 && shortIdr(cost)]
+    .filter(Boolean)
+    .join(', ');
 }
 
 /** The colour of a step on the way: grey before the days, then the colour of each day. */
@@ -117,20 +125,17 @@ export function Route({ turn, working }: { turn: Turn; working: boolean }) {
       <span
         aria-hidden
         className={cx(
-          'absolute inset-x-1.5 top-1.5 -z-1 rounded-lg bg-paper shadow-card transition-[transform,height,opacity] duration-320 ease-settle',
+          'absolute inset-x-1.5 top-1.5 -z-1 rounded-lg bg-paper shadow-card transition-[transform,opacity] duration-280 ease-settle',
           (!working || !active) && 'opacity-0',
         )}
         style={active && { height: active.height, transform: `translateY(${active.top}px)` }}
       />
+      <span aria-hidden className="absolute top-3 bottom-3 left-3.5 w-3 rounded-full bg-ink/8" />
       <span
         aria-hidden
-        className="absolute top-3 bottom-3 left-4 w-2.5 overflow-hidden rounded-full bg-ink/8"
-      />
-      <span
-        aria-hidden
-        className="absolute top-3 left-4 w-2.5 overflow-hidden rounded-full transition-[height] duration-320 ease-settle"
+        className="absolute top-3 left-3.5 w-3 overflow-hidden rounded-full transition-[height] duration-280 ease-settle"
         // The line starts 6 px below the list.
-        style={{ height: Math.max(10, end - 6 + (done && !working ? -6 : 5)) }}
+        style={{ height: Math.max(12, end - 6 + (done && !working ? -6 : 6)) }}
       >
         <span
           className="absolute inset-x-0 top-0"
@@ -144,22 +149,42 @@ export function Route({ turn, working }: { turn: Turn; working: boolean }) {
               .join(', ')})`,
           }}
         />
-        {(working || !done) && (
-          <span
-            className={cx(
-              'absolute bottom-0.5 left-0.5 size-1.5 rounded-full bg-white shadow-[0_0_0_1px_rgb(22_24_29/0.12)]',
-              working && 'animate-beat',
-            )}
-          />
-        )}
       </span>
-      <ol ref={list} className="relative flex flex-col pl-8.5">
+      {/* Where Koper is now, in the colour of the step. */}
+      <span
+        aria-hidden
+        className={cx(
+          'absolute top-1.5 left-2.75 grid size-4.5 place-items-center rounded-full bg-white shadow-[0_0_0_1px_rgb(22_24_29/0.1),0_1px_4px_rgb(22_24_29/0.22)] transition-[transform,opacity,scale] duration-280 ease-settle',
+          !working && done && 'scale-50 opacity-0',
+        )}
+        style={{ transform: `translateY(${middle(at) - 9}px)` }}
+      >
+        <span
+          className={cx(
+            'size-2 rounded-full transition-colors duration-280',
+            working && 'animate-beat',
+          )}
+          style={{ background: rows[at] ? pathColor(rows[at]) : 'var(--path-0)' }}
+        />
+      </span>
+      <ol ref={list} className="relative flex flex-col pl-9">
         {rows.map((row) => (
           <Row
             key={row.id}
             row={row}
             object={objectOf(row, objects)}
             detail={row.days && row.state === 'done' ? dayText(doc, row.days, working) : null}
+            date={
+              row.days && row.days[0] === row.days[1]
+                ? (doc.days[row.days[0] - 1]?.date ?? null)
+                : null
+            }
+            stops={
+              row.days && row.days[0] === row.days[1] && row.state === 'done'
+                ? stopsOf(doc, row.days)
+                : NO_STOPS
+            }
+            about={row.days && row.state === 'active' ? dayLimits(doc, row.days[0]) : null}
           />
         ))}
       </ol>
@@ -167,11 +192,24 @@ export function Route({ turn, working }: { turn: Turn; working: boolean }) {
   );
 }
 
+const NO_STOPS: readonly Item[] = [];
+const MOST_ICONS = 5;
+
+/** The first and last day fit around the flights, which is worth saying while they are planned. */
+function dayLimits(doc: TripDocument, number: number): string | null {
+  const day = doc.days[number - 1];
+  const flight = day && itemsInDay(doc, day.id).find((i) => i.type === 'flight');
+  if (!flight?.startTime) return null;
+  if (number === doc.days.length) return `Back in time for the ${flight.startTime} flight`;
+  const end = number === 1 ? itemEnd(flight) : null;
+  return end === null ? null : `Starting after you land at ${clock(end, flight.endZone)}`;
+}
+
 const SPOKEN: Record<StepState, string> = {
   done: 'done',
   active: 'in progress',
   pending: 'to come',
-  skipped: 'not planned',
+  skipped: 'not done',
   stopped: 'stopped',
   failed: 'failed',
 };
@@ -180,10 +218,19 @@ function Row({
   row,
   object,
   detail,
+  date,
+  stops,
+  about,
 }: {
   row: RouteRow;
   object: ObjectName;
   detail: string | null;
+  /** Of a row that stands for one day. */
+  date: string | null;
+  /** What was planned in it. */
+  stops: readonly Item[];
+  /** What the day has to fit around. */
+  about: string | null;
 }) {
   const { state, tools } = row;
   const active = state === 'active';
@@ -191,7 +238,7 @@ function Row({
   const said =
     detail ??
     (state === 'done' ? tools.findLast((t) => t.state !== 'running')?.text : null) ??
-    (state === 'skipped' ? 'Not planned' : null) ??
+    (state === 'skipped' ? (row.days ? 'Not planned' : 'Not done') : null) ??
     (state === 'stopped' ? 'Stopped here' : null) ??
     (state === 'failed' ? 'Did not finish' : null);
   return (
@@ -212,15 +259,35 @@ function Row({
             )}
           >
             {row.label}
+            {date && (
+              <span className="ml-1.5 inline-block w-11 text-xs font-medium text-slate">
+                {weekday(date)} {dayOfMonth(date)}
+              </span>
+            )}
             <span className="sr-only">, {SPOKEN[state]}</span>
           </span>
+          {stops.length > 0 && (
+            <span className="mr-auto flex items-center gap-0.5 self-center">
+              <span className="sr-only">{plural(stops.length, 'stop')}</span>
+              {stops.slice(0, MOST_ICONS).map((item, i) => (
+                <span
+                  key={item.id}
+                  className="animate-pop-center [animation-fill-mode:backwards]"
+                  style={{ animationDelay: `${i * 70}ms` }}
+                >
+                  <Obj name={objectFor(item.label, item.type)} className="size-4.5" />
+                </span>
+              ))}
+            </span>
+          )}
           {said && !active && (
             <Swap className="text-xs text-slate" key={said}>
               {said}
             </Swap>
           )}
         </p>
-        {active && (
+        {/* It opens as the card under it moves here, so the words never stand outside of it. */}
+        <Reveal open={active} appear>
           <ul className="flex flex-col pb-0.5 text-xs leading-5 text-slate">
             {tools.length ? (
               tools.slice(-3).map((t) => (
@@ -230,10 +297,10 @@ function Row({
                 </li>
               ))
             ) : (
-              <li>{row.days ? 'Choosing stops that fit together' : 'Working on it'}</li>
+              <li>{about ?? (row.days ? 'Choosing stops that fit together' : 'Working on it')}</li>
             )}
           </ul>
-        )}
+        </Reveal>
       </div>
     </li>
   );
@@ -285,8 +352,10 @@ function Mark({ state, object }: { state: StepState; object: ObjectName }) {
 }
 
 /** A lookup under a step: a ring while it runs, then a check that draws itself. */
-export function ToolDot({ state }: { state: 'running' | 'ok' | 'degraded' | 'failed' }) {
+export function ToolDot({ state }: { state: ToolUse['state'] }) {
   const box = 'size-3.5 shrink-0';
+  if (state === 'stopped')
+    return <MinusIcon weight="bold" className={cx(box, 'text-slate')} aria-hidden />;
   if (state === 'running') {
     return (
       <svg viewBox="0 0 14 14" className={cx(box, 'animate-spin fill-none')} aria-hidden>

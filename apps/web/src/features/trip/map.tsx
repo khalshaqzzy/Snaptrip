@@ -96,12 +96,12 @@ function LiveMap({ full = false, size, className }: MapProps) {
 }
 
 /** Holds the place of the map while nothing on it has a place yet. */
-export function MapSoon() {
+export function MapSoon({ idle = false }: { idle?: boolean }) {
   return (
     <div className="absolute inset-0 flex flex-col items-center justify-center gap-2.5 bg-well px-6 text-center">
       <Obj name="map" className="size-16" />
       <p className="max-w-56 text-sm font-medium text-slate">
-        The map fills in as stops get their place
+        {idle ? 'Stops with a place show up here' : 'The map fills in as stops get their place'}
       </p>
     </div>
   );
@@ -131,7 +131,7 @@ function Fading({ on, children }: { on: boolean; children: ReactNode }) {
 
 function Loaded({ full, mapId, onFail }: { full: boolean; mapId: string; onFail: () => void }) {
   const status = useApiLoadingStatus();
-  const { doc, settling } = useTrip();
+  const { settling, doc } = useTrip();
   const { pins, missing, day } = usePins();
   const open = useDesk((s) => s.open);
   const chosen = open ? doc.items[open] : undefined;
@@ -164,8 +164,8 @@ function Loaded({ full, mapId, onFail }: { full: boolean; mapId: string; onFail:
         <Camera day={day} pins={mine} />
       </GoogleMap>
       {/* Until the first stop has a place there is only a continent to see. */}
-      <Fading on={settling && !pins.length}>
-        <MapSoon />
+      <Fading on={!pins.length}>
+        <MapSoon idle={!settling} />
       </Fading>
       <div className="pointer-events-none absolute inset-x-2.5 top-2.5 flex flex-col items-start gap-2 *:pointer-events-auto">
         {full && doc.days.length > 1 && (

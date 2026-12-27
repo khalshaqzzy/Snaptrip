@@ -14,6 +14,7 @@ export function Combobox({
   onChange,
   options,
   start,
+  waits = false,
   className,
   inputClassName,
   ...rest
@@ -23,6 +24,8 @@ export function Combobox({
   options: readonly Suggestion[];
   /** Shown inside the field, before the text. */
   start?: ReactNode;
+  /** Suggests nothing before the first letter, because the page shows the same answers itself. */
+  waits?: boolean;
   className?: string;
   inputClassName?: string;
   id: string;
@@ -64,13 +67,13 @@ export function Combobox({
         aria-activedescendant={shown && active >= 0 ? `${list}-${active}` : undefined}
         autoComplete="off"
         value={value}
-        className={cx(start !== undefined && 'pl-11.5', inputClassName)}
+        className={cx(start !== undefined && 'pl-13', inputClassName)}
         onChange={(e) => {
           onChange(e.target.value);
-          setOpen(true);
+          setOpen(!waits || e.target.value.trim() !== '');
           setActive(-1);
         }}
-        onClick={() => setOpen(true)}
+        onClick={() => setOpen(!waits || typed !== '')}
         onBlur={() => setOpen(false)}
         onKeyDown={(e) => {
           if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {

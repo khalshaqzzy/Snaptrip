@@ -25,7 +25,15 @@ export const createRouter = () =>
                 { index: true, ...page(() => import('../features/home/home.js')) },
                 { path: 'new', ...page(() => import('../features/new/new.js')) },
                 { path: 'explore', ...page(() => import('../features/explore/explore.js')) },
-                { path: 't/:slug', ...page(() => import('../features/story/story.js')) },
+                {
+                  path: 't/:slug',
+                  loader: async ({ params }) => {
+                    const { warmStory } = await import('../features/explore/queries.js');
+                    await warmStory(params.slug!);
+                    return null;
+                  },
+                  ...page(() => import('../features/story/story.js')),
+                },
                 { path: 'trips', ...page(() => import('../features/account/trips.js')) },
                 { path: 'saved', ...page(() => import('../features/account/saved.js')) },
                 { path: '*', element: <NotFound /> },

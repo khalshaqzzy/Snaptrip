@@ -24,6 +24,12 @@ export const stopFindings = (all: readonly Diagnostic[], itemId: string) =>
 export const dayFindings = (all: readonly Diagnostic[], dayId: string) =>
   all.filter((d) => d.dayId === dayId && d.itemIds.length === 0);
 
+/** Clashes on the same day that no single press can solve. They often have one cause. */
+export const clashesWith = (finding: Diagnostic, all: readonly Diagnostic[]) =>
+  finding.severity === 'error' && !finding.quickFix && finding.dayId
+    ? all.filter((d) => d.dayId === finding.dayId && !d.quickFix && d.severity === 'error')
+    : [];
+
 /** The next step for a finding: a fix in one press, or the one who can work it out. */
 export function FixButton({ finding }: { finding: Diagnostic }) {
   const { doc, edit, findings } = useTrip();
@@ -38,11 +44,9 @@ export function FixButton({ finding }: { finding: Diagnostic }) {
         </Button>
       );
     }
-    // Several clashes on one day often have one cause, so one request solves them together.
-    const together = findings.filter(
-      (d) => d.dayId === dayId && !d.quickFix && d.severity === 'error',
-    );
-    const many = together.length > 1 && together.some((d) => d.id === finding.id);
+    // One request solves several clashes together.
+    const together = clashesWith(finding, findings);
+    const many = together.length > 1;
     if (many && together[0]!.id !== finding.id) return null;
     const itemId = many ? null : (finding.itemIds.at(-1) ?? null);
     return (

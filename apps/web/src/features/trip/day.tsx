@@ -137,7 +137,9 @@ export function DayPanel() {
               ? minutes(road.minutes)
               : road.minutes
                 ? `${minutes(road.minutes)}+`
-                : 'Not known',
+                : checking
+                  ? 'Checking'
+                  : 'Not known',
           },
         ]
       : []),
@@ -389,11 +391,12 @@ const dayObject = (doc: TripDocument, number: number) =>
 
 /** Another day in short, so reading on is one press. */
 function NextDay({ number, className }: { number: number; className: string }) {
-  const { doc, findings, planning } = useTrip();
+  const { doc, findings, planning, settling } = useTrip();
   const day = doc.days[number];
   if (!day) return null;
   const check = findings.find((f) => f.dayId === day.id && f.severity !== 'info');
   const stops = itemsInDay(doc, day.id).filter((i) => i.type !== 'note' && i.type !== 'stay');
+  const coming = planning.has(number + 1) || settling;
   const object = dayObject(doc, number + 1);
   return (
     <button
@@ -407,9 +410,7 @@ function NextDay({ number, className }: { number: number; className: string }) {
         className,
         'flex w-full items-center gap-2.5 rounded-xl py-2 pr-3 pl-3.5 text-left text-deep',
         // A free day is a gap in the plan, so it looks like one.
-        stops.length || planning.has(number + 1)
-          ? 'tinted'
-          : 'border-[1.5px] border-dashed border-line/60 bg-paper',
+        stops.length || coming ? 'tinted' : 'border-[1.5px] border-dashed border-line/60 bg-paper',
       )}
     >
       <span className="min-w-0 flex-1">
@@ -418,7 +419,7 @@ function NextDay({ number, className }: { number: number; className: string }) {
         </span>
         <span className="block truncate text-sm">
           {stops.map((i) => i.label).join(', ') ||
-            (planning.has(number + 1) ? 'Koper is planning this day' : 'Nothing planned yet')}
+            (coming ? 'Koper is planning this day' : 'Nothing planned yet')}
         </span>
         {check && (
           <span className="mt-0.5 flex items-center gap-1.5 text-sm font-medium text-ink">

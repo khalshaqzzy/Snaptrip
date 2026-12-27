@@ -15,8 +15,8 @@ import {
 import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { data, errorText, queryClient } from '../../lib/data/client.js';
+import { mediaUrl } from '../../lib/data/media.js';
 import { formatIdr, minutes, plural, shortIdr, signedIdr, dateSpan } from '../../lib/format.js';
-import { useMediaQuery } from '../../lib/hooks.js';
 import { Button, IconButton } from '../../ui/button.js';
 import { cx, dayClass } from '../../ui/cx.js';
 import { LoadFailed, Skeleton } from '../../ui/feedback.js';
@@ -39,9 +39,10 @@ import {
   tellingChanges,
   valueText,
 } from './changes.js';
+import { usePlacePhoto } from '../explore/queries.js';
 import { openDialog, setDesk, showItem, useDesk, useTrip, type Trip } from './context.js';
 import { DayDot } from './daydot.js';
-import { fixRequest, FixButton } from './findings.js';
+import { clashesWith, fixRequest, FixButton } from './findings.js';
 import { acceptTrip, rememberEdit, savedVersion } from './edits.js';
 import {
   adaptApproval,
@@ -59,7 +60,7 @@ import {
 import { LeftBar } from './leftbar.js';
 import { replyIn } from './reply.js';
 import { Elapsed, Route, ToolDot, useQuiet } from './route.js';
-import { activity, isWorking, type Turn } from './turns.js';
+import { activity, daysIn, isWorking, type Turn } from './turns.js';
 import { dayNumber, daysToFill } from './when.js';
 
 export function useApprovals() {
@@ -234,7 +235,9 @@ export function KoperPanel({ koper }: { koper: KoperState }) {
       {open && open !== last && !sending && !openInView && (
         <StillOpen approval={waiting(open, approvals)!} runId={open.run.id} />
       )}
-      {!trip.settling && !asks && Object.keys(trip.doc.items).length > 0 && <LeftBar />}
+      {!trip.settling && !active && !sending && !asks && Object.keys(trip.doc.items).length > 0 && (
+        <LeftBar />
+      )}
       <Composer koper={koper} />
       <Announcer turn={last} asks={asks} />
     </aside>
@@ -458,9 +461,14 @@ function TurnView({
               : 'ready'
           : 'ready';
   const again = () => void sendMessage(trip.id, run.prompt, run.scope);
-  // Before there is a plan the page itself asks, and here it would ask a second time.
-  const beside = useMediaQuery('(min-width: 64rem)');
-  const onPage = beside && !trip.doc.days.length && !Object.keys(trip.doc.items).length;
+  // Seen as it happens, the answer is written out first and its results follow it.
+  const [live] = useState(working);
+  const [told, setTold] = useState(!working);
+  const spoken = turn.text !== '' && answered?.status !== 'rejected';
+  const ready = !working && (told || !spoken);
+  // A first plan that was stopped halfway goes on with the days that are still empty.
+  const rest = end?.status === 'stopped' && daysIn(turn) ? daysToFill(trip.doc) : [];
+  const resume = rest.length > 0 && Object.keys(trip.doc.items).length > 0;
   return (
     <li id={`turn-${run.id}`} className="flex scroll-mt-3 flex-col gap-3">
       <Said about={scopeName(trip, run.scope)}>{run.prompt}</Said>
@@ -483,26 +491,18 @@ function TurnView({
         </Headline>
         <Work turn={turn} working={working} last={last} />
         {/* What Koper said about a proposal is over once the traveler declined it. */}
-        {turn.text && answered?.status !== 'rejected' && <Stream text={turn.text} />}
-        {turn.question && last && (onPage ? <OnPage /> : <Choices turn={turn} />)}
+        {spoken && (
+          <Stream
+            text={turn.text}
+            live={live}
+            wait={turn.steps.length ? 260 : 0}
+            onShown={() => setTold(true)}
+          />
+        )}
+        {turn.question && last && <Choices turn={turn} />}
         {turn.question && !last && !answers && (
           <p className="text-sm text-slate">You went on without an answer.</p>
         )}
-        {turn.offers && <OffersCard offers={turn.offers} />}
-        {turn.research && <Research research={turn.research} />}
-        {turn.receipt && tellingChanges(turn.receipt).length > 0 && !working && (
-          <Receipt turn={turn} />
-        )}
-        {turn.approvals.map((a) => (
-          <ApprovalCard
-            key={a.id}
-            turn={turn}
-            approval={approvals?.find((x) => x.id === a.id)}
-            asked={a}
-            onAgain={again}
-          />
-        ))}
-        {loose.length > 0 && <LooseEnds findings={loose} />}
         {koper.lost && working && (
           <EndNote
             text="The connection was lost. Koper keeps working."
@@ -510,34 +510,58 @@ function TurnView({
             onAction={() => reconnect(trip.id)}
           />
         )}
-        {last && end && end.status !== 'completed' && (
-          <div>
-            {end.status === 'interrupted' ? (
-              <Button size="sm" onClick={() => void resumeRun(trip.id, run)}>
-                Continue
-              </Button>
-            ) : (
-              <Button size="sm" variant="soft" onClick={again}>
-                {end.status === 'failed' ? 'Try again' : 'Start again'}
-              </Button>
+        {ready && (
+          <div className={cx('flex flex-col gap-2.5 empty:hidden', live && 'animate-rise')}>
+            {turn.offers && <OffersCard offers={turn.offers} />}
+            {turn.research && <Research research={turn.research} />}
+            {turn.receipt && tellingChanges(turn.receipt).length > 0 && <Receipt turn={turn} />}
+            {turn.approvals.map((a) => (
+              <ApprovalCard
+                key={a.id}
+                turn={turn}
+                approval={approvals?.find((x) => x.id === a.id)}
+                asked={a}
+                onAgain={again}
+              />
+            ))}
+            {loose.length > 0 && <LooseEnds findings={loose} />}
+            {last && end && end.status !== 'completed' && (
+              <div>
+                {end.status === 'interrupted' ? (
+                  <Button size="sm" onClick={() => void resumeRun(trip.id, run)}>
+                    Continue
+                  </Button>
+                ) : resume ? (
+                  <Button
+                    size="sm"
+                    onClick={() => void sendMessage(trip.id, `Fill ${NAMES.format(rest)}`)}
+                  >
+                    Plan the other {plural(rest.length, 'day').replace(/^1 /, '')}
+                  </Button>
+                ) : (
+                  <Button size="sm" variant="soft" onClick={again}>
+                    {end.status === 'failed' ? 'Try again' : 'Start again'}
+                  </Button>
+                )}
+              </div>
             )}
-          </div>
-        )}
-        {last && !pending && end && end.suggestions.length > 0 && (
-          <div className="flex flex-wrap gap-1.5">
-            {end.suggestions
-              .filter((s) => possible(trip, s) && !(turn.offers && /^compare flights/i.test(s)))
-              .map((s) => (
-                <Button
-                  key={s}
-                  size="sm"
-                  variant="soft"
-                  className="h-auto min-h-8 py-1 text-left whitespace-normal!"
-                  onClick={() => followUp(trip, s)}
-                >
-                  {s}
-                </Button>
-              ))}
+            {last && !pending && end && end.suggestions.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {end.suggestions
+                  .filter((s) => possible(trip, s) && !(turn.offers && /^compare flights/i.test(s)))
+                  .map((s) => (
+                    <Button
+                      key={s}
+                      size="sm"
+                      variant="soft"
+                      className="h-auto min-h-8 py-1 text-left whitespace-normal!"
+                      onClick={() => followUp(trip, s)}
+                    >
+                      {s}
+                    </Button>
+                  ))}
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -568,6 +592,14 @@ function looseEnds({ doc, findings }: Trip, turn: Turn): Diagnostic[] {
       // Several nights without a bed are one thing to solve.
       return d.id === nights[0]!.id
         ? [{ ...d, message: `No stay for ${nights.length} nights` }]
+        : [];
+    })
+    .flatMap((d) => {
+      // So are several clashes on one day. The plan shows each of them at its stop.
+      const alike = clashesWith(d, findings);
+      if (alike.length < 2) return [d];
+      return d.id === alike[0]!.id
+        ? [{ ...d, itemIds: [], message: `${alike.length} clashes` }]
         : [];
     })
     .sort((a, b) => Number(b.severity === 'error') - Number(a.severity === 'error'))
@@ -651,41 +683,46 @@ const CHECKED: Record<string, string> = {
   get_place_details: 'opening hours',
 };
 
-/** How long the finished work stays open, so its last step is seen to end. */
-const LINGER_MS = 700;
-
 /** What is being done while it happens; one line about it afterwards. */
 function Work({ turn, working, last }: { turn: Turn; working: boolean; last: boolean }) {
   const { steps, tools, end } = turn;
   // A run that ended early keeps its steps in view, because they say how far it came.
   const early = last && end !== null && end.status !== 'completed' && steps.length > 0;
-  const [open, setOpen] = useState(working || early);
+  // Once the answer is being written, the way there makes room for it.
+  const busy =
+    working &&
+    !(
+      turn.text &&
+      steps.every((s) => s.status === 'done') &&
+      tools.every((t) => t.state !== 'running')
+    );
+  const [open, setOpen] = useState(busy || early);
   // Counted only when it was watched. A replay does not say how long it took.
   const [took, setTook] = useState<number | null>(null);
-  const watched = useRef(working);
+  const watched = useRef(busy);
   const quiet = useQuiet(turn, working);
   useEffect(() => {
-    if (working || !watched.current) return;
+    if (busy || !watched.current) return;
     watched.current = false;
     const seconds = Math.round((Date.now() - Date.parse(turn.run.createdAt)) / 1000);
     if (seconds > 0 && seconds < 3600) setTook(seconds);
-    if (early) return;
-    const timer = setTimeout(() => setOpen(false), LINGER_MS);
-    return () => clearTimeout(timer);
-  }, [working, early, turn.run.createdAt]);
+    if (!early) setOpen(false);
+  }, [busy, early, turn.run.createdAt]);
   const waiting = quiet && (
     <p className="mt-2 animate-fade text-sm text-slate">
       Still working. You can leave this page, and the plan will be here.
     </p>
   );
   // One thing at a time is already in the headline.
-  const listed = steps.length > 0 || tools.length > (working ? 1 : 0);
+  // A stopped lookup came to nothing, so there is nothing to tell about it.
+  const cut = end !== null && end.status !== 'completed' && !steps.length;
+  const listed = steps.length > 0 || (!cut && tools.length > (busy ? 1 : 0));
   if (!listed) return waiting || null;
   const names = [...new Set(tools.map((t) => CHECKED[t.tool] ?? 'details'))];
   const checked = names.length ? `Checked ${NAMES.format(names)}` : plural(steps.length, 'step');
   return (
     <div>
-      {!working && (
+      {!busy && (
         <button
           type="button"
           aria-expanded={open}
@@ -693,7 +730,7 @@ function Work({ turn, working, last }: { turn: Turn; working: boolean; last: boo
           className="hit flex animate-swap items-center gap-1 rounded-sm text-left text-sm text-slate transition-colors hover:text-ink"
         >
           {checked}
-          {took !== null && ` in ${took < 60 ? `${took} s` : minutes(took / 60)}`}
+          {took !== null && ` in ${took < 60 ? `${took}\u00a0s` : minutes(took / 60)}`}
           <CaretDownIcon
             weight="bold"
             aria-hidden
@@ -704,10 +741,10 @@ function Work({ turn, working, last }: { turn: Turn; working: boolean; last: boo
           />
         </button>
       )}
-      <Reveal open={open || working}>
-        <div className={cx(!working && 'pt-2')}>
+      <Reveal open={open || busy}>
+        <div className={cx(!busy && 'pt-2')}>
           {steps.length > 0 ? (
-            <Route turn={turn} working={working} />
+            <Route turn={turn} working={busy} />
           ) : (
             <ul className="flex flex-col gap-1 rounded-lg bg-mist px-3 py-2.5 text-sm text-slate">
               {tools.map((t) => (
@@ -734,12 +771,12 @@ export function FirstQuestion({ turn }: { turn: Turn }) {
   useEffect(() => markSeen(id, turn.run.id), [id, turn.run.id]);
   return (
     <section aria-labelledby="first-question" className="mx-auto mt-4 max-w-md md:mt-10">
-      <Koper mood="asking" className="size-14" />
-      <h2 id="first-question" className="display mt-3 text-2xl">
+      <h2 id="first-question" className="display flex items-center gap-2.5 text-2xl">
+        <Koper mood="asking" className="size-8 shrink-0" />
         {turn.question!.question}
       </h2>
       <p className="mt-1 mb-4 text-slate">You said: {turn.run.prompt}</p>
-      {turn.question!.choices.length > 0 && <Choices turn={turn} />}
+      {turn.question!.choices.length > 0 && <Choices turn={turn} onPage />}
       <form
         className="mt-2 flex gap-1.5"
         onSubmit={(e) => {
@@ -762,9 +799,7 @@ export function FirstQuestion({ turn }: { turn: Turn }) {
   );
 }
 
-const OnPage = () => <p className="text-slate">Choose on the left, or write your answer below.</p>;
-
-function Choices({ turn }: { turn: Turn }) {
+function Choices({ turn, onPage = false }: { turn: Turn; onPage?: boolean }) {
   const { id } = useTrip();
   return (
     <div className="flex flex-col gap-1.5">
@@ -775,9 +810,7 @@ function Choices({ turn }: { turn: Turn }) {
           onClick={() => void sendMessage(id, `Use ${c.label}`, turn.run.scope)}
           className="flex items-center gap-2.5 rounded-lg bg-paper px-3 py-2 text-left ring-1 ring-edge/45 transition-[background-color,box-shadow] ring-inset hover:bg-mist hover:ring-ink"
         >
-          {objectFor(c.label) !== 'camera' && (
-            <Obj name={objectFor(c.label)} className="size-7 shrink-0" />
-          )}
+          <ChoiceArt label={c.label} />
           <span className="min-w-0 flex-1">
             <span className="block font-semibold">{c.label}</span>
             {c.detail && <span className="block text-sm text-slate">{c.detail}</span>}
@@ -785,9 +818,24 @@ function Choices({ turn }: { turn: Turn }) {
           <CaretRightIcon weight="bold" className="size-3.5 shrink-0 text-slate" aria-hidden />
         </button>
       ))}
-      <p className="px-1 text-sm text-slate">Or write something else below.</p>
+      {!onPage && <p className="px-1 text-sm text-slate">Or write something else below.</p>}
     </div>
   );
+}
+/** The place itself, or a thing that stands for the choice. */
+function ChoiceArt({ label }: { label: string }) {
+  const photo = usePlacePhoto(label);
+  const object = objectFor(label);
+  if (photo) {
+    return (
+      <img
+        src={mediaUrl(photo.url)}
+        alt=""
+        className="-my-0.5 -ml-1.5 size-11 shrink-0 animate-fade rounded-md object-cover"
+      />
+    );
+  }
+  return object === 'camera' ? null : <Obj name={object} className="size-7 shrink-0" />;
 }
 
 function OffersCard({ offers: { offers, source } }: { offers: NonNullable<Turn['offers']> }) {
@@ -909,7 +957,11 @@ function ChangeRow({
           : dayNumber(doc, item.dayId) !== stop.day || item.startTime !== stop.startTime
             ? 'Moved since'
             : null;
-  const when = [stop.day ? `Day ${stop.day}` : 'Ideas', stop.startTime].filter(Boolean).join(', ');
+  const place = (at: { day: number; startTime: string | null }) =>
+    [at.day ? `Day ${at.day}` : 'Ideas', at.startTime].filter(Boolean).join(', ');
+  // "Day 1, 07:50 → 15:00", and only the day when that is what changed.
+  const from = row.from && (row.from.day === stop.day ? row.from.startTime : place(row.from));
+  const when = place(from && row.from?.day === stop.day ? { ...stop, startTime: null } : stop);
   // "3 → 4 nights" says more than "Changed".
   const note = since ?? (row.value ? null : action);
   const look = 'flex min-h-11 w-full items-center gap-2 rounded-md py-1 pr-2.5 pl-1 text-left';
@@ -923,7 +975,20 @@ function ChangeRow({
       <span className="min-w-0 flex-1">
         <span className="block truncate text-sm font-medium">{row.label}</span>
         <span className="block truncate text-xs text-slate">
-          {when}
+          {from ? (
+            <>
+              {row.from?.day === stop.day && `${when}, `}
+              <span className="sr-only">from </span>
+              {from}
+              <ArrowRightIcon className="mx-1 inline size-3" aria-hidden />
+              <span className="sr-only"> to </span>
+              <span className="font-semibold text-ink">
+                {row.from?.day === stop.day ? (stop.startTime ?? 'no time') : when}
+              </span>
+            </>
+          ) : (
+            when
+          )}
           {row.value && <FromTo row={row} className="ml-2" />}
           {row.was && (
             <>
@@ -1538,7 +1603,13 @@ function Composer({ koper }: { koper: KoperState }) {
             maxLength={4000}
             enterKeyHint="send"
             aria-label="Message to Koper"
-            placeholder={active ? 'Write the next message' : 'Ask for a change'}
+            placeholder={
+              active
+                ? 'Write the next message'
+                : koper.turns.at(-1)?.question
+                  ? 'Write your answer'
+                  : 'Ask for a change'
+            }
             onChange={(e) => useCompose.setState({ text: e.target.value })}
             onKeyDown={(e) => {
               if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return;

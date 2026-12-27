@@ -250,6 +250,9 @@ export function CountField({
   max,
   onChange,
   text,
+  unit = label.toLowerCase(),
+  hint,
+  row = false,
 }: {
   label: string;
   value: number;
@@ -258,19 +261,39 @@ export function CountField({
   onChange: (value: number) => void;
   /** The value with its unit, such as "4 days". */
   text?: string;
+  /** What there is more or fewer of, for the names of the buttons. */
+  unit?: string;
+  hint?: string;
+  /** The label beside the buttons, for a list of several. */
+  row?: boolean;
 }) {
   const step =
     'grid h-full min-w-8 flex-1 place-items-center rounded-md text-ink transition-colors hover:bg-well active:bg-rule focus-visible:-outline-offset-2 disabled:pointer-events-none disabled:text-edge/60';
   return (
-    <div role="group" aria-label={label} className="flex min-w-0 flex-col gap-1.5">
-      <span className="text-sm font-semibold">{label}</span>
-      <div className="flex h-10 items-center justify-between rounded-md bg-paper ring-1 ring-edge ring-inset">
+    <div
+      role="group"
+      aria-label={label}
+      className={cx(
+        'flex min-w-0',
+        row ? 'items-center justify-between gap-3' : 'flex-col gap-1.5',
+      )}
+    >
+      <span className={cx(row ? 'font-semibold' : 'text-sm font-semibold')}>
+        {label}
+        {hint && <span className="block text-sm font-normal text-slate">{hint}</span>}
+      </span>
+      <div
+        className={cx(
+          row && 'w-30 shrink-0',
+          'flex h-10 items-center justify-between rounded-md bg-paper ring-1 ring-edge ring-inset',
+        )}
+      >
         <button
           type="button"
           className={step}
           disabled={value <= min}
           onClick={() => onChange(value - 1)}
-          aria-label={`Fewer ${label.toLowerCase()}`}
+          aria-label={`Fewer ${unit}`}
         >
           <MinusIcon weight="bold" className="size-3.5" />
         </button>
@@ -282,7 +305,7 @@ export function CountField({
           className={step}
           disabled={value >= max}
           onClick={() => onChange(value + 1)}
-          aria-label={`More ${label.toLowerCase()}`}
+          aria-label={`More ${unit}`}
         >
           <PlusIcon weight="bold" className="size-3.5" />
         </button>

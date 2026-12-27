@@ -24,8 +24,10 @@ import { cx } from '../../ui/cx.js';
 import { EmptyState, Notice, Skeleton } from '../../ui/feedback.js';
 import { Koper } from '../../ui/koper.js';
 import { MoneyStrip } from '../../ui/money.js';
+import { Reveal, Swap } from '../../ui/motion.js';
 import { Menu, MenuItem } from '../../ui/overlay.js';
 import { Segmented } from '../../ui/segmented.js';
+import { mediaUrl } from '../../lib/data/media.js';
 import { usePlacePhoto } from '../explore/queries.js';
 import { SignedInOnly } from '../account/gate.js';
 import { AddDialog } from './add.js';
@@ -53,9 +55,9 @@ import { MapSoon, TripMap } from './map.js';
 import { ProofDialog } from './proof.js';
 import { RemixDialog, useIsCopy } from './remix.js';
 import { RideDialog } from './ride.js';
-import { pathColor } from './route.js';
+import { pathColor, ToolDot } from './route.js';
 import { markSeen, resumeRun, useKoper, type Koper as KoperState } from './runs.js';
-import { activity, daysToPlan, isWorking, routeOf, type Turn } from './turns.js';
+import { activity, daysIn, daysToPlan, isWorking, routeOf, type Turn } from './turns.js';
 import { dayNumber } from './when.js';
 import { TripUnavailable } from './unavailable.js';
 
@@ -105,14 +107,22 @@ function Desk({ tripId, doc, version }: { tripId: string; doc: TripDocument; ver
     () => (opening ? new Set(doc.days.map((_, i) => i + 1)) : daysToPlan(koper.active)),
     [opening, doc.days, koper.active],
   );
+  // A copy is fitted to its new dates in one go. Later requests leave the other days as they are.
+  const copied = useIsCopy(tripId);
   // Until a first plan is finished, its gaps and clashes are still being worked on.
   const settling =
     opening ||
     (koper.active !== null &&
-      (koper.active.steps.length > 0 || koper.active.run.id === koper.turns[0]?.run.id));
+      (daysIn(koper.active) || (copied && koper.active.run.id === koper.turns[0]?.run.id)));
   const trip = useTripModel(tripId, doc, version, planning, settling);
   const chosen = useDesk((s) => s.view);
-  const talking = useDesk((s) => s.koper);
+  const empty = doc.days.length === 0 && Object.keys(doc.items).length === 0;
+  // With nothing planned, Koper's question is the page, and a panel would only repeat it.
+  const question =
+    empty && !koper.active && !koper.sending && koper.turns.at(-1)?.question
+      ? koper.turns.at(-1)
+      : null;
+  const talking = useDesk((s) => s.koper) && !question;
   // Plan, map and Koper need a large screen to stand side by side. On a laptop the map steps back.
   const wide = useMediaQuery(talking ? '(min-width: 90rem)' : '(min-width: 64rem)');
   const covered = useMediaQuery('(max-width: 47.99rem)') && talking;
@@ -147,13 +157,9 @@ function Desk({ tripId, doc, version }: { tripId: string; doc: TripDocument; ver
   useLayoutEffect(() => {
     if (greet === null || greeted.current) return;
     greeted.current = true;
-    if (greet && matchMedia('(min-width: 77.5rem)').matches) setDesk({ koper: true });
+    if (greet && matchMedia('(min-width: 64rem)').matches) setDesk({ koper: true });
   }, [greet]);
   useFresh(koper, doc);
-  const empty = doc.days.length === 0 && Object.keys(doc.items).length === 0;
-  // With nothing planned, Koper's question is the page.
-  const question =
-    empty && !koper.active && koper.turns.at(-1)?.question ? koper.turns.at(-1) : null;
   // What the traveler asked for stays in view until there is a day to show.
   const said = koper.sending?.prompt ?? koper.active?.run.prompt ?? null;
   const asking = koper.turns.findLast((t) => t.question && t !== koper.active);
@@ -565,7 +571,7 @@ function TripHead({
         {photo && (
           <>
             <img
-              src={photo.url}
+              src={mediaUrl(photo.url)}
               alt=""
               className="absolute inset-0 -z-10 size-full animate-fade object-cover"
             />
@@ -589,8 +595,9 @@ function TripHead({
           <p
             ref={title}
             aria-hidden
+            style={moving ? { viewTransitionName: 'cover-title' } : undefined}
             className={cx(
-              'display truncate text-shadow-photo',
+              'display w-fit max-w-full truncate text-shadow-photo',
               wide ? 'text-3xl leading-9' : 'text-2xl leading-7',
             )}
           >
@@ -708,14 +715,15 @@ function Attention({ tripId, koper }: { tripId: string; koper: KoperState }) {
   }
   if (!talking && last) {
     const asks = pending !== undefined || (last.question !== null && koper.unseen !== null);
-    if (koper.active || asks || (koper.unseen && !back.check)) {
+    const cut = last.end?.status === 'interrupted';
+    if (koper.active || asks || cut || (koper.unseen && !back.check)) {
       return (
         <KoperNews
           turn={open ?? last}
           first={koper.turns.length === 1}
           pending={pending}
           asks={asks}
-          onDismiss={asks || koper.active ? null : () => markSeen(tripId, last.run.id)}
+          onDismiss={asks || cut || koper.active ? null : () => markSeen(tripId, last.run.id)}
         />
       );
     }
@@ -763,10 +771,16 @@ function KoperNews({
 }) {
   const { doc } = useTrip();
   const working = isWorking(turn);
+  const blank = Object.keys(doc.items).length === 0;
+  const step = turn.steps.find((s) => s.status === 'active');
+  const { tools } = turn;
   const failed = turn.end?.status === 'failed';
   const cut = turn.end?.status === 'interrupted';
   const text = working
-    ? activity(turn)
+    ? // The lookups stand below it then.
+      blank && step
+      ? step.label
+      : activity(turn)
     : asks
       ? (turn.question?.question ??
         (pending ? approvalTitle(doc, pending) : 'Koper has a question'))
@@ -777,7 +791,7 @@ function KoperNews({
   return (
     <div
       className={cx(
-        'relative mt-2.5 flex items-center gap-2.5 overflow-hidden rounded-xl bg-paper pt-2 pr-2 pl-3 shadow-card',
+        'relative mt-2.5 flex flex-wrap items-center gap-x-2.5 overflow-hidden rounded-xl bg-paper pt-2 pr-2 pl-3 shadow-card transition-[padding] duration-280 ease-settle',
         working && turn.steps.length > 0 ? 'pb-4' : 'pb-2',
       )}
     >
@@ -785,7 +799,10 @@ function KoperNews({
         mood={working ? 'busy' : asks ? 'asking' : failed || cut ? 'worried' : 'happy'}
         className="size-7 shrink-0"
       />
-      <p role="status" className="line-clamp-2 min-w-0 flex-1 font-medium">
+      <p
+        role="status"
+        className={cx('min-w-0 flex-1 font-medium', working ? 'truncate' : 'line-clamp-2')}
+      >
         {text}
       </p>
       <Button
@@ -824,6 +841,17 @@ function KoperNews({
           <XIcon weight="bold" />
         </IconButton>
       )}
+      {/* Before the first stop there is nothing else to see, so it shows what is being looked up. */}
+      <Reveal open={working && blank && tools.length > 0} appear className="basis-full">
+        <ul aria-hidden className="flex flex-col gap-0.5 pt-1.5 pl-9.5 text-sm text-slate">
+          {tools.slice(-3).map((t) => (
+            <li key={t.id} className="flex items-center gap-2">
+              <ToolDot state={t.state} />
+              <Swap className="truncate">{t.text}</Swap>
+            </li>
+          ))}
+        </ul>
+      </Reveal>
       {working && turn.steps.length > 0 && (
         <span aria-hidden className="absolute inset-x-3 bottom-1.5 flex gap-1">
           {routeOf(turn).map((row) => (

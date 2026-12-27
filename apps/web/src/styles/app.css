@@ -480,10 +480,25 @@
   overflow: clip;
   border-radius: var(--radius-2xl);
   object-fit: cover;
+  /* Where the words are, so they are never cut off on the way. */
+  object-position: left bottom;
 }
-::view-transition-old(root),
+/* The name of the trip stands on the photo at both ends, so it travels as one line of text. */
+::view-transition-group(cover-title) {
+  animation-duration: 320ms;
+  animation-timing-function: var(--ease-settle);
+}
+::view-transition-old(cover-title),
+::view-transition-new(cover-title) {
+  height: 100%;
+  width: 100%;
+}
+/* One page goes before the other comes, so their words never lie on top of each other. */
+::view-transition-old(root) {
+  animation: fade-out 90ms ease-in both;
+}
 ::view-transition-new(root) {
-  animation-duration: 180ms;
+  animation: fade 180ms var(--ease-settle) 80ms both;
 }
 @keyframes rail {
   0% {

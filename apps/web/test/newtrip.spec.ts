@@ -8,7 +8,7 @@ import {
   type TripSetup,
 } from '@snaptrip/shared';
 import { describe, expect, it } from 'vitest';
-import { budgetOf } from '../src/features/new/draft.js';
+import { budgetOf, draftFromPrompt } from '../src/features/new/draft.js';
 import { keepSettled, tasksOf } from '../src/features/trip/left.js';
 import { newTurn, routeOf, type Step } from '../src/features/trip/turns.js';
 import { applied, NOW, stop, trip } from '../../../packages/shared/test/helpers.js';
@@ -136,5 +136,27 @@ describe('what is left for the traveler', () => {
     const after = tasksOf(applied(doc, [stop('a', dayId, '10:00')]).doc);
     expect(after.some((t) => t.id === gap.id)).toBe(false);
     expect(keepSettled(before, after).find((t) => t.id === gap.id)?.done).toBe(true);
+  });
+});
+
+describe('who goes and when, from a sentence', () => {
+  it.each([
+    ['5 days in Bali for 2 adults and 2 kids, vegetarian', [2, 2, 0], 'vegetarian'],
+    ['Bali with 1 child who loves turtles', [2, 1, 0], 'who loves turtles'],
+    ['A family of 4 with 2 kids to Tokyo', [2, 2, 0], ''],
+    ['Bali for two with a baby', [2, 0, 1], ''],
+    ['3 days in Bali, near a child-friendly beach', null, 'near a child-friendly beach'],
+    ['5 days in Bali from Jakarta, lunch at 12', null, 'lunch at 12'],
+  ])('%s', (words, party, wish) => {
+    const said = parseTripPrompt(words, Date.parse(NOW)).party;
+    expect(said && [said.adults, said.children, said.infants]).toEqual(party);
+    expect(wishesIn(words)).toBe(wish);
+  });
+
+  it('starts on the one day it names', () => {
+    expect(
+      parseTripPrompt('5 days in Bali, 28 Feb 2027', Date.parse('2026-12-28T00:00:00Z')).dates,
+    ).toEqual({ startDate: '2027-02-28', endDate: '2027-03-04' });
+    expect(draftFromPrompt('4 days in Bali, 28 Feb 2027')).toMatchObject({ days: 4, note: '' });
   });
 });

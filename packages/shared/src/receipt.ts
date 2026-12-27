@@ -34,6 +34,10 @@ export const StoredReceiptSchema = z.strictObject({
           startTime: LocalTimeSchema.nullable(),
         })
         .optional(),
+      /** Where the stop was before, when it has another day or time now. */
+      from: z
+        .strictObject({ day: z.int().min(0), startTime: LocalTimeSchema.nullable() })
+        .optional(),
       /** What a number or date was and is: the budget, the travelers, the dates, a price, the nights of a stay. */
       value: z.strictObject({ was: FactSchema, is: FactSchema }).optional(),
     }),
@@ -151,6 +155,16 @@ export function buildReceipt(
     const old = was && is && entity === 'item' ? before.items[id]!.label : name;
     const stop = entity === 'item' ? (after.items[id] ?? before.items[id]) : undefined;
     const home = after.items[id] ? after : before;
+    const place = (doc: TripDocument) => {
+      const item = entity === 'item' ? doc.items[id] : undefined;
+      return (
+        item && {
+          day: doc.days.findIndex((d) => d.id === item.dayId) + 1,
+          startTime: item.startTime,
+        }
+      );
+    };
+    const [stood, stands] = [place(before), place(after)];
     const [had, has] = [factOf(before, entity, id), factOf(after, entity, id)];
     rows.set(key, {
       entity,
@@ -165,6 +179,7 @@ export function buildReceipt(
           startTime: stop.startTime,
         },
       }),
+      ...(stood && stands && !deepEqual(stood, stands) && { from: stood }),
       ...(was && is && !deepEqual(had, has) && { value: { was: had, is: has } }),
     });
   }

@@ -1,4 +1,4 @@
-import { dayIn, parseTripPrompt } from '@snaptrip/shared';
+import { dayIn, parseTripPrompt, type Travelers } from '@snaptrip/shared';
 
 /** What a message asks for, read from its words. Pure, so every rule can be tested on its own. */
 
@@ -282,7 +282,7 @@ export function wishIn(words: string): string | null {
 /** Something about the trip itself instead of a stop in it. */
 export type TripFact =
   | { about: 'budget'; amountIdr: number | null; each: boolean }
-  | { about: 'travelers'; count: number | null; by: number }
+  | { about: 'travelers'; count: number | null; by: number; party?: Travelers }
   /** Days to add at the end, or to take off it. */
   | { about: 'length'; days: number | null; by: number }
   | { about: 'start'; date: string }
@@ -338,7 +338,12 @@ export function tripFact(message: string, nowMs: number): TripFact | null {
         words,
       )
     ) {
-      return { about: 'travelers', count: said.travelers ?? count(more[1]), by: 0 };
+      return {
+        about: 'travelers',
+        count: said.travelers ?? count(more[1]),
+        by: 0,
+        ...(said.party && said.party.adults !== said.travelers && { party: said.party }),
+      };
     }
   }
   if (stop) return null;

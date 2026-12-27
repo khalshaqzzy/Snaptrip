@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { cx } from './cx.js';
 
 /**
@@ -68,19 +68,42 @@ const CATCH_UP_MS = 600;
 
 /**
  * An answer while it is being written. Whole words fade in, at a pace that does not depend on how
- * the network happened to cut the text. What was there before this appeared is shown at once.
+ * the network happened to cut the text. An answer from before is shown at once.
  */
-export function Stream({ text, className }: { text: string; className?: string }) {
+export function Stream({
+  text,
+  live,
+  wait = 0,
+  onShown,
+  className,
+}: {
+  text: string;
+  /** It is being given now, so it starts with the first word. */
+  live: boolean;
+  /** Time for what stood in its place to go, in milliseconds. */
+  wait?: number;
+  /** Every word that came so far can be read. */
+  onShown?: () => void;
+  className?: string;
+}) {
   const words = text.trimStart().match(/\S+\s*/g) ?? [];
-  const [start] = useState(words.length);
-  const [shown, setShown] = useState(words.length);
   const total = words.length;
+  const [start] = useState(
+    live && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : total,
+  );
+  const [shown, setShown] = useState(start);
+  const told = useRef(onShown);
+  told.current = onShown;
   useEffect(() => {
-    if (shown >= total) return;
+    if (shown >= total) return told.current?.();
     const step = Math.max(1, Math.ceil((total - shown) / (CATCH_UP_MS / TICK_MS)));
-    const timer = setTimeout(() => setShown((n) => Math.min(total, n + step)), TICK_MS);
+    const timer = setTimeout(
+      () => setShown((n) => Math.min(total, n + step)),
+      shown === 0 ? Math.max(TICK_MS, wait) : TICK_MS,
+    );
     return () => clearTimeout(timer);
-  }, [shown, total]);
+  }, [shown, total, wait]);
+  if (!shown) return null;
   return (
     <p className={cx('whitespace-pre-line', className)}>
       {words.slice(0, start).join('')}

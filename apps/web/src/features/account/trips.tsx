@@ -10,6 +10,7 @@ import { useMutation } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link, useNavigate, useViewTransitionState } from 'react-router';
 import { data, errorText, queryClient } from '../../lib/data/client.js';
+import { mediaUrl } from '../../lib/data/media.js';
 import { dateSpan, dayOfMonth, formatIdr, month, plural } from '../../lib/format.js';
 import { daysBetween } from '@snaptrip/shared';
 import { useTitle } from '../../lib/hooks.js';
@@ -158,14 +159,17 @@ function NextTrip({
         className={cx(
           'relative isolate flex shrink-0 overflow-hidden rounded-[1.125rem] p-3 sm:w-32 sm:flex-col',
           pictured
-            ? 'bg-ink text-white max-sm:h-24 max-sm:items-end max-sm:gap-1.5 sm:justify-end'
+            ? cx(
+                'text-white max-sm:h-24 max-sm:items-end max-sm:gap-1.5 sm:justify-end',
+                photo ? 'bg-ink' : 'animate-breathe bg-ink-soft',
+              )
             : 'justify-center bg-well text-center max-sm:hidden',
         )}
       >
         {photo && (
           <>
             <img
-              src={photo.url}
+              src={mediaUrl(photo.url)}
               alt=""
               className="absolute inset-0 -z-10 size-full animate-fade object-cover"
             />
@@ -277,10 +281,13 @@ function TripRow({ trip, onDelete }: { trip: TripSummary; onDelete: (trip: TripS
       <span
         aria-hidden
         style={opening ? { viewTransitionName: 'cover' } : undefined}
-        className="grid size-12 shrink-0 content-center overflow-hidden rounded-lg bg-well text-center"
+        className={cx(
+          'grid size-12 shrink-0 content-center overflow-hidden rounded-lg bg-well text-center',
+          photo === undefined && 'animate-breathe',
+        )}
       >
         {photo ? (
-          <img src={photo.url} alt="" className="size-12 animate-fade object-cover" />
+          <img src={mediaUrl(photo.url)} alt="" className="size-12 animate-fade object-cover" />
         ) : photo === undefined ? null : trip.startDate ? (
           <>
             <span className="text-2xs font-medium">{month(trip.startDate)}</span>

@@ -23,6 +23,7 @@ The design itself is in [DESIGN.md](DESIGN.md).
 
 After pass 8 the start of a trip, Koper's states and the motion were reworked, following advice from three outside
 readers who studied the product and its references first. Its reviews are listed below as passes 9 to 11.
+| 9 | Children and infants on the new trip page and in a sentence, a single day understood as a date, one row for when, how long and who, a calendar that opens where days are left, an outline that waits for the place, a budget error only after sending, a name that is not doubled between pages, an answer that no longer jumps while it is written, days of the route with date and stops, stopped lookups that are not ticked, the days left after a stop offered first, a question that is not shown twice, ride times that stay known while Koper changes something small, both times of a moved stop, several clashes on one day as one line, story photos without a second fade |
 
 ## Declined, and why
 
@@ -58,3 +59,7 @@ stand under “Earlier”, so the open day keeps its place at the top), a stock 
 photos (the days are the cover), a last odd day of a story in one column only, lunch between the landing and the
 check-in (the ride already fills most of it), a second fade above the buttons of the file check (it has a line and
 a shadow), and a new fade behind the phone tab bar (it has one; the page got more room below it instead).
+
+**Pass 9.** Saving a trip only once its place is known (the trip holds the conversation, so the traveler can come
+back and answer; it is called “Untitled trip” until then), and named groups on the new trip page (only the
+place is needed, and one line already separates what is needed from what is not).
