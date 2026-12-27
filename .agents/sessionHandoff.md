@@ -1,7 +1,8 @@
 # Session Handoff — Snaptrip
 
-**Updated:** 28 December 2026 · **Branch:** `feat/web-frontend`, pull request to `main` ·
-**Scope of session:** Phases 1–3, frontend on the mock provider
+**Updated:** 28 December 2026 · **Branch:** `feat/new-trip-and-motion`, on top of
+`feat/web-frontend` (pull request 1 to `main`, open) · **Scope of session:** the start of a trip, Koper's states and
+motion, on the mock provider
 
 ## State
 
@@ -13,14 +14,15 @@
 | 1.3 Explore, story, publish, Remix | yes | unit, type and browser tests | — |
 | 2 Trip page: schedule, budget, map, rides | yes | unit, type and browser tests | — |
 | 3 Koper, flights, stays, booking files | yes | unit, type and browser tests | — |
+| New trip page, Koper's route and “Left for you”, motion | yes | unit, contract, type and browser tests | — |
 
 Nothing is deployed. There is no database schema, real OAuth or CI workflow. All screens run on the mock.
 They were checked by eye in headless Chromium at 1440, 1024, 768, 390 and 360 px.
 
 ## Verification (28 December 2026)
 
-- `pnpm verify`: all 10 checks pass, 413 unit tests.
-- `pnpm test:e2e`: 19 pass, 1 skipped (keyboard test on the phone size). Journeys 1–4 and recovery from
+- `pnpm verify`: all 10 checks pass, 429 unit tests.
+- `pnpm test:e2e`: 21 pass, 1 skipped (keyboard test on the phone size). Journeys 1–4, a new trip filled in as a guest, and recovery from
   failed saves, expired sessions, lost connections and a visit to a booking site, at 1440 and 390 px, with axe (WCAG 2.2 A and AA) on each main screen. Google Maps is blocked there; the map was checked by
   eye.
 
@@ -66,8 +68,8 @@ They were checked by eye in headless Chromium at 1440, 1024, 768, 390 and 360 px
 
 ## Next step
 
-1. Review and merge the pull request. The product screens were reviewed in eight passes, each followed by fixes, so
-   the design is settled; `docs/design/reviews.md` lists what not to reopen.
+1. Merge pull request 1, then open one for this branch. It adds `setup` to `trips.create` and to the `plan_prompt`
+   intent, so Phase 4 should start from it. `docs/design/reviews.md` lists what not to reopen.
 2. Start Phase 4 with 4.1 (migrations) and 4.3 (trips, `applyOps`, undo). 4.2 waits for the OAuth client above.
 3. Fourteen of the 26 curated trips are still to be written (content ledger in `implementationPhases.md`).
 

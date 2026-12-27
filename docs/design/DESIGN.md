@@ -109,6 +109,9 @@ Sentence case everywhere.
 | `TripBar` | Remix setup, trip lists on phones | A segment per day in its colour, as wide as the day is full |
 | `DayBlocks` | Trip lists, stories without photos | Days as equal numbered blocks; dots say how full each one is |
 | `MoneyPanel`, `MoneyStrip` | Trip, home | Ticks of equal value for paid, payable later, still to book and what is left. A line marks the budget when it is exceeded |
+| `Outline` | New trip | The trip as chosen so far: its photo, name and one tile per day in the day colours. It becomes the head of the trip |
+| `Route` | Koper, while it plans | A line that fills through the days in their colours, with the step under way on a card that moves along |
+| `LeftBar` | Koper, over the message box | What only the traveler can do before the trip starts. It is read from the trip and ticks itself off |
 | `StopRow`, `RideRow` | Schedule | A stop is a row; the ride hangs on the line between two object tiles |
 
 ## 6. Objects
@@ -147,8 +150,19 @@ The suitcase (Indonesian: *koper*) is the brand mark and the face of the assista
 - Koper opens beside the plan from 1024 px. Plan, map and Koper stand side by side from 1440 px; below
   that the map becomes a view of its own while Koper is open. On tablets Koper lies over a dimmed page. Closed, its latest word waits in the
   attention slot, and a dot on its face says there is news.
-- While it plans, its steps and what it looked up are listed as they happen, and the days it still has to
-  fill say so on the plan itself.
+- While it plans, its steps are a route. The line is grey for the preparations and takes the colour of each day
+  after that. A step is an empty circle, then a ring that turns around its object, then the object itself with what
+  came out of it (“4 stops, Rp 980 rb”). What it looks up stands under the step, up to three at a time. Trips longer
+  than a week group the days that are far from the one under way.
+- The title says what the work is about and how long it has taken. After eight seconds without news it says that the
+  page can be left. Raw reasoning is never shown.
+- When it is done the route stays for a moment and closes to one line (“Checked places, flights and travel times in
+  14 s”), which opens it again. A run that ended early keeps its route open, because it says how far it came.
+- An answer is written out in whole words at a steady pace, however the network cuts it. What was there before the page
+  opened is not written again.
+- “Left for you” lists what remains: confirm assumed dates, fill free days, book flights and stays. One line while
+  closed, with the next thing named. It waits while Koper plans or asks, and is not there for a trip that has nothing
+  left.
 - Each answer ends with what changed: stops first, a stop and its price as one line, one Undo for all of
   it. Undo says how much it took back and what it kept because the traveler edited it.
 - An answer keeps showing what it changed at that moment. When the stop changed again, it says “Replaced since”
@@ -177,7 +191,8 @@ The suitcase (Indonesian: *koper*) is the brand mark and the face of the assista
 - A request Koper cannot do is answered with what it can do, never with a report nobody asked for.
 - A question comes with choices and can also be answered in words. A change that needs approval shows
   what would be different and why it asks.
-- Stop is always in reach. Writing during a run turns the button into “Stop and send”.
+- Stop is always in reach. It is the send button, which turns into Stop during a run and widens to “Stop and send” when
+  there are words to send. Before there is a plan, the question stands on the page and the panel only points at it.
 
 ### Choosing and booking
 
@@ -201,17 +216,39 @@ The suitcase (Indonesian: *koper*) is the brand mark and the face of the assista
 
 ## 8. Motion
 
-- Answers to an action take 150–280 ms on `ease-settle`.
+Motion shows where something came from or what changed. It never decorates, and it never makes anyone wait.
+
+| Duration | For |
+| --- | --- |
+| 120–180 ms | A press, words that are replaced, things that leave |
+| 220–280 ms | Something that moves, opens or closes |
+| 320–420 ms | A photo that becomes a cover, a stop that arrives, a figure that turns |
+
+Everything runs on `ease-settle`. The spring is for objects that land. There is no animation library: the parts are
+CSS and a few small helpers in `apps/web/src/ui`.
+
+| Helper | What it does |
+| --- | --- |
+| `Reveal` | Opens and closes to the height of what is inside |
+| `Swap` | Replaces words in place |
+| `Stream` | Writes an answer out in whole words |
+| `Rolling` | Turns the digits of an amount to their new value |
+| `useSlider` | Moves the pill of tabs, views, days and the main navigation to the chosen entry |
+| `useFlip` | Lets rows glide to their new place when their order changes |
+
 - Every press shows its result at once and is corrected if the server refuses. Results that are being
   replaced stay in place, dimmed, until the new ones are here.
-- The one staged moment is a plan arriving: its object lands, stops follow 80 ms apart, budget ticks
-  change colour in a row and the total counts to its new value. It plays on the home page when an example is chosen.
-  Nothing animates on scroll.
-- Opening a trip grows its photo from the card into the cover with a view transition. The card also
-  hands over the title, and pointing at it fetches the story, so the page never opens empty.
-- A new trip shows the outline of its page, then the traveler's own sentence over the days being set up.
-  Nothing says “Nothing planned yet” while planning is on its way.
-- The outline of a page has the shape of the page, Koper's panel included, so nothing moves when it arrives.
+- One photo leads from page to page. It grows from the card in Explore into the story, from the row in My trips or the
+  outline of a new trip into the head of the trip, and back. The next page is fetched before it opens, for at most
+  0.6 s, so the photo has somewhere to go.
+- A plan arrives in the order it happens: its object lands and stops follow 80 ms apart. The total turns to its new
+  value. While costs are still coming in, the line next to it stays neutral instead of changing between green and amber.
+- Another day comes in from the side it is on. A moved stop glides there; a dragged one is there already.
+- The map waits behind a quiet panel until the first stop has a place, so it never shows a whole continent.
+- Dialogs, sheets and menus leave faster than they come, and keep their words until they are gone.
+- Not animated: scrolling, cards that load, typing, errors, the map, and anything after a reload.
+- A new trip has its final shape from the first frame. When its dates are known, so are its days. When nothing is known
+  yet, the traveler's own sentence heads the page. Nothing says “Nothing planned yet” while planning is on its way.
 - With reduced motion, everything appears at its end state.
 
 ## 9. Words
@@ -263,6 +300,20 @@ focus goes to its neighbour, never to the top of the page.
 Fields have a full `edge` border, so they are visible to everyone. One of a few answers is a
 `ChoiceCard`: a round mark on the left and an ink border when chosen, so it never looks like a field or a
 button. Anything that can be taken back offers Undo instead of asking first.
+
+### Starting a trip
+
+- “New trip” has its own page, `/new`, apart from Home and Explore. Home sells the idea and takes one sentence. Explore
+  is for finding trips. `/new` is for someone who knows where to go.
+- Only the place is needed, and the page says so once instead of marking every other field as optional. What is left
+  open says what Koper does about it.
+- The form stands beside an outline that holds only what was chosen, so it never looks like a plan that does not exist.
+  Its button names the trip: “Plan 4 days in Bali”. On phones the outline is a small card on top and the button stays at
+  the bottom.
+- The calendar shows the trip itself: the chosen first day and the days after it, each in its colour.
+- “Fill in the details” on Home opens the page with everything the sentence already says. What is left of the sentence
+  becomes the note.
+- What was filled in survives a reload and signing in.
 
 ### The trip page
 

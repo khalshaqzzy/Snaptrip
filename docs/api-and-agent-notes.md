@@ -22,6 +22,8 @@ Do not write these rules again in the API.
 | `buildReceipt`, `previewOps` | `receipt.ts` | What a turn changed |
 | `chooseOfferOps`, `proofItems`, `proofConfirmOps`, `forkStory`, `buildStorySnapshot` | `flows.ts` | Choosing a fare, confirming a booking file, copying and publishing a trip |
 | `countedBookings` | `money.ts` | Which prices count |
+| `tripFromSetup`, `setupPrompt` | `flows.ts` | A new trip from the fields of the form, and the same as a message |
+| `parseTripPrompt`, `wishesIn` | `understand.ts` | The facts in a sentence. The browser fills the form with them; the agent reads the message itself |
 
 ## 2. Behaviour behind the contract
 
@@ -58,7 +60,21 @@ A receipt is stored with the run. It must stay true when the plan changes again.
 - A stop added and removed in one turn is left out. A change of price alone is `priced`.
 - Receipts hold no Google travel times. The browser adds the live part.
 
+### New trips
+
+- `trips.create` and the `plan_prompt` intent take `setup`: the fields of the form, or `null` when there is only a
+  sentence. With `setup` the trip starts with those facts marked as stated, its days when the first day is known, and
+  the run starts with `setupPrompt(setup)` as its message. A claimed intent does both in one transaction.
+- What is left open stays assumed. The agent fills it in and may change it later without an approval.
+- Children and infants in `setup` are kept, and the pace and interests decide how full the days are.
+
 ### Runs
+
+- `plan` steps named “Day N” become the days of the route and of the plan. Other steps are named by what they do. Send
+  the whole list at once and again whenever a step changes.
+- A tool belongs to the step that is active when it starts. `label` says what it is doing and `summary` what came out
+  of it, both in a few words without internal names.
+- Text may come in pieces of any size. The browser sets the pace.
 
 - `Run.scope` and `runs.stopAndSend.scope` keep which stop or day a message was about.
 - `run.finished.suggestions` has at most two entries, and `ask_user.choices` two to four.

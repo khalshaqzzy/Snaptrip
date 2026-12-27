@@ -19,6 +19,11 @@ The design itself is in [DESIGN.md](DESIGN.md).
 | 7 | The question about new dates shows old and new dates and the bookings that stay behind, no “Work around it” where there is none, changed facts as one line with old and new values, a first draft's card that keeps its own days, no false “Moved since”, an added day that is planned, a first day that starts after the landing, shorter rides for a day that is too long, answers that lead with what was asked, dishes that go in under their own name, one question at a time while a proposal waits, one chip for everything assumed, stops without a price named, budget columns that follow the room they have, readable place names |
 | 8 | A proposal answered in words, dishes and places added under their own name, halal and accessibility never claimed, a named day respected, “add a free day” that asks which one, fares priced again for other people or dates and marked as outdated until then, a day after the flight home named before it is approved and offered to be filled after, a late first day said to be the hotel only, land trips without a flight's early hours, longer drafts without empty days or repeated stops, days in reading order after the open one, a cover made of the days when a story has no photo, estimates that do not depend on the length of a trip, a stay priced as in its comparison, a declined proposal that leaves no advice behind, prices that can be added by touch, warnings before savings, a new trip that keeps its layout from the first frame |
 
+## Second round of design work
+
+After pass 8 the start of a trip, Koper's states and the motion were reworked, following advice from three outside
+readers who studied the product and its references first. Its reviews are listed below as passes 9 to 11.
+
 ## Declined, and why
 
 **Pass 1.** Changing the time notation inside the browser's own time field (the browser decides

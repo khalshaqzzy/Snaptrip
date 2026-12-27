@@ -58,6 +58,9 @@ Do not reopen these without a reason from the user.
 | The composer offers Stop and Stop and send | PRD FR-06 |
 | `gemini-3.8-flash` is the main model | The user preferred Gemini Helium, which answered 429 on every attempt |
 | Separate Google Cloud project for Snaptrip | The existing default project runs unrelated production systems (ADR 0002) |
+| New trips start on `/new`, not on Home | Home looked almost the same as Explore, so creating a trip felt odd |
+| No animation library | CSS, view transitions and a few helpers in `ui` do it; see `docs/design/DESIGN.md` §8 |
+| Third-party component sites are references only | Paid components (aicss.dev Pro) must not be rebuilt; take the idea, design our own |
 | Visual design stays out of the PRD | It belongs in `docs/design/DESIGN.md`, to be agreed with the user |
 
 ## 4. Repository map
@@ -71,10 +74,11 @@ Do not reopen these without a reason from the user.
 | `packages/shared/src/money.ts`, `receipt.ts` | Budget totals, IDR input, `previewOps` and receipts |
 | `packages/shared/src/endpoints.ts`, `sse.ts`, `social.ts` | `EndpointRegistry`, provider type, stream codec, feed and stories |
 | `packages/shared/src/flows.ts` | Proof confirmation, Remix fork, public story snapshot |
+| `packages/shared/src/understand.ts` | Reads places, dates, people and budget from a sentence; used by the form and the mock |
 | `packages/shared/src/placement.ts` | Ops for moving and retiming a stop within and between days |
 | `packages/shared/src/blueprint.ts`, `content/blueprints` | Curated trips, 12 of 26 written |
 | `apps/web/src/ui`, `src/styles` | Design system; the kit page is `/kit.html` |
-| `apps/web/src/features` | One folder per page. In `trip/`: `turns.ts` is Koper's conversation as pure functions, `runs.ts` its state, `reply.ts` answers to a proposal in words, `edits.ts` the save queue |
+| `apps/web/src/features` | One folder per page. In `trip/`: `turns.ts` is Koper's conversation as pure functions, `runs.ts` its state, `reply.ts` answers to a proposal in words, `edits.ts` the save queue, `route.tsx` Koper's steps while it plans, `left.ts` the list “Left for you”. `new/` is the page for a new trip |
 | `apps/web/src/lib/data` | Provider loader, `bindEndpoints`, run events; the mock is in `mock/` |
 | `apps/web/test` | Provider contract suite and the 15 scenarios |
 | `apps/web/e2e` | The four journeys (with axe) and recovery from failures, in Playwright; `pnpm test:e2e`, not part of `pnpm verify` |
@@ -109,6 +113,7 @@ Do not reopen these without a reason from the user.
 - A typed answer to an open proposal (`reply.ts`) calls the approval endpoints; it never starts a new run.
 - A fare belongs to its dates and people. After either changes it is outdated until it is priced again.
 - Receipts are stored as they were. Never compute an old answer from the plan of today.
+- `TripSetup` is what the traveler chose in the form. Its facts are `stated`; whatever is left open stays `assumed`.
 - To add an endpoint: change `EndpointRegistry`, the mock handler and the contract suite together. The
   provider methods are generated from the registry.
 - Prices of stops in Ideas are not counted (`countedBookings`), and airport rides do not count towards the
@@ -147,6 +152,8 @@ Full results: `docs/spikes/provider-findings.md`.
   for the web app uses the mock.
 - Build `packages/shared` before starting an app, because apps import its compiled output.
 - The lint rule against mock imports does not see dynamic `import()`. The bundle check covers that case.
+- A figure in `Rolling` is read from its hidden copy; tests find that text, not the digits on screen.
+- The Maps key accepts `localhost:5173` only. On another port the map falls back to its list of rides.
 - Fixtures must be written by hand. Never save real Google responses.
 - The secret scan and `git diff` cannot tell whether an email or project ID is private. Check for them
   before pushing.
