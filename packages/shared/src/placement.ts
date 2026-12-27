@@ -2,8 +2,8 @@ import { applyOps } from './apply.js';
 import { rippleDay } from './diagnose.js';
 import type { EphemeralLiveContext } from './live.js';
 import type { OpOf, TripOp } from './ops.js';
-import { deriveLegs, isProtected, itemsInDay } from './schedule.js';
-import { itemDurationMin, itemEnd, itemStart, MINUTE_MS, shiftTiming, toInstant } from './time.js';
+import { deriveLegs, isProtected, itemsInDay, leaveFrom } from './schedule.js';
+import { itemDurationMin, itemStart, MINUTE_MS, shiftTiming, toInstant } from './time.js';
 import { legTiming } from './transport.js';
 import type { Item, TripDocument } from './trip.js';
 
@@ -58,10 +58,14 @@ export function moveOps(
   const at = around.findIndex((i) => i.id === item.id);
   const before = around.slice(0, at).filter(timed).at(-1);
   const after = around.slice(at + 1).find(timed);
-  const earliest = before
-    ? (itemEnd(before) ?? itemStart(before)!) +
-      road(moved, live, around.slice(around.indexOf(before), at + 1))
-    : null;
+  // Checking in takes time too, so a stay that is reached on the way counts as well.
+  const passed = around.slice(before ? around.indexOf(before) : 0, at);
+  const earliest = passed.reduce<number | null>((latest, stop, i) => {
+    const free = leaveFrom(stop) ?? itemStart(stop);
+    if (free === null) return latest;
+    const start = around.indexOf(passed[0]!) + i;
+    return Math.max(latest ?? 0, free + road(moved, live, around.slice(start, at + 1)));
+  }, null);
   const length = (itemDurationMin(item) ?? 60) * MINUTE_MS;
   const latest = after
     ? itemStart(after)! - road(moved, live, around.slice(at, around.indexOf(after) + 1)) - length
@@ -70,7 +74,7 @@ export function moveOps(
   const own = itemStart(item);
   const fits =
     own !== null &&
-    (before === undefined || own >= (itemEnd(before) ?? itemStart(before)!)) &&
+    passed.every((stop) => own >= (leaveFrom(stop) ?? itemStart(stop) ?? own)) &&
     (after === undefined || own + length <= itemStart(after)!);
   if (fits) return [move];
   let start: number;

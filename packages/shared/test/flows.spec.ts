@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   buildStorySnapshot,
   chooseOfferOps,
+  forkStory,
   itemsInDay,
+  legId,
   proofConfirmOps,
   proofItems,
   type ExtractedBooking,
@@ -189,6 +191,47 @@ describe('buildStorySnapshot', () => {
     expect(story.days[1]!.stops.at(-1)!.label).toBe('Flight home');
     expect(JSON.stringify(story)).not.toContain('CGK');
     expect(story.days[0]!.stops.map((s) => s.startTime)).toEqual(['07:50', '13:00', '19:00', null]);
+  });
+});
+
+describe('forkStory', () => {
+  const story = buildStorySnapshot(
+    applied(withStops(), [
+      { type: 'remove_item', itemId: 'idea' },
+      {
+        type: 'set_mode',
+        target: { scope: 'leg', fromItemId: 'lunch', toItemId: 'dinner', mode: 'TWO_WHEELER' },
+      },
+    ]).doc,
+    {
+      slug: 'bali',
+      title: 'Bali',
+      tripState: 'planned',
+      includeCosts: false,
+      includeDates: false,
+      publishedAt: NOW,
+    },
+  );
+  const fork = (transportPreference: 'AUTO' | 'DRIVE') => {
+    const doc = forkStory(
+      story,
+      {
+        origin: 'Jakarta',
+        startDate: '2027-03-01',
+        travelers: { adults: 1, children: 0, infants: 0 },
+        targetBudgetIdr: null,
+        transportPreference,
+        note: '',
+      },
+      { tripId: 'trip-2', mutationId: 'fork', newId, now: NOW },
+    );
+    const [lunch, dinner] = itemsInDay(doc, doc.days[0]!.id);
+    return doc.legs[legId(lunch!.id, dinner!.id)]?.mode;
+  };
+
+  it('gets around the way the original did, unless the traveler has a wish', () => {
+    expect(fork('AUTO')).toBe('TWO_WHEELER');
+    expect(fork('DRIVE')).toBeUndefined();
   });
 });
 

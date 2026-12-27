@@ -1,6 +1,7 @@
 import type {
   Approval,
   Change,
+  CostSummary,
   DraftPhoto,
   EndpointOutput,
   EndpointRegistry,
@@ -69,6 +70,7 @@ export interface TripRecord {
     originals: Record<string, string>;
     checked: string[];
     reasons: Record<string, string>;
+    source: { slug: string; title: string; costs: CostSummary | null };
   } | null;
 }
 

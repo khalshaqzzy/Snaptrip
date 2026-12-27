@@ -18,7 +18,7 @@ import {
   type ModePreference,
   type TripDocument,
 } from '@snaptrip/shared';
-import { CheckIcon, DotsThreeIcon, PlusIcon } from '@phosphor-icons/react';
+import { CaretRightIcon, CheckIcon, DotsThreeIcon, PlusIcon } from '@phosphor-icons/react';
 import { useMemo, useRef, useState } from 'react';
 import { dayMonthLong, formatIdr, minutes, weekdayLong } from '../../lib/format.js';
 import { Button, IconButton } from '../../ui/button.js';
@@ -112,7 +112,7 @@ export function DayPanel() {
           },
         ]
       : []),
-    ...(spend ? [{ label: 'food, tickets, rides', value: formatIdr(spend) }] : []),
+    ...(spend ? [{ label: 'food and tickets', value: formatIdr(spend) }] : []),
   ];
 
   const finish = (event: DragEndEvent) => {
@@ -169,16 +169,16 @@ export function DayPanel() {
       }}
     >
       <section
-        aria-label={number ? `Day ${number}` : 'Not scheduled'}
+        aria-label={number ? `Day ${number}` : 'Ideas'}
         className={cx(dayClass(number), 'tinted relative rounded-2xl p-2.5 text-deep sm:p-3')}
       >
         <div className="flex items-start gap-2 pb-2.5 pl-1">
           <div className="min-w-0 flex-1">
             <p className="text-sm font-medium">
-              {number ? `Day ${number}` : 'Ideas without a day'}
+              {number ? `Day ${number}` : 'Stops without a day'}
             </p>
             <h2 className="display text-xl sm:text-2xl">
-              {day ? `${weekdayLong(day.date)}, ${dayMonthLong(day.date)}` : 'Not scheduled'}
+              {day ? `${weekdayLong(day.date)}, ${dayMonthLong(day.date)}` : 'Ideas'}
             </h2>
           </div>
           {object && (
@@ -264,6 +264,7 @@ export function DayPanel() {
           )}
         </div>
       </section>
+      <NextDay number={number} />
       <DragOverlay dropAnimation={{ duration: 180, easing: 'cubic-bezier(0.2,0.8,0.2,1)' }}>
         {active && (
           <div
@@ -279,6 +280,39 @@ export function DayPanel() {
         )}
       </DragOverlay>
     </DndContext>
+  );
+}
+
+/** What comes after the day on screen, so reading on is one press. */
+function NextDay({ number }: { number: number }) {
+  const { doc } = useTrip();
+  const day = number ? doc.days[number] : undefined;
+  if (!day) return null;
+  const stops = itemsInDay(doc, day.id).filter((i) => i.type !== 'note' && i.type !== 'stay');
+  const object = objectForDay(itemsInDay(doc, day.id));
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        setDesk({ day: number + 1, open: null });
+        document.getElementById('main')?.scrollIntoView();
+      }}
+      className={cx(
+        dayClass(number + 1),
+        'tinted mt-2 flex w-full items-center gap-2.5 rounded-xl py-2 pr-3 pl-3.5 text-left text-deep',
+      )}
+    >
+      <span className="min-w-0 flex-1">
+        <span className="block font-semibold">
+          Day {number + 1}, {weekdayLong(day.date)}
+        </span>
+        <span className="block truncate text-sm">
+          {stops.map((i) => i.label).join(', ') || 'Nothing planned yet'}
+        </span>
+      </span>
+      {object && <Obj name={object} className="size-9 shrink-0" />}
+      <CaretRightIcon weight="bold" className="size-4 shrink-0" aria-hidden />
+    </button>
   );
 }
 

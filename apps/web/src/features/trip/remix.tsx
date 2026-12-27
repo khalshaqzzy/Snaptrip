@@ -1,12 +1,13 @@
-import type { EndpointOutput, EndpointRegistry } from '@snaptrip/shared';
+import type { Booking, CostSummary, EndpointOutput, EndpointRegistry } from '@snaptrip/shared';
 import { ArrowCounterClockwiseIcon } from '@phosphor-icons/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { data, errorText, newId, queryClient } from '../../lib/data/client.js';
-import { plural } from '../../lib/format.js';
+import { formatIdr, plural, signedIdr } from '../../lib/format.js';
 import { Button } from '../../ui/button.js';
 import { LoadFailed, Skeleton } from '../../ui/feedback.js';
 import { Koper } from '../../ui/koper.js';
-import { ObjTile, objectFor } from '../../ui/objects.js';
+import { CATEGORIES } from '../../ui/money.js';
+import { Obj, ObjTile, objectFor } from '../../ui/objects.js';
 import { Dialog } from '../../ui/overlay.js';
 import { toast } from '../../ui/toast.js';
 import { askKoper } from './ask.js';
@@ -86,6 +87,7 @@ function Diff({ working }: { working: boolean }) {
             : `Koper has ${plural(open, 'stop')} left to check`}
         </p>
       )}
+      {diff.data.original?.costs && <CostThen costs={diff.data.original.costs} />}
       {GROUPS.map(({ state, title, text }) => {
         // While Koper works, a stop that was not reached yet is not a problem.
         const own = entries.filter(
@@ -105,6 +107,58 @@ function Diff({ working }: { working: boolean }) {
         );
       })}
     </div>
+  );
+}
+
+/** The two totals, and where the difference comes from. */
+function CostThen({ costs }: { costs: CostSummary }) {
+  const { doc, ledger } = useTrip();
+  const mine = ledger.projectedIdr;
+  const then = costs.perPersonIdr * ledger.travelers;
+  if (!mine) return null;
+  const totals = new Map<Booking['category'], number>();
+  for (const b of Object.values(doc.bookings)) {
+    totals.set(b.category, (totals.get(b.category) ?? 0) + (b.amountIdr ?? 0));
+  }
+  const parts = (Object.keys(CATEGORIES) as Booking['category'][])
+    .map((key) => ({
+      key,
+      delta: (totals.get(key) ?? 0) - (costs.byCategory[key] ?? 0) * ledger.travelers,
+      added: !costs.byCategory[key],
+      missing: !totals.get(key),
+    }))
+    .filter((p) => Math.abs(p.delta) >= 50_000)
+    .sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta))
+    .slice(0, 3);
+  return (
+    <section aria-label="Cost compared" className="rounded-lg bg-mist p-3">
+      <dl className="grid grid-cols-2 gap-3">
+        {[
+          {
+            label: ledger.travelers > 1 ? `Original, for ${ledger.travelers}` : 'Original',
+            idr: then,
+          },
+          { label: 'Your copy', idr: mine },
+        ].map((t) => (
+          <div key={t.label} className="min-w-0">
+            <dt className="text-sm text-slate">{t.label}</dt>
+            <dd className="display text-lg sm:text-xl">{formatIdr(t.idr)}</dd>
+          </div>
+        ))}
+      </dl>
+      {parts.length > 0 && (
+        <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1 border-t border-ink/8 pt-2 text-sm">
+          {parts.map((p) => (
+            <li key={p.key} className="flex items-center gap-1.5">
+              <Obj name={CATEGORIES[p.key].object} className="size-5" />
+              {p.added
+                ? `${CATEGORIES[p.key].label} added, ${signedIdr(p.delta)}`
+                : `${CATEGORIES[p.key].label}${p.missing ? ' not counted' : ''}, ${signedIdr(p.delta)}`}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 

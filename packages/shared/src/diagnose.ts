@@ -6,6 +6,7 @@ import {
   bookingOf,
   deriveLegs,
   isBooked,
+  leaveFrom,
   stayForNight,
   timedItems,
   type DerivedLeg,
@@ -47,7 +48,9 @@ export interface Diagnostic {
   critical: boolean;
   dayId: string | null;
   itemIds: string[];
+  /** Stands alone. `onStop` says the same next to the stop it is about, without its name. */
   message: string;
+  onStop: string;
   quickFix: { label: string; ops: TripOp[] } | null;
 }
 
@@ -183,6 +186,17 @@ function rippleFix(
   return { label: ops.length === 1 ? 'Move 1 stop later' : `Move ${ops.length} stops later`, ops };
 }
 
+const dateText = (date: string) =>
+  new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(
+    new Date(`${date}T00:00:00Z`),
+  );
+
+function endsText(item: Item): string {
+  const end = itemEnd(item);
+  const at = end === null ? '' : ` at ${fromInstant(end, item.endZone).time}`;
+  return item.type === 'flight' ? `your flight lands${at}` : `${item.label} ends${at}`;
+}
+
 /** Pure schedule and budget checks. Missing live data yields "unverified", never a guess. */
 export function diagnoseTrip(doc: TripDocument, live: EphemeralLiveContext): Diagnostic[] {
   const out: Diagnostic[] = [];
@@ -192,7 +206,7 @@ export function diagnoseTrip(doc: TripDocument, live: EphemeralLiveContext): Dia
     dayId: string | null,
     itemIds: string[],
     message: string,
-    extra: { critical?: boolean; quickFix?: Diagnostic['quickFix'] } = {},
+    extra: { critical?: boolean; quickFix?: Diagnostic['quickFix']; onStop?: string } = {},
   ) =>
     out.push({
       id: [code, dayId ?? '-', ...itemIds].join('|'),
@@ -202,6 +216,7 @@ export function diagnoseTrip(doc: TripDocument, live: EphemeralLiveContext): Dia
       dayId,
       itemIds,
       message,
+      onStop: extra.onStop ?? message,
       quickFix: extra.quickFix ?? null,
     });
 
@@ -223,9 +238,10 @@ export function diagnoseTrip(doc: TripDocument, live: EphemeralLiveContext): Dia
         'error',
         day.id,
         [clash.id, item.id],
-        `"${item.label}" starts before "${clash.label}" ends`,
+        `${item.label} starts before ${clash.label} ${clash.type === 'flight' ? 'lands' : 'ends'}`,
         {
           quickFix: quickFix(),
+          onStop: `Starts before ${endsText(clash)}`,
         },
       );
     });
@@ -235,7 +251,7 @@ export function diagnoseTrip(doc: TripDocument, live: EphemeralLiveContext): Dia
       const { travelMin, bufferMin } = legTiming(leg, live);
       if (travelMin === null) continue;
       commute += travelMin;
-      const from = leg.kind === 'from_stay' ? null : itemEnd(leg.from);
+      const from = leg.kind === 'from_stay' ? null : leaveFrom(leg.from);
       const to = leg.kind === 'to_stay' || leg.to.type === 'stay' ? null : itemStart(leg.to);
       if (from === null || to === null || overlapping.has(`${leg.from.id}>${leg.to.id}`)) continue;
       const spare = (to - from) / MINUTE_MS - travelMin - bufferMin;
@@ -249,9 +265,17 @@ export function diagnoseTrip(doc: TripDocument, live: EphemeralLiveContext): Dia
           day.id,
           ids,
           isFlight
-            ? `Not enough airport time around "${isFlight && leg.to.type === 'flight' ? leg.to.label : leg.from.label}" (${late} min short)`
-            : `You would reach "${leg.to.label}" ${late} min late`,
-          { quickFix: quickFix() },
+            ? leg.to.type === 'flight'
+              ? `You would reach the airport for ${leg.to.label} ${late} min late`
+              : `You would reach ${leg.to.label} ${late} min late after landing`
+            : `You would reach ${leg.to.label} ${late} min late`,
+          {
+            quickFix: quickFix(),
+            onStop:
+              leg.to.type === 'flight'
+                ? `You would be at the airport ${late} min late`
+                : `You would arrive ${late} min late`,
+          },
         );
       } else if (spare < TIGHT_MIN) {
         add(
@@ -259,7 +283,8 @@ export function diagnoseTrip(doc: TripDocument, live: EphemeralLiveContext): Dia
           'warning',
           day.id,
           ids,
-          `Only ${Math.floor(spare)} min to spare before "${leg.to.label}"`,
+          `Only ${Math.floor(spare)} min to spare before ${leg.to.label}`,
+          { onStop: `Only ${Math.floor(spare)} min to spare` },
         );
       }
     }
@@ -297,7 +322,13 @@ export function diagnoseTrip(doc: TripDocument, live: EphemeralLiveContext): Dia
     checkOutliers(day);
 
     if (dayIndex < doc.days.length - 1 && !stayForNight(doc, day.date) && !fliesOvernight(day)) {
-      add('NO_LODGING_NIGHT', 'warning', day.id, [], `No stay for the night of ${day.date}`);
+      add(
+        'NO_LODGING_NIGHT',
+        'warning',
+        day.id,
+        [],
+        `No stay for the night of ${dateText(day.date)}`,
+      );
     }
   });
 
@@ -310,17 +341,21 @@ export function diagnoseTrip(doc: TripDocument, live: EphemeralLiveContext): Dia
         'info',
         dayId,
         [item.id],
-        `Opening hours for "${item.label}" are not verified`,
+        `Opening hours for ${item.label} are not verified`,
+        { onStop: 'Opening hours not verified' },
       );
     if (state === 'closed')
-      add('CLOSED_AT_VISIT', 'error', dayId, [item.id], `"${item.label}" is closed at that time`);
+      add('CLOSED_AT_VISIT', 'error', dayId, [item.id], `${item.label} is closed at that time`, {
+        onStop: 'Closed at that time',
+      });
     if (state === 'after_close')
       add(
         'ARRIVES_AFTER_CLOSE',
         'error',
         dayId,
         [item.id],
-        `You would reach "${item.label}" after it closes`,
+        `You would reach ${item.label} after it closes`,
+        { onStop: 'You would arrive after it closes' },
       );
     if (state === 'closes_soon')
       add(
@@ -328,7 +363,8 @@ export function diagnoseTrip(doc: TripDocument, live: EphemeralLiveContext): Dia
         'warning',
         dayId,
         [item.id],
-        `"${item.label}" closes within 30 min of your arrival`,
+        `${item.label} closes within 30 min of your arrival`,
+        { onStop: 'Closes within 30 min of your arrival' },
       );
   }
 
@@ -350,7 +386,8 @@ export function diagnoseTrip(doc: TripDocument, live: EphemeralLiveContext): Dia
           'info',
           day.id,
           [item.id],
-          `"${item.label}" is ${Math.round(nearest)} km from the other stops`,
+          `${item.label} is ${Math.round(nearest)} km from the other stops`,
+          { onStop: `${Math.round(nearest)} km from the other stops` },
         );
       }
     }
@@ -381,7 +418,8 @@ export function diagnoseTrip(doc: TripDocument, live: EphemeralLiveContext): Dia
         'warning',
         item.dayId,
         [item.id],
-        `"${item.label}" is booked for ${item.startDate}, which does not match the plan`,
+        `${item.label} is booked for ${dateText(item.startDate)}, which does not match the plan`,
+        { onStop: `Booked for ${dateText(item.startDate)}, not this day` },
       );
     }
   }
@@ -394,7 +432,7 @@ export function diagnoseTrip(doc: TripDocument, live: EphemeralLiveContext): Dia
       'warning',
       null,
       linked.map((i) => i.id),
-      `The fare for "${booking.title}" needs a fresh check`,
+      `The fare for ${booking.title} needs a fresh check`,
     );
   }
   const rank = { error: 0, warning: 1, info: 2 };

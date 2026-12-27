@@ -1,4 +1,4 @@
-import type { TripDocument } from '@snaptrip/shared';
+import type { Approval, TripDocument } from '@snaptrip/shared';
 import {
   ArrowCounterClockwiseIcon,
   ArrowLeftIcon,
@@ -29,7 +29,8 @@ import { Segmented } from '../../ui/segmented.js';
 import { SignedInOnly } from '../account/gate.js';
 import { AddDialog } from './add.js';
 import { askKoper } from './ask.js';
-import { BriefChips, BriefDialog } from './brief.js';
+import { BriefLine, BriefDialog } from './brief.js';
+import { approvalTitle } from './changes.js';
 import { BudgetView, moneyOf } from './budget.js';
 import {
   openDialog,
@@ -53,6 +54,7 @@ import { RemixDialog } from './remix.js';
 import { RideDialog } from './ride.js';
 import { markSeen, useKoper, type Koper as KoperState } from './runs.js';
 import { activity, daysToPlan, isWorking, type Turn } from './turns.js';
+import { dayNumber } from './when.js';
 import { TripUnavailable } from './unavailable.js';
 
 export default function TripPage() {
@@ -72,7 +74,15 @@ function Loaded({ tripId }: { tripId: string }) {
   const doc = useShownTrip(tripId, query.data);
   // A trip opens where a trip starts, not where the last one was left.
   useState(() =>
-    setDesk({ view: 'plan', day: 1, open: null, hint: null, koper: false, dialog: null }),
+    setDesk({
+      view: 'plan',
+      day: 1,
+      open: null,
+      hint: null,
+      fresh: [],
+      koper: false,
+      dialog: null,
+    }),
   );
   if (doc && query.data) return <Desk tripId={tripId} doc={doc} version={query.data.version} />;
   if (query.isError)
@@ -80,13 +90,17 @@ function Loaded({ tripId }: { tripId: string }) {
   return <TripSkeleton />;
 }
 
+const COLUMNS = 'grid-cols-[minmax(0,1fr)_minmax(0,1.04fr)]';
+
 function Desk({ tripId, doc, version }: { tripId: string; doc: TripDocument; version: number }) {
   const koper = useKoper(tripId);
   const planning = useMemo(() => daysToPlan(koper.active), [koper.active]);
   const trip = useTripModel(tripId, doc, version, planning);
-  const wide = useMediaQuery('(min-width: 64rem)');
+  const roomy = useMediaQuery('(min-width: 40rem)');
   const chosen = useDesk((s) => s.view);
   const talking = useDesk((s) => s.koper);
+  // Plan, map and Koper need a large screen to stand side by side. On a laptop the map steps back.
+  const wide = useMediaQuery(talking ? '(min-width: 90rem)' : '(min-width: 64rem)');
   const covered = useMediaQuery('(max-width: 47.99rem)') && talking;
   const dialog = useDesk((s) => s.dialog);
   // The map stands beside the plan on wide screens, so it has no view of its own there.
@@ -111,18 +125,19 @@ function Desk({ tripId, doc, version }: { tripId: string; doc: TripDocument; ver
     greeted.current = true;
     if (greet && matchMedia('(min-width: 77.5rem)').matches) setDesk({ koper: true });
   }, [greet]);
+  useFresh(koper, doc);
   const empty = doc.days.length === 0 && Object.keys(doc.items).length === 0;
 
   return (
     <TripContext value={trip}>
-      <div className={cx('min-h-dvh', talking && 'xl:pr-100')}>
+      <div className={cx('min-h-dvh', talking && 'lg:pr-100')}>
         <Bar tripId={tripId} view={view} wide={wide} koper={koper} inert={covered} />
         <main id="main" inert={covered} className="page pt-2.5 pb-24 md:pt-3.5 md:pb-8">
           <h1 className="sr-only">{doc.brief.title.value}</h1>
-          <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:gap-4">
-            <BriefChips className="-mx-4 min-w-0 flex-1 px-4 md:-mx-7 md:px-7 lg:mx-0 lg:px-0.5" />
+          <div className={cx('grid items-center gap-x-3 gap-y-2', wide && COLUMNS)}>
+            <BriefLine className="-mx-4 min-w-0 px-4 md:-mx-7 md:px-7 lg:mx-0 lg:px-1.5" />
             {view !== 'budget' && !empty && (
-              <Cost className={cx(view === 'map' && 'max-md:hidden')} />
+              <Cost ticks={roomy ? 84 : 48} className={cx(view === 'map' && 'max-md:hidden')} />
             )}
           </div>
           <Attention tripId={tripId} koper={koper} />
@@ -138,7 +153,8 @@ function Desk({ tripId, doc, version }: { tripId: string; doc: TripDocument; ver
                 className={cx(
                   'mt-2.5 md:mt-3',
                   view === 'budget' && 'hidden',
-                  'grid items-start gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.04fr)]',
+                  'grid items-start gap-3',
+                  wide && COLUMNS,
                 )}
               >
                 <div className={cx('min-w-0', view === 'map' && 'hidden')}>
@@ -161,12 +177,19 @@ function Desk({ tripId, doc, version }: { tripId: string; doc: TripDocument; ver
           )}
         </main>
         <Dock view={view} koper={koper} />
+        {talking && (
+          <div
+            aria-hidden
+            className="fixed inset-0 z-40 animate-fade bg-ink/25 max-md:hidden lg:hidden"
+            onClick={() => setDesk({ koper: false })}
+          />
+        )}
         <div
           className={cx(
-            'fixed inset-y-0 right-0 z-40 w-full border-l border-ink/8 bg-paper duration-260 ease-settle md:w-100 xl:shadow-none',
+            'fixed inset-y-0 right-0 z-40 w-full border-l border-ink/8 bg-paper duration-260 ease-settle md:w-100',
             // Visible at once when it opens, so the message box can take the focus.
             talking
-              ? 'shadow-lift transition-transform'
+              ? 'max-lg:shadow-lift transition-transform'
               : 'invisible translate-x-full transition-[transform,visibility]',
           )}
         >
@@ -184,6 +207,30 @@ function Desk({ tripId, doc, version }: { tripId: string; doc: TripDocument; ver
       <RideDialog legId={dialog?.kind === 'ride' ? dialog.legId : null} />
     </TripContext>
   );
+}
+
+/** Shows what Koper changed: the day it is on, with the stops marked for a moment. */
+function useFresh({ active, turns }: KoperState, doc: TripDocument): void {
+  const was = useRef<string | null>(null);
+  const last = turns.at(-1);
+  useEffect(() => {
+    const ended = was.current;
+    was.current = active?.run.id ?? null;
+    if (!ended || active || last?.run.id !== ended) return;
+    const changed = (last.receipt?.changes ?? []).flatMap((c) =>
+      c.entity === 'item' && c.action !== 'removed' ? (doc.items[c.id] ?? []) : [],
+    );
+    // A whole new plan was watched as it came in.
+    if (!changed.length || changed.length > 6) return;
+    const days = changed.map((i) => dayNumber(doc, i.dayId)).sort((a, b) => a - b);
+    setDesk((s) => ({
+      fresh: changed.map((i) => i.id),
+      ...(!days.includes(s.day) && { day: days.find(Boolean) ?? 0, open: null }),
+    }));
+    const timer = setTimeout(() => setDesk({ fresh: [] }), 2200);
+    return () => clearTimeout(timer);
+    // Only the end of a run counts, not later edits to the same trip.
+  }, [active, last]);
 }
 
 /** Each view keeps its own place on the page. */
@@ -288,7 +335,9 @@ function Bar({
             <Link to={`/trip/${tripId}/publish`}>Publish</Link>
           </Button>
           <Button
-            className="pl-2.5 max-md:hidden"
+            // An open panel has its own way to close, and a laptop needs the room for the title.
+            className={cx('pl-2.5 max-md:hidden', koper && 'max-[90rem]:hidden')}
+            variant={koper ? 'secondary' : 'primary'}
             aria-expanded={koper}
             icon={<KoperFace koper={state} />}
             onClick={() => (koper ? setDesk({ koper: false }) : askKoper(''))}
@@ -359,19 +408,19 @@ function SaveState({ tripId }: { tripId: string }) {
   );
 }
 
-function Cost({ className }: { className?: string }) {
+function Cost({ className, ticks }: { className?: string; ticks: number }) {
   const trip = useTrip();
   return (
     <button
       type="button"
       onClick={() => setDesk({ view: 'budget' })}
       className={cx(
-        'w-full shrink-0 rounded-xl text-left transition-transform duration-150 ease-settle active:scale-[0.99] lg:w-84',
+        'w-full rounded-xl text-left transition-transform duration-150 ease-settle active:scale-[0.99]',
         className,
       )}
     >
       <span className="sr-only">Open the budget. </span>
-      <MoneyStrip {...moneyOf(trip)} />
+      <MoneyStrip {...moneyOf(trip)} ticks={ticks} />
     </button>
   );
 }
@@ -443,6 +492,7 @@ function Attention({ tripId, koper }: { tripId: string; koper: KoperState }) {
       return (
         <KoperNews
           turn={last}
+          pending={pending}
           asks={asks}
           onDismiss={asks || koper.active ? null : () => markSeen(tripId, last.run.id)}
         />
@@ -478,19 +528,23 @@ function Attention({ tripId, koper }: { tripId: string; koper: KoperState }) {
 /** Koper's latest word while its panel is closed. */
 function KoperNews({
   turn,
+  pending,
   asks,
   onDismiss,
 }: {
   turn: Turn;
+  pending: Approval | undefined;
   asks: boolean;
   onDismiss: (() => void) | null;
 }) {
+  const { doc } = useTrip();
   const working = isWorking(turn);
   const failed = turn.end?.status === 'failed';
   const text = working
     ? activity(turn)
     : asks
-      ? (turn.question?.question ?? 'Koper needs your approval for one change')
+      ? (turn.question?.question ??
+        (pending ? approvalTitle(doc, pending) : 'Koper has a question'))
       : (turn.end?.message ?? 'Koper is done');
   const done = turn.steps.filter((s) => s.status === 'done').length;
   return (

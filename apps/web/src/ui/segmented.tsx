@@ -60,8 +60,8 @@ export function Segmented<T extends string>({
       role="radiogroup"
       aria-label={label}
       className={cx(
-        'relative isolate inline-flex rounded-full bg-well p-0.75',
-        fill && 'flex w-full',
+        'relative isolate rounded-full bg-well p-0.75',
+        fill ? 'flex w-full' : 'inline-flex w-fit',
         className,
       )}
       onKeyDown={(e) => {

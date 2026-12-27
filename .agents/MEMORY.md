@@ -98,6 +98,8 @@ Do not reopen these without a reason from the user.
 - Travel legs are derived from the schedule. Only overrides are stored, under the id `from--to`.
 - Google durations, opening hours and diagnostics live only in the live context, never in the trip.
 - New business rules go in `packages/shared`, never in the mock or in one app.
+- A new timed stop lands where its time puts it. Name `afterItemId` only when the traveler chose the place.
+- The mock's first draft must have no error findings; `scenarios.spec.ts` checks five cities.
 - To add an endpoint: change `EndpointRegistry`, the mock handler and the contract suite together. The
   provider methods are generated from the registry.
 - Thresholds: offers go stale after 30 min; replacing more than 40% of items needs approval; commute

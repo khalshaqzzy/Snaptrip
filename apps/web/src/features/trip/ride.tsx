@@ -33,7 +33,7 @@ import { mapsLink, rideCost, rideOf, type Ride } from './rides.js';
 /** The ride between two stops. Opens the choice of transport. */
 export function RideLine({ ride, finding }: { ride: Ride; finding?: Diagnostic | undefined }) {
   const { doc, ledger } = useTrip();
-  const { leg, mode, route, updating, problem, leaveAt } = ride;
+  const { leg, mode, route, updating, problem, leaveAt, lateAt } = ride;
   const cost = rideCost(doc, mode, route, ledger.travelers);
   const time =
     ride.minutes === null
@@ -65,6 +65,7 @@ export function RideLine({ ride, finding }: { ride: Ride; finding?: Diagnostic |
         >
           <span className={cx('font-semibold', updating && 'animate-breathe')}>{time}</span>
           {leaveAt && leg.kind !== 'to_stay' && <span>Leave by {leaveAt}</span>}
+          {lateAt && <span>Arrives {lateAt}</span>}
           {cost && <span className="opacity-85 max-sm:hidden">about {cost}</span>}
           {lead && <span className="truncate opacity-85 max-sm:hidden">{lead}</span>}
           <span className="sr-only">
@@ -79,7 +80,7 @@ export function RideLine({ ride, finding }: { ride: Ride; finding?: Diagnostic |
             ) : (
               <WarningIcon weight="fill" className="size-4 shrink-0 text-warn" aria-hidden />
             )}
-            <span className="min-w-40 flex-1">{finding.message}</span>
+            <span className="min-w-40 flex-1">{finding.onStop}</span>
             <FixButton finding={finding} />
           </div>
         )}

@@ -129,8 +129,8 @@ function Loaded({ full, mapId, onFail }: { full: boolean; mapId: string; onFail:
             onClick={() => showItem(doc, missing[0]!.id)}
           >
             {missing.length === 1
-              ? `${missing[0]!.label} has no place yet`
-              : `${plural(missing.length, 'stop')} have no place yet`}
+              ? `Set a place for ${missing[0]!.label}`
+              : `Set a place for ${plural(missing.length, 'stop')}`}
           </button>
         )}
       </div>

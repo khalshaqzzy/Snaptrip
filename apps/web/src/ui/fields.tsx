@@ -213,7 +213,10 @@ export function ChoiceCard({
     <label
       className={cx(
         'flex items-start gap-2.5 rounded-lg px-3 py-2.5 transition-[box-shadow,background-color] duration-150 ring-inset',
-        'has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ink',
+        // The black ring already marks a chosen card, so its focus is a soft halo around that.
+        checked
+          ? 'has-focus-visible:outline-4 has-focus-visible:outline-offset-0 has-focus-visible:outline-ink/20'
+          : 'has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ink',
         checked ? 'bg-mist ring-2 ring-ink' : invalid ? 'ring-2 ring-stop' : 'ring-1 ring-edge/60',
         disabled ? 'opacity-60' : 'cursor-pointer hover:bg-mist',
         className,

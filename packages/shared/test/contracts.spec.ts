@@ -167,6 +167,16 @@ describe('change receipt', () => {
     expect(doc.items.c).toBeDefined();
   });
 
+  it('leaves out what a turn both added and removed again', () => {
+    const doc = trip();
+    const dayId = doc.days[0]!.id;
+    const first = applied(doc, [stop('a', dayId, '09:00'), stop('b', dayId, '11:00')]);
+    const second = applied(first.doc, [{ type: 'remove_item', itemId: 'b' }]);
+    const changes = [...first.changes, ...second.changes];
+    const { stored } = buildReceipt(doc, second.doc, changes, emptyLiveContext(NOW));
+    expect(stored.changes.map((c) => [c.id, c.action])).toEqual([['a', 'added']]);
+  });
+
   it('stores no live values', () => {
     const { doc } = setup();
     const ops: TripOp[] = [{ type: 'move_item', itemId: 'a', dayId: null }];

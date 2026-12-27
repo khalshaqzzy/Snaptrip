@@ -8,8 +8,12 @@ export const dayNumber = (doc: TripDocument, dayId: string | null) =>
 export function timeText(item: Item, dayDate: string | null): string | null {
   if (item.type === 'stay') {
     const nights = nightsOf(item);
-    const from = item.startTime ? `Check in from ${item.startTime}` : null;
-    return [from, nights ? plural(nights, 'night') : null].filter(Boolean).join(', ') || null;
+    const from = item.startTime ? `From ${item.startTime}` : null;
+    return (
+      [from, nights ? plural(nights, 'night').replace(' ', '\u00a0') : null]
+        .filter(Boolean)
+        .join(', ') || null
+    );
   }
   if (!item.startTime) return null;
   const end = itemEnd(item);

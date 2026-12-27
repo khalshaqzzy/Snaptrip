@@ -140,8 +140,8 @@ export function edit(tripId: string, ops: TripOp[], label: string): boolean {
       toast({
         message:
           names.length === 1
-            ? `${names[0]} moved to Not scheduled`
-            : `${names.length} stops moved to Not scheduled`,
+            ? `${names[0]} moved to Ideas`
+            : `${names.length} stops moved to Ideas`,
         tone: 'info',
         key: 'trip',
         action: { label: 'Undo', run: () => void undo(tripId) },

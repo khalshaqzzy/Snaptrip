@@ -1,4 +1,11 @@
-import { itemsInDay, moveOps, slotInDay, type Item } from '@snaptrip/shared';
+import {
+  diagnoseTrip,
+  itemsInDay,
+  moveOps,
+  previewOps,
+  slotInDay,
+  type Item,
+} from '@snaptrip/shared';
 import { toast } from '../../ui/toast.js';
 import { setDesk, useTrip, type Trip } from './context.js';
 import { undo } from './edits.js';
@@ -18,15 +25,30 @@ export function moveStop(
     dayId,
     ...(afterItemId !== undefined && { afterItemId }),
   });
+  const after = previewOps(
+    doc,
+    ops,
+    { actor: 'user', baseVersion: doc.version, now: live.now },
+    live,
+  );
   if (!edit(ops, `Moved ${item.label}`)) return;
+  // Said at once, because the stop may now be on a day that is not on screen.
+  const clash =
+    after.status === 'ok'
+      ? diagnoseTrip(after.doc, live).find(
+          (d) => d.severity === 'error' && d.itemIds.includes(item.id),
+        )
+      : undefined;
   const day = dayNumber(doc, dayId);
-  const where = day ? `is on Day ${day}` : 'has no day now';
+  const where = day ? `is on Day ${day}` : 'is in Ideas now';
   const retimed = ops.find((op) => op.type === 'update_item' && op.itemId === item.id);
   const time = retimed?.type === 'update_item' ? retimed.patch.startTime : null;
-  if (dayId !== item.dayId || time) {
+  if (dayId !== item.dayId || time || clash) {
     toast({
-      message:
-        dayId === item.dayId
+      ...(clash && { tone: 'info' as const }),
+      message: clash
+        ? `Moved, but it does not fit yet. ${clash.message}`
+        : dayId === item.dayId
           ? `${item.label} now starts at ${time}`
           : `${item.label} ${where}${time ? ` at ${time}` : ''}`,
       key: 'trip',

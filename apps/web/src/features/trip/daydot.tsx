@@ -7,7 +7,7 @@ export function DayDot({ doc, item }: { doc: TripDocument; item: Item }) {
   const n = dayNumber(doc, item.dayId);
   return (
     <span
-      title={n ? `Day ${n}` : 'Not scheduled'}
+      title={n ? `Day ${n}` : 'Ideas, without a day'}
       className={cx(
         dayClass(n),
         'grid size-5 shrink-0 place-items-center rounded-xs bg-tint text-2xs font-semibold text-deep',

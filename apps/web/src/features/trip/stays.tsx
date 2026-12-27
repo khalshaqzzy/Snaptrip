@@ -1,8 +1,8 @@
-import type { StayOption, TripOp } from '@snaptrip/shared';
+import { bookingOf, type StayOption, type TripOp } from '@snaptrip/shared';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { data, newId } from '../../lib/data/client.js';
-import { idrRange, nightsOf, plural, shortIdr } from '../../lib/format.js';
+import { idrRange, nightsOf, plural, shortIdr, signedIdr } from '../../lib/format.js';
 import { Button } from '../../ui/button.js';
 import { LoadFailed, Skeleton } from '../../ui/feedback.js';
 import { ChoiceCard } from '../../ui/fields.js';
@@ -55,6 +55,7 @@ function Stays({ itemId }: { itemId: string }) {
   const low = Math.min(...options.map((o) => o.nightlyMinIdr));
   const high = Math.max(...options.map((o) => o.nightlyMaxIdr));
   const at = (amount: number) => ((amount - low) / Math.max(1, high - low)) * 100;
+  const current = bookingOf(doc, item)?.amountIdr ?? null;
   const chosen = options.find((o) => o.id === picked);
   const opsFor = (stay: StayOption): TripOp[] => {
     const bookingId = item.bookingId ?? newId('booking');
@@ -92,7 +93,11 @@ function Stays({ itemId }: { itemId: string }) {
                   <span className="display block text-lg whitespace-nowrap">
                     about {shortIdr(middle(stay, nights))}
                   </span>
-                  <span className="block text-xs text-slate">for {plural(nights, 'night')}</span>
+                  <span className="block text-xs text-slate">
+                    {current === null
+                      ? `for ${plural(nights, 'night')}`
+                      : `${signedIdr(middle(stay, nights) - current)} against your plan`}
+                  </span>
                 </span>
               </span>
               <span className="mt-1.5 block text-sm">{stay.summary}</span>
@@ -106,7 +111,9 @@ function Stays({ itemId }: { itemId: string }) {
                     }}
                   />
                 </span>
-                <span>{idrRange(stay.nightlyMinIdr, stay.nightlyMaxIdr)} a night</span>
+                <span className="w-44 text-right whitespace-nowrap">
+                  {idrRange(stay.nightlyMinIdr, stay.nightlyMaxIdr)} a night
+                </span>
               </span>
             </ChoiceCard>
           </li>

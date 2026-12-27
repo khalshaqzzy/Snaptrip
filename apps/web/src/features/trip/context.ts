@@ -30,6 +30,8 @@ interface Desk {
   open: string | null;
   /** Stop under the pointer or focus, in the list or on the map. */
   hint: string | null;
+  /** Stops Koper just changed, marked for a moment. */
+  fresh: readonly string[];
   /** Koper's panel: beside the plan on wide screens, over it on phones. */
   koper: boolean;
   dialog: Dialogs | null;
@@ -52,6 +54,7 @@ export const useDesk = create<Desk>(() => ({
   day: 1,
   open: null,
   hint: null,
+  fresh: [],
   koper: false,
   dialog: null,
 }));
@@ -110,7 +113,8 @@ export function useTripModel(
       live,
       checking: query.isFetching || version !== savedVersion || doc.version !== savedVersion,
       liveFailed: query.isError,
-      findings: diagnoseTrip(doc, live),
+      // A plan that is still being filled has no mistakes yet.
+      findings: planning.size ? [] : diagnoseTrip(doc, live),
       ledger: computeLedger(doc),
       planning,
       edit: (ops, label) => edit(id, ops, label),
@@ -153,7 +157,7 @@ export function showItem(doc: TripDocument, itemId: string): void {
   if (!item) return;
   setDesk((s) => ({
     view: 'plan',
-    koper: s.koper && matchMedia('(min-width: 77.5rem)').matches,
+    koper: s.koper && matchMedia('(min-width: 64rem)').matches,
     day: dayNumber(doc, item.dayId),
     open: itemId,
   }));

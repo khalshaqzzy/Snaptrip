@@ -12,6 +12,7 @@ import { EphemeralLiveContextSchema, LiveLegSchema } from './live.js';
 import { ApprovalSchema, EntityKindSchema, TripOpSchema } from './ops.js';
 import { StoredReceiptSchema } from './receipt.js';
 import {
+  CostSummarySchema,
   DraftPhotoSchema,
   ExtractedBookingsPayloadSchema,
   FeedEntrySchema,
@@ -148,6 +149,10 @@ export const ProofSchema = z.strictObject({
 export type Proof = z.infer<typeof ProofSchema>;
 
 export const RemixDiffSchema = z.strictObject({
+  /** What was copied, with its cost at that moment; null for a trip that was not copied. */
+  original: z
+    .strictObject({ slug: SlugSchema, title: z.string(), costs: CostSummarySchema.nullable() })
+    .nullable(),
   entries: z.array(
     z.strictObject({
       itemId: IdSchema,

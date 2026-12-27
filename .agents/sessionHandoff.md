@@ -19,7 +19,7 @@ They were checked by eye in headless Chromium at 1440, 1024, 768, 390 and 360 px
 
 ## Verification (27 December 2026)
 
-- `pnpm verify`: all 10 checks pass, 214 unit tests.
+- `pnpm verify`: all 10 checks pass, 228 unit tests.
 - `pnpm test:e2e`: 11 pass, 1 skipped (keyboard test on the phone size). Journeys 1–4 at 1440 and 390 px
   with axe (WCAG 2.2 A and AA) on each main screen. Google Maps is blocked there; the map was checked by
   eye.
@@ -53,6 +53,23 @@ They were checked by eye in headless Chromium at 1440, 1024, 768, 390 and 360 px
 - `remix.diff` of a trip that was not copied is an empty list, not an error.
 - A copied trip keeps its check-in stop. The run adds the flight first in day 1 and prices that stop.
 - Moving a stop: use `moveOps` and `retimeOps` from `packages/shared/src/placement.ts`.
+
+- `add_item` without `afterItemId` goes where its time puts it in the day.
+- `Diagnostic.onStop` is the short text next to the stop; `message` stands alone.
+- `remix.diff` returns `original` (slug, title, costs per person) for the cost comparison.
+- `leaveFrom` in `schedule.ts`: a stay is free after check-in. Rides and `moveOps` use it.
+- `forkStory` keeps the original's way between two stops when the traveler has no preference.
+- `buildReceipt` compares the two documents, so a stop added and removed in one turn is left out.
+
+## Design reviews of the finished frontend
+
+| Pass | Reviewers | Result |
+| --- | --- | --- |
+| 1 | Opus 5.6, Sonnet 5.6, Gemini 4 Neon | Fixed: the approval card, Koper's follow-up, the trip header, laptop layout with Koper, the file check, booking sites, budget rows, drafts with impossible stops |
+
+Declined in pass 1: changing the time notation inside the browser's own time field (the browser decides
+it), and preselecting “New” when a booking file names another airline (rebooking is the usual case; the
+airline is shown as a difference instead).
 
 ## Needs the account owner
 

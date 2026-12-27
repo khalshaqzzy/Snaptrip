@@ -31,7 +31,10 @@ const itemTime = {
   durationMin: I.durationMin,
   flexibility: I.flexibility,
 };
-/** Target place in a day. `afterItemId: null` means first; omitted means last. */
+/**
+ * Target place in a day. `afterItemId: null` means first. Omitted, a new item goes where its time puts
+ * it, and one that moves or has no time goes last.
+ */
 const position = { dayId: IdSchema.nullable(), afterItemId: IdSchema.nullable().optional() };
 
 const briefPatch = <T extends z.ZodType>(value: T) =>

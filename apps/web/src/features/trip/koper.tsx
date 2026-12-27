@@ -1,5 +1,5 @@
-import type { Approval, RunScope } from '@snaptrip/shared';
-import { itemsInDay, previewOps } from '@snaptrip/shared';
+import type { Approval, Diagnostic, RunScope } from '@snaptrip/shared';
+import { bookingOf, isBooked, itemsInDay, previewOps, type TripDocument } from '@snaptrip/shared';
 import {
   ArrowDownIcon,
   ArrowUpIcon,
@@ -17,7 +17,7 @@ import {
 import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { data, errorText, queryClient } from '../../lib/data/client.js';
-import { minutes, plural, shortIdr, signedIdr } from '../../lib/format.js';
+import { formatIdr, minutes, plural, shortIdr, signedIdr } from '../../lib/format.js';
 import { Button, IconButton } from '../../ui/button.js';
 import { cx, dayClass } from '../../ui/cx.js';
 import { LoadFailed, Skeleton } from '../../ui/feedback.js';
@@ -26,9 +26,17 @@ import { Obj, objectFor, type ObjectName } from '../../ui/objects.js';
 import { Tag } from '../../ui/tag.js';
 import { toast } from '../../ui/toast.js';
 import { useCompose } from './ask.js';
-import { ACTION, countText, difference, tellingChanges } from './changes.js';
+import {
+  ACTION,
+  approvalTitle,
+  countText,
+  differences,
+  outcomeText,
+  tellingChanges,
+} from './changes.js';
 import { openDialog, setDesk, showItem, useDesk, useTrip, type Trip } from './context.js';
 import { DayDot } from './daydot.js';
+import { FixButton } from './findings.js';
 import { acceptTrip, rememberEdit, savedVersion } from './edits.js';
 import {
   adaptApproval,
@@ -216,14 +224,21 @@ function ideas({ doc, findings, ledger }: Trip): { icon: ObjectName; text: strin
           },
         ]
       : []),
-    {
-      icon: 'wallet',
-      text: over ? 'Make it cheaper, it is over budget' : 'Find a cheaper stay',
-    },
+    ...(over
+      ? [{ icon: 'wallet' as const, text: 'Make it cheaper, it is over budget' }]
+      : openStay(doc)
+        ? [{ icon: 'bed' as const, text: 'Compare stays' }]
+        : []),
     ...(light ? [{ icon: 'cup' as const, text: `Add a coffee stop on Day ${light.number}` }] : []),
     { icon: 'building', text: 'Suggest indoor options in case it rains' },
   ];
 }
+
+/** The first stay that can still be exchanged. */
+const openStay = (doc: TripDocument) =>
+  Object.values(doc.items).find(
+    (i) => i.type === 'stay' && !i.locked && !isBooked(bookingOf(doc, i)),
+  );
 
 function Start() {
   const trip = useTrip();
@@ -241,7 +256,7 @@ function Start() {
           <li key={idea.text}>
             <button
               type="button"
-              onClick={() => void sendMessage(trip.id, idea.text)}
+              onClick={() => followUp(trip, idea.text)}
               className="flex w-full items-center gap-2.5 rounded-lg bg-mist py-2 pr-3 pl-2.5 text-left font-medium transition-colors hover:bg-well"
             >
               <Obj name={idea.icon} className="size-6 shrink-0" />
@@ -287,13 +302,14 @@ function TurnView({ turn, last, koper }: { turn: Turn; last: boolean; koper: Kop
   const approvals = useApprovals().data;
   const pending = waiting(turn, approvals);
   const asks = last && (turn.question !== null || pending !== undefined);
+  const loose = last && end?.status === 'completed' && !turn.undone ? looseEnds(trip, turn) : [];
   const mood: KoperMood = working
     ? 'busy'
     : asks
       ? 'asking'
       : end?.status === 'failed'
         ? 'worried'
-        : last && end?.status === 'completed'
+        : last && end?.status === 'completed' && !loose.some((d) => d.severity === 'error')
           ? 'happy'
           : 'ready';
   const again = () => void sendMessage(trip.id, run.prompt, run.scope);
@@ -305,9 +321,11 @@ function TurnView({ turn, last, koper }: { turn: Turn; last: boolean; koper: Kop
           {working
             ? activity(turn)
             : (turn.question?.question ??
-              (turn.approvals.length && !pending
-                ? 'I suggested a change'
-                : (end?.message ?? 'Done')))}
+              (pending
+                ? approvalTitle(trip.doc, pending)
+                : turn.approvals.length
+                  ? 'Here is what I suggested'
+                  : (end?.message ?? 'Done')))}
         </Headline>
         <Work turn={turn} working={working} />
         {turn.text && <p className="whitespace-pre-line">{turn.text.trim()}</p>}
@@ -317,9 +335,11 @@ function TurnView({ turn, last, koper }: { turn: Turn; last: boolean; koper: Kop
         {turn.receipt && tellingChanges(turn.receipt).length > 0 && !working && (
           <Receipt turn={turn} />
         )}
+        {loose.length > 0 && <LooseEnds findings={loose} />}
         {turn.approvals.map((a) => (
           <ApprovalCard
             key={a.id}
+            turn={turn}
             approval={approvals?.find((x) => x.id === a.id)}
             asked={a}
             onAgain={again}
@@ -347,17 +367,19 @@ function TurnView({ turn, last, koper }: { turn: Turn; last: boolean; koper: Kop
         )}
         {last && end && end.suggestions.length > 0 && (
           <div className="flex flex-wrap gap-1.5">
-            {end.suggestions.map((s) => (
-              <Button
-                key={s}
-                size="sm"
-                variant="soft"
-                className="h-auto min-h-8 py-1 text-left whitespace-normal!"
-                onClick={() => followUp(trip, s)}
-              >
-                {s}
-              </Button>
-            ))}
+            {end.suggestions
+              .filter((s) => possible(trip, s))
+              .map((s) => (
+                <Button
+                  key={s}
+                  size="sm"
+                  variant="soft"
+                  className="h-auto min-h-8 py-1 text-left whitespace-normal!"
+                  onClick={() => followUp(trip, s)}
+                >
+                  {s}
+                </Button>
+              ))}
           </div>
         )}
       </div>
@@ -365,10 +387,60 @@ function TurnView({ turn, last, koper }: { turn: Turn; last: boolean; koper: Kop
   );
 }
 
+/** What still does not fit on the days a turn changed. */
+function looseEnds({ doc, findings }: Trip, turn: Turn): Diagnostic[] {
+  const touched = new Set(
+    turn.receipt?.changes.map((c) => (c.entity === 'item' ? doc.items[c.id]?.dayId : null)),
+  );
+  return findings
+    .filter((d) => d.severity !== 'info' && d.dayId && touched.has(d.dayId))
+    .sort((a, b) => Number(b.severity === 'error') - Number(a.severity === 'error'))
+    .slice(0, 2);
+}
+function LooseEnds({ findings }: { findings: Diagnostic[] }) {
+  const { doc } = useTrip();
+  return (
+    <section aria-label="Still to solve">
+      <ul className="flex flex-col gap-1.5">
+        {findings.map((d) => {
+          const item = doc.items[d.itemIds.at(-1) ?? ''];
+          return (
+            <li
+              key={d.id}
+              className={cx(
+                'flex flex-wrap items-center gap-x-2 gap-y-1.5 rounded-lg py-1.5 pr-1.5 pl-2.5 text-sm',
+                d.severity === 'error' ? 'bg-stop-wash' : 'bg-warn-wash',
+              )}
+            >
+              {item && <DayDot doc={doc} item={item} />}
+              <button
+                type="button"
+                disabled={!item}
+                onClick={() => item && showItem(doc, item.id)}
+                className="min-w-40 flex-1 rounded-xs text-left enabled:hover:underline"
+              >
+                {d.message}
+              </button>
+              <FixButton finding={d} />
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+/** Whether a suggestion still has something to work on. */
+const possible = ({ doc }: Trip, text: string) =>
+  !/^(compare|find a cheaper) stay/i.test(text) || openStay(doc) !== undefined;
+
 /** A suggestion the page can do itself opens that place; anything else is the next message. */
 function followUp(trip: Trip, text: string): void {
+  const stay = openStay(trip.doc);
   if (/^compare flights/i.test(text)) openDialog({ kind: 'flights' });
-  else if (/^review changes/i.test(text)) openDialog({ kind: 'remix' });
+  else if (stay && /^(compare|find a cheaper) stay/i.test(text)) {
+    openDialog({ kind: 'stays', itemId: stay.id });
+  } else if (/^review changes/i.test(text)) openDialog({ kind: 'remix' });
   else void sendMessage(trip.id, text);
 }
 
@@ -600,13 +672,15 @@ function Research({ research }: { research: NonNullable<Turn['research']> }) {
 const SHORT = 4;
 /** What the turn changed, what it left alone, and the way back. */
 function Receipt({ turn }: { turn: Turn }) {
-  const { id, doc } = useTrip();
+  const { id, doc, ledger } = useTrip();
   const [all, setAll] = useState(false);
   const undoing = useMutation({ mutationFn: () => undoTurn(id, turn) });
   const receipt = turn.receipt!;
   const rows = tellingChanges(receipt);
   const kept = receipt.protectedIds.length;
-  const mixed = new Set(rows.map((r) => r.action)).size > 1;
+  // Most rows of a receipt say the same, so only the odd one out says what happened to it.
+  const common = rows[0]?.action;
+  const first = ledger.projectedIdr === receipt.projectedDeltaIdr;
   if (turn.undone) {
     const { reverted, kept: stayed } = turn.undone;
     return (
@@ -622,7 +696,9 @@ function Receipt({ turn }: { turn: Turn }) {
         <h3 className="font-semibold">{sentence(countText(rows))}</h3>
         {receipt.projectedDeltaIdr !== 0 && (
           <span className="text-sm font-semibold whitespace-nowrap">
-            {signedIdr(receipt.projectedDeltaIdr)}
+            {first
+              ? `${formatIdr(receipt.projectedDeltaIdr)} in all`
+              : signedIdr(receipt.projectedDeltaIdr)}
           </span>
         )}
       </header>
@@ -643,7 +719,9 @@ function Receipt({ turn }: { turn: Turn }) {
             ) : (
               <span className="min-w-0 flex-1 truncate">{row.label}</span>
             )}
-            {mixed && <span className="shrink-0 text-xs text-slate">{ACTION[row.action]}</span>}
+            {row.action !== common && (
+              <span className="shrink-0 text-xs text-slate">{ACTION[row.action]}</span>
+            )}
           </li>
         ))}
       </ul>
@@ -654,7 +732,7 @@ function Receipt({ turn }: { turn: Turn }) {
           onClick={() => setAll(!all)}
           className="hit mt-0.5 rounded-sm text-sm font-semibold text-signal hover:underline"
         >
-          {all ? 'Show fewer' : `Show all ${rows.length}`}
+          {all ? 'Show fewer' : 'Show all changes'}
         </button>
       )}
       <footer className="mt-2 flex min-h-8 items-center gap-2 border-t border-ink/8 pt-2 text-sm">
@@ -680,19 +758,14 @@ function Receipt({ turn }: { turn: Turn }) {
 }
 const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
-const REASON: Record<Approval['reasons'][number], string> = {
-  PROTECTED_ITEM: 'This changes something you locked or booked',
-  USER_PRICE: 'This changes a price you entered',
-  MAJOR_REPLACEMENT: 'This replaces a large part of your plan',
-  STATED_TRIP_CHANGE: 'This changes your dates or destination',
-};
-
 /** A change Koper may not make alone, with everything that would follow from it. */
 function ApprovalCard({
+  turn,
   approval,
   asked,
   onAgain,
 }: {
+  turn: Turn;
   approval: Approval | undefined;
   asked: Turn['approvals'][number];
   onAgain: () => void;
@@ -711,25 +784,39 @@ function ApprovalCard({
     },
     onError: (error) => toast({ message: errorText(error), tone: 'problem' }),
   });
+  const undoing = useMutation({ mutationFn: () => undoTurn(id, turn) });
   if (!approval) return <Skeleton className="h-28 rounded-lg" />;
   if (approval.status !== 'pending') {
     const outdated = approval.status === 'stale' || approval.status === 'expired';
-    const names = tellingChanges(asked.receipt).map((r) => r.label);
+    const approved = approval.status === 'approved';
     return (
       <div className="flex items-center gap-2 rounded-lg bg-mist py-2 pr-2 pl-3 text-sm">
         <span className="flex-1">
-          <span className="block text-slate">
-            {names[0]}
-            {names.length > 1 && ` and ${names.length - 1} more`}
+          <span className="block font-semibold">
+            {approved
+              ? turn.undone
+                ? 'Taken back. Your plan is as it was'
+                : outcomeText(doc, approval)
+              : approval.status === 'rejected'
+                ? 'You kept your plan as it was'
+                : approval.status === 'stale'
+                  ? 'Your plan changed since, so this no longer fits'
+                  : 'This proposal has expired'}
           </span>
-          {approval.status === 'approved'
-            ? 'You approved this change'
-            : approval.status === 'rejected'
-              ? 'You kept your plan as it was'
-              : approval.status === 'stale'
-                ? 'Your plan changed since, so this no longer fits'
-                : 'This proposal has expired'}
+          {!approved && (
+            <span className="text-slate">{approvalTitle(doc, approval).replace(/\?$/, '')}</span>
+          )}
         </span>
+        {approved && !turn.undone && (
+          <Button
+            size="sm"
+            variant="secondary"
+            busy={undoing.isPending}
+            onClick={() => undoing.mutate()}
+          >
+            Undo
+          </Button>
+        )}
         {outdated && (
           <Button size="sm" variant="secondary" onClick={onAgain}>
             Ask again
@@ -748,16 +835,50 @@ function ApprovalCard({
   const receipt = ok?.receipt.stored ?? asked.receipt;
   const effects = ok?.receipt.live;
   const rows = tellingChanges(receipt);
+  const clashes = effects?.introduced.filter((d) => d.severity !== 'info') ?? [];
+  const ticket = rows
+    .map((row) => doc.items[row.id])
+    .find((i) => i && i.type === 'flight' && isBooked(bookingOf(doc, i)));
+  const approve = (
+    <Button
+      size="sm"
+      variant={clashes.length ? 'secondary' : 'primary'}
+      busy={decide.isPending && decide.variables === 'approve'}
+      onClick={() => !decide.isPending && decide.mutate('approve')}
+    >
+      {clashes.length ? 'Approve anyway' : 'Approve'}
+    </Button>
+  );
+  const around = (
+    <Button
+      size="sm"
+      variant={clashes.length ? 'primary' : 'secondary'}
+      onClick={() => void adaptApproval(id, asked.id)}
+    >
+      Work around it
+    </Button>
+  );
   return (
     <section aria-label="Needs your approval" className="rounded-lg bg-warn-wash p-3">
-      <h3 className="font-semibold">{REASON[approval.reasons[0]!]}</h3>
-      <ul className="mt-1.5 flex flex-col gap-1.5 text-sm">
+      <ul className="flex flex-col gap-1.5 text-sm">
         {rows.slice(0, 6).map((row) => (
           <li key={`${row.entity}-${row.id}`}>
-            <span className="font-medium">{row.label}</span>
-            <span className="block text-ink/80">
-              {ok ? sentence(difference(doc, ok.doc, row)) : ACTION[row.action]}
-            </span>
+            <span className="font-medium">{doc.items[row.id]?.label ?? row.label}</span>
+            {(ok ? differences(doc, ok.doc, row) : []).map(({ was, is }) => (
+              <span key={is} className="block">
+                <span className="text-ink/70 line-through decoration-ink/40">
+                  <span className="sr-only">Now </span>
+                  {was}
+                </span>{' '}
+                <span className="inline-block font-semibold">
+                  <span className="sr-only">becomes </span>
+                  {is}
+                </span>
+              </span>
+            ))}
+            {(!ok || !differences(doc, ok.doc, row).length) && (
+              <span className="block text-ink/80">{ACTION[row.action]}</span>
+            )}
           </li>
         ))}
         {rows.length > 6 && <li className="text-ink/80">and {rows.length - 6} more</li>}
@@ -773,22 +894,19 @@ function ApprovalCard({
           </Tag>
         )}
       </div>
-      {effects?.introduced
-        .filter((d) => d.severity !== 'info')
-        .map((d) => (
-          <p key={d.id} className="mt-1.5 flex items-start gap-1.5 text-sm">
-            <WarningIcon weight="fill" className="mt-0.5 size-3.5 shrink-0 text-warn" aria-hidden />
-            {d.message}
-          </p>
-        ))}
+      {clashes.map((d) => (
+        <p key={d.id} className="mt-1.5 flex items-start gap-1.5 text-sm">
+          <WarningIcon weight="fill" className="mt-0.5 size-3.5 shrink-0 text-warn" aria-hidden />
+          {d.message}
+        </p>
+      ))}
+      {ticket && (
+        <p className="mt-2 text-sm">
+          Your ticket stays the same. Change the flight with the airline first.
+        </p>
+      )}
       <div className="mt-3 flex flex-wrap gap-1.5">
-        <Button
-          size="sm"
-          busy={decide.isPending && decide.variables === 'approve'}
-          onClick={() => !decide.isPending && decide.mutate('approve')}
-        >
-          Approve
-        </Button>
+        {clashes.length ? around : approve}
         <Button
           size="sm"
           variant="secondary"
@@ -797,9 +915,7 @@ function ApprovalCard({
         >
           Keep my plan
         </Button>
-        <Button size="sm" variant="quiet" onClick={() => void adaptApproval(id, asked.id)}>
-          Work around it
-        </Button>
+        {clashes.length ? approve : around}
       </div>
     </section>
   );
@@ -894,7 +1010,7 @@ function Composer({ koper }: { koper: KoperState }) {
             }}
             className="field-sizing-content max-h-36 min-h-8 min-w-0 flex-1 resize-none bg-transparent px-2 py-1.5 placeholder:text-slate focus:outline-none"
           />
-          {active && (
+          {active && !text.trim() && (
             <Button
               size="sm"
               variant="soft"

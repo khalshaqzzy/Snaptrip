@@ -8,18 +8,9 @@ import {
   type TripDocument,
   type TripOp,
 } from '@snaptrip/shared';
-import {
-  CalendarBlankIcon,
-  CarProfileIcon,
-  CopyIcon,
-  HeartIcon,
-  MapPinIcon,
-  NavigationArrowIcon,
-  UsersIcon,
-  WalletIcon,
-} from '@phosphor-icons/react';
-import { useState, type ReactNode } from 'react';
-import { dateSpan, formatIdr, plural } from '../../lib/format.js';
+import { CopyIcon, PencilSimpleIcon } from '@phosphor-icons/react';
+import { useState } from 'react';
+import { dateSpan, formatIdr, plural, shortIdr } from '../../lib/format.js';
 import { Button } from '../../ui/button.js';
 import { cx } from '../../ui/cx.js';
 import { CountField, Field, Input, Select } from '../../ui/fields.js';
@@ -49,105 +40,84 @@ export function travelersText(doc: TripDocument): string {
     .join(', ');
 }
 
-/** The facts the plan is built on. What Koper assumed is marked, so it can be corrected. */
-export function BriefChips({ className }: { className?: string }) {
+/** The facts the plan is built on, in one line. What is missing or only assumed stands apart. */
+export function BriefLine({ className }: { className?: string }) {
   const { doc } = useTrip();
   const { brief } = doc;
   const copy = useIsCopy(doc.id);
-  const chips: { key: BriefKey; icon: ReactNode; text: string | null; missing: string }[] = [
-    {
-      key: 'destinations',
-      icon: <MapPinIcon />,
-      text: brief.destinations.value.join(', ') || null,
-      missing: 'Where to?',
-    },
-    {
-      key: 'dates',
-      icon: <CalendarBlankIcon />,
-      text: brief.dates.value
-        ? dateSpan(brief.dates.value.startDate, brief.dates.value.endDate)
-        : null,
-      missing: 'Add dates',
-    },
-    { key: 'travelers', icon: <UsersIcon />, text: travelersText(doc), missing: '' },
-    {
-      key: 'origin',
-      icon: <NavigationArrowIcon />,
-      text: brief.origin.value ? `From ${brief.origin.value}` : null,
-      missing: 'Leaving from?',
-    },
-    {
-      key: 'targetBudgetIdr',
-      icon: <WalletIcon />,
-      text:
-        brief.targetBudgetIdr.value === null
-          ? null
-          : `${formatIdr(brief.targetBudgetIdr.value)} budget`,
-      missing: 'Set a budget',
-    },
-    {
-      key: 'transportPreference',
-      icon: <CarProfileIcon />,
-      text: MODE_LABELS[brief.transportPreference.value],
-      missing: '',
-    },
-    {
-      key: 'interests',
-      icon: <HeartIcon />,
-      text: brief.interests.value.length
-        ? brief.interests.value.join(', ').replace(/^./, (c) => c.toUpperCase())
-        : null,
-      missing: 'Interests',
-    },
+  const { value: dates } = brief.dates;
+  const { value: budget } = brief.targetBudgetIdr;
+  const { value: origin } = brief.origin;
+  const facts: { key: BriefKey; text: string | null; missing: string }[] = [
+    { key: 'destinations', text: brief.destinations.value.join(', '), missing: 'Where to?' },
+    { key: 'dates', text: dates && dateSpan(dates.startDate, dates.endDate), missing: 'Add dates' },
+    { key: 'travelers', text: travelersText(doc), missing: '' },
+    { key: 'origin', text: origin && `from ${origin}`, missing: 'Leaving from?' },
   ];
+  const guessed = (key: BriefKey) => brief[key].provenance === 'assumed';
+  const known = facts.filter((f) => f.text && !guessed(f.key));
+  const open = [
+    ...facts.filter((f) => !f.text || guessed(f.key)),
+    // The amount itself is in the cost next to this.
+    ...(budget === null || guessed('targetBudgetIdr')
+      ? [
+          {
+            key: 'targetBudgetIdr' as const,
+            text: budget === null ? null : `${shortIdr(budget)} budget`,
+            missing: 'Set a budget',
+          },
+        ]
+      : []),
+  ];
+  const edit = () => openDialog({ kind: 'brief' });
   return (
-    <ul
+    <div
       className={cx(
-        'rail flex gap-1.5 overflow-x-auto py-0.5 lg:flex-wrap lg:overflow-visible',
+        'rail flex items-center gap-1.5 overflow-x-auto py-0.5 lg:flex-wrap lg:overflow-visible',
         className,
       )}
     >
-      {copy && (
-        <li className="shrink-0">
-          <button
-            type="button"
-            onClick={() => openDialog({ kind: 'remix' })}
-            className="hit flex h-8 items-center gap-1.5 rounded-full bg-paper px-3 text-sm font-medium shadow-card transition-colors hover:bg-well"
-          >
-            <CopyIcon className="size-4 text-slate" aria-hidden />
-            Compare with the original
-          </button>
-        </li>
+      {known.length > 0 && (
+        <button
+          type="button"
+          onClick={edit}
+          className="hit group -ml-1.5 flex h-8 shrink-0 items-center gap-2 rounded-sm px-1.5 font-medium whitespace-nowrap transition-colors hover:bg-ink/5"
+        >
+          {sentence(known.map((f) => f.text).join(', '))}
+          <PencilSimpleIcon className="size-4 text-slate group-hover:text-ink" aria-hidden />
+          <span className="sr-only">. Change trip details</span>
+        </button>
       )}
-      {chips.map((c) => {
-        const guess =
-          c.text !== null &&
-          brief[c.key].provenance === 'assumed' &&
-          !(c.key === 'transportPreference' && brief.transportPreference.value === 'AUTO');
-        return (
-          <li key={c.key} className="shrink-0">
-            <button
-              type="button"
-              onClick={() => openDialog({ kind: 'brief' })}
-              className={cx(
-                'hit flex h-8 items-center gap-1.5 rounded-full px-3 text-sm font-medium transition-colors',
-                c.text
-                  ? 'bg-paper shadow-card hover:bg-well'
-                  : 'text-slate ring-1 ring-edge/60 ring-inset hover:text-ink',
-              )}
-            >
-              <span aria-hidden className="text-slate [&_svg]:size-4">
-                {c.icon}
-              </span>
-              <span className="max-w-56 truncate">{c.text ?? c.missing}</span>
-              {guess && <span className="text-xs text-warn">assumed</span>}
-            </button>
-          </li>
-        );
-      })}
-    </ul>
+      {open.map((f) => (
+        <button
+          key={f.key}
+          type="button"
+          onClick={edit}
+          className={cx(
+            'hit flex h-8 shrink-0 items-center gap-1.5 rounded-full px-3 text-sm font-medium whitespace-nowrap transition-colors',
+            f.text
+              ? 'bg-paper shadow-card hover:bg-well'
+              : 'text-slate ring-1 ring-edge/60 ring-inset hover:text-ink',
+          )}
+        >
+          {f.text ? sentence(f.text) : f.missing}
+          {f.text && <span className="text-xs text-warn">assumed</span>}
+        </button>
+      ))}
+      {copy && (
+        <button
+          type="button"
+          onClick={() => openDialog({ kind: 'remix' })}
+          className="hit flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-paper px-3 text-sm font-medium whitespace-nowrap shadow-card transition-colors hover:bg-well"
+        >
+          <CopyIcon className="size-4 text-slate" aria-hidden />
+          Compare with the original
+        </button>
+      )}
+    </div>
   );
 }
+const sentence = (text: string) => text.replace(/^./, (c) => c.toUpperCase());
 
 export function BriefDialog() {
   const open = useDesk((s) => s.dialog?.kind === 'brief');

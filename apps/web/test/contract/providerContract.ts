@@ -584,7 +584,9 @@ export function describeProviderContract(name: string, create: () => Promise<Pro
         ),
       ).toBe(true);
       await collect(run.id);
-      const { entries } = await p.remix.diff({ tripId: trip.id });
+      const { entries, original } = await p.remix.diff({ tripId: trip.id });
+      expect(original).toMatchObject({ slug: 'bali-temples-and-coffee' });
+      expect(original?.costs?.perPersonIdr).toBeGreaterThan(0);
       const adapted = entries.filter((e) => e.state === 'adapted');
       expect(adapted).toHaveLength(1);
       expect(entries.filter((e) => e.state === 'kept')).toHaveLength(entries.length - 1);
@@ -601,7 +603,7 @@ export function describeProviderContract(name: string, create: () => Promise<Pro
       expect(day.filter((i) => i.type === 'stay')).toHaveLength(1);
 
       const own = await p.trips.create({ clientMutationId: id() });
-      expect(await p.remix.diff({ tripId: own.id })).toEqual({ entries: [] });
+      expect(await p.remix.diff({ tripId: own.id })).toEqual({ original: null, entries: [] });
     });
   });
 }

@@ -1,4 +1,4 @@
-import { itemStart } from './time.js';
+import { itemEnd, itemStart, MINUTE_MS } from './time.js';
 import type { Booking, Day, Item, TransitLeg, TripDocument } from './trip.js';
 
 export function byOrder(a: Item, b: Item): number {
@@ -41,6 +41,13 @@ export function stayForNight(doc: TripDocument, date: string): Item | null {
       a.startDate! < b.startDate! ? 1 : a.startDate! > b.startDate! ? -1 : byOrder(a, b),
     )[0] ?? null
   );
+}
+
+/** When you can leave an item. A stay is free again once you have checked in, not at check-out. */
+export function leaveFrom(item: Item): number | null {
+  if (item.type !== 'stay') return itemEnd(item);
+  const start = itemStart(item);
+  return start === null ? null : start + (item.durationMin ?? 0) * MINUTE_MS;
 }
 
 export function legId(fromItemId: string, toItemId: string): string {

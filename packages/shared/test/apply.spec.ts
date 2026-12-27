@@ -22,6 +22,24 @@ const retime = (itemId: string, startTime: string): TripOp => ({
   patch: { startTime },
 });
 
+describe('where a new stop goes', () => {
+  it('follows its time unless a place is named', () => {
+    const doc = trip();
+    const first = doc.days[0]!.id;
+    const base = applied(doc, [stop('b', first, '11:00'), stop('d', first, '15:00')]).doc;
+    const ids = (ops: TripOp[]) => itemsInDay(applied(base, ops).doc, first).map((i) => i.id);
+    expect(ids([stop('a', first, '08:00')])).toEqual(['a', 'b', 'd']);
+    expect(ids([stop('c', first, '12:30')])).toEqual(['b', 'c', 'd']);
+    expect(ids([stop('e', first, '18:00')])).toEqual(['b', 'd', 'e']);
+    expect(ids([stop('x', first)])).toEqual(['b', 'd', 'x']);
+    expect(ids([{ ...stop('c', first, '12:30'), afterItemId: 'd' } as TripOp])).toEqual([
+      'b',
+      'd',
+      'c',
+    ]);
+  });
+});
+
 describe('applyOps basics', () => {
   it('never mutates its input and bumps the version once per batch', () => {
     const doc = trip();

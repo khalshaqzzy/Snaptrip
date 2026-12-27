@@ -1,4 +1,10 @@
-import { bookingOf, type StoredReceipt, type TripDocument } from '@snaptrip/shared';
+import {
+  bookingOf,
+  isBooked,
+  type Approval,
+  type StoredReceipt,
+  type TripDocument,
+} from '@snaptrip/shared';
 import { formatIdr, plural } from '../../lib/format.js';
 import { dayNumber, timeText } from './when.js';
 
@@ -27,7 +33,7 @@ export const ACTION: Record<Row['action'], string> = {
   added: 'Added',
   removed: 'Removed',
   moved: 'Moved',
-  parked: 'Not scheduled',
+  parked: 'Moved to Ideas',
   changed: 'Changed',
 };
 
@@ -38,36 +44,82 @@ export function countText(all: readonly Row[]): string {
   const count = (action: Row['action']) => rows.filter((r) => r.action === action).length;
   const said = (['added', 'moved', 'changed', 'removed', 'parked'] as const)
     .filter((a) => count(a) > 0)
-    .map((a) => `${count(a)} ${a === 'parked' ? 'without a day' : a}`);
+    .map((a) => `${count(a)} ${a === 'parked' ? 'moved to Ideas' : a}`);
   return said.join(', ') || plural(rows.length, 'change');
 }
 
-/** What exactly differs, as "09:00 to 15:00". */
-export function difference(before: TripDocument, after: TripDocument, row: Row): string {
+/** What a proposal replaces, value by value. Empty when it only adds or removes. */
+export function differences(
+  before: TripDocument,
+  after: TripDocument,
+  row: Row,
+): { was: string; is: string }[] {
+  const amount = (value: number | null | undefined) =>
+    value == null ? 'no price' : formatIdr(value);
+  const pair = (was: string, is: string) => (was === is ? [] : [{ was, is }]);
   if (row.entity === 'booking') {
-    const price = (doc: TripDocument) => {
-      const amount = doc.bookings[row.id]?.amountIdr;
-      return amount == null ? 'no price' : formatIdr(amount);
-    };
-    return price(before) === price(after)
-      ? ACTION[row.action]
-      : `${price(before)} to ${price(after)}`;
+    return pair(
+      amount(before.bookings[row.id]?.amountIdr),
+      amount(after.bookings[row.id]?.amountIdr),
+    );
   }
   const [a, b] = [before.items[row.id], after.items[row.id]];
-  if (row.entity !== 'item' || !a || !b) return ACTION[row.action];
-  const said: string[] = [];
-  if (a.label !== b.label) said.push(`becomes ${b.label}`);
-  if (a.dayId !== b.dayId) {
-    const day = (doc: TripDocument, id: string | null) =>
-      id ? `Day ${dayNumber(doc, id)}` : 'no day';
-    said.push(`${day(before, a.dayId)} to ${day(after, b.dayId)}`);
+  if (row.entity !== 'item' || !a || !b) return [];
+  const day = (doc: TripDocument, id: string | null) =>
+    id ? `Day ${dayNumber(doc, id)}` : 'Ideas';
+  return [
+    ...pair(a.label, b.label),
+    ...pair(day(before, a.dayId), day(after, b.dayId)),
+    ...pair(timeText(a, null) ?? 'no time', timeText(b, null) ?? 'no time'),
+    ...pair(amount(bookingOf(before, a)?.amountIdr), amount(bookingOf(after, b)?.amountIdr)),
+  ];
+}
+
+type Target = { verb: 'Move' | 'Change' | 'Remove'; id: string; startTime: string | null };
+/** The one stop a proposal is about, or null when it is about more. */
+function targetOf({ ops }: Approval): Target | null {
+  const targets = ops.flatMap((op): Target[] =>
+    op.type === 'move_item'
+      ? [{ verb: 'Move', id: op.itemId, startTime: null }]
+      : op.type === 'remove_item'
+        ? [{ verb: 'Remove', id: op.itemId, startTime: null }]
+        : op.type === 'update_item'
+          ? [
+              {
+                verb: op.patch.startTime || op.patch.startDate ? 'Move' : 'Change',
+                id: op.itemId,
+                startTime: op.patch.startTime ?? null,
+              },
+            ]
+          : [],
+  );
+  const first = targets[0];
+  return first && targets.every((t) => t.id === first.id) ? first : null;
+}
+
+/** What a proposal asks for: "Move your booked flight?" */
+export function approvalTitle(doc: TripDocument, approval: Approval): string {
+  const reason = approval.reasons[0]!;
+  if (reason === 'MAJOR_REPLACEMENT') return 'Replace a large part of your plan?';
+  if (reason === 'STATED_TRIP_CHANGE') return 'Change your dates or destination?';
+  if (reason === 'USER_PRICE') return 'Change a price you entered?';
+  const target = targetOf(approval);
+  const item = target && doc.items[target.id];
+  if (!item) return 'Change stops you locked or booked?';
+  const thing = item.type === 'flight' || item.type === 'stay' ? item.type : 'stop';
+  return `${target.verb} your ${isBooked(bookingOf(doc, item)) ? 'booked' : 'locked'} ${thing}?`;
+}
+
+/** What an approved proposal did: "Flight home now starts at 15:00" */
+export function outcomeText(doc: TripDocument, approval: Approval): string {
+  const target = targetOf(approval);
+  if (target?.verb === 'Remove') return 'Removed, as you approved';
+  const item = target && doc.items[target.id];
+  if (!item) return 'Changed, as you approved';
+  if (target.startTime) {
+    return `${item.label} now ${item.type === 'flight' ? 'departs' : 'starts'} at ${target.startTime}`;
   }
-  const [was, is] = [timeText(a, null), timeText(b, null)];
-  if (was !== is) said.push(`${was ?? 'no time'} to ${is ?? 'no time'}`);
-  const [old, now] = [bookingOf(before, a)?.amountIdr, bookingOf(after, b)?.amountIdr];
-  if (old !== now)
-    said.push(
-      `${old == null ? 'no price' : formatIdr(old)} to ${now == null ? 'no price' : formatIdr(now)}`,
-    );
-  return said.join(', ') || ACTION[row.action];
+  return target.verb === 'Move'
+    ? `${item.label} is on Day ${dayNumber(doc, item.dayId)} now`
+    : `${item.label} is changed`;
 }

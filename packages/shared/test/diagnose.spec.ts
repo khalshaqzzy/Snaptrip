@@ -7,7 +7,9 @@ import {
   emptyLiveContext,
   estimateRideFare,
   fromInstant,
+  itemStart,
   leaveBy,
+  leaveFrom,
   resolveMode,
   rippleDay,
   supportsMode,
@@ -67,6 +69,30 @@ const flight =
     });
 
 describe('schedule rules', () => {
+  it('says it shorter next to the stop itself', () => {
+    const doc = trip();
+    const dayId = doc.days[0]!.id;
+    const both = applied(doc, [stop('a', dayId, '09:00', 120), stop('b', dayId, '10:00')]).doc;
+    const found = diagnoseTrip(both, emptyLiveContext(NOW)).find((d) => d.code === 'TIME_OVERLAP')!;
+    expect(found.message).toBe('Stop b starts before Stop a ends');
+    expect(found.onStop).toBe('Starts before Stop a ends at 11:00');
+  });
+
+  it('lets you leave a stay after check-in, not at check-out', () => {
+    const doc = trip();
+    const dayId = doc.days[0]!.id;
+    const night = applied(doc, [
+      stop('s', dayId, '14:00', 0, {
+        type: 'stay',
+        durationMin: 30,
+        endDate: '2027-02-15',
+        endTime: '11:00',
+      }),
+    ]).doc;
+    const item = night.items.s!;
+    expect(leaveFrom(item)).toBe(itemStart(item)! + 30 * 60_000);
+  });
+
   it('finds overlaps and offers a fix that resolves them', () => {
     const doc = plan(
       (d) => stop('a', d, '10:00', 120),

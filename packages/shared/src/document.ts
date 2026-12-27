@@ -84,6 +84,17 @@ export function orderKey(
   return generateKeyBetween(before, next?.order ?? null);
 }
 
+/** The item a timed one follows in its day; undefined when nothing in that day starts later. */
+export function slotByTime(doc: TripDocument, item: Item): string | null | undefined {
+  const start = itemStart(item);
+  if (start === null) return undefined;
+  const timed = itemsInDay(doc, item.dayId).filter(
+    (i) => i.id !== item.id && i.type !== 'note' && itemStart(i) !== null,
+  );
+  if (!timed.some((i) => itemStart(i)! > start)) return undefined;
+  return timed.filter((i) => itemStart(i)! <= start).at(-1)?.id ?? null;
+}
+
 /** Puts an item on a day. A booked item keeps its real dates; any other item moves with the day. */
 export function placeItem(
   doc: TripDocument,

@@ -19,7 +19,6 @@ import {
   FilePdfIcon,
   PaperclipIcon,
   TrashIcon,
-  WarningIcon,
   XIcon,
 } from '@phosphor-icons/react';
 import { useMutation } from '@tanstack/react-query';
@@ -260,7 +259,9 @@ function Files({ itemId }: { itemId: string | null }) {
   );
 }
 
-const STANDING: Record<string, { text: string; tone: 'warn' | 'ok' | 'stop' }> = {
+type Standing = { text: string; tone: 'warn' | 'ok' | 'stop' | 'neutral' };
+const REPLACED: Standing = { text: 'Replaced', tone: 'neutral' };
+const STANDING: Record<string, Standing> = {
   pending_confirmation: { text: 'Check it', tone: 'warn' },
   confirmed: { text: 'In your plan', tone: 'ok' },
   failed: { text: 'Not read', tone: 'stop' },
@@ -268,13 +269,17 @@ const STANDING: Record<string, { text: string; tone: 'warn' | 'ok' | 'stop' }> =
 
 /** Every booking file of the trip and what it still needs. */
 export function ProofList({ className }: { className?: string }) {
-  const { id } = useTrip();
+  const { id, doc } = useTrip();
   const { data: proofs } = useProofs(id);
   if (!proofs?.length) return null;
   return (
     <ul className={cx('divide-y divide-rule rounded-lg ring-1 ring-rule ring-inset', className)}>
       {proofs.map((proof) => {
-        const standing = STANDING[proof.status];
+        const standing =
+          proof.status === 'confirmed' &&
+          !Object.values(doc.bookings).some((b) => b.documentId === proof.id)
+            ? REPLACED
+            : STANDING[proof.status];
         return (
           <li key={proof.id}>
             <button
@@ -327,7 +332,7 @@ function Review({ proof, itemId }: { proof: Proof; itemId: string | null }) {
         name={proof.fileName}
         page={page}
         className={cx(
-          'h-[56dvh] md:sticky md:top-0 md:h-[min(62dvh,40rem)]',
+          'h-[56dvh] md:sticky md:top-0 md:h-[calc(88dvh-7.5rem)]',
           side === 'details' && 'max-md:hidden',
         )}
       />
@@ -450,37 +455,87 @@ interface Row {
   /** What the plan says now, when that is something else. */
   plan: string | null;
   page: number;
+  /** Hard to read in the file. */
+  unsure: boolean;
 }
 
 const day = (date: string) => `${weekday(date)} ${dayMonth(date)}`;
 
 /** Every field that was read, next to the plan. */
-function rowsOf(doc: TripDocument, booking: Extracted, items: Item[] | null): Row[] {
+function rowsOf(
+  doc: TripDocument,
+  booking: Extracted,
+  items: Item[] | null,
+  price: { read: number | null; plan: number | null },
+): Row[] {
   const rows: Row[] = [];
-  const row = (label: string, page: number, file: string, plan: string | null | undefined) =>
-    rows.push({ label, file, page, plan: plan && plan !== file ? plan : null });
+  const row = (
+    label: string,
+    page: number,
+    file: string,
+    plan: string | null | undefined,
+    field?: string,
+  ) =>
+    rows.push({
+      label,
+      file,
+      page,
+      plan: plan && plan !== file ? plan : null,
+      unsure: field !== undefined && booking.lowConfidenceFields.includes(field),
+    });
+  const first = booking.segments[0]?.sourcePage ?? booking.stay?.sourcePage ?? 1;
+  const ref = items?.map((i) => bookingOf(doc, i)?.offerRef).find(Boolean);
+  const offer = ref ? doc.offers[ref] : undefined;
+  const old = items?.map((i) => bookingOf(doc, i)).find(Boolean) ?? null;
+  const chosen = (i: number, carrier: string) => {
+    const flight = offer && [...offer.outbound, ...offer.inbound][i];
+    if (flight) return `${flight.carrier} ${flight.number ?? ''}`.trim();
+    // Without the fare it came from, a booking still says whose flight it is.
+    return isBooked(old) && !old!.title.includes(carrier) ? old!.title : null;
+  };
   booking.segments.forEach((s, i) => {
     const item = items?.[i];
     const route = `${s.from} to ${s.to}`;
     const many = booking.segments.length > 1 ? `${route}, ` : '';
     const name = (text: string) =>
       many ? `${many}${text}` : text[0]!.toUpperCase() + text.slice(1);
-    row(name('date'), s.sourcePage, day(s.departDate), item?.startDate && day(item.startDate));
-    row(name('departs'), s.sourcePage, s.departTime, item?.startTime);
-    row(name('arrives'), s.sourcePage, s.arriveTime, item?.endTime);
-    row(name('flight'), s.sourcePage, `${s.carrier} ${s.number ?? ''}`.trim(), null);
+    row(
+      name('date'),
+      s.sourcePage,
+      day(s.departDate),
+      item?.startDate && day(item.startDate),
+      'segments',
+    );
+    row(name('departs'), s.sourcePage, s.departTime, item?.startTime, 'segments');
+    row(name('arrives'), s.sourcePage, s.arriveTime, item?.endTime, 'segments');
+    row(
+      name('flight'),
+      s.sourcePage,
+      `${s.carrier} ${s.number ?? ''}`.trim(),
+      chosen(i, s.carrier),
+      'segments',
+    );
   });
   if (booking.stay) {
     const { checkIn, checkOut, sourcePage } = booking.stay;
     const item = items?.[0];
-    row('Name', sourcePage, booking.provider, item?.label);
-    row('Check-in', sourcePage, day(checkIn), item?.startDate && day(item.startDate));
-    row('Check-out', sourcePage, day(checkOut), item?.endDate && day(item.endDate));
+    row('Name', sourcePage, booking.provider, item?.label, 'provider');
+    row('Check-in', sourcePage, day(checkIn), item?.startDate && day(item.startDate), 'stay');
+    row('Check-out', sourcePage, day(checkOut), item?.endDate && day(item.endDate), 'stay');
   }
-  const first = booking.segments[0]?.sourcePage ?? booking.stay?.sourcePage ?? 1;
   if (booking.passengers !== null) {
     const people = computeLedger(doc).travelers;
-    row('Travelers', first, plural(booking.passengers, 'traveler'), plural(people, 'traveler'));
+    row(
+      'Travelers',
+      first,
+      plural(booking.passengers, 'traveler'),
+      plural(people, 'traveler'),
+      'passengers',
+    );
+  }
+  if (price.read !== null) {
+    const plan = price.plan === null ? null : formatIdr(price.plan);
+    row('Price', first, formatIdr(price.read), plan, 'total');
   }
   if (booking.confirmationMasked) row('Booking code', first, booking.confirmationMasked, null);
   return rows;
@@ -533,10 +588,11 @@ function CheckBooking({
   const form = useRef<HTMLDivElement>(null);
 
   const items = itemIds?.map((i) => doc.items[i]!).filter(Boolean) ?? null;
-  const rows = rowsOf(doc, booking, items);
-  const differs = rows.filter((r) => r.plan !== null);
-  const same = rows.filter((r) => r.plan === null);
   const old = items?.map((i) => bookingOf(doc, i)).find(Boolean) ?? null;
+  const rows = rowsOf(doc, booking, items, { read, plan: old?.amountIdr ?? null });
+  const differing = rows.filter((r) => r.plan !== null).length;
+  const look = rows.filter((r) => r.plan !== null || r.unsure);
+  const same = rows.filter((r) => r.plan === null && !r.unsure);
   const unsure = booking.lowConfidenceFields.map((f) => UNSURE[f] ?? f);
   const unknown = booking.segments
     .flatMap((s) => [s.from, s.to])
@@ -635,25 +691,31 @@ function CheckBooking({
           choose “New” below.
         </Notice>
       )}
-      {items && !differs.length && (
+      {items && !look.length && (
         <p className="flex items-center gap-1.5 font-semibold">
           <CheckCircleIcon weight="fill" className="size-4 text-ok" aria-hidden />
           Everything matches your plan
         </p>
       )}
-      {differs.length > 0 && (
-        <section aria-label="Different from your plan">
+      {look.length > 0 && (
+        <section aria-label="Details to check">
           <h3 className="font-semibold">
-            {plural(differs.length, 'detail')} {differs.length === 1 ? 'differs' : 'differ'} from
-            your plan
+            {differing
+              ? `${plural(differing, 'detail')} ${differing === 1 ? 'differs' : 'differ'} from your plan`
+              : `${plural(look.length, 'detail')} to check`}
           </h3>
-          <Rows rows={differs} onPage={onPage} changed />
+          {unsure.length > 0 && (
+            <p className="mt-0.5 text-sm text-slate">
+              Compare {list.format(unsure)} with your file. That part was hard to read.
+            </p>
+          )}
+          <Rows rows={look} onPage={onPage} changed />
         </section>
       )}
       {same.length > 0 && (
         <details open={!items}>
           <summary className="cursor-pointer text-sm font-medium text-slate hover:text-ink">
-            {differs.length
+            {look.length
               ? `${plural(same.length, 'other detail')} read from the file`
               : `${plural(same.length, 'detail')} read from the file`}
           </summary>
@@ -678,9 +740,14 @@ function CheckBooking({
           </Notice>
         )}
         <AmountField label="Total price for everyone" {...amount.field} />
-        {old?.amountIdr != null && amount.value !== null && amount.value !== old.amountIdr && (
-          <p className="mt-1 text-sm text-slate">Your plan says {formatIdr(old.amountIdr)} now.</p>
-        )}
+        {!isIdr &&
+          old?.amountIdr != null &&
+          amount.value !== null &&
+          amount.value !== old.amountIdr && (
+            <p className="mt-1 text-sm text-slate">
+              Your plan says {formatIdr(old.amountIdr)} now.
+            </p>
+          )}
       </div>
 
       <fieldset data-open={status ? undefined : ''}>
@@ -718,11 +785,16 @@ function CheckBooking({
             tried && !checked && 'ring-2 ring-stop ring-inset',
           )}
         >
-          <p className="mb-2 flex items-start gap-1.5 text-sm">
-            <WarningIcon weight="fill" className="mt-0.5 size-4 shrink-0 text-warn" aria-hidden />
-            Parts of this file were hard to read. Compare {list.format(unsure)} with it.
-          </p>
-          <Checkbox label="I compared them" checked={checked} onChange={setChecked} />
+          <Checkbox
+            label={`I compared ${list.format(unsure)} with the file`}
+            checked={checked}
+            onChange={setChecked}
+          />
+          {tried && !checked && (
+            <p role="alert" className="mt-1.5 text-sm text-stop">
+              Compare them first, then tick this.
+            </p>
+          )}
         </div>
       )}
       {unknown ? (
@@ -737,7 +809,7 @@ function CheckBooking({
           {errorText(confirm.error)}
         </Notice>
       )}
-      <div className="sticky -bottom-5 -mb-5 flex gap-2 bg-paper pt-2 pb-4 md:-bottom-6 md:-mb-6">
+      <div className="sticky -bottom-5 -mx-4 -mb-5 flex gap-2 border-t border-rule bg-paper px-4 pt-3 pb-4 md:-bottom-6 md:mx-0 md:-mb-6 md:px-0">
         <Button className="flex-1" disabled={!!unknown} busy={confirm.isPending} onClick={save}>
           {itemIds ? 'Update my plan' : 'Add to my plan'}
         </Button>
@@ -766,10 +838,13 @@ function Rows({
       )}
     >
       {rows.map((r) => (
-        <div key={r.label} className="flex items-baseline gap-2 px-3 py-1.5 text-sm">
-          <dt className="min-w-0 flex-1 text-ink/75">{r.label}</dt>
-          <dd className="flex items-baseline gap-2 text-right font-semibold">
-            <span>
+        <div key={r.label} className="px-3 py-1.5 text-sm sm:flex sm:items-baseline sm:gap-2">
+          <dt className="min-w-0 flex-1 text-ink/75">
+            {r.label}
+            {r.unsure && <span className="ml-1.5 font-medium text-warn">hard to read</span>}
+          </dt>
+          <dd className="flex items-baseline gap-2 font-semibold sm:text-right">
+            <span className="min-w-0 max-sm:flex-1">
               {r.plan !== null && (
                 <span className="font-normal text-ink/70 line-through decoration-ink/40">
                   <span className="sr-only">Your plan says </span>
@@ -781,7 +856,7 @@ function Rows({
             <button
               type="button"
               onClick={() => onPage(r.page)}
-              className="hit -mr-1 rounded-full px-1.5 text-xs font-medium text-slate underline decoration-ink/25 underline-offset-2 hover:text-ink"
+              className="hit -mr-1 shrink-0 rounded-full px-1.5 text-xs whitespace-nowrap font-medium text-slate underline decoration-ink/25 underline-offset-2 hover:text-ink"
             >
               <span className="sr-only">{r.label}: show </span>page {r.page}
             </button>

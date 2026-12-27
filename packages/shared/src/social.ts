@@ -36,6 +36,14 @@ export const CostBasisSchema = z.enum(['estimate', 'actual', 'partial']);
  * Everything a public story may contain. Snapshots are built field by field from this list, never
  * by removing private fields from a trip.
  */
+export const CostSummarySchema = z.strictObject({
+  perPersonIdr: IdrSchema,
+  basis: CostBasisSchema,
+  /** Per person, like the total. */
+  byCategory: z.partialRecord(BookingCategorySchema, IdrSchema),
+});
+export type CostSummary = z.infer<typeof CostSummarySchema>;
+
 export const PublicStorySnapshotSchema = z.strictObject({
   slug: SlugSchema,
   title: Label,
@@ -48,14 +56,7 @@ export const PublicStorySnapshotSchema = z.strictObject({
   cover: StoryPhotoSchema.nullable(),
   /** Photos of the trip as a whole, apart from the cover. */
   photos: z.array(StoryPhotoSchema),
-  costSummary: z
-    .strictObject({
-      perPersonIdr: IdrSchema,
-      basis: CostBasisSchema,
-      /** Per person, like the total. */
-      byCategory: z.partialRecord(BookingCategorySchema, IdrSchema),
-    })
-    .nullable(),
+  costSummary: CostSummarySchema.nullable(),
   days: z.array(
     z.strictObject({
       number: z.int().min(1),

@@ -5,9 +5,9 @@ import {
   type Item,
   type PaymentStatus,
 } from '@snaptrip/shared';
-import { ArrowSquareOutIcon, PaperclipIcon, XIcon } from '@phosphor-icons/react';
+import { ArrowSquareOutIcon, CopyIcon, PaperclipIcon, XIcon } from '@phosphor-icons/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { data, errorText, queryClient } from '../../lib/data/client.js';
 import { dateSpan, dayMonth, formatIdr, nightsOf, plural, weekday } from '../../lib/format.js';
 import { Button, IconButton } from '../../ui/button.js';
@@ -130,10 +130,16 @@ function Book({ item }: { item: Item }) {
                 href={l.url}
                 target="_blank"
                 rel="noreferrer"
-                onClick={() => opened.mutate(l.ota)}
+                onClick={() => {
+                  opened.mutate(l.ota);
+                  // The way back in is the question on the trip page.
+                  closeDialog();
+                }}
                 className="flex min-h-11 items-center gap-2 rounded-lg px-3 font-semibold ring-1 ring-edge/45 transition-[background-color,box-shadow] ring-inset hover:bg-mist hover:ring-ink"
               >
-                <span className="flex-1">Search on {OTA[l.ota]}</span>
+                <span className="flex-1">
+                  {l.prefilled ? 'Search on' : 'Open'} {OTA[l.ota]}
+                </span>
                 <ArrowSquareOutIcon weight="bold" className="size-4 text-slate" aria-hidden />
               </a>
             </li>
@@ -143,16 +149,29 @@ function Book({ item }: { item: Item }) {
       <p className="text-sm text-slate">
         {filled
           ? 'Your dates and travelers are filled in. '
-          : 'Fill in the dates and travelers from above. '}
+          : 'Fill in the dates and travelers there yourself. '}
         When you come back, tell your plan what you booked.
       </p>
-      <Button
-        variant="soft"
-        className="self-start"
-        onClick={() => openDialog({ kind: 'booked', itemId: item.id })}
-      >
-        I already booked it
-      </Button>
+      <div className="flex flex-wrap gap-1.5">
+        {!filled && (
+          <Button
+            variant="soft"
+            icon={<CopyIcon weight="bold" />}
+            onClick={() => {
+              const text = shown.map((i) => `${i.label}, ${facts(i, ledger.travelers)}`).join('\n');
+              navigator.clipboard.writeText(text).then(
+                () => toast('Trip details copied'),
+                () => toast({ tone: 'problem', message: 'Your browser did not allow copying' }),
+              );
+            }}
+          >
+            Copy details
+          </Button>
+        )}
+        <Button variant="soft" onClick={() => openDialog({ kind: 'booked', itemId: item.id })}>
+          I already booked it
+        </Button>
+      </div>
     </div>
   );
 }
@@ -165,11 +184,15 @@ function Book({ item }: { item: Item }) {
 export function ReturnCheck({ check, onLater }: { check: Check; onLater: () => void }) {
   const { id, doc } = useTrip();
   const item = doc.items[check.itemId];
+  // Someone coming back may be anywhere on the page.
+  const box = useRef<HTMLElement>(null);
+  useEffect(() => box.current?.scrollIntoView({ block: 'nearest' }), []);
   if (!item) return null;
   return (
     <section
+      ref={box}
       aria-label="After your visit to a booking site"
-      className="mt-2.5 flex flex-wrap items-center gap-x-2.5 gap-y-2 rounded-xl bg-paper py-2 pr-2 pl-3 shadow-card"
+      className="mt-2.5 flex scroll-mt-18 flex-wrap items-center gap-x-2.5 gap-y-2 rounded-xl bg-paper py-2 pr-2 pl-3 shadow-card"
     >
       <Obj name={item.type === 'stay' ? 'bed' : 'plane'} className="size-7 shrink-0" />
       <p className="min-w-40 flex-1">

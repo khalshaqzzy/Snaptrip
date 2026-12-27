@@ -324,6 +324,22 @@ const OBJECTS = {
       <circle cx="63" cy="42" r="4" fill="#7e1f4d" />
     </>
   ),
+  notes: (
+    <>
+      <rect x="18" y="16" width="60" height="70" rx="9" fill="#ffd55c" />
+      <path d="M58 16h11a9 9 0 0 1 9 9v52a9 9 0 0 1-9 9H58z" fill="#f0b429" />
+      <path d="M18 34v-9a9 9 0 0 1 9-9h42a9 9 0 0 1 9 9v9z" fill="#ff7d5c" />
+      <g fill="#2b303b">
+        <rect x="31" y="9" width="7" height="16" rx="3.5" />
+        <rect x="58" y="9" width="7" height="16" rx="3.5" />
+      </g>
+      <g fill="#fff">
+        <rect x="28" y="45" width="40" height="6" rx="3" />
+        <rect x="28" y="57" width="32" height="6" rx="3" />
+        <rect x="28" y="69" width="20" height="6" rx="3" />
+      </g>
+    </>
+  ),
   tree: (
     <>
       <path d="M43 56h10l2 28a3 3 0 0 1-3 3h-8a3 3 0 0 1-3-3z" fill="#a85e35" />

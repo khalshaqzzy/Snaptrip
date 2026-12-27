@@ -53,7 +53,7 @@ test('plans a trip, books it from a file and undoes only the assistant', async (
   await button(dialog, 'Save ride').click();
   await expect(button(page, /by scooter.*Change/)).toBeVisible();
   await view(page, 'Budget');
-  await button(page, 'Change price: Rp 1.410.000').click();
+  await button(page.getByRole('region', { name: 'Stay' }), /^Change price/).click();
   await dialog.getByRole('textbox').first().fill('850rb/malam');
   await button(dialog, 'Save price').click();
   await expect(button(page, 'Change price: Rp 2.550.000')).toBeVisible();

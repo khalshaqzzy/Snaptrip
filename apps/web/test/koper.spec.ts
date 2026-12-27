@@ -1,6 +1,12 @@
-import { type Run, type RunEvent, type StoredReceipt } from '@snaptrip/shared';
+import { type Approval, type Run, type RunEvent, type StoredReceipt } from '@snaptrip/shared';
 import { describe, expect, it } from 'vitest';
-import { countText, difference, tellingChanges } from '../src/features/trip/changes.js';
+import {
+  approvalTitle,
+  countText,
+  differences,
+  outcomeText,
+  tellingChanges,
+} from '../src/features/trip/changes.js';
 import { advance, daysToPlan, joinReceipts, newTurn } from '../src/features/trip/turns.js';
 import { applied, booking, NOW, stop, trip } from '../../../packages/shared/test/helpers.js';
 
@@ -129,9 +135,28 @@ describe('what changed', () => {
       { type: 'update_item', itemId: 'a', patch: { startTime: '15:00' } },
       { type: 'upsert_booking', bookingId: 'b', patch: { amountIdr: 250_000 } },
     ]).doc;
-    const said = difference(before, after, row('item', 'a', 'changed'));
-    expect(said).toContain('Day 1 to Day 2');
-    expect(said).toMatch(/09:00.* to 15:00/);
-    expect(said).toMatch(/Rp\s?100\.000 to Rp\s?250\.000/);
+    const said = differences(before, after, row('item', 'a', 'changed'));
+    expect(said[0]).toEqual({ was: 'Day 1', is: 'Day 2' });
+    expect(said[1]!.was).toMatch(/^09:00/);
+    expect(said[1]!.is).toMatch(/^15:00/);
+    expect(said[2]!.was).toMatch(/Rp\s?100\.000/);
+    expect(said[2]!.is).toMatch(/Rp\s?250\.000/);
+  });
+
+  it('names a proposal by what it does to which stop', () => {
+    const base = trip();
+    const doc = applied(base, [
+      stop('f', base.days[0]!.id, '09:00', 60, { type: 'flight', label: 'Flight out' }),
+      ...booking('b', 100_000, ['f'], { paymentStatus: 'paid' }),
+    ]).doc;
+    const proposal = {
+      reasons: ['PROTECTED_ITEM'],
+      ops: [{ type: 'update_item', itemId: 'f', patch: { startTime: '15:00' } }],
+    } as unknown as Approval;
+    expect(approvalTitle(doc, proposal)).toBe('Move your booked flight?');
+    expect(outcomeText(doc, proposal)).toBe('Flight out now departs at 15:00');
+    expect(approvalTitle(doc, { ...proposal, reasons: ['STATED_TRIP_CHANGE'] })).toBe(
+      'Change your dates or destination?',
+    );
   });
 });

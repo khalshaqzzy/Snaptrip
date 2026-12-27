@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { applyOps, type ApplyContext, type ApplyResult, type Notice } from './apply.js';
 import { IdSchema } from './common.js';
+import { getEntity } from './changes.js';
 import { diagnoseTrip, type Diagnostic } from './diagnose.js';
 import type { EphemeralLiveContext } from './live.js';
 import { computeLedger } from './money.js';
@@ -85,9 +86,13 @@ export function buildReceipt(
   const rows = new Map<string, StoredReceipt['changes'][number]>();
   for (const change of changes) {
     const { entity, id } = change;
+    // Several edits read as one: only what differs between the two documents counts.
+    const [was, is] = [getEntity(before, entity, id), getEntity(after, entity, id)];
+    if (!was && !is) continue;
     let action: StoredReceipt['changes'][number]['action'];
-    if (change.kind === 'created') action = 'added';
-    else if (change.kind === 'removed') action = 'removed';
+    if (!was) action = 'added';
+    else if (!is) action = 'removed';
+    else if (change.kind !== 'updated') action = 'changed';
     else if (entity === 'item' && change.group === 'position') {
       action = change.after.dayId === null && change.before.dayId !== null ? 'parked' : 'moved';
     } else action = 'changed';

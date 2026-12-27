@@ -137,7 +137,7 @@ export class MockBackend {
     // Runs do not survive a restart; the traveler can resume them.
     for (const run of Object.values(this.state.runs)) {
       if (!TERMINAL.includes(run.status)) {
-        this.finishRun(run.id, 'interrupted', 'The assistant was interrupted');
+        this.finishRun(run.id, 'interrupted', 'Koper was interrupted');
       }
     }
     this.save();
@@ -406,7 +406,7 @@ export class MockBackend {
   ): Run {
     const record = this.trip(tripId);
     if (this.activeRun(tripId)) {
-      throw new SnaptripError('CONFLICT', 'The assistant is already working on this trip');
+      throw new SnaptripError('CONFLICT', 'Koper is already working on this trip');
     }
     const scenario = opts.scenario ?? pickScenarioKey(rawPrompt, record.doc);
     const disconnect = rawPrompt.includes('[disconnect]');
@@ -547,6 +547,7 @@ export class MockBackend {
         else this.checkingDays.delete(record.doc.id);
       },
       remixOriginalIds: () => Object.keys(record.remix?.originals ?? {}),
+      remixCosts: () => record.remix?.source.costs?.byCategory ?? null,
     };
 
     try {
@@ -569,7 +570,7 @@ export class MockBackend {
       this.emit(run.id, 'run.error', {
         error: {
           code: known ? error.code : 'UPSTREAM_DEGRADED',
-          message: known ? error.message : 'The assistant stopped unexpectedly',
+          message: known ? error.message : 'Koper stopped unexpectedly',
         },
         retryable: true,
       });
@@ -798,7 +799,12 @@ export class MockBackend {
       now: this.now(),
     });
     const originals = Object.fromEntries(Object.values(doc.items).map((i) => [i.id, i.label]));
-    const record = this.addTrip(doc, { originals, checked: [], reasons: {} });
+    const record = this.addTrip(doc, {
+      originals,
+      checked: [],
+      reasons: {},
+      source: { slug, title: story.title, costs: story.costSummary },
+    });
     const prompt = setup.note.trim() || `Adapt "${story.title}" for my dates and budget`;
     const run = this.startRun(doc.id, prompt, { scenario: 'remix', initialRemix: true });
     return { trip: record.doc, run };
@@ -1480,8 +1486,9 @@ export class MockBackend {
       start: ({ slug, setup }) => this.remix(slug, setup),
       diff: ({ tripId }) => {
         const { doc, remix } = this.trip(tripId);
-        if (!remix) return { entries: [] };
+        if (!remix) return { original: null, entries: [] };
         return {
+          original: remix.source,
           entries: Object.entries(remix.originals).map(([itemId, original]) => {
             const item = doc.items[itemId];
             const adapted = item !== undefined && item.label !== original;
@@ -1513,10 +1520,30 @@ export class MockBackend {
         const record = this.trip(tripId);
         const original = record.remix?.originals[itemId];
         if (!original) throw new SnaptripError('NOT_FOUND', 'There is no original stop to restore');
-        const op: TripOp = record.doc.items[itemId]
-          ? { type: 'update_item', itemId, patch: { label: original } }
-          : { type: 'add_item', itemId, dayId: null, item: { type: 'activity', label: original } };
-        return this.userMutation(record, [op], clientMutationId, record.doc.version);
+        const item = record.doc.items[itemId];
+        const ops: TripOp[] = item
+          ? [
+              { type: 'update_item', itemId, patch: { label: original } },
+              // The name of a price follows its stop.
+              ...(item.bookingId
+                ? [
+                    {
+                      type: 'upsert_booking' as const,
+                      bookingId: item.bookingId,
+                      patch: { title: original },
+                    },
+                  ]
+                : []),
+            ]
+          : [
+              {
+                type: 'add_item',
+                itemId,
+                dayId: null,
+                item: { type: 'activity', label: original },
+              },
+            ];
+        return this.userMutation(record, ops, clientMutationId, record.doc.version);
       },
     },
   };

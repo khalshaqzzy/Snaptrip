@@ -194,6 +194,16 @@ function parseTravelers(prompt: string): number | null {
       prompt,
     );
   if (num) return Math.max(1, Math.min(9, Number(num[1])));
+  // "for two", "untuk 4", but not "for 4 days".
+  const party =
+    /\b(?:for|untuk|buat)\s+(?:the\s+)?(\d|two|three|four|five|six|dua|tiga|empat|lima|enam)\b(?!\s*-?\s*(?:full\s+)?(?:days?|nights?|weeks?|hari|malam|minggu))/i.exec(
+      prompt,
+    )?.[1];
+  if (party) {
+    const words = ['two', 'three', 'four', 'five', 'six', 'dua', 'tiga', 'empat', 'lima', 'enam'];
+    const word = words.indexOf(party.toLowerCase());
+    return Math.max(1, Math.min(9, word >= 0 ? (word % 5) + 2 : Number(party)));
+  }
   const family = /\b(?:family|keluarga)\s+(?:of\s+)?(\d)\b/i.exec(prompt);
   if (family) return Math.max(1, Math.min(9, Number(family[1])));
   if (/\b(couple|berdua)\b/i.test(prompt)) return 2;

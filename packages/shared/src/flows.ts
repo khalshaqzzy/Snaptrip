@@ -328,14 +328,33 @@ export function forkStory(
       'destinations',
     ],
   });
-  const ops = story.days.flatMap((day) =>
-    day.stops.map((s): TripOp => ({
+  const ops = story.days.flatMap((day) => {
+    const stops = day.stops.map((s) => ({ ...s, itemId: ids.newId() }));
+    const added = stops.map((s): TripOp => ({
       type: 'add_item',
-      itemId: ids.newId(),
+      itemId: s.itemId,
       dayId: doc.days[day.number - 1]?.id ?? null,
       item: { type: s.type, label: s.label, ...(s.startTime && { startTime: s.startTime }) },
-    })),
-  );
+    }));
+    // Without a wish of their own, the traveler gets around the way the original did.
+    const ways = setup.transportPreference === 'AUTO' ? stops.slice(1) : [];
+    return [
+      ...added,
+      ...ways.flatMap((to, i): TripOp[] => {
+        const from = stops[i]!;
+        const mode = from.onward;
+        // A custom ride has a length only its owner knows.
+        if (!mode || mode === 'CUSTOM' || from.type === 'flight' || to.type === 'flight') return [];
+        const target = {
+          scope: 'leg' as const,
+          fromItemId: from.itemId,
+          toItemId: to.itemId,
+          mode,
+        };
+        return [{ type: 'set_mode', target }];
+      }),
+    ];
+  });
   if (!ops.length) return doc;
   const result = applyOps(doc, ops, {
     actor: 'system',

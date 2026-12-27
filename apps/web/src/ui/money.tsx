@@ -35,24 +35,31 @@ export function budgetLine(total: number, budget: number | null): string {
   if (left < 0) return `${formatIdr(-left)} over your budget`;
   return left === 0 ? 'Exactly on budget' : `${formatIdr(left)} left of ${formatIdr(budget)}`;
 }
+const budgetTone = (total: number, budget: number | null) =>
+  budget === null ? 'text-white/70' : total > budget ? 'text-[#ffa391]' : 'text-[#b8e86f]';
 const ground =
   'bg-ink bg-[radial-gradient(120%_120%_at_0%_0%,#2b2e37,#16181d_62%)] text-white focus-within:[--color-focus:white]';
 
 /** The budget in two lines, for phones and page headers. */
-export function MoneyStrip({ className, ...m }: Money & { className?: string }) {
+export function MoneyStrip({
+  className,
+  ticks = 48,
+  ...m
+}: Money & { className?: string; ticks?: number }) {
   const total = m.paid + m.later + m.open;
   const over = m.budget !== null && total > m.budget;
   return (
-    <section aria-label="Trip cost" className={cx(ground, 'rounded-xl px-3.5 py-3', className)}>
+    <section
+      aria-label="Trip cost"
+      className={cx(ground, '@container rounded-xl px-3.5 py-3', className)}
+    >
       <div className="flex items-baseline justify-between gap-3">
         <p className="display text-xl whitespace-nowrap">{formatIdr(total)}</p>
-        <p
-          className={cx('truncate text-xs font-medium', over ? 'text-[#ffa391]' : 'text-[#b8e86f]')}
-        >
+        <p className={cx('truncate text-xs font-medium', budgetTone(total, m.budget))}>
           {budgetLine(total, m.budget)
             .split(' of ')
             .map((part, i) => (
-              <span key={part} className={cx(i > 0 && 'max-[23.5rem]:sr-only')}>
+              <span key={part} className={cx(i > 0 && '@max-[20rem]:sr-only')}>
                 {i > 0 ? ` of ${part}` : part}
               </span>
             ))}
@@ -61,7 +68,7 @@ export function MoneyStrip({ className, ...m }: Money & { className?: string }) 
       <TickBar
         className="mt-2"
         height="h-3"
-        ticks={48}
+        ticks={ticks}
         max={Math.max(m.budget ?? 0, total)}
         rest="bg-white/14"
         label={spoken(m)}
@@ -96,7 +103,7 @@ export function MoneyPanel({
         {people > 1 ? `Whole trip for ${people}` : 'Whole trip'}
       </p>
       <p className="display mt-0.5 pr-14 text-3xl whitespace-nowrap">{formatIdr(total)}</p>
-      <p className={cx('mt-0.5 text-sm font-medium', over ? 'text-[#ffa391]' : 'text-[#b8e86f]')}>
+      <p className={cx('mt-0.5 text-sm font-medium', budgetTone(total, budget))}>
         {budgetLine(total, budget)}
       </p>
       <TickBar

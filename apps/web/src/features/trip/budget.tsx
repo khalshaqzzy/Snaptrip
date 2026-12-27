@@ -19,6 +19,7 @@ import { Tag } from '../../ui/tag.js';
 import { openDialog, showItem, useTrip, type Trip } from './context.js';
 import { ProofList } from './proof.js';
 import { DayDot } from './daydot.js';
+import { ridesCost, ridesOfDay } from './rides.js';
 import { isStaleFare, PriceButton, sourceText, STATUS_LABELS } from './price.js';
 
 export function moneyOf({ doc, ledger }: Pick<Trip, 'doc' | 'ledger'>): Money {
@@ -68,8 +69,13 @@ export function BudgetView() {
     .filter((i) => i.bookingId === null && i.type !== 'note');
   const count = (f: Filter) => all.filter((o) => MATCH[f](o.booking)).length;
   const money = moneyOf(trip);
+  const rides = ridesCost(
+    doc,
+    doc.days.flatMap((d) => ridesOfDay(doc, live, d.id, false)),
+    ledger.travelers,
+  );
   return (
-    <div className="grid items-start gap-3 lg:grid-cols-[22rem_minmax(0,1fr)] lg:gap-4">
+    <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-3 lg:grid-cols-[22rem_minmax(0,1fr)] lg:gap-4">
       <div className="flex flex-col gap-2.5 lg:sticky lg:top-18">
         <MoneyPanel
           {...money}
@@ -77,6 +83,7 @@ export function BudgetView() {
           note={
             <>
               {ledger.travelers > 1 && <p>{formatIdr(ledger.perPersonIdr)} per person</p>}
+              {rides && <p>Rides, about {rides}, are not included</p>}
               {ledger.unpricedBookingIds.length > 0 && (
                 <p>
                   {plural(ledger.unpricedBookingIds.length, 'booking')} without a rupiah price{' '}
@@ -106,7 +113,7 @@ export function BudgetView() {
             value={filter}
             onChange={setFilter}
             fill
-            className="sm:w-auto!"
+            className="sm:w-104!"
             options={[
               { value: 'all', label: 'All' },
               { value: 'open', label: 'To book', count: count('open') },
@@ -148,9 +155,11 @@ export function BudgetView() {
                 <header className="flex items-center gap-2 px-3 pt-2.5 pb-1 sm:px-4">
                   <Obj name={object} className="size-6" />
                   <h3 className="flex-1 font-semibold">{label}</h3>
-                  <span className="text-sm font-semibold text-slate">
-                    {formatIdr(rows.reduce((s, o) => s + (o.booking.amountIdr ?? 0), 0))}
-                  </span>
+                  {rows.length > 1 && (
+                    <span className="text-sm font-semibold text-slate">
+                      {formatIdr(rows.reduce((s, o) => s + (o.booking.amountIdr ?? 0), 0))}
+                    </span>
+                  )}
                 </header>
                 <ul className="divide-y divide-rule px-3 sm:px-4">
                   {rows.map((o) => (
@@ -227,17 +236,12 @@ function CostRow({ owner: { booking, items, leg }, now }: { owner: Owner; now: s
         </div>
         <div className="flex shrink-0 flex-col items-end gap-0.5">
           <PriceButton target={target} booking={booking} className="-mr-1.5" />
-          <Tag
-            tone={
-              booking.paymentStatus === 'paid'
-                ? 'ok'
-                : booking.paymentStatus === 'booked_pay_later'
-                  ? 'warn'
-                  : 'neutral'
-            }
-          >
-            {STATUS_LABELS[booking.paymentStatus]}
-          </Tag>
+          {/* A meal is rarely booked, so only what is booked says so. */}
+          {!open && (
+            <Tag tone={booking.paymentStatus === 'paid' ? 'ok' : 'warn'}>
+              {STATUS_LABELS[booking.paymentStatus]}
+            </Tag>
+          )}
         </div>
       </div>
       {booking.amountIdr === null && booking.originalAmount !== null && (

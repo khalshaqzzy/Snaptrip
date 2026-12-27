@@ -142,12 +142,17 @@ The suitcase (Indonesian: *koper*) is the brand mark and the face of the assista
 
 ### The conversation
 
-- Koper opens beside the plan from 1240 px and over it below that. Closed, its latest word waits in the
+- Koper opens beside the plan from 1024 px. Plan, map and Koper stand side by side from 1440 px; below
+  that the map becomes a view of its own while Koper is open. On tablets Koper lies over a dimmed page. Closed, its latest word waits in the
   attention slot, and a dot on its face says there is news.
 - While it plans, its steps and what it looked up are listed as they happen, and the days it still has to
   fill say so on the plan itself.
 - Each answer ends with what changed: stops first, a stop and its price as one line, one Undo for all of
   it. Undo says how much it took back and what it kept because the traveler edited it.
+- What still does not fit after a turn stands under it, each with its fix. Koper only smiles when the
+  days it touched work. The plan moves to the changed day and marks the new stops for a moment.
+- An approval asks one question as its title (“Move your booked flight?”), then shows old and new. When
+  the change breaks something, “Work around it” is the main button and approving is second.
 - A question comes with choices and can also be answered in words. A change that needs approval shows
   what would be different and why it asks.
 - Stop is always in reach. Writing during a run turns the button into “Stop and send”.
@@ -156,7 +161,8 @@ The suitcase (Indonesian: *koper*) is the brand mark and the face of the assista
 
 - Flights and stays are compared in a dialog of `ChoiceCard`s. The chosen one says what it changes in the
   budget and in the day before anything is saved.
-- A booking site opens with the trip filled in. Coming back asks once whether it was booked; nothing is
+- “Search on” names a booking site that opens with the trip filled in; “Open” one that does not, with
+  a button to copy the details. The dialog closes, so the question is there on the way back. Coming back asks once whether it was booked; nothing is
   marked paid without an answer.
 - A booking file is checked next to its pages. What differs from the plan is on `warn-wash` with the old
   value struck through, each value links to its page, and what matches stays quiet. Values that are hard
@@ -230,6 +236,13 @@ button. Anything that can be taken back offers Undo instead of asking first.
 - A moved stop gets a time that fits its new neighbours. The message says the new time and offers Undo.
 - Numbers on stops are the numbers on the map. Pointing at one marks the other and never moves the map.
 - The save state sits next to the trip's name. “Not saved” leads to the way out.
+- The trip is described in one line of text that opens the details. Only what is missing or assumed by
+  Koper is a chip. The cost strip is as wide as the map below it.
+- A finding next to a stop says only what is wrong (`onStop`); anywhere else it names the stop
+  (`message`).
+- An open stop starts with what you can do with it, then its times, price and note.
+- The day after the one on screen waits under it in its own colour.
+- “Not booked” is said for a day’s stops, not in the budget, where only what is booked has a tag.
 - Stops without a day live under “Ideas”, the last entry of the day strip.
 
 A row of chips that scrolls sideways fades at the side where more is waiting (`rail`).

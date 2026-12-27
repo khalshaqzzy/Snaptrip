@@ -19,6 +19,7 @@ import {
   LockSimpleIcon,
   LockSimpleOpenIcon,
   PaperclipIcon,
+  PlusIcon,
   TrashIcon,
 } from '@phosphor-icons/react';
 import { useState, type HTMLAttributes, type KeyboardEvent, type ReactNode } from 'react';
@@ -63,6 +64,7 @@ export function Stop({
   const { doc, live, findings } = useTrip();
   const open = useDesk((s) => s.open === item.id) && !lifted;
   const hinted = useDesk((s) => s.hint === item.id);
+  const fresh = useDesk((s) => s.fresh.includes(item.id));
   const move = useMove(item);
   const booking = bookingOf(doc, item);
   const day = doc.days.find((d) => d.id === item.dayId);
@@ -116,25 +118,23 @@ export function Stop({
         'scroll-mt-36 rounded-lg bg-paper transition-shadow duration-150',
         (open || hinted) && !lifted && 'ring-2 ring-deep',
         lifted && 'rotate-1 shadow-lift',
+        fresh && 'animate-point',
       )}
     >
       <div
         {...handle}
         className={cx(
-          'group flex items-center gap-2.5 p-1.5 pr-1',
+          'flex items-center gap-2.5 p-1.5 pr-1',
           handle && 'select-none [-webkit-touch-callout:none]',
         )}
       >
         <span
           className={cx(
-            'relative shrink-0 rounded-md',
+            'group relative shrink-0 rounded-md',
             handle && 'cursor-grab active:cursor-grabbing',
           )}
         >
           <ObjTile name={objectFor(item.label, item.type)} className="size-10 rounded-sm" />
-          {number !== undefined && (
-            <StopNumber className="absolute -top-1 -left-1 ring-2 ring-paper">{number}</StopNumber>
-          )}
           {handle && (
             <span
               aria-hidden
@@ -142,6 +142,9 @@ export function Stop({
             >
               <DotsSixVerticalIcon weight="bold" className="size-5" />
             </span>
+          )}
+          {number !== undefined && (
+            <StopNumber className="absolute -top-1 -left-1 ring-2 ring-paper">{number}</StopNumber>
           )}
         </span>
         <button
@@ -155,9 +158,11 @@ export function Stop({
           aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown Alt+ArrowLeft Alt+ArrowRight"
           className="min-w-0 flex-1 self-stretch rounded-sm text-left"
         >
-          <span className="line-clamp-2 leading-4.5 font-semibold">{item.label}</span>
+          <span className="line-clamp-2 leading-4.5 font-semibold">
+            {item.label.replaceAll(' → ', '\u00a0→\u00a0')}
+          </span>
           <span className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-slate">
-            <span className="whitespace-nowrap">
+            <span className={cx(item.type !== 'stay' && 'whitespace-nowrap')}>
               {item.locked && (
                 <LockSimpleIcon
                   weight="fill"
@@ -216,6 +221,14 @@ export function Stop({
   );
 }
 
+const NOTE_HINT: Record<Item['type'], string> = {
+  flight: 'Seats, baggage, terminal',
+  stay: 'Late arrival, breakfast, who has the key',
+  transfer: 'Where to meet the driver',
+  food: 'What to order, a table outside',
+  activity: 'Tickets, what to bring, best light',
+  note: '',
+};
 const DURATIONS = [15, 30, 45, 60, 75, 90, 120, 150, 180, 240, 300, 360, 480];
 
 function Details({
@@ -234,6 +247,7 @@ function Details({
   const update = (patch: Extract<TripOp, { type: 'update_item' }>['patch'], label: string) =>
     edit(retimeOps(doc, { type: 'update_item', itemId: item.id, patch }, live.now), label);
   const visit = item.type === 'activity' || item.type === 'food';
+  const [noting, setNoting] = useState(false);
   return (
     <div
       className="flex flex-col gap-3 border-t border-rule p-3"
@@ -243,91 +257,6 @@ function Details({
         document.querySelector<HTMLElement>(`#stop-${CSS.escape(item.id)} [data-toggle]`)?.focus();
       }}
     >
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-[minmax(0,1fr)_7.5rem_8rem]">
-        <Labeled label="Name" className="max-sm:col-span-2">
-          <Committed
-            value={item.label}
-            onCommit={(label) =>
-              label.trim() && update({ label: label.trim() }, `Renamed ${item.label}`)
-            }
-          />
-        </Labeled>
-        <Labeled
-          label={item.type === 'flight' ? 'Departs' : item.type === 'stay' ? 'Check-in' : 'Starts'}
-        >
-          <Committed
-            type="time"
-            value={item.startTime ?? ''}
-            onCommit={(startTime) =>
-              update({ startTime: startTime || null }, `Time of ${item.label}`)
-            }
-          />
-        </Labeled>
-        {item.type === 'flight' ? (
-          <Labeled label="Arrives">
-            <Committed
-              type="time"
-              value={item.endTime ?? ''}
-              onCommit={(endTime) => update({ endTime: endTime || null }, `Time of ${item.label}`)}
-            />
-          </Labeled>
-        ) : item.type === 'stay' ? (
-          <Labeled label="Check-out">
-            <Committed
-              type="date"
-              value={item.endDate ?? ''}
-              min={item.startDate ?? undefined}
-              onCommit={(endDate) =>
-                update({ endDate: endDate || null }, `Check-out of ${item.label}`)
-              }
-            />
-          </Labeled>
-        ) : (
-          <Labeled label="Takes">
-            <Select
-              value={duration ?? ''}
-              onChange={(e) =>
-                update(
-                  // An end time would win over the new length.
-                  { durationMin: Number(e.target.value) || null, endTime: null, endDate: null },
-                  `Length of ${item.label}`,
-                )
-              }
-            >
-              <option value="">Not set</option>
-              {[...new Set([...DURATIONS, ...(duration ? [duration] : [])])]
-                .sort((a, b) => a - b)
-                .map((m) => (
-                  <option key={m} value={m}>
-                    {minutes(m)}
-                  </option>
-                ))}
-            </Select>
-          </Labeled>
-        )}
-      </div>
-
-      {visit && !item.placeId && <PlaceSearch item={item} />}
-      {place && (
-        <p className="text-sm">
-          <span className="font-semibold">{place.displayName}</span>
-          <span className="text-slate">
-            {hours && `. ${HOURS[hours]}`}
-            {place.rating !== null && `. Rated ${place.rating.toFixed(1)}`}. From{' '}
-            <span translate="no">Google Maps</span>
-          </span>
-        </p>
-      )}
-      {children}
-      <Labeled label="Note">
-        <Committed
-          multiline
-          value={item.notes}
-          placeholder="Entrance on the left, ask for a window table"
-          onCommit={(notes) => update({ notes }, `Note on ${item.label}`)}
-        />
-      </Labeled>
-
       <div className="flex flex-wrap gap-1.5">
         {visit && !item.locked && !isBooked(booking) && (
           <>
@@ -405,6 +334,102 @@ function Details({
           {item.locked ? 'Unlock' : 'Lock'}
         </Button>
       </div>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-[minmax(0,1fr)_7.5rem_8rem]">
+        <Labeled label="Name" className="max-sm:col-span-2">
+          <Committed
+            value={item.label}
+            onCommit={(label) =>
+              label.trim() && update({ label: label.trim() }, `Renamed ${item.label}`)
+            }
+          />
+        </Labeled>
+        <Labeled
+          label={item.type === 'flight' ? 'Departs' : item.type === 'stay' ? 'Check-in' : 'Starts'}
+        >
+          <Committed
+            type="time"
+            value={item.startTime ?? ''}
+            onCommit={(startTime) =>
+              update({ startTime: startTime || null }, `Time of ${item.label}`)
+            }
+          />
+        </Labeled>
+        {item.type === 'flight' ? (
+          <Labeled label="Arrives">
+            <Committed
+              type="time"
+              value={item.endTime ?? ''}
+              onCommit={(endTime) => update({ endTime: endTime || null }, `Time of ${item.label}`)}
+            />
+          </Labeled>
+        ) : item.type === 'stay' ? (
+          <Labeled label="Check-out">
+            <Committed
+              type="date"
+              value={item.endDate ?? ''}
+              min={item.startDate ?? undefined}
+              onCommit={(endDate) =>
+                update({ endDate: endDate || null }, `Check-out of ${item.label}`)
+              }
+            />
+          </Labeled>
+        ) : (
+          <Labeled label="Takes">
+            <Select
+              value={duration ?? ''}
+              onChange={(e) =>
+                update(
+                  // An end time would win over the new length.
+                  { durationMin: Number(e.target.value) || null, endTime: null, endDate: null },
+                  `Length of ${item.label}`,
+                )
+              }
+            >
+              <option value="">Not set</option>
+              {[...new Set([...DURATIONS, ...(duration ? [duration] : [])])]
+                .sort((a, b) => a - b)
+                .map((m) => (
+                  <option key={m} value={m}>
+                    {minutes(m)}
+                  </option>
+                ))}
+            </Select>
+          </Labeled>
+        )}
+      </div>
+
+      {visit && !item.placeId && <PlaceSearch item={item} />}
+      {place && (
+        <p className="text-sm">
+          <span className="font-semibold">{place.displayName}</span>
+          <span className="text-slate">
+            {hours && `. ${HOURS[hours]}`}
+            {place.rating !== null && `. Rated ${place.rating.toFixed(1)}`}. From{' '}
+            <span translate="no">Google Maps</span>
+          </span>
+        </p>
+      )}
+      {children}
+      {item.notes || noting ? (
+        <Labeled label="Note">
+          <Committed
+            multiline
+            autoFocus={noting}
+            value={item.notes}
+            placeholder={NOTE_HINT[item.type]}
+            onCommit={(notes) => update({ notes }, `Note on ${item.label}`)}
+          />
+        </Labeled>
+      ) : (
+        <button
+          type="button"
+          onClick={() => setNoting(true)}
+          className="hit flex items-center gap-1.5 self-start rounded-sm text-sm font-semibold text-signal hover:underline"
+        >
+          <PlusIcon weight="bold" aria-hidden />
+          Add a note
+        </button>
+      )}
     </div>
   );
 }
@@ -439,6 +464,7 @@ function Committed({
   type?: string;
   min?: string | undefined;
   placeholder?: string;
+  autoFocus?: boolean;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
   const commit = () => {
@@ -504,7 +530,7 @@ function StopMenu({ item }: { item: Item }) {
         {item.dayId !== null && (
           <>
             <MenuRule />
-            <MenuItem onSelect={() => move.toDay(null)}>Not scheduled</MenuItem>
+            <MenuItem onSelect={() => move.toDay(null)}>Ideas, without a day</MenuItem>
           </>
         )}
       </MenuSub>

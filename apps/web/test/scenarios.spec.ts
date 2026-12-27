@@ -8,6 +8,7 @@ import {
 } from '@snaptrip/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BLUEPRINTS } from '../src/lib/data/mock/blueprints.js';
+import { parseTripPrompt } from '../src/lib/data/mock/parser.js';
 import { memoryFlags } from '../src/lib/data/mock/state.js';
 import { createMockHarness } from './mockHarness.js';
 import { PDF_BYTES, PNG_BYTES } from './contract/providerContract.js';
@@ -358,6 +359,37 @@ it('15: a remix stopped early leaves the rest marked as not checked', async () =
     ['adapted', 'adapted'],
     ...Array.from({ length: entries.length - 2 }, () => ['needs_attention', 'not_checked']),
   ]);
+});
+
+describe('a first draft', () => {
+  it.each([
+    '4 days in Bali for 2 from Jakarta, budget 8jt, temples and coffee',
+    'A long weekend in Yogyakarta with street food, budget 3jt',
+    '6 days in Tokyo for 2 from Jakarta, small neighbourhoods',
+    '3 days in Singapore for 2 from Jakarta by train',
+    '4 days in Seoul for two from Surabaya',
+  ])('has no stop that cannot be reached: %s', async (prompt) => {
+    const draft = await p.trips.create({ clientMutationId: id() });
+    await p.runs.start({ tripId: draft.id, prompt, scope: null });
+    await h.advance(60_000);
+    expect((await p.runs.list({ tripId: draft.id }))[0]!.status).toBe('completed');
+    const doc = await p.trips.get({ tripId: draft.id });
+    const live = await p.trips.getLiveContext({ tripId: draft.id });
+    expect(Object.keys(doc.items).length).toBeGreaterThan(4);
+    expect(
+      diagnoseTrip(doc, live)
+        .filter((d) => d.severity === 'error')
+        .map((d) => d.message),
+    ).toEqual([]);
+  });
+
+  it.each([
+    ['4 days in Bali for two', 2],
+    ['Weekend in Bandung for 4 from Jakarta', 4],
+    ['Bali for 4 days', null],
+  ])('reads the number of people in "%s"', (prompt, people) => {
+    expect(parseTripPrompt(prompt).travelers).toBe(people);
+  });
 });
 
 describe('mock provider richness', () => {

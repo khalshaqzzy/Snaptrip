@@ -48,7 +48,7 @@ export function FindingLine({ finding, className }: { finding: Diagnostic; class
         aria-hidden
         className={cx('size-4 shrink-0', finding.severity === 'error' ? 'text-stop' : 'text-warn')}
       />
-      <span className="min-w-40 flex-1">{finding.message}</span>
+      <span className="min-w-40 flex-1">{finding.onStop}</span>
       <FixButton finding={finding} />
     </div>
   );

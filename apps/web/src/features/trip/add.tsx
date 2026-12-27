@@ -17,7 +17,7 @@ const TYPES: { value: ItemType; label: string; object: ObjectName }[] = [
   { value: 'food', label: 'Food', object: 'bowl' },
   { value: 'stay', label: 'Stay', object: 'bed' },
   { value: 'transfer', label: 'Transfer', object: 'car' },
-  { value: 'note', label: 'Note', object: 'bag' },
+  { value: 'note', label: 'Note', object: 'notes' },
 ];
 
 export function AddDialog() {
@@ -144,7 +144,7 @@ function AddForm({ dayId: initial }: { dayId: string | null }) {
                   Day {i + 1}, {dayMonth(d.date)}
                 </option>
               ))}
-              <option value="">Not scheduled</option>
+              <option value="">Ideas, without a day</option>
             </Select>
           )}
         </Field>
