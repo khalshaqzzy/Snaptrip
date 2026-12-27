@@ -1,5 +1,6 @@
 import {
   computeLedger,
+  countTravelers,
   isOfferStale,
   parseIdr,
   type Booking,
@@ -7,11 +8,12 @@ import {
   type PaymentStatus,
   type PriceUnit,
   type TransitLeg,
+  type TripDocument,
   type TripOp,
 } from '@snaptrip/shared';
 import { useState, type ReactNode } from 'react';
 import { newId } from '../../lib/data/client.js';
-import { ago, formatIdr, nightsOf } from '../../lib/format.js';
+import { ago, formatIdr, nightsOf, plural } from '../../lib/format.js';
 import { Button } from '../../ui/button.js';
 import { cx } from '../../ui/cx.js';
 import { Field, Input } from '../../ui/fields.js';
@@ -34,7 +36,14 @@ const CATEGORY_OF: Record<Item['type'], Booking['category']> = {
 };
 
 /** Where the amount comes from, in the traveler's words. */
-export function sourceText(booking: Booking, now: string): string {
+export function sourceText(booking: Booking, now: string, doc?: TripDocument): string {
+  const asked = doc && outdatedOffer(doc, booking);
+  if (asked) {
+    const people = countTravelers(doc);
+    return asked.travelers !== people
+      ? `Fare for ${plural(asked.travelers, 'traveler')}`
+      : 'Fare for other dates';
+  }
   switch (booking.priceSource) {
     case 'ai_estimate':
       return 'Estimate';
@@ -49,11 +58,21 @@ export function sourceText(booking: Booking, now: string): string {
       return 'From your booking';
   }
 }
-export const isStaleFare = (booking: Booking, now: string) =>
-  booking.priceSource === 'kiwi_quote' &&
-  booking.paymentStatus === 'unbooked' &&
-  booking.capturedAt !== null &&
-  isOfferStale({ capturedAt: booking.capturedAt, outdated: false }, now);
+/** The search a fare came from, when it was for other dates or other people. */
+const outdatedOffer = (doc: TripDocument, booking: Booking) => {
+  const offer = booking.offerRef ? doc.offers[booking.offerRef] : undefined;
+  return booking.paymentStatus === 'unbooked' &&
+    booking.priceSource === 'kiwi_quote' &&
+    offer?.outdated
+    ? offer
+    : null;
+};
+export const isStaleFare = (booking: Booking, now: string, doc?: TripDocument) =>
+  (doc !== undefined && outdatedOffer(doc, booking) !== null) ||
+  (booking.priceSource === 'kiwi_quote' &&
+    booking.paymentStatus === 'unbooked' &&
+    booking.capturedAt !== null &&
+    isOfferStale({ capturedAt: booking.capturedAt, outdated: false }, now));
 
 type Target =
   | { kind: 'item'; item: Item }

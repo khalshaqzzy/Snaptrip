@@ -234,3 +234,54 @@ describe('a trip longer than the ideas Koper has', () => {
     expect(at.lat).toBeCloseTo(-8.68, 1);
   });
 });
+
+describe('meals, diets and days by name', () => {
+  it('puts a dish in under its own name, with or without an article', async () => {
+    expect((await say('ramen dinner on day 2')).title).toBe('Added Ramen dinner');
+    expect((await say('Add a ramen dinner on day 2')).title).toBe(
+      'Ramen dinner is on Day 2 already',
+    );
+    expect((await say('sushi lunch on day 3')).title).toBe('Added Sushi lunch');
+    expect((await say('Tambah makan malam sate di hari ke-3')).title).toBe('Added Sate dinner');
+  });
+
+  it('never calls food halal because it is in the plan', async () => {
+    const before = await plan();
+    const { title, text, suggestions } = await say('Is there halal food nearby?');
+    expect(title).toBe('I cannot confirm halal food yet');
+    expect(text).toContain('check with the place');
+    expect(suggestions).toEqual(['Add a halal dinner']);
+    expect((await say('Is it wheelchair accessible?')).title).toMatch(
+      /^I cannot confirm wheelchair/,
+    );
+    expect(await plan()).toEqual(before);
+  });
+
+  it('removes nothing from another day than the one that was named', async () => {
+    const before = await plan();
+    const { title, suggestions } = await say('Skip the garden dinner on day 3');
+    expect(title).toBe('Day 3 has no such stop');
+    expect(suggestions).toEqual(['Remove Balinese garden dinner']);
+    expect(await plan()).toEqual(before);
+  });
+
+  it('starts a day at the hour that was named', async () => {
+    expect((await say('Start day 2 at 9')).title).toBe('Day 2 starts at 09:00');
+    expect((await plan())[1]![0]).toMatch(/^09:00/);
+  });
+});
+
+it('never shows a stop in a first draft that it takes out again', async () => {
+  for (const [i, prompt] of ['10 days in Tokyo for 2', '6 days in Istanbul'].entries()) {
+    const { id } = await p.trips.create({ clientMutationId: `create-${i}` });
+    await p.runs.start({ tripId: id, prompt, scope: null });
+    const seen = new Set<string>();
+    for (let step = 0; step < 100; step++) {
+      await h.advance(300);
+      for (const item of Object.keys((await p.trips.get({ tripId: id })).items)) seen.add(item);
+    }
+    await h.advance(60_000);
+    const { items } = await p.trips.get({ tripId: id });
+    expect([...seen].filter((item) => !items[item])).toEqual([]);
+  }
+});

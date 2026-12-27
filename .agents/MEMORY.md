@@ -83,6 +83,8 @@ Do not reopen these without a reason from the user.
 | `scripts` | `verify.mjs`, database helpers, bundle and secret checks, `spikes/` for live providers |
 | `AGENTS.md`, `CLAUDE.md` | Entry points for coding agents; they point to `.agents/` |
 | `docs/adr`, `docs/spikes` | Decisions and provider findings |
+| `docs/api-and-agent-notes.md` | What the API and the real agent must do so the web app keeps working |
+| `docs/design` | The design (`DESIGN.md`) and what the reviews changed or declined (`reviews.md`) |
 
 `deploy` and `.github/workflows` are still empty.
 
@@ -100,6 +102,11 @@ Do not reopen these without a reason from the user.
 - New business rules go in `packages/shared`, never in the mock or in one app.
 - A new timed stop lands where its time puts it. Name `afterItemId` only when the traveler chose the place.
 - The mock's first draft must have no error findings; `scenarios.spec.ts` checks five cities.
+- Questions to Koper never edit the plan. Budget, people and dates are facts of the trip, not stops
+  (`mock/requests.ts` reads the message, `mock/scenarios.ts` acts on it).
+- `ask_user.choices` takes 2 to 4 entries and `run.finished.suggestions` at most 2. Anything else fails the
+  event schema and leaves the conversation hanging.
+- Receipts are stored as they were. Never compute an old answer from the plan of today.
 - To add an endpoint: change `EndpointRegistry`, the mock handler and the contract suite together. The
   provider methods are generated from the registry.
 - Prices of stops in Ideas are not counted (`countedBookings`), and airport rides do not count towards the

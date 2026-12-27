@@ -264,7 +264,7 @@ function parseLoosely(
     if (/\bthis (?:coming )?(?:long )?weekend\b|\bakhir pekan ini\b/i.test(prompt)) {
       return from(start(coming), days ?? (long ? 3 : 2));
     }
-    return { dates: null, around: start(saturday(name ? inMonth(5) : addDays(today, 45))) };
+    return { dates: null, around: start(saturday(name ? inMonth(5) : addDays(today, 14))) };
   }
   return { dates: null, around: name ? inMonth(10) : null };
 }

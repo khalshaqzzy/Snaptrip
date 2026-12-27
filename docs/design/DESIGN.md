@@ -157,7 +157,10 @@ The suitcase (Indonesian: *koper*) is the brand mark and the face of the assista
   (“Budget Rp 8.500.000 → Rp 5.000.000”). The unit is written once: “3 → 4 nights”.
 - New dates are a question with the old and new ones on top, then what moves along, then the bookings that stay
   on the old dates. When a booking would be left behind, “Keep my plan” is the main button. “Work around it” is
-  not offered, because there is no other way to have new dates.
+  not offered, because there is no other way to have new dates. A day that would come after the flight home is
+  named before approving, and the answer offers to fill a day that was added.
+- A proposal can be answered with its buttons or in words: “yes”, “no”, “keep my plan”, “work around it”. The page
+  does what the button does; the words never go to Koper as a new request.
 - While a proposal waits it is the only question: warnings and suggestions come back once it is answered.
 - The card of a first draft keeps the days and stops it had then, up to five days in one row, more in two even
   ones.
@@ -180,8 +183,11 @@ The suitcase (Indonesian: *koper*) is the brand mark and the face of the assista
 
 - Flights and stays are compared in a dialog of `ChoiceCard`s. The chosen one says what it changes in the
   budget and in the day before anything is saved.
+- What a choice would break is repeated next to the button that makes it, and then a saving is not green.
 - The comparison opens on what is in the plan, ready to book. An offer that would break the plan says so in the
   list, before it is chosen.
+- A fare found for other dates or another number of people says so (“Fare for 2 travelers”) and offers
+  “Check again”. Opening the comparison searches again by itself.
 - “Search on” names a booking site that opens with the trip filled in; “Open” one that does not, with
   a button to copy the details. The dialog closes, so the question is there on the way back. Coming back asks once whether it was booked; nothing is
   marked paid without an answer.
@@ -205,6 +211,7 @@ The suitcase (Indonesian: *koper*) is the brand mark and the face of the assista
   hands over the title, and pointing at it fetches the story, so the page never opens empty.
 - A new trip shows the outline of its page, then the traveler's own sentence over the days being set up.
   Nothing says “Nothing planned yet” while planning is on its way.
+- The outline of a page has the shape of the page, Koper's panel included, so nothing moves when it arrives.
 - With reduced motion, everything appears at its end state.
 
 ## 9. Words
@@ -233,8 +240,8 @@ Everything works at 360 px, with a keyboard and without dragging.
 
 A story shows two days side by side from 1088 px, read left to right, and panels in a row are equally
 high. The last of an odd number takes the whole row. On phones a strip with the days stays at the top
-while reading. Without photos the title sits on a white panel with the
-shape of the trip, and nothing stands in for the missing cover. Photos open full screen on ink.
+while reading. Without photos the days are the cover: one panel per day in its colour, with the object of that
+day, up to seven. No stock picture stands in for a photo the traveler did not take. Photos open full screen on ink.
 
 Feed cards of all kinds share one build: rows of about 44 px, then the price and who made it on the last
 two lines. In a row with a taller card the photo grows, never the space around the words. Titles have at
@@ -276,8 +283,8 @@ button. Anything that can be taken back offers Undo instead of asking first.
   Koper is a chip. The cost strip next to it is as wide as the map below; on phones the two are one card
   with 104 px of photo and the name in 22 px. The map view keeps only a thin strip, because it needs the
   height.
-- When the rides may use up what is left of the budget, a phone says so in amber on the line below the
-  bar. The amount left is never cut.
+- When the rides may use up what is left of the budget, the strip says up to how much they may cost, in amber. On
+  a phone that is the line below the bar. The amount left is never cut.
 - From 1280 px on, the kinds of cost stand in two columns, so a long trip is not one long list. The “To book”
   filter has no count, because it holds estimates too, and says so in one line.
 - The budget opens without the photo. Money is its subject. While Koper makes the plan, the cost strip says
@@ -286,7 +293,12 @@ button. Anything that can be taken back offers Undo instead of asking first.
   (`message`).
 - An open stop starts with what you can do with it, then its times, price and note.
 - The other days wait under the open one in their own colours: all of them on large screens, the next one on a
-  phone. The trip always reads as a whole.
+  phone. The days that follow come first, then the earlier ones under “Earlier”.
+- After a landing the ride says when you are there (“There about 13:10”), not when to leave. Nobody waits at an
+  airport for a check-in time.
+- A cost in the budget has the name of its stop. The name on the booking follows when it is another one.
+- A stop nobody knows the price of offers “Add price” in its row: always on touch, on hover with a mouse. The cost
+  strip counts them at every width.
 - A ride line says how long, when to leave and roughly what it costs, in that order and with only the first in
   semibold. The range is in the dialog.
 - A price in the plan has a word under it only when something is settled: “Paid”, “Pay later”, “Same

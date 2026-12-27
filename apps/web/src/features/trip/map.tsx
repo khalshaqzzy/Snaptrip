@@ -22,7 +22,7 @@ import { Koper } from '../../ui/koper.js';
 import { Obj, objectFor, ObjTile } from '../../ui/objects.js';
 import { numbered, setDesk, showItem, stripDays, useDesk, useTrip } from './context.js';
 import { MODES } from '../../lib/modes.js';
-import { mapsLink, ridesOfDay, unsettled } from './rides.js';
+import { mapsLink, placeName, ridesOfDay, unsettled } from './rides.js';
 
 const KEY = import.meta.env.VITE_GOOGLE_MAPS_BROWSER_API_KEY;
 const MAP_ID = import.meta.env.VITE_GOOGLE_MAPS_MAP_ID;
@@ -357,7 +357,7 @@ function MapFallback({ className }: { className?: string | undefined }) {
             <Obj name={MODES[r.mode].object} className="size-6 shrink-0" />
             <span className="min-w-0 flex-1 text-sm">
               <span className="block truncate font-medium">
-                {r.leg.from.label} to {r.leg.to.label}
+                {placeName(r.leg.from)} to {placeName(r.leg.to)}
               </span>
               <span className="text-slate">
                 {r.minutes === null
@@ -371,7 +371,7 @@ function MapFallback({ className }: { className?: string | undefined }) {
               href={mapsLink(doc, r.leg, r.mode)}
               target="_blank"
               rel="noreferrer"
-              aria-label={`Open the ride to ${r.leg.to.label} in Google Maps`}
+              aria-label={`Open the ride to ${placeName(r.leg.to)} in Google Maps`}
               className="hit grid size-8 shrink-0 place-items-center rounded-full bg-well hover:bg-rule"
             >
               <ArrowSquareOutIcon />

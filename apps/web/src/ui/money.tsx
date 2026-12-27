@@ -44,7 +44,8 @@ export function budgetLine(
   const left = budget - total;
   if (left < 0) return `${formatIdr(-left)} over your budget`;
   if (left === 0) return 'Exactly on budget';
-  if (rides && left < rides.maxIdr) return `${amount(left)} left, rides may cost more`;
+  if (rides && left < rides.maxIdr)
+    return `${amount(left)} left, rides up to ${shortIdr(rides.maxIdr)}`;
   return `${formatIdr(left)} left ${rides ? 'before rides' : `of ${formatIdr(budget)}`}`;
 }
 /** Money left that the rides may use up is not green. */
@@ -60,7 +61,16 @@ const ground =
   'bg-ink bg-[radial-gradient(120%_120%_at_0%_0%,#2b2e37,#16181d_62%)] text-white focus-within:[--color-focus:white]';
 
 /** What the colours of the strip stand for, where there is room to say it. */
-function StripKey({ money, className }: { money: Money; className: string }) {
+function StripKey({
+  money,
+  short = false,
+  className,
+}: {
+  money: Money;
+  /** Without the amounts, when something else needs the line on a phone. */
+  short?: boolean;
+  className: string;
+}) {
   const parts = segmentsOf(money).filter((p) => p.value > 0);
   if (!parts.length) return null;
   return (
@@ -71,7 +81,10 @@ function StripKey({ money, className }: { money: Money; className: string }) {
       {parts.map((p) => (
         <span key={p.key} className="flex items-center gap-1.5 whitespace-nowrap">
           <span className={cx('size-2 rounded-[3px]', p.fill)} />
-          {p.short} <span className="@max-[19rem]:hidden">{shortIdr(p.value)}</span>
+          {p.short}{' '}
+          <span className={short ? '@max-[34rem]:hidden' : '@max-[19rem]:hidden'}>
+            {shortIdr(p.value)}
+          </span>
         </span>
       ))}
     </p>
@@ -107,6 +120,8 @@ export function MoneyStrip({
   const guess = m.open > 0 && !m.paid && !m.later;
   /** The rides may use up what is left. A phone says so on the line below. */
   const tight = m.budget !== null && m.rides != null && left > 0 && left < m.rides.maxIdr;
+  const missing = pending ? 0 : unpriced;
+  const parts = segmentsOf(m).filter((p) => p.value > 0).length;
   return (
     <section
       aria-label="Trip cost"
@@ -159,15 +174,16 @@ export function MoneyStrip({
           !tall && '@min-[40rem]:hidden',
         )}
       >
-        <StripKey money={m} className="" />
+        <StripKey money={m} short={missing > 0 && parts > 1} className="" />
         {(tight || (guess && m.rides && left > 0)) && (
           <p className={cx('@min-[27rem]:hidden', tight ? 'text-[#ffb35c]' : 'text-white/75')}>
-            {tight ? 'Rides may cost more' : 'before rides'}
+            {tight ? `Rides up to ${shortIdr(m.rides!.maxIdr)}` : 'before rides'}
           </p>
         )}
-        {tall && unpriced > 0 && !pending && (
-          <p className="text-white/75 @max-[34rem]:hidden">
-            {plural(unpriced, 'stop')} without a price
+        {missing > 0 && (
+          <p className="text-white/75">
+            <span className="@max-[34rem]:hidden">{plural(missing, 'stop')} without a price</span>
+            <span className="@min-[34rem]:hidden">{missing} without a price</span>
           </p>
         )}
       </div>

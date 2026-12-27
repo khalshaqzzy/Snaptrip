@@ -67,9 +67,11 @@ function Flights() {
   // Opening the comparison is the request, so an empty one searches by itself.
   const { mutate } = search;
   const nothing = offers.length === 0;
+  // Fares for other dates or people answer another question.
+  const other = !nothing && offers.every((o) => o.outdated);
   useEffect(() => {
-    if (ready && nothing) mutate();
-  }, [ready, nothing, mutate]);
+    if (ready && (nothing || other)) mutate();
+  }, [ready, nothing, other, mutate]);
 
   const flights = Object.values(doc.items).filter((i) => i.type === 'flight');
   const booked = flights.some((i) => isBooked(bookingOf(doc, i)));
@@ -104,7 +106,7 @@ function Flights() {
       </Notice>
     );
   }
-  if (search.isPending && nothing) {
+  if (search.isPending && (nothing || other)) {
     return (
       <div role="status" aria-label="Checking fares" className="flex flex-col gap-2">
         <p className="text-slate">Checking fares. This can take a few seconds.</p>
@@ -161,9 +163,11 @@ function Flights() {
     <div className="flex flex-col gap-2.5">
       <div className="flex min-h-8 flex-wrap items-center gap-2 text-sm">
         <p className={cx('flex-1', stale ? 'font-medium text-warn' : 'text-slate')}>
-          {stale
-            ? `These fares are from ${ago(offers[0]!.capturedAt, Date.parse(live.now))} and may have changed`
-            : `Checked ${ago(offers[0]!.capturedAt, Date.parse(live.now))}`}
+          {other
+            ? 'These fares are for other dates or people'
+            : stale
+              ? `Checked ${ago(offers[0]!.capturedAt, Date.parse(live.now))}, so they may have changed`
+              : `Checked ${ago(offers[0]!.capturedAt, Date.parse(live.now))}`}
           {status === 'unavailable' && '. A new check is not possible right now'}
         </p>
         <Button
@@ -204,10 +208,7 @@ function Flights() {
             </Button>
           ) : (
             <>
-              <Impact
-                ops={chooseOfferOps(doc, chosen, () => newId('item'))}
-                said={clash(trip, chosen)}
-              />
+              <Impact ops={chooseOfferOps(doc, chosen, () => newId('item'))} />
               <Button onClick={use}>Use this flight</Button>
             </>
           )}

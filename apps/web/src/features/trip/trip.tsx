@@ -132,9 +132,11 @@ function Desk({ tripId, doc, version }: { tripId: string; doc: TripDocument; ver
   const onMap = wide ? view === 'plan' : view === 'map';
   if (onMap && !mapped) setMapped(true);
   // A trip that is being planned opens with Koper next to it, where there is room for both.
-  const greet = koper.loading ? null : koper.active !== null;
+  const blank = Object.keys(doc.items).length === 0;
+  // A trip without a stop is being planned, so the page has its final shape from the first frame.
+  const greet = koper.loading ? (blank ? true : null) : koper.active !== null;
   const greeted = useRef(false);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (greet === null || greeted.current) return;
     greeted.current = true;
     if (greet && matchMedia('(min-width: 77.5rem)').matches) setDesk({ koper: true });
@@ -167,7 +169,7 @@ function Desk({ tripId, doc, version }: { tripId: string; doc: TripDocument; ver
           inert={covered}
           className={cx(
             // Room below the last stop, so a message in the corner never lies on it for good.
-            'page pt-2.5 pb-24 md:pt-3.5 md:pb-20',
+            'page pt-2.5 pb-28 md:pt-3.5 md:pb-20',
             // Beside Koper the plan keeps its width instead of pulling names and prices apart.
             talking && !wide && view === 'plan' && 'lg:max-w-184',
           )}
@@ -185,7 +187,7 @@ function Desk({ tripId, doc, version }: { tripId: string; doc: TripDocument; ver
           {!question && !coming && <Attention tripId={tripId} koper={koper} />}
           {empty || coming ? (
             coming ? (
-              <PlanComing wish={wish} />
+              <PlanComing wish={wish} wide={wide} />
             ) : question ? (
               <FirstQuestion turn={question} />
             ) : (
@@ -373,7 +375,7 @@ function Bar({
           >
             {named ? doc.brief.title.value : 'New trip'}
           </button>
-          <SaveState tripId={tripId} titled={titled} quiet={koper} />
+          {!bare && <SaveState tripId={tripId} titled={titled} quiet={koper} />}
         </div>
         <Segmented<View>
           label="View"
@@ -800,21 +802,31 @@ function KoperNews({
 }
 
 /** The first days are on their way. */
-function PlanComing({ wish }: { wish: string | null }) {
+function PlanComing({ wish, wide }: { wish: string | null; wide: boolean }) {
+  const row = cx('grid gap-3', wide && COLUMNS);
   return (
-    <section
-      role="status"
-      aria-label="Setting up your trip"
-      className="day-1 tinted mt-3 max-w-2xl rounded-2xl p-2.5 text-deep sm:p-3"
-    >
-      <h2 className="display px-1 pt-1 text-xl">Setting up your days</h2>
-      <p className="min-h-5 px-1 pb-3">{wish}</p>
-      <div className="flex flex-col gap-1.5">
-        {[0, 1, 2, 3].map((i) => (
-          <PlannedSoon key={i} />
-        ))}
+    <>
+      <div className={row}>
+        <Skeleton className="h-48 rounded-2xl md:h-34" />
+        {wide && <Skeleton className="h-34 rounded-2xl" />}
       </div>
-    </section>
+      <div className={cx(row, 'mt-3 items-start')}>
+        <section
+          role="status"
+          aria-label="Setting up your trip"
+          className="day-1 tinted rounded-2xl p-2.5 text-deep sm:p-3"
+        >
+          <h2 className="display px-1 pt-1 text-xl">Setting up your days</h2>
+          <p className="min-h-5 px-1 pb-3">{wish}</p>
+          <div className="flex flex-col gap-1.5">
+            {[0, 1, 2, 3].map((i) => (
+              <PlannedSoon key={i} />
+            ))}
+          </div>
+        </section>
+        {wide && <Skeleton className="h-[calc(100dvh-15rem)] min-h-100 rounded-2xl" />}
+      </div>
+    </>
   );
 }
 
@@ -904,7 +916,10 @@ function TripSkeleton() {
         </div>
       </div>
       <div className="page pt-3">
-        <Skeleton className="h-8 max-w-xl rounded-full" />
+        <div className="grid gap-3 lg:grid-cols-2">
+          <Skeleton className="h-48 rounded-2xl md:h-34" />
+          <Skeleton className="h-34 rounded-2xl max-lg:hidden" />
+        </div>
         <div className="mt-3 grid gap-3 lg:grid-cols-2">
           <Skeleton className="h-120 rounded-2xl" />
           <Skeleton className="h-[calc(100dvh-9rem)] rounded-2xl max-lg:hidden" />

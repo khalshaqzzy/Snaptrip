@@ -408,6 +408,24 @@ describe('a first draft', () => {
     ).toEqual([]);
   });
 
+  it.each(['3 days in Tokyo', '3 days in Seoul', '4 days in Bali for 2, budget 5jt'])(
+    'prices a bed as the comparison does and a meal as in a longer trip: %s',
+    async (prompt) => {
+      const draft = await p.trips.create({ clientMutationId: id() });
+      await p.runs.start({ tripId: draft.id, prompt, scope: null });
+      await h.advance(60_000);
+      const doc = await p.trips.get({ tripId: draft.id });
+      const stay = Object.values(doc.items).find((i) => i.type === 'stay')!;
+      const options = await p.travel.compareStays({ tripId: draft.id, itemId: stay.id });
+      const kind = options.find((o) => o.label === stay.label)!;
+      const nightly = doc.bookings[stay.bookingId!]!.amountIdr! / (doc.days.length - 1);
+      expect(nightly).toBeGreaterThanOrEqual(kind.nightlyMinIdr);
+      expect(nightly).toBeLessThanOrEqual(kind.nightlyMaxIdr);
+      for (const b of Object.values(doc.bookings).filter((b) => b.category === 'food'))
+        expect(b.amountIdr).toBeLessThan(1_000_000);
+    },
+  );
+
   it('says which days are still free, and fills one when asked', async () => {
     const draft = await p.trips.create({ clientMutationId: id() });
     const say = async (prompt: string) => {
@@ -418,11 +436,11 @@ describe('a first draft', () => {
       for await (const e of p.runs.events({ runId: run.id, afterSeq: 0 })) events.push(e);
       return events.flatMap((e) => (e.type === 'text.delta' ? [e.data.text] : [])).join('');
     };
-    const text = await say('10 days in Seoul and Busan for 2 from Jakarta');
+    const text = await say('14 days in Seoul and Busan for 2 from Jakarta');
     expect(text).toMatch(/still free\. I plan one place per trip, so start another one for Busan/);
-    await say('Fill Day 8');
+    await say('Fill Day 13');
     const doc = await p.trips.get({ tripId: draft.id });
-    expect(itemsInDay(doc, doc.days[7]!.id).filter((i) => i.type !== 'stay')).toHaveLength(2);
+    expect(itemsInDay(doc, doc.days[12]!.id).filter((i) => i.type !== 'stay')).toHaveLength(2);
   });
 
   it('makes only the stop or day that was asked about cheaper', async () => {
@@ -485,7 +503,7 @@ describe('the dates of a message', () => {
   it.each([
     ['5 days in Bali in March', '2027-03-10'],
     ['a weekend in Singapore in March', '2027-03-06'],
-    ['a weekend in Bandung', '2027-02-13'],
+    ['a weekend in Bandung', '2027-01-16'],
     ['5 days in Bali', null],
   ])('only assumes where "%s" starts', (prompt, around) =>
     expect(at(prompt)).toMatchObject({ dates: null, around }),

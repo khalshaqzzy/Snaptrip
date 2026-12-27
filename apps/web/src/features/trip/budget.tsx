@@ -234,7 +234,7 @@ export function BudgetView() {
 function CostRow({ owner: { booking, items, leg }, now }: { owner: Owner; now: string }) {
   const { doc } = useTrip();
   const first = items[0];
-  const stale = isStaleFare(booking, now);
+  const stale = isStaleFare(booking, now, doc);
   const open = !isBooked(booking);
   const target = first
     ? ({ kind: 'item', item: first } as const)
@@ -242,11 +242,14 @@ function CostRow({ owner: { booking, items, leg }, now }: { owner: Owner; now: s
       ? ({ kind: 'leg', leg, title: booking.title } as const)
       : null;
   if (!target) return null;
+  // A cost is found by the name its stop has in the plan. Its own name follows when it says more.
+  const stop = items.length === 1 && first?.type !== 'flight' ? first : undefined;
+  const title = stop ? stop.label : booking.title;
   return (
     <li className="py-2.5">
       <div className="flex items-start gap-3">
         <div className="min-w-0 flex-1">
-          <p className="leading-5 font-medium">{booking.title}</p>
+          <p className="leading-5 font-medium">{title}</p>
           <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-slate">
             {items.map((i) => (
               <button
@@ -261,8 +264,10 @@ function CostRow({ owner: { booking, items, leg }, now }: { owner: Owner; now: s
               </button>
             ))}
             <span className={cx(stale && 'font-medium text-warn')}>
-              {stale ? `${sourceText(booking, now)}, may have changed` : sourceText(booking, now)}
+              {sourceText(booking, now, doc)}
+              {stale && ', may have changed'}
             </span>
+            {title.toLowerCase() !== booking.title.toLowerCase() && <span>{booking.title}</span>}
             {booking.confirmationMasked && <span>Code {booking.confirmationMasked}</span>}
           </div>
         </div>
@@ -287,6 +292,13 @@ function CostRow({ owner: { booking, items, leg }, now }: { owner: Owner; now: s
           <Button
             size="sm"
             variant="soft"
+            aria-label={
+              first.type === 'stay'
+                ? 'Compare stays'
+                : stale
+                  ? 'Check again for fares'
+                  : 'Compare flights'
+            }
             icon={stale ? <ArrowsClockwiseIcon weight="bold" /> : undefined}
             onClick={() =>
               openDialog(
@@ -294,11 +306,7 @@ function CostRow({ owner: { booking, items, leg }, now }: { owner: Owner; now: s
               )
             }
           >
-            {first.type === 'stay'
-              ? 'Compare stays'
-              : stale
-                ? 'Check fares again'
-                : 'Compare flights'}
+            {first.type === 'flight' && stale ? 'Check again' : 'Compare'}
           </Button>
           <Button
             size="sm"

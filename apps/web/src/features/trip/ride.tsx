@@ -28,12 +28,12 @@ import { closeDialog, openDialog, useTrip } from './context.js';
 import { FindingIcon, FixButton } from './findings.js';
 import { PriceButton } from './price.js';
 import { MODES, MODE_LIST } from '../../lib/modes.js';
-import { mapsLink, rideCost, rideOf, type Ride } from './rides.js';
+import { mapsLink, placeName, rideCost, rideOf, type Ride } from './rides.js';
 
 /** The ride between two stops. Opens the choice of transport. */
 export function RideLine({ ride, finding }: { ride: Ride; finding?: Diagnostic | undefined }) {
   const { doc, ledger } = useTrip();
-  const { leg, mode, route, updating, problem, leaveAt, lateAt } = ride;
+  const { leg, mode, route, updating, problem, leaveAt, arrivesAt, lateAt } = ride;
   // The range is in the choice of transport. A line only needs the size of it.
   const cost = rideCost(doc, mode, route, ledger.travelers, true);
   const time =
@@ -46,8 +46,7 @@ export function RideLine({ ride, finding }: { ride: Ride; finding?: Diagnostic |
       : minutes(ride.minutes);
   const by = ride.minutes === null ? null : MODES[mode].by;
   const home = leg.kind === 'to_stay';
-  const lead =
-    leg.kind === 'from_stay' ? `From ${leg.from.label}` : home ? `Back to ${leg.to.label}` : null;
+  const lead = leg.kind === 'from_stay' ? 'From your stay' : home ? 'Back to your stay' : null;
   return (
     <div className="flex gap-2.5 pl-1.5 text-xs font-medium text-deep">
       <span className="relative flex w-10 shrink-0 justify-center">
@@ -69,7 +68,7 @@ export function RideLine({ ride, finding }: { ride: Ride; finding?: Diagnostic |
                 className={cx(
                   home && 'max-sm:hidden',
                   // The picture says it too, and the fare needs the room.
-                  cost && leaveAt && 'max-[26rem]:sr-only',
+                  cost && (leaveAt ?? arrivesAt) && 'max-[26rem]:sr-only',
                 )}
               >
                 {' '}
@@ -79,6 +78,7 @@ export function RideLine({ ride, finding }: { ride: Ride; finding?: Diagnostic |
             {home && <span className="sm:hidden">{by ? ' ' : ', '}back to your stay</span>}
           </span>
           {leaveAt && !home && <span className="whitespace-nowrap">Leave by {leaveAt}</span>}
+          {arrivesAt && <span className="whitespace-nowrap">There about {arrivesAt}</span>}
           {lateAt && <span className="whitespace-nowrap">Arrives {lateAt}</span>}
           {lead && <span className="truncate opacity-85 max-sm:hidden">{lead}</span>}
           {cost && (
@@ -92,7 +92,7 @@ export function RideLine({ ride, finding }: { ride: Ride; finding?: Diagnostic |
             className="absolute right-1.5 size-3 opacity-70"
           />
           <span className="sr-only">
-            , from {leg.from.label} to {leg.to.label}. Change transport
+            , from {placeName(leg.from)} to {placeName(leg.to)}. Change transport
           </span>
         </button>
         {problem && ride.minutes === null && <p className="pr-2 pb-0.5 font-normal">{problem}</p>}
@@ -157,7 +157,7 @@ export function RideDialog({ legId }: { legId: string | null }) {
       open={legId !== null && leg !== undefined}
       onOpenChange={(open) => !open && closeDialog()}
       title="Change transport"
-      description={leg ? `${leg.from.label} to ${leg.to.label}` : undefined}
+      description={leg ? `${placeName(leg.from)} to ${placeName(leg.to)}` : undefined}
     >
       {leg && allLegIds(doc).has(leg.id) && <RideForm key={leg.id} legId={leg.id} />}
     </Dialog>
@@ -323,7 +323,7 @@ function RideForm({ legId }: { legId: string }) {
             target={{
               kind: 'leg',
               leg: { fromItemId: leg.from.id, toItemId: leg.to.id },
-              title: notes || `Ride to ${leg.to.label}`,
+              title: notes || `Ride to ${placeName(leg.to)}`,
             }}
             booking={leg.override.bookingId ? (doc.bookings[leg.override.bookingId] ?? null) : null}
           />
@@ -392,7 +392,7 @@ function RideForm({ legId }: { legId: string }) {
                     },
                   },
                 ],
-                `Ride to ${leg.to.label}`,
+                `Ride to ${placeName(leg.to)}`,
               );
               closeDialog();
             }}
@@ -403,7 +403,7 @@ function RideForm({ legId }: { legId: string }) {
         <Button
           disabled={!changed || !ready}
           onClick={() => {
-            if (edit([...ops, ...shifts], `Ride to ${leg.to.label}`)) closeDialog();
+            if (edit([...ops, ...shifts], `Ride to ${placeName(leg.to)}`)) closeDialog();
           }}
         >
           Save ride

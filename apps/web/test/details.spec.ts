@@ -170,9 +170,46 @@ describe('Koper and the trip details', () => {
     }
   });
 
+  it('prices the same flights again for a group of another size', async () => {
+    const { id } = await p.trips.create({ clientMutationId: 'create-fare' });
+    await say('4 days in Bali for 2, budget 8.5jt', id);
+    const fare = async () => {
+      const doc = await p.trips.get({ tripId: id });
+      const booking = Object.values(doc.bookings).find((b) => b.category === 'flight')!;
+      return { amount: booking.amountIdr!, offer: doc.offers[booking.offerRef!]! };
+    };
+    const before = await fare();
+    const { text } = await say('We are 4 people now', id);
+    const after = await fare();
+    expect(after.amount).toBe(before.amount * 2);
+    expect(after.offer).toMatchObject({ travelers: 4, outdated: false });
+    expect(after.offer.outbound[0]!.number).toBe(before.offer.outbound[0]!.number);
+    expect(text).toMatch(/^The same flights are Rp\s6\.720\.000 now/);
+  });
+
+  it('asks which day to keep free and never adds a stop called so', async () => {
+    const before = await p.trips.get({ tripId });
+    expect((await say('add a free day')).title).toBe('Tell me which day to keep free');
+    expect((await say('Use Day 3')).title).toBe('Day 3 is free');
+    const after = await p.trips.get({ tripId });
+    expect(Object.keys(after.items)).toEqual(Object.keys(before.items));
+  });
+
+  it('knows the flight and the hotel by what they are', async () => {
+    expect((await say('Move the flight home to 3pm')).title).toBe(
+      'This change needs your approval',
+    );
+    const { id } = await p.trips.create({ clientMutationId: 'create-open' });
+    await say('4 days in Bali for 2', id);
+    // Nobody can move an airline.
+    expect((await say('Move the flight home to 3pm', id)).title).toBe(
+      'Nusa Air DPS → CGK leaves at 18:10',
+    );
+  });
+
   it('answers exactly what was asked', async () => {
-    expect((await say('When do we land?')).title).toBe('You land at 10:45');
-    expect((await say('Why is it so expensive?')).text).toMatch(/^Nusa Air is Rp/);
+    expect((await say('When do we land?')).title).toBe('You land at 10:45 WITA');
+    expect((await say('Why is it so expensive?')).text).toMatch(/^The flights are Rp/);
     const day = async () => itemsInDay(await p.trips.get({ tripId }), 'day-5').map((i) => i.label);
     const before = await day();
     expect((await say('Remove the last stop on day 2')).title).toMatch(/^Removed /);

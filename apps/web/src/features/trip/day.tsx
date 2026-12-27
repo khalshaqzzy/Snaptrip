@@ -13,6 +13,7 @@ import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-
 import {
   bookingOf,
   itemsInDay,
+  lateLanding,
   slotInDay,
   type Item,
   type ModePreference,
@@ -110,6 +111,10 @@ export function DayPanel() {
     if (!known.current.has(item.id)) known.current.set(item.id, planning.size ? arriving++ : -1);
   }
   const visits = stops.filter(({ item }) => item.type !== 'note' && item.type !== 'stay').length;
+  // An evening landing leaves time for the bed only, so there is nothing to fill.
+  const landing =
+    number === 1 && visits === 1 ? stops.find((s) => s.item.type === 'flight')?.item : undefined;
+  const landsLate = landing ? lateLanding(landing) : null;
   const facts: Fact[] = [
     ...(rides.length && !settling
       ? [
@@ -267,9 +272,11 @@ export function DayPanel() {
               ))}
             </div>
           )}
-          {visits === 0 && number > 0 && !planning.has(number) && (
+          {(visits === 0 || landsLate) && number > 0 && !planning.has(number) && (
             <p className="px-1 pt-1 pb-2.5 font-medium text-deep">
-              Nothing planned yet. Add a stop, or ask Koper to fill the day.
+              {landsLate
+                ? `You land at ${landsLate}, so this day stays free.`
+                : 'Nothing planned yet. Add a stop, or ask Koper to fill the day.'}
             </p>
           )}
         </div>
@@ -284,7 +291,7 @@ export function DayPanel() {
               Add a stop
             </Button>
           )}
-          {number > 0 && visits < 2 && !planning.has(number) && (
+          {number > 0 && visits < 2 && !landsLate && !planning.has(number) && (
             <Button
               size="sm"
               variant="secondary"
@@ -302,18 +309,32 @@ export function DayPanel() {
         </div>
       </section>
       <div className="mt-2 flex flex-col gap-1.5">
-        {doc.days.map((d, i) =>
-          i + 1 === number ? null : (
-            // A large screen has room for the whole trip. A phone shows the day that follows.
-            <NextDay
-              key={d.id}
-              number={i}
-              className={cx(
-                i !== (number === doc.days.length ? number - 2 : number) && 'max-lg:hidden',
-              )}
-            />
-          ),
+        {/* What comes next follows the open day, and the days before it come after a word. */}
+        {[...doc.days.keys()].slice(number).map((i) => (
+          // A large screen has room for the whole trip. A phone shows the day that follows.
+          <NextDay
+            key={doc.days[i]!.id}
+            number={i}
+            className={cx(i !== number && 'max-lg:hidden')}
+          />
+        ))}
+        {number > 1 && (
+          <h3
+            className={cx(
+              'mt-1.5 pl-1 text-sm font-medium text-slate',
+              number !== doc.days.length && 'max-lg:hidden',
+            )}
+          >
+            Earlier
+          </h3>
         )}
+        {[...doc.days.keys()].slice(0, Math.max(0, number - 1)).map((i) => (
+          <NextDay
+            key={doc.days[i]!.id}
+            number={i}
+            className={cx(!(number === doc.days.length && i === number - 2) && 'max-lg:hidden')}
+          />
+        ))}
       </div>
       <DragOverlay dropAnimation={{ duration: 180, easing: 'cubic-bezier(0.2,0.8,0.2,1)' }}>
         {active && (

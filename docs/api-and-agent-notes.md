@@ -1,0 +1,133 @@
+# Notes for the API and the agent
+
+The web app is finished on a mock. The mock lives in `apps/web/src/lib/data/mock` and runs the real engine
+from `packages/shared`. This page lists what the API and the real agent must do for the app to keep
+working when they replace it. The types are in `packages/shared/src/endpoints.ts`, `sse.ts` and `social.ts`;
+the behaviour is checked by `apps/web/test/contract`, which the API must pass too.
+
+Saving and streaming are described in [ADR 0003](adr/0003-edit-queue-and-replayable-runs.md).
+
+## 1. Use the shared functions
+
+Do not write these rules again in the API.
+
+| Function | File | What it decides |
+| --- | --- | --- |
+| `applyOps` | `apply.ts` | Every change to a trip, approvals and locks |
+| `undo` | `undo.ts` | What an undo takes back and what it keeps |
+| `moveOps`, `retimeOps` | `placement.ts` | The time a moved stop gets |
+| `layoutDays`, `titleForDays`, `leaveFrom` | `document.ts`, `schedule.ts` | New dates, the title that follows them, when a stay can be left |
+| `departures`, `lateLanding`, `ridesCost`, `rideFare` | `transport.ts` | When to leave, whether a landing leaves any of the day, what the rides cost |
+| `diagnoseTrip` | `diagnose.ts` | What does not fit, and its fix |
+| `buildReceipt`, `previewOps` | `receipt.ts` | What a turn changed |
+| `chooseOfferOps`, `proofItems`, `proofConfirmOps`, `forkStory`, `buildStorySnapshot` | `flows.ts` | Choosing a fare, confirming a booking file, copying and publishing a trip |
+| `countedBookings` | `money.ts` | Which prices count |
+
+## 2. Behaviour behind the contract
+
+### Editing
+
+- `add_item` without `afterItemId` goes where its time puts it in the day.
+- `moveOps` and `rippleDay` leave 10 minutes to spare when the ride is known and count every ride on the way.
+  `moveOps` waits until a place is open, but never past midnight; then the finding says that it is closed.
+- New dates take an open flight home, an open flight out and a stay for the whole trip along. Locked and
+  booked ones stay. A booking for a day that no longer exists waits in Ideas.
+- Rides nobody chose are derived. A late landing is carried through the stay to the next stops.
+- `HIGH_COMMUTE_LOAD` leaves out rides to and from an airport.
+- `Diagnostic.onStop` is the short text next to the stop, `message` stands alone, and `quickFix` holds ready
+  operations.
+
+### Prices and bookings
+
+- An unbooked price counts only when one of its stops has a day. What is paid or booked always counts.
+- `upsert_booking.estimated` marks a price the traveler did not type, such as a compared stay.
+- A drafted flight carries the `offerRef` of its fare, so the comparison knows which one is in the plan.
+- A fare belongs to its dates and number of people. When either changes, the agent prices the same flight again; an
+  offer that is still for the old ones is shown as outdated and cannot be counted on.
+- `StayOption.placeId`: choosing a stay also moves it on the map and drops its old travel times.
+- A confirmed file renames a stay and clears its place when it names another hotel. A confirmed flight is
+  placed by the clock.
+
+### Receipts
+
+A receipt is stored with the run. It must stay true when the plan changes again.
+
+- `changes[].stop` is the stop right after the change, `changes[].was` the old name of a replaced stop.
+- `changes[].value` is what a number or date was and is: budget, travelers, dates, a price, nights.
+- `stopsPerDay` and `projectedIdr` are the shape and the total of the plan right after the changes.
+- A stop added and removed in one turn is left out. A change of price alone is `priced`.
+- Receipts hold no Google travel times. The browser adds the live part.
+
+### Runs
+
+- `Run.scope` and `runs.stopAndSend.scope` keep which stop or day a message was about.
+- `run.finished.suggestions` has at most two entries, and `ask_user.choices` two to four.
+
+### Stories, feed and copies
+
+- `PublicStorySnapshot` has `photos` for the whole trip, a `title` per day and `onward`, the way to the next stop
+  (a mode, never a duration). `suggestedMode` lets it leave out rides nobody chose when they are not known.
+- `costSummary.basis` is `partial` when most prices are missing. A cost split is per person, like its total.
+- The first and last flight never name the home airport.
+- Photos in a publish preview have no public address yet, so each draft carries a `previewUrl` that only its owner
+  can open.
+- `photos.restore` undoes `photos.remove`, so a removed draft is kept for a short time. Removing the cover makes the
+  oldest photo left the cover.
+- A filtered feed returns whole trips only. Day and route cards appear only in the open feed. The mock sends 6 per
+  page; the contract allows 12.
+- `forkStory` keeps the original's way between two stops unless the traveler prefers another. The copy keeps its
+  check-in; the run adds the flight first in day 1 and prices the stay.
+- `remix.diff` returns `original` for the cost comparison, and an empty list for a trip that was not copied.
+
+### Approvals in words
+
+A typed “yes” or “keep my plan” is answered in the browser with `approvals.approve` or `approvals.reject`, the same
+calls as the buttons. The agent never approves anything itself.
+
+## 3. How the agent must behave
+
+The mock acts this way and the interface is written for it. The server enforces only the approvals, so the rest
+belongs in the agent's instructions and its tests.
+
+### Do what was asked
+
+- Stay inside the message. A request about one stop or day changes only that.
+- A question never changes the plan. Answer it in words, starting with the fact asked for, and offer the change as a
+  button. A list of sources alone is no answer.
+- Read times, costs and bookings off the plan when asked for them.
+- Read budget, people and dates as facts about the trip before looking for a stop.
+- Never report another change as if it were the one that was asked. Name the difference in the title: how many stops
+  were added, which days are still empty, which city was left out.
+- Say so when something cannot be done, and what can. The time of a flight, for example, changes only by choosing
+  another flight.
+
+### Ask when it is unclear
+
+- When only a country is named, ask where in it, and keep the days, people and budget said before.
+- Match a stop by name only when one fits clearly better. When several fit, show them and carry out the first
+  request with the one chosen. When none fits, change nothing.
+- Read hours by what they are for: “dinner at 8” and “makan malam jam 8” are at 20:00.
+- A dish or place that was named goes in under that name.
+- “Add a free day” is a question about the days, not a stop: ask which day becomes free, or whether the trip gets
+  one more.
+- A named day is part of the request. When the stop is on another day, say so instead of changing that one.
+- Never say that food is halal, vegetarian or free of something, or that a place is accessible, unless a source says
+  so. Say that it cannot be confirmed.
+
+### Protect the traveler's work
+
+- Dates and destination the traveler stated need an approval. That proposal carries the stay's new estimate.
+- The estimate for a stay is within the nightly range the comparison gives for it.
+- With more people or nights, recount only the agent's own estimates. Prices typed, quoted or paid stay.
+- Move a stop that no longer fits before putting it in Ideas, and never one that is paid or locked.
+- After a declined change, look for another way on the same day before giving up.
+
+### Make plans that work
+
+- During a first draft stops are only added. One that will not fit is never sent, because the traveler is watching.
+- A first draft has no error findings. The first day starts after the landing, and the last one leaves time for the
+  airport.
+- Plan the days the agent adds itself.
+- Give an added stop a place that causes no new problem. If the day has none, use another day and say so.
+- Never offer the same stop twice in a trip, and give stops hours that suit them.
+- When a day is long because of its rides, shorten the rides. Fewer stops alone do not help.

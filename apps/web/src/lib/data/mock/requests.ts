@@ -415,11 +415,29 @@ export const isThanks = (words: string) =>
 export const asksWhen = (words: string) =>
   /\b(?:what time|when|how (?:early|late)|jam berapa|kapan|pukul berapa)\b/i.test(words);
 
+/** Words before a meal that say nothing about the dish. */
 const ANY_MEAL =
-  /^(?:nice|good|great|quick|cheap(?:er)?|late|early|light|simple|local|proper|big|small|romantic|fancy|family|second|third|last|new|another|one|two|the|lovely|special|traditional|relaxed|day|team|group|hotel)$/i;
+  /^(?:nice|good|great|quick|cheap(?:er)?|late|later|early|earlier|light|simple|local|proper|big|small|romantic|fancy|family|second|third|last|first|new|another|other|different|one|two|a|an|the|this|that|some|any|my|our|your|for|to|and|or|of|on|with|after|before|no|add|book|find|move|shift|put|swap|switch|change|replace|remove|delete|drop|skip|make|have|get|want|need|like|plan|include|reserve|cancel|lovely|special|traditional|relaxed|day|team|group|hotel|tambah(?:kan)?|cari(?:kan)?)$/i;
+const NO_DISH = /^(?:di|ke|hari|jam|untuk|yang|dan|pukul|besok|lagi|saja|aja)$/i;
 /** "ramen dinner" out of "Add a ramen dinner on day 2", or null for any dinner. */
 export function mealWish(words: string): string | null {
-  const [, dish, meal] =
-    /\b(?:an?|some)\s+([\p{L}-]+)\s+(breakfast|brunch|lunch|dinner)\b/iu.exec(words) ?? [];
-  return dish && meal && !ANY_MEAL.test(dish) ? `${dish} ${meal}`.toLowerCase() : null;
+  const [, dish, meal] = /([\p{L}-]+)\s+(breakfast|brunch|lunch|dinner)\b/iu.exec(words) ?? [];
+  if (dish && meal && !ANY_MEAL.test(dish)) return `${dish} ${meal}`.toLowerCase();
+  const [, part, makan] = /\bmakan\s+(pagi|siang|malam)\s+([\p{L}-]+)/iu.exec(words) ?? [];
+  if (!part || !makan || NO_DISH.test(makan)) return null;
+  return `${makan} ${{ pagi: 'breakfast', siang: 'lunch', malam: 'dinner' }[part.toLowerCase()]}`.toLowerCase();
+}
+
+/** What a place has to offer that no plan knows: a diet, or a way in. */
+export function needIn(words: string): { what: string; diet: string | null } | null {
+  const diet = /\b(halal|vegetarian|vegan|kosher|gluten[- ]free|bebas gluten)\b/i
+    .exec(words)?.[1]
+    ?.toLowerCase();
+  if (diet) return { what: `${diet} food`, diet };
+  if (/\b(?:allerg\w+|alergi)\b/i.test(words)) return { what: 'what is in the food', diet: null };
+  if (/\b(?:wheelchairs?|accessib\w+|step[- ]free|kursi roda|disabilitas)\b/i.test(words))
+    return { what: 'wheelchair access', diet: null };
+  if (/\b(?:strollers?|prams?|kid[- ]friendly|child[- ]friendly|ramah anak)\b/i.test(words))
+    return { what: 'how it is with children', diet: null };
+  return null;
 }

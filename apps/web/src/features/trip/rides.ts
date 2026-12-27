@@ -28,6 +28,8 @@ export interface Ride {
   /** Why there is no time, in the traveler's words. */
   problem: string | null;
   leaveAt: string | null;
+  /** When you are at the first place after a landing. Nobody waits at an airport for a check-in. */
+  arrivesAt: string | null;
   /** When you get there, if leaving on time is no longer possible. */
   lateAt: string | null;
 }
@@ -55,6 +57,12 @@ export function rideOf(
   const from = leg.from;
   const over = leg.kind === 'stop' ? free : null;
   const late = leave !== null && over !== null && leave < over && known !== null;
+  const buffer = legTiming(leg, live).bufferMin;
+  // On the nearest five minutes, because it counts from an estimated walk through the airport.
+  const landed =
+    from.type === 'flight' && !late && !outdated && over !== null && known !== null
+      ? Math.round((over + (known + buffer) * 60_000) / 300_000) * 300_000
+      : null;
   return {
     leg,
     mode,
@@ -67,12 +75,11 @@ export function rideOf(
         ? null
         : (route?.message ?? 'No route found for this ride'),
     leaveAt:
-      leave === null || late
+      leave === null || late || landed !== null
         ? null
         : clock(leave, from.type === 'flight' ? from.endZone : from.startZone),
-    lateAt: late
-      ? clock(over + (known + legTiming(leg, live).bufferMin) * 60_000, leg.to.startZone)
-      : null,
+    arrivesAt: landed === null ? null : clock(landed, leg.to.startZone),
+    lateAt: late ? clock(over + (known + buffer) * 60_000, leg.to.startZone) : null,
   };
 }
 
@@ -95,6 +102,7 @@ export const unsettled = (ride: Ride): Ride => ({
   updating: true,
   problem: null,
   leaveAt: null,
+  arrivesAt: null,
   lateAt: null,
 });
 
@@ -146,6 +154,10 @@ export function roadTime(rides: readonly Ride[]) {
     complete: rides.every((r) => r.minutes !== null),
   };
 }
+
+/** A stop's name inside a sentence. "Back to Check in near Ubud" is no place. */
+export const placeName = (item: Item) =>
+  item.type === 'stay' && /^check[- ]?in\b/i.test(item.label) ? 'your stay' : item.label;
 
 export const hasStops = (doc: TripDocument, dayId: string) =>
   itemsInDay(doc, dayId).some((i) => i.type !== 'note');

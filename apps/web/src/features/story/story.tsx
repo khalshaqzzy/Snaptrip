@@ -441,9 +441,10 @@ function StorySkeleton() {
         </div>
       ) : peek ? (
         <div className="rounded-2xl bg-paper p-4 shadow-card md:p-5">
+          <Skeleton className="-mx-2.5 -mt-2.5 mb-3 h-24 rounded-xl md:-mx-3.5 md:-mt-3.5 md:mb-4 md:h-36" />
           <Skeleton className="h-5.5 w-36" />
           <p className={cx('display mt-2', titleSize(peek.title))}>{peek.title}</p>
-          <Skeleton className="mt-2 mb-10 h-4 w-56" />
+          <Skeleton className="mt-2 h-4 w-56" />
         </div>
       ) : (
         <Skeleton className="h-60 rounded-2xl md:h-84" />

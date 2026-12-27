@@ -1,3 +1,4 @@
+import { replyIn } from '../src/features/trip/reply.js';
 import { type Approval, type Run, type RunEvent, type StoredReceipt } from '@snaptrip/shared';
 import { describe, expect, it } from 'vitest';
 import {
@@ -206,4 +207,22 @@ describe('what changed', () => {
       { was: '12 – 15 Feb 2027', is: '12 – 16 Feb 2027' },
     ]);
   });
+});
+
+describe('an answer to a proposal in words', () => {
+  it.each([
+    ['yes', 'approve'],
+    ['Yes, approve', 'approve'],
+    ['ok go ahead', 'approve'],
+    ['iya, setuju', 'approve'],
+    ['Setuju', 'approve'],
+    ['no', 'reject'],
+    ['No thanks', 'reject'],
+    ['keep my plan', 'reject'],
+    ['Jangan', 'reject'],
+    ['Work around it', 'adapt'],
+    ['no, move it to day 3', null],
+    ['yes but keep the dinner', null],
+    ['Add a coffee stop', null],
+  ])('%s', (words, reply) => expect(replyIn(words)).toBe(reply));
 });

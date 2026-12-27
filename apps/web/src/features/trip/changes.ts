@@ -6,7 +6,7 @@ import {
   type StoredReceipt,
   type TripDocument,
 } from '@snaptrip/shared';
-import { dateSpan, formatIdr, plural } from '../../lib/format.js';
+import { dateSpan, dayMonth, formatIdr, plural } from '../../lib/format.js';
 import { dayNumber, timeText } from './when.js';
 
 type Row = StoredReceipt['changes'][number];
@@ -36,7 +36,23 @@ export function dateEffects(before: TripDocument, after: TripDocument) {
     .flatMap((d) => itemsInDay(before, d.id))
     .filter((i) => after.items[i.id]?.dayId === null);
   const booked = lost.filter((i) => isBooked(bookingOf(before, i)));
+  // A ticket home that stays on its date ends the trip there, whatever the new dates say.
+  const last = after.days.length - 1;
+  const home = after.days.findLastIndex((d) =>
+    itemsInDay(after, d.id).some((i) => i.type === 'flight'),
+  );
+  const flight =
+    home > 0 && home < last
+      ? itemsInDay(after, after.days[home]!.id).findLast(
+          (i) => i.type === 'flight' && isBooked(bookingOf(after, i)),
+        )
+      : undefined;
+  const beyond = after.days.slice(home + 1).map((_, i) => home + 2 + i);
   return {
+    /** Why some of the new days are not really there, or null. */
+    stranded: flight
+      ? `Your flight home stays on ${dayMonth(after.days[home]!.date!)}, so ${beyond.length > 1 ? `Days ${beyond[0]} to ${beyond.at(-1)} are` : `Day ${beyond[0]} is`} after you leave`
+      : null,
     /** Still booked for the old dates, so no new day fits them. */
     booked,
     ideas: lost.length - booked.length,

@@ -1,7 +1,7 @@
 import type { LatLng, ModePreference, TravelMode } from './common.js';
 import type { EphemeralLiveContext, LiveLeg } from './live.js';
 import { deriveLegs, leaveFrom, type DerivedLeg } from './schedule.js';
-import { itemStart, MINUTE_MS } from './time.js';
+import { fromInstant, itemEnd, itemStart, MINUTE_MS } from './time.js';
 import type { Item, TripDocument } from './trip.js';
 
 export function distanceKm(a: LatLng, b: LatLng): number {
@@ -87,6 +87,18 @@ export const AIRPORT_BUFFERS_MIN = {
 
 export function airportBuffer(flight: Item, side: 'arrival' | 'departure'): number {
   return AIRPORT_BUFFERS_MIN[flight.flight?.international ? 'international' : 'domestic'][side];
+}
+
+/** Landing at this hour or later leaves time for the bed only, after bags, border and the ride. */
+export const LATE_LANDING = { domestic: '18:00', international: '16:30' } as const;
+/** The local time of a landing that leaves nothing of the day, or null. */
+export function lateLanding(flight: Item): string | null {
+  const end = itemEnd(flight);
+  if (flight.type !== 'flight' || end === null) return null;
+  const { time } = fromInstant(end, flight.endZone);
+  return time >= LATE_LANDING[flight.flight?.international ? 'international' : 'domestic']
+    ? time
+    : null;
 }
 
 export interface LegTiming {

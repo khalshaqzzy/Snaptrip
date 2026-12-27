@@ -220,6 +220,7 @@ export function Stop({
           </span>
         )}
         {price === null &&
+          !open &&
           !booking &&
           !lifted &&
           item.type !== 'flight' &&
@@ -227,7 +228,7 @@ export function Stop({
             <PriceButton
               target={{ kind: 'item', item }}
               booking={null}
-              className="text-xs text-signal opacity-0 group-hover/stop:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 pointer-coarse:hidden"
+              className="text-xs text-signal opacity-0 group-hover/stop:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 pointer-coarse:opacity-100"
             />
           )}
         <StopMenu item={item} />
@@ -241,7 +242,9 @@ export function Stop({
             <span className="flex-1">
               <span className="font-semibold">Price</span>
               {booking && (
-                <span className="block text-xs text-slate">{sourceText(booking, live.now)}</span>
+                <span className="block text-xs text-slate">
+                  {sourceText(booking, live.now, doc)}
+                </span>
               )}
             </span>
             <PriceButton

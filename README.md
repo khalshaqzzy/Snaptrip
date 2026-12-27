@@ -48,4 +48,4 @@ makes them again.
 | `apps/api` | NestJS API (health check only) and SQL migrations |
 | `content` | Curated trips, their photos and sample booking files |
 | `scripts/spikes` | Opt-in checks against live providers |
-| `docs` | Decisions (`adr`) and provider findings (`spikes`) |
+| `docs` | The design (`design`), decisions (`adr`), provider findings (`spikes`) and [what the API must do](docs/api-and-agent-notes.md) |

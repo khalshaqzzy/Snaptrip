@@ -3,7 +3,6 @@ import { ImagesIcon } from '@phosphor-icons/react';
 import { addDays, dateSpan, dayMonth, plural, weekday } from '../../lib/format.js';
 import { byMode, MODES } from '../../lib/modes.js';
 import { cx, dayClass } from '../../ui/cx.js';
-import { DayBlocks } from '../../ui/day.js';
 import { Koper } from '../../ui/koper.js';
 import { Obj, objectFor, objectsForDays, ObjTile, type ObjectName } from '../../ui/objects.js';
 import { Photo } from '../../ui/photo.js';
@@ -79,22 +78,32 @@ export function StoryHead({
     </>
   );
   if (!photos.length) {
-    const days = objectsForDays(story.days).map((name, i) => ({
-      day: story.days[i]!.number,
-      name,
-    }));
-    const every = [
-      ...days,
-      ...story.days.flatMap((d) =>
-        d.stops.map((s) => ({ day: d.number, name: objectFor(s.label, s.type) })),
-      ),
-    ];
-    const objects = every.filter(
-      (o, i) => o.name && every.findIndex((e) => e.name === o.name) === i,
-    );
+    // No picture stands in for a photo. The days are the cover, each in its colour with what it is about.
+    const objects = objectsForDays(story.days);
     return (
-      <div className="flex items-center gap-4 rounded-2xl bg-paper p-4 shadow-card md:p-5">
-        <div className="min-w-0 flex-1">
+      <div className="rounded-2xl bg-paper p-1.5 shadow-card">
+        <div aria-hidden className={cx('flex gap-1', small ? 'h-20' : 'h-24 md:h-36')}>
+          {story.days.slice(0, 7).map((d, i) => (
+            <span
+              key={d.number}
+              className={cx(
+                dayClass(d.number),
+                'tinted relative grid min-w-0 flex-1 place-items-center rounded-lg first:rounded-l-xl last:rounded-r-xl',
+              )}
+            >
+              {objects[i] && (
+                <Obj
+                  name={objects[i]}
+                  className={cx('w-3/4', small ? 'max-w-11' : 'max-w-13 md:max-w-20')}
+                />
+              )}
+              <span className="absolute top-1.5 left-2 text-xs font-semibold text-deep">
+                {d.number}
+              </span>
+            </span>
+          ))}
+        </div>
+        <div className="p-2.5 pt-3 md:p-3.5 md:pt-4">
           <div className="flex flex-wrap gap-1.5">
             <Provenance story={story} tone="neutral" />
           </div>
@@ -102,17 +111,7 @@ export function StoryHead({
             {story.title}
           </Heading>
           <p className="mt-1 text-slate md:text-base">{facts}</p>
-          <DayBlocks stops={story.days.map((d) => d.stops.length)} className="mt-3 max-w-md" />
         </div>
-        {!small && (
-          <div className="grid grid-cols-2 gap-1.5 max-sm:hidden" aria-hidden>
-            {objects.slice(0, 4).map(({ day, name }) => (
-              <span key={name} className={dayClass(day)}>
-                <ObjTile name={name!} className="size-15 rounded-lg" />
-              </span>
-            ))}
-          </div>
-        )}
       </div>
     );
   }
@@ -275,7 +274,8 @@ function DayPanel({
           <Stop
             key={`${i}-${stop.label}`}
             stop={stop}
-            last={i === day.stops.length - 1}
+            by={day.stops[i - 1]?.onward ?? null}
+            first={i === 0}
             onPhoto={onPhoto}
           />
         ))}
@@ -286,16 +286,33 @@ function DayPanel({
 
 function Stop({
   stop,
-  last,
+  by,
+  first,
   onPhoto,
 }: {
   stop: Day['stops'][number];
-  last: boolean;
+  /** The way here. It stays with the stop it leads to when a day is split over two columns. */
+  by: Day['stops'][number]['onward'] | null;
+  first: boolean;
   onPhoto: ((url: string) => void) | undefined;
 }) {
   const photo = stop.photos[0];
   return (
     <li className="break-inside-avoid">
+      {!first &&
+        (by ? (
+          <div className="flex h-6.5 items-center gap-2.5 pl-1.5 text-xs font-medium text-deep">
+            <span className="relative flex w-9 items-center justify-center self-stretch">
+              <span aria-hidden className="absolute inset-y-0 w-0.5 bg-deep/20" />
+              <span className="relative grid size-6 place-items-center rounded-full bg-paper">
+                <Obj name={MODES[by].object} className="size-4.5" />
+              </span>
+            </span>
+            {byMode(by)}
+          </div>
+        ) : (
+          <div className="h-1" />
+        ))}
       <div
         className={cx(
           'group relative flex items-center gap-2.5 rounded-lg bg-paper p-1.5 pr-3',
@@ -325,20 +342,6 @@ function Stop({
           </button>
         )}
       </div>
-      {!last &&
-        (stop.onward ? (
-          <div className="flex h-6.5 items-center gap-2.5 pl-1.5 text-xs font-medium text-deep">
-            <span className="relative flex w-9 items-center justify-center self-stretch">
-              <span aria-hidden className="absolute inset-y-0 w-0.5 bg-deep/20" />
-              <span className="relative grid size-6 place-items-center rounded-full bg-paper">
-                <Obj name={MODES[stop.onward].object} className="size-4.5" />
-              </span>
-            </span>
-            {byMode(stop.onward)}
-          </div>
-        ) : (
-          <div className="h-1" />
-        ))}
     </li>
   );
 }

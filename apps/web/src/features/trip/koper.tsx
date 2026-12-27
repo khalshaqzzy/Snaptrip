@@ -19,7 +19,7 @@ import {
 import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { data, errorText, queryClient } from '../../lib/data/client.js';
-import { formatIdr, minutes, plural, shortIdr, signedIdr } from '../../lib/format.js';
+import { formatIdr, minutes, plural, shortIdr, signedIdr, dateSpan } from '../../lib/format.js';
 import { Button, IconButton } from '../../ui/button.js';
 import { cx, dayClass } from '../../ui/cx.js';
 import { LoadFailed, Skeleton } from '../../ui/feedback.js';
@@ -58,8 +58,9 @@ import {
   undoTurn,
   type Koper as KoperState,
 } from './runs.js';
+import { replyIn } from './reply.js';
 import { activity, isWorking, type Step, type Turn } from './turns.js';
-import { dayNumber } from './when.js';
+import { dayNumber, daysToFill } from './when.js';
 
 export function useApprovals() {
   const { id, doc } = useTrip();
@@ -459,7 +460,10 @@ function TurnView({
                   : (end?.message ?? 'Done')))}
         </Headline>
         <Work turn={turn} working={working} />
-        {turn.text && <p className="whitespace-pre-line">{turn.text.trim()}</p>}
+        {/* What Koper said about a proposal is over once the traveler declined it. */}
+        {turn.text && answered?.status !== 'rejected' && (
+          <p className="whitespace-pre-line">{turn.text.trim()}</p>
+        )}
         {turn.question && last && <Choices turn={turn} />}
         {turn.question && !last && !answers && (
           <p className="text-sm text-slate">You went on without an answer.</p>
@@ -1157,13 +1161,30 @@ const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 const NAMES = new Intl.ListFormat('en-GB');
 
 /** What stayed because the traveler said no. True as well when another way was found since. */
-function keptText(doc: TripDocument, { ops }: Approval): string {
+function keptText(doc: TripDocument, approval: Approval): string {
+  const { ops } = approval;
+  const dates = newDates(approval) && doc.brief.dates.value;
+  if (dates) return `Your trip stays ${dateSpan(dates.startDate, dates.endDate)}`;
   const kept = ops.flatMap((op) => ('itemId' in op ? (doc.items[op.itemId] ?? []) : []));
   const [first] = kept;
   if (!first || kept.some((i) => i.id !== first.id)) return 'You kept your plan as it was';
   return first.startTime && first.dayId
     ? `${first.label} stays at ${first.startTime}`
     : `${first.label} stays as it is`;
+}
+
+/** Answers a proposal, by its button or in words. */
+async function decideOn(tripId: string, turn: Turn, approvalId: string, how: 'approve' | 'reject') {
+  await savedVersion(tripId);
+  const { approval, trip } = await data().approvals[how]({ approvalId });
+  acceptTrip(trip);
+  if (approval.status === 'approved') {
+    // The same way back as on the card, so both say the same afterwards.
+    rememberEdit(tripId, turn.run.turnId, outcomeText(trip, approval), () =>
+      undoTurn(tripId, turn),
+    );
+  }
+  void queryClient.invalidateQueries({ queryKey: ['approvals', tripId] });
 }
 
 /** A change Koper may not make alone, with everything that would follow from it. */
@@ -1179,20 +1200,8 @@ function ApprovalCard({
   onAgain: () => void;
 }) {
   const { id, doc, live } = useTrip();
-  const refresh = () => void queryClient.invalidateQueries({ queryKey: ['approvals', id] });
   const decide = useMutation({
-    mutationFn: async (how: 'approve' | 'reject') => {
-      await savedVersion(id);
-      return data().approvals[how]({ approvalId: asked.id });
-    },
-    onSuccess: ({ approval: now, trip }) => {
-      acceptTrip(trip);
-      if (now.status === 'approved') {
-        // The same way back as on this card, so both say the same afterwards.
-        rememberEdit(id, turn.run.turnId, outcomeText(trip, now), () => undoTurn(id, turn));
-      }
-      refresh();
-    },
+    mutationFn: (how: 'approve' | 'reject') => decideOn(id, turn, asked.id, how),
     onError: (error) => toast({ message: errorText(error), tone: 'problem' }),
   });
   const undoing = useMutation({ mutationFn: () => undoTurn(id, turn, true) });
@@ -1207,9 +1216,11 @@ function ApprovalCard({
     const parked = newDates(approval)
       ? itemsInDay(doc, null).filter((i) => isBooked(bookingOf(doc, i)))
       : [];
+    // Days that came with the new dates have no plan yet.
+    const empty = newDates(approval) ? daysToFill(doc).slice(0, 2) : [];
     return (
-      <div className="flex items-center gap-2 rounded-lg bg-mist py-2 pr-2 pl-3 text-sm">
-        <span className="flex-1">
+      <div className="flex flex-wrap items-center gap-2 rounded-lg bg-mist py-2 pr-2 pl-3 text-sm">
+        <span className="min-w-40 flex-1">
           <span className="block font-semibold">
             {approved
               ? turn.undone
@@ -1232,6 +1243,11 @@ function ApprovalCard({
             <span className="text-slate">{approvalTitle(doc, approval).replace(/\?$/, '')}</span>
           )}
         </span>
+        {approved && !turn.undone && empty.length > 0 && !parked.length && (
+          <Button size="sm" onClick={() => void sendMessage(id, `Fill ${empty.join(' and ')}`)}>
+            Fill {empty.join(' and ')}
+          </Button>
+        )}
         {approved && !turn.undone && (
           <Button
             size="sm"
@@ -1272,7 +1288,7 @@ function ApprovalCard({
   const dates = newDates(approval) !== undefined;
   const effect = dates && ok ? dateEffects(doc, ok.doc) : null;
   // New dates are what the traveler asked for, unless something booked cannot come along.
-  const risky = effect ? effect.booked.length > 0 : clashes.length > 0;
+  const risky = effect ? effect.booked.length > 0 || effect.stranded !== null : clashes.length > 0;
   const ticket = rows
     .map((row) => doc.items[row.id])
     .find((i) => i && i.type === 'flight' && isBooked(bookingOf(doc, i)));
@@ -1326,6 +1342,12 @@ function ApprovalCard({
             {[...follows, receipt.projectedDeltaIdr !== 0 && signedIdr(receipt.projectedDeltaIdr)]
               .filter(Boolean)
               .join(', ')}
+          </p>
+        )}
+        {effect.stranded && (
+          <p className="mt-2.5 flex items-start gap-1.5 font-medium">
+            <WarningIcon weight="fill" className="mt-0.5 size-3.5 shrink-0 text-warn" aria-hidden />
+            {effect.stranded}
           </p>
         )}
         {effect.booked.length > 0 && (
@@ -1430,6 +1452,7 @@ function Composer({ koper }: { koper: KoperState }) {
   const { text, scope, send } = useCompose();
   const open = useDesk((s) => s.koper);
   const box = useRef<HTMLTextAreaElement>(null);
+  const approvals = useApprovals().data;
   const { active, sending, problem } = koper;
   const [stopping, setStopping] = useState<string | null>(null);
   const about = scopeName(trip, scope);
@@ -1441,6 +1464,25 @@ function Composer({ koper }: { koper: KoperState }) {
     // "Undo that" is the Undo button of the last answer, said in words.
     const back = turnToUndo(trip.id, message);
     if (back) return undoTurn(trip.id, back, true);
+    // So is "yes" to a proposal. An older one has to be named, or "ok" could mean anything.
+    const open = openTurn(koper.turns, approvals);
+    const proposal = waiting(open, approvals);
+    const reply = proposal && replyIn(message);
+    if (
+      open &&
+      reply &&
+      (open === koper.turns.at(-1) || /approve|my (?:plan|dates)|around/i.test(message)) &&
+      !(reply === 'adapt' && newDates(proposal))
+    ) {
+      if (reply === 'adapt') return void adaptApproval(trip.id, proposal.id);
+      try {
+        await decideOn(trip.id, open, proposal.id, reply);
+        document.getElementById(`turn-${open.run.id}`)?.scrollIntoView({ block: 'nearest' });
+      } catch (error) {
+        toast({ message: errorText(error), tone: 'problem' });
+      }
+      return;
+    }
     // Whatever goes wrong, the words come back.
     if (!(await sendMessage(trip.id, message, scope)) && !useCompose.getState().text) {
       useCompose.setState({ text: message, scope });
