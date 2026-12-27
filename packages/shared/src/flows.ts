@@ -1,8 +1,8 @@
 import type { z } from 'zod';
-import { SnaptripError, type TravelMode } from './common.js';
+import { SnaptripError, type ModePreference, type TravelMode } from './common.js';
 import { createTrip } from './document.js';
 import { applyOps } from './apply.js';
-import { computeLedger, countTravelers } from './money.js';
+import { computeLedger, countTravelers, formatIdr } from './money.js';
 import type { TripOp } from './ops.js';
 import {
   bookingOf,
@@ -19,8 +19,9 @@ import type {
   PublicStorySnapshot,
   RemixSetupSchema,
   StoryPhotoSchema,
+  TripSetup,
 } from './social.js';
-import type { Item, Offer, PaymentStatus, TripDocument } from './trip.js';
+import type { BriefKey, Item, Offer, PaymentStatus, TripDocument } from './trip.js';
 
 // Multi-step rules shared by the mock provider and the API, so both build identical ops.
 
@@ -399,6 +400,82 @@ export function forkStory(
   }
   return result.doc;
 }
+
+/** A trip that starts from what the traveler chose. What they left open stays open for the agent. */
+export function tripFromSetup(
+  setup: TripSetup,
+  ids: { id: string; mutationId: string; newId: () => string },
+): TripDocument {
+  const { startDate, days, pace } = setup;
+  const stated: BriefKey[] = ['destinations', 'travelers'];
+  if (startDate) stated.push('dates');
+  if (setup.origin) stated.push('origin');
+  if (setup.targetBudgetIdr !== null) stated.push('targetBudgetIdr');
+  if (setup.interests.length) stated.push('interests');
+  if (pace) stated.push('pace');
+  if (setup.transportPreference !== 'AUTO') stated.push('transportPreference');
+  return createTrip({
+    ...ids,
+    brief: {
+      title: `${plural(days, 'day')} in ${setup.destination}`,
+      destinations: [setup.destination],
+      dates: startDate ? { startDate, endDate: addDays(startDate, days - 1) } : null,
+      travelers: setup.travelers,
+      origin: setup.origin,
+      targetBudgetIdr: setup.targetBudgetIdr,
+      interests: setup.interests,
+      ...(pace && { pace }),
+      transportPreference: setup.transportPreference,
+    },
+    stated,
+  });
+}
+
+const PACE_WORDS = { relaxed: 'an easy pace', balanced: 'a balanced pace', packed: 'full days' };
+const MODE_WORDS: Record<Exclude<ModePreference, 'AUTO'>, string> = {
+  DRIVE: 'by car or taxi',
+  TRANSIT: 'by train and bus',
+  TWO_WHEELER: 'by scooter or ojek',
+  WALK: 'on foot',
+  BICYCLE: 'by bicycle',
+};
+
+/** The same choices as a message. It opens the conversation, and tells the agent the length. */
+export function setupPrompt(setup: TripSetup): string {
+  const { adults, children, infants } = setup.travelers;
+  const people =
+    children || infants
+      ? new Intl.ListFormat('en-GB').format(
+          [
+            plural(adults, 'adult'),
+            children && plural(children, 'child', 'children'),
+            infants && plural(infants, 'infant'),
+          ].filter((part): part is string => Boolean(part)),
+        )
+      : plural(adults, 'person', 'people');
+  const facts = [
+    `${plural(setup.days, 'day')} in ${setup.destination} for ${people}`,
+    setup.startDate && `starting ${longDate(setup.startDate)}`,
+    setup.origin && `from ${setup.origin}`,
+    setup.targetBudgetIdr !== null && `budget ${formatIdr(setup.targetBudgetIdr)}`,
+  ];
+  const wishes = [
+    setup.interests.length > 0 &&
+      `We like ${new Intl.ListFormat('en-GB').format(setup.interests.map((i) => i.toLowerCase()))}`,
+    setup.pace && `Plan ${PACE_WORDS[setup.pace]}`,
+    setup.transportPreference !== 'AUTO' &&
+      `Get around ${MODE_WORDS[setup.transportPreference]} where possible`,
+    setup.note.trim(),
+  ];
+  return [facts.filter(Boolean).join(', '), ...wishes.filter(Boolean)].join('. ');
+}
+
+const plural = (count: number, one: string, many = `${one}s`) =>
+  `${count} ${count === 1 ? one : many}`;
+const longDate = (date: string) =>
+  new Intl.DateTimeFormat('en-GB', { dateStyle: 'long', timeZone: 'UTC' }).format(
+    new Date(`${date}T00:00:00Z`),
+  );
 
 /** Stops of a day in the order they happen, without notes. Ones without a time come last. */
 function publicStops(doc: TripDocument, dayId: string): Item[] {

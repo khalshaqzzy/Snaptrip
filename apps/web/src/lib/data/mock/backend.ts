@@ -11,6 +11,7 @@ import {
   matchProofItems,
   proofConfirmOps,
   SnaptripError,
+  tripFromSetup,
   undo,
   type ApplyContext,
   type ApplyResult,
@@ -31,6 +32,7 @@ import {
   type StoryPhoto,
   type TripDocument,
   type TripOp,
+  type TripSetup,
   type UndoScope,
 } from '@snaptrip/shared';
 import { bindEndpoints, type EndpointHandlers } from '../bind.js';
@@ -761,7 +763,7 @@ export class MockBackend {
     }
     const { action } = intent;
     if (action.kind === 'plan_prompt') {
-      const trip = this.newTrip(this.id('mut'));
+      const trip = this.newTrip(this.id('mut'), action.setup);
       intent.resultTripId = trip.doc.id;
       this.startRun(trip.doc.id, action.prompt);
     } else if (action.kind === 'remix') {
@@ -773,10 +775,9 @@ export class MockBackend {
     return intent;
   }
 
-  private newTrip(mutationId: string): TripRecord {
-    return this.addTrip(
-      createTrip({ id: this.id('trip'), mutationId, newId: () => this.id('day') }),
-    );
+  private newTrip(mutationId: string, setup: TripSetup | null): TripRecord {
+    const ids = { id: this.id('trip'), mutationId, newId: () => this.id('day') };
+    return this.addTrip(setup ? tripFromSetup(setup, ids) : createTrip(ids));
   }
 
   // --- stories & publication ---------------------------------------------------------------------
@@ -1013,12 +1014,12 @@ export class MockBackend {
             };
           }),
       get: ({ tripId }) => this.trip(tripId).doc,
-      create: ({ clientMutationId }) => {
+      create: ({ clientMutationId, setup }) => {
         const existing = Object.values(this.state.trips).find(
           (t) =>
             t.ownerId === this.userId && t.doc.brief.title.stamp.mutationId === clientMutationId,
         );
-        return (existing ?? this.newTrip(clientMutationId)).doc;
+        return (existing ?? this.newTrip(clientMutationId, setup)).doc;
       },
       delete: async ({ tripId }) => {
         const { publishedSlug } = this.trip(tripId);

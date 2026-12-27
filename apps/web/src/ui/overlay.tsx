@@ -36,13 +36,17 @@ export function Dialog({
     open: false,
     element: null,
   });
+  // What it says stays as it was while it closes, even when the thing it was about is gone.
+  const kept = useRef({ title, description, children, footer });
+  if (open) kept.current = { title, description, children, footer };
+  const shown = kept.current;
   if (open !== opener.open) setOpener({ open, element: open ? openedBy() : opener.element });
   return (
     <RDialog.Root open={open} onOpenChange={onOpenChange}>
       <RDialog.Portal>
-        <RDialog.Overlay className="fixed inset-0 z-50 animate-fade bg-ink/40" />
+        <RDialog.Overlay className="fixed inset-0 z-50 animate-fade bg-ink/40 data-[state=closed]:animate-fade-out" />
         <RDialog.Content
-          {...(description === undefined && { 'aria-describedby': undefined })}
+          {...(shown.description === undefined && { 'aria-describedby': undefined })}
           onOpenAutoFocus={(e) => {
             onOpenAutoFocus?.(e);
             if (e.defaultPrevented) return;
@@ -61,8 +65,8 @@ export function Dialog({
           }}
           className={cx(
             'fixed z-50 flex flex-col bg-paper shadow-lift focus:outline-none',
-            'inset-x-0 bottom-0 max-h-[92dvh] animate-sheet rounded-t-2xl',
-            'md:inset-auto md:top-1/2 md:left-1/2 md:max-h-[88dvh] md:w-[calc(100vw-3rem)] md:-translate-x-1/2 md:-translate-y-1/2 md:animate-pop-center md:rounded-2xl',
+            'inset-x-0 bottom-0 max-h-[92dvh] animate-sheet rounded-t-2xl data-[state=closed]:animate-sheet-out',
+            'md:inset-auto md:top-1/2 md:left-1/2 md:max-h-[88dvh] md:w-[calc(100vw-3rem)] md:-translate-x-1/2 md:-translate-y-1/2 md:animate-pop-center md:rounded-2xl md:data-[state=closed]:animate-pop-out',
             size === 'sm' && 'md:max-w-md',
             size === 'md' && 'md:max-w-lg',
             size === 'lg' && 'md:max-w-2xl',
@@ -75,9 +79,11 @@ export function Dialog({
           />
           <header className="flex items-start gap-3 px-4 pt-4 pb-3 md:px-6 md:pt-5">
             <div className="min-w-0 flex-1">
-              <RDialog.Title className="display text-xl">{title}</RDialog.Title>
-              {description !== undefined && (
-                <RDialog.Description className="mt-1 text-slate">{description}</RDialog.Description>
+              <RDialog.Title className="display text-xl">{shown.title}</RDialog.Title>
+              {shown.description !== undefined && (
+                <RDialog.Description className="mt-1 text-slate">
+                  {shown.description}
+                </RDialog.Description>
               )}
             </div>
             <RDialog.Close asChild>
@@ -87,11 +93,11 @@ export function Dialog({
             </RDialog.Close>
           </header>
           <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pt-px pb-5 md:px-6 md:pb-6">
-            {children}
+            {shown.children}
           </div>
-          {footer && (
+          {shown.footer && (
             <footer className="pb-safe flex flex-wrap items-center justify-end gap-2 border-t border-rule px-4 pt-3 md:px-6 md:pb-4">
-              {footer}
+              {shown.footer}
             </footer>
           )}
         </RDialog.Content>
@@ -101,7 +107,8 @@ export function Dialog({
 }
 export const DialogClose = RDialog.Close;
 
-const surface = 'z-50 animate-pop rounded-lg bg-paper p-1.5 shadow-float focus:outline-none';
+const surface =
+  'z-50 animate-pop rounded-lg bg-paper p-1.5 shadow-float focus:outline-none data-[state=closed]:animate-pop-out';
 
 export function Menu({
   trigger,

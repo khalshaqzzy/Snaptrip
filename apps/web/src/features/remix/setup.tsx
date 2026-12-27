@@ -1,16 +1,18 @@
-import { parseIdr, type ModePreference, type PublicStorySnapshot } from '@snaptrip/shared';
+import { MAX_SETUP_DAYS, type ModePreference, type PublicStorySnapshot } from '@snaptrip/shared';
 import { useMutation } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { intentText, useGate } from '../../app/session.js';
 import { data, errorCode, errorText, queryClient } from '../../lib/data/client.js';
-import { addDays, dateSpan, formatIdr, plural, shortIdr } from '../../lib/format.js';
+import { addDays, dateSpan, plural, shortIdr } from '../../lib/format.js';
 import { useDraft } from '../../lib/hooks.js';
 import { Button } from '../../ui/button.js';
 import { TripBar } from '../../ui/day.js';
 import { Notice } from '../../ui/feedback.js';
 import { CountField, Field, Input, Select, Textarea } from '../../ui/fields.js';
 import { Dialog } from '../../ui/overlay.js';
+import { BudgetField } from '../new/budget.js';
+import { budgetOf, keepDraft } from '../new/draft.js';
 
 export const MODE_LABELS: Record<ModePreference, string> = {
   AUTO: 'Best for each ride',
@@ -73,14 +75,12 @@ export function RemixSetup({
   const draft: Draft = { ...EMPTY, ...(stored && (JSON.parse(stored) as Partial<Draft>)) };
   const set = (patch: Partial<Draft>) => store(JSON.stringify({ ...draft, ...patch }));
   const [tried, setTried] = useState(false);
-  // An amount is only wrong once it is finished.
-  const [typing, setTyping] = useState(false);
   const gate = useGate();
   const navigate = useNavigate();
 
   const paying = draft.adults + draft.children;
   const people = paying + draft.infants;
-  const budget = parseIdr(draft.budget, { travelers: people });
+  const budget = budgetOf(draft.budget, people);
   const past = draft.startDate !== '' && draft.startDate < today();
   const errors = {
     origin: draft.origin.trim() ? undefined : 'Enter the city you leave from',
@@ -89,14 +89,7 @@ export function RemixSetup({
       : past
         ? 'Choose a day from today on'
         : undefined,
-    budget:
-      draft.budget.trim() && !budget.ok
-        ? budget.reason === 'TOO_LARGE'
-          ? 'That amount is too large'
-          : 'Write an amount such as 5jt or 5.000.000'
-        : budget.ok && budget.needsConfirmation && budget.suggestionIdr
-          ? `That is only ${formatIdr(budget.amountIdr)}`
-          : undefined,
+    budget: budget.error,
   };
   const start = useMutation({
     mutationFn: (setup: Parameters<ReturnType<typeof data>['remix']['start']>[0]['setup']) =>
@@ -105,7 +98,7 @@ export function RemixSetup({
       store('');
       queryClient.setQueryData(['trip', trip.id], trip);
       void queryClient.invalidateQueries({ queryKey: ['trips'] });
-      void navigate(`/trip/${trip.id}`);
+      void navigate(`/trip/${trip.id}`, { viewTransition: true });
     },
   });
   const form = useRef<HTMLFormElement>(null);
@@ -124,7 +117,7 @@ export function RemixSetup({
       origin: draft.origin.trim(),
       startDate: draft.startDate,
       travelers: { adults: draft.adults, children: draft.children, infants: draft.infants },
-      targetBudgetIdr: budget.ok ? budget.amountIdr : null,
+      targetBudgetIdr: budget.idr,
       transportPreference: draft.mode,
       note: draft.note.trim(),
     };
@@ -138,15 +131,19 @@ export function RemixSetup({
     );
   };
   const startFresh = () => {
-    const parts = [
-      `${plural(story.durationDays, 'day')} in ${story.destinations.join(' and ')}`,
-      `from ${draft.origin} for ${plural(people, 'person', 'people')}`,
-      `starting ${draft.startDate}`,
-      budget.ok && `max ${formatIdr(budget.amountIdr)}`,
-      draft.note.trim(),
-    ];
-    sessionStorage.setItem('draft:prompt', parts.filter(Boolean).join(', '));
-    void navigate('/');
+    keepDraft({
+      where: story.destinations[0]!,
+      days: Math.min(MAX_SETUP_DAYS, story.durationDays),
+      startDate: draft.startDate,
+      adults: draft.adults,
+      children: draft.children,
+      infants: draft.infants,
+      origin: draft.origin,
+      budget: draft.budget,
+      mode: draft.mode,
+      note: draft.note,
+    });
+    void navigate('/new');
   };
 
   const cost = story.costSummary;
@@ -254,41 +251,18 @@ export function RemixSetup({
           />
         </div>
         <div className="grid gap-x-3 gap-y-4 sm:grid-cols-2">
-          <Field
-            label="Budget for everyone"
+          <BudgetField
             optional
-            error={typing ? undefined : errors.budget}
-            action={
-              !typing && budget.ok && budget.needsConfirmation && budget.suggestionIdr ? (
-                <Button
-                  size="sm"
-                  variant="soft"
-                  onClick={() => set({ budget: formatIdr(budget.suggestionIdr!) })}
-                >
-                  Use {formatIdr(budget.suggestionIdr)}
-                </Button>
-              ) : undefined
-            }
+            value={draft.budget}
+            people={people}
             hint={
-              budget.ok
-                ? budget.interpretation
-                : cost
-                  ? `${COST_WAS[cost.basis]} ${shortIdr(cost.perPersonIdr * paying)} for ${plural(paying, 'traveler')}${cost.byCategory.transport ? ', rides included' : ''}${draft.infants ? ', infants not included' : ''}`
-                  : undefined
+              cost
+                ? `${COST_WAS[cost.basis]} ${shortIdr(cost.perPersonIdr * paying)} for ${plural(paying, 'traveler')}${cost.byCategory.transport ? ', rides included' : ''}${draft.infants ? ', infants not included' : ''}`
+                : undefined
             }
-          >
-            {(p) => (
-              <Input
-                {...p}
-                inputMode="text"
-                placeholder={`e.g. ${budgetExample((cost?.perPersonIdr ?? 2_500_000) * paying)}`}
-                value={draft.budget}
-                onFocus={() => setTyping(true)}
-                onBlur={() => setTyping(false)}
-                onChange={(e) => set({ budget: e.target.value })}
-              />
-            )}
-          </Field>
+            placeholder={`e.g. ${budgetExample((cost?.perPersonIdr ?? 2_500_000) * paying)}`}
+            onChange={(next) => set({ budget: next })}
+          />
           <Field label="Getting around">
             {(p) => (
               <Select

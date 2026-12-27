@@ -31,6 +31,7 @@ import { cx } from '../../ui/cx.js';
 import { StopNumber } from '../../ui/day.js';
 import { Input, Select, Textarea } from '../../ui/fields.js';
 import { Koper } from '../../ui/koper.js';
+import { Reveal } from '../../ui/motion.js';
 import { ObjTile, objectFor } from '../../ui/objects.js';
 import { Menu, MenuItem, MenuRule, MenuSub } from '../../ui/overlay.js';
 import { openDialog, setDesk, useDesk, useTrip } from './context.js';
@@ -77,10 +78,13 @@ export function Stop({
     setDesk({ open: open ? null : item.id });
     // What opened near the bottom would be under the tab bar.
     if (!open) {
-      requestAnimationFrame(() =>
-        document
-          .getElementById(`stop-${item.id}`)
-          ?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }),
+      setTimeout(
+        () =>
+          document
+            .getElementById(`stop-${item.id}`)
+            ?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }),
+        // Once it has its full height.
+        300,
       );
     }
   };
@@ -236,7 +240,7 @@ export function Stop({
       {problems.map((d) => (
         <FindingLine key={d.id} finding={d} className="mx-1.5 mb-1.5" />
       ))}
-      {open && (
+      <Reveal open={open}>
         <Details item={item} hours={hours}>
           <div className="flex items-center gap-2">
             <span className="flex-1">
@@ -257,7 +261,7 @@ export function Stop({
             </PriceButton>
           </div>
         </Details>
-      )}
+      </Reveal>
     </article>
   );
 }

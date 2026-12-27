@@ -1,0 +1,48 @@
+import type { TripSetup } from '@snaptrip/shared';
+import { useMutation } from '@tanstack/react-query';
+import { useRef } from 'react';
+import { useNavigate } from 'react-router';
+import { intentText, useGate } from '../../app/session.js';
+import { data, newId, queryClient } from '../../lib/data/client.js';
+
+interface Request {
+  prompt: string;
+  /** Facts the traveler chose field by field, or null when the prompt is all there is. */
+  setup: TripSetup | null;
+}
+
+/** Makes a trip, starts planning it and opens it. A guest signs in first and loses nothing. */
+export function useStartTrip({ returnTo, onStarted }: { returnTo: string; onStarted: () => void }) {
+  const gate = useGate();
+  const navigate = useNavigate();
+  // One id per request, so a second try after an error cannot leave a second trip.
+  const attempt = useRef({ key: '', id: '' });
+  const start = useMutation({
+    mutationFn: async ({ prompt, setup }: Request) => {
+      const key = JSON.stringify([prompt, setup]);
+      if (attempt.current.key !== key) attempt.current = { key, id: newId('trip') };
+      const trip = await data().trips.create({ clientMutationId: attempt.current.id, setup });
+      await data().runs.start({ tripId: trip.id, prompt, scope: null });
+      return trip;
+    },
+    onSuccess: async (trip, { prompt }) => {
+      attempt.current = { key: '', id: '' };
+      // The trip opens with what is known, instead of an empty page that asks for it again.
+      queryClient.setQueryData(['trip', trip.id], trip);
+      void queryClient.invalidateQueries({ queryKey: ['trips'] });
+      await navigate(`/trip/${trip.id}`, { viewTransition: true, state: { prompt } });
+      onStarted();
+    },
+  });
+  return {
+    busy: start.isPending || start.isSuccess,
+    error: start.error,
+    start: (request: Request) => {
+      if (start.isPending) return;
+      gate(
+        { ...intentText('plan_prompt'), action: { kind: 'plan_prompt', ...request }, returnTo },
+        () => start.mutate(request),
+      );
+    },
+  };
+}

@@ -9,6 +9,7 @@ import {
 } from './common.js';
 import {
   BookingCategorySchema,
+  BriefValueSchemas,
   CurrencySchema,
   FlightSegmentSchema,
   ItemTypeSchema,
@@ -111,6 +112,9 @@ export const FeedFiltersSchema = z.strictObject({
 });
 export type FeedFilters = z.infer<typeof FeedFiltersSchema>;
 
+/** The longest trip that can be set up in one go. */
+export const MAX_SETUP_DAYS = 14;
+
 export const RemixSetupSchema = z.strictObject({
   origin: Label,
   startDate: IsoDateSchema,
@@ -120,8 +124,28 @@ export const RemixSetupSchema = z.strictObject({
   note: z.string().max(1000),
 });
 
+/** What a traveler chose before planning starts. Null and empty mean "you decide". */
+export const TripSetupSchema = z.strictObject({
+  destination: Label,
+  days: z.int().min(1).max(MAX_SETUP_DAYS),
+  startDate: IsoDateSchema.nullable(),
+  travelers: TravelersSchema,
+  origin: Label.nullable(),
+  targetBudgetIdr: IdrSchema.nullable(),
+  interests: BriefValueSchemas.interests,
+  pace: BriefValueSchemas.pace.nullable(),
+  transportPreference: ModePreferenceSchema,
+  note: z.string().max(1000),
+});
+export type TripSetup = z.infer<typeof TripSetupSchema>;
+
 export const IntentActionSchema = z.discriminatedUnion('kind', [
-  z.strictObject({ kind: z.literal('plan_prompt'), prompt: z.string().min(1).max(4000) }),
+  z.strictObject({
+    kind: z.literal('plan_prompt'),
+    prompt: z.string().min(1).max(4000),
+    /** Set when the trip was filled in field by field. The prompt then says the same in words. */
+    setup: TripSetupSchema.nullable(),
+  }),
   z.strictObject({ kind: z.literal('save'), slug: SlugSchema }),
   z.strictObject({ kind: z.literal('remix'), slug: SlugSchema, setup: RemixSetupSchema }),
 ]);

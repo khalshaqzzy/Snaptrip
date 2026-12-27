@@ -94,18 +94,27 @@ function replay(doc: TripDocument, queue: readonly Edit[]): TripDocument {
   }, doc);
 }
 
-export function useTripQuery(tripId: string) {
-  return useQuery({
-    queryKey: tripKey(tripId),
-    queryFn: async () => {
-      const trip = await data().trips.get({ tripId });
-      // An answer that was on its way while an edit was saved is already out of date.
-      const known = savedDoc(tripId);
-      return known && known.version > trip.version ? known : trip;
-    },
-    refetchOnMount: 'always',
-  });
-}
+const tripQuery = (tripId: string) => ({
+  queryKey: tripKey(tripId),
+  queryFn: async () => {
+    const trip = await data().trips.get({ tripId });
+    // An answer that was on its way while an edit was saved is already out of date.
+    const known = savedDoc(tripId);
+    return known && known.version > trip.version ? known : trip;
+  },
+});
+export const useTripQuery = (tripId: string) =>
+  useQuery({ ...tripQuery(tripId), refetchOnMount: 'always' });
+
+/**
+ * Gets the trip before its page opens, so the photo that was pressed can grow into it. A slow
+ * connection waits on the page itself, where it can be seen.
+ */
+export const warmTrip = (tripId: string) =>
+  Promise.race([
+    queryClient.prefetchQuery(tripQuery(tripId)),
+    new Promise((resolve) => setTimeout(resolve, 600)),
+  ]);
 
 export function useEdits(tripId: string): TripEdits {
   return useEditStore((s) => s[tripId]) ?? stateOf(tripId);

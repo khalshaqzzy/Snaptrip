@@ -8,7 +8,7 @@ import {
 } from '@phosphor-icons/react';
 import { useMutation } from '@tanstack/react-query';
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { Link, useNavigate, useViewTransitionState } from 'react-router';
 import { data, errorText, queryClient } from '../../lib/data/client.js';
 import { dateSpan, dayOfMonth, formatIdr, month, plural } from '../../lib/format.js';
 import { daysBetween } from '@snaptrip/shared';
@@ -34,7 +34,7 @@ export default function TripsPage() {
       <div className="flex items-center justify-between gap-3">
         <h1 className="display text-3xl">My trips</h1>
         <Button asChild>
-          <Link to="/">
+          <Link to="/new">
             <PlusIcon weight="bold" />
             New trip
           </Link>
@@ -91,7 +91,7 @@ function Trips() {
         action={
           <>
             <Button asChild>
-              <Link to="/">Plan a trip</Link>
+              <Link to="/new">Plan a trip</Link>
             </Button>
             <Button asChild variant="secondary">
               <Link to="/explore">Explore trips</Link>
@@ -99,7 +99,7 @@ function Trips() {
           </>
         }
       >
-        Describe one in a sentence, or start from a trip someone else planned.
+        Say where and when, or start from a trip someone else planned.
       </EmptyState>
     );
   }
@@ -145,6 +145,8 @@ function NextTrip({
   onDelete: (trip: TripSummary) => void;
 }) {
   const { big, small } = countdown(trip, now);
+  const to = `/trip/${trip.id}`;
+  const opening = useViewTransitionState(to);
   const photo = usePlacePhoto(trip.destinations[0]);
   // The room for it is kept while it loads.
   const pictured = photo !== null;
@@ -152,6 +154,7 @@ function NextTrip({
   return (
     <article className="relative mt-4 flex gap-1.5 max-sm:flex-col rounded-2xl bg-paper p-1.5 shadow-card transition-shadow hover:shadow-raised has-[a:focus-visible]:outline-2 has-[a:focus-visible]:outline-offset-2 has-[a:focus-visible]:outline-ink">
       <div
+        style={opening ? { viewTransitionName: 'cover' } : undefined}
         className={cx(
           'relative isolate flex shrink-0 overflow-hidden rounded-[1.125rem] p-3 sm:w-32 sm:flex-col',
           pictured
@@ -187,7 +190,8 @@ function NextTrip({
           <div className="min-w-0 flex-1">
             <h2 className="display text-xl sm:text-2xl">
               <Link
-                to={`/trip/${trip.id}`}
+                to={to}
+                viewTransition
                 className="after:absolute after:inset-0 focus-visible:outline-none"
               >
                 {trip.title}
@@ -266,10 +270,13 @@ function Days({ stops }: { stops: number[] }) {
 function TripRow({ trip, onDelete }: { trip: TripSummary; onDelete: (trip: TripSummary) => void }) {
   const stops = trip.stopsPerDay.reduce((a, b) => a + b, 0);
   const photo = usePlacePhoto(trip.destinations[0]);
+  const to = `/trip/${trip.id}`;
+  const opening = useViewTransitionState(to);
   return (
     <li className="relative flex items-center gap-3 p-2.5 transition-colors first:rounded-t-2xl last:rounded-b-2xl hover:bg-mist has-[a:focus-visible]:outline-2 has-[a:focus-visible]:-outline-offset-2 has-[a:focus-visible]:outline-ink sm:pr-3">
       <span
         aria-hidden
+        style={opening ? { viewTransitionName: 'cover' } : undefined}
         className="grid size-12 shrink-0 content-center overflow-hidden rounded-lg bg-well text-center"
       >
         {photo ? (
@@ -286,7 +293,8 @@ function TripRow({ trip, onDelete }: { trip: TripSummary; onDelete: (trip: TripS
       <div className="min-w-0 flex-1">
         <h3 className="truncate font-semibold">
           <Link
-            to={`/trip/${trip.id}`}
+            to={to}
+            viewTransition
             className="after:absolute after:inset-0 focus-visible:outline-none"
           >
             {trip.title}

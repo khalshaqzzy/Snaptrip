@@ -31,7 +31,9 @@ import { dayMonthLong, formatIdr, minutes, weekdayLong } from '../../lib/format.
 import { Button, IconButton } from '../../ui/button.js';
 import { cx, dayClass } from '../../ui/cx.js';
 import { DayStrip, Facts, type Fact } from '../../ui/day.js';
+import { useFlip } from '../../ui/flip.js';
 import { Koper } from '../../ui/koper.js';
+import { Reveal } from '../../ui/motion.js';
 import { Obj, objectFor, objectsForDays } from '../../ui/objects.js';
 import { Menu, MenuItem, MenuLabel, MenuRule } from '../../ui/overlay.js';
 import { askKoper } from './ask.js';
@@ -115,6 +117,17 @@ export function DayPanel() {
   const landing =
     number === 1 && visits === 1 ? stops.find((s) => s.item.type === 'flight')?.item : undefined;
   const landsLate = landing ? lateLanding(landing) : null;
+  const list = useFlip<HTMLOListElement>(
+    dayId ?? 'ideas',
+    stops.map((s) => s.item.id),
+    dragged !== null,
+  );
+  // Another day comes in from the side it is on. Ideas stand after the last day.
+  const [turned, setTurned] = useState({ number, way: 0 });
+  if (turned.number !== number) {
+    setTurned({ number, way: (number || Infinity) > (turned.number || Infinity) ? 1 : -1 });
+  }
+  const working = planning.has(number);
   const facts: Fact[] = [
     ...(rides.length && !settling
       ? [
@@ -206,8 +219,14 @@ export function DayPanel() {
       >
         <div className="flex items-start gap-2 pb-2.5 pl-1">
           <div className="min-w-0 flex-1">
-            <p className="text-sm font-medium">
+            <p className="flex items-center gap-2.5 text-sm font-medium">
               {number ? `Day ${number}` : 'Stops without a day'}
+              {settling && !working && (
+                <span role="status" className="flex animate-fade items-center gap-1.5 opacity-85">
+                  <CircleNotchIcon className="size-3.5 animate-spin" aria-hidden />
+                  Checking travel times
+                </span>
+              )}
             </p>
             <h2 className="display text-xl sm:text-2xl">
               {day ? `${weekdayLong(day.date)}, ${dayMonthLong(day.date)}` : 'Ideas'}
@@ -226,24 +245,29 @@ export function DayPanel() {
           onChange={(day) => setDesk({ day, open: null })}
           days={stripDays(doc, planning, findings)}
         />
-        {settling && !planning.has(number) && (
-          <p role="status" className="mt-1.5 flex items-center gap-1.5 px-1 text-sm font-medium">
-            <CircleNotchIcon className="size-3.5 animate-spin" aria-hidden />
-            Checking travel times
-          </p>
-        )}
         {day &&
           dayFindings(findings, day.id)
             .filter((d) => d.severity !== 'info')
-            .map((d) => <FindingLine key={d.id} finding={d} className="mt-1.5 text-ink" />)}
-        <div className="mt-1.5 text-ink">
+            .map((d) => (
+              <Reveal key={d.id} open appear>
+                <FindingLine finding={d} className="mt-1.5 text-ink" />
+              </Reveal>
+            ))}
+        <div
+          key={number}
+          className={cx(
+            'mt-1.5 text-ink',
+            turned.way > 0 && 'animate-from-end',
+            turned.way < 0 && 'animate-from-start',
+          )}
+        >
           {line(from)}
           <SortableContext
             items={stops.map((s) => s.item.id)}
             // Over another day the list holds still, so there is one place it can land.
             strategy={dropDay === null ? verticalListSortingStrategy : () => null}
           >
-            <ol className={cx('flex flex-col', !number && 'gap-1')}>
+            <ol ref={list} className={cx('flex flex-col', !number && 'gap-1')}>
               {stops.map(({ item, number: n }) => {
                 const next = rides.find((r) => r.leg.kind === 'stop' && r.leg.from.id === item.id);
                 const order = known.current!.get(item.id) ?? -1;
@@ -261,7 +285,7 @@ export function DayPanel() {
             </ol>
           </SortableContext>
           {line(back)}
-          {planning.has(number) && (
+          {working && (
             <div
               role="status"
               aria-label={`Planning Day ${number}`}
@@ -272,7 +296,7 @@ export function DayPanel() {
               ))}
             </div>
           )}
-          {(visits === 0 || landsLate) && number > 0 && !planning.has(number) && (
+          {(landsLate || (visits === 0 && !settling)) && number > 0 && !working && (
             <p className="px-1 pt-1 pb-2.5 font-medium text-deep">
               {landsLate
                 ? `You land at ${landsLate}, so this day stays free.`
@@ -281,7 +305,7 @@ export function DayPanel() {
           )}
         </div>
         <div className="mt-1.5 flex items-center gap-2 pl-0.5">
-          {!planning.has(number) && (
+          {!working && (
             <Button
               variant="day"
               size="sm"
@@ -291,7 +315,7 @@ export function DayPanel() {
               Add a stop
             </Button>
           )}
-          {number > 0 && visits < 2 && !landsLate && !planning.has(number) && (
+          {number > 0 && visits < 2 && !landsLate && !settling && !working && (
             <Button
               size="sm"
               variant="secondary"

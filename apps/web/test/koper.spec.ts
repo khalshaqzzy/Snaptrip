@@ -65,7 +65,7 @@ describe('a turn with Koper', () => {
     expect(twice).toEqual(once);
     expect(once.text).toBe('Hello there');
     expect(once.tools).toEqual([
-      { id: 'c', tool: 'search_places', text: 'Found 2', state: 'degraded' },
+      { id: 'c', tool: 'search_places', text: 'Found 2', state: 'degraded', step: null },
     ]);
   });
 

@@ -24,6 +24,7 @@ import {
   RemixSetupSchema,
   SlugSchema,
   StayOptionSchema,
+  TripSetupSchema,
 } from './social.js';
 import type { RunEvent } from './sse.js';
 import { OfferSchema, PaymentStatusSchema, TripDocumentSchema } from './trip.js';
@@ -239,7 +240,11 @@ export const EndpointRegistry = {
       'user',
       'POST',
       '/api/trips',
-      z.strictObject({ clientMutationId: IdSchema }),
+      z.strictObject({
+        clientMutationId: IdSchema,
+        /** Facts the traveler chose, recorded as stated. Without them the trip starts empty. */
+        setup: TripSetupSchema.nullable(),
+      }),
       TripDocumentSchema,
     ),
     delete: endpoint('user', 'DELETE', '/api/trips/:tripId', TripId, Empty),

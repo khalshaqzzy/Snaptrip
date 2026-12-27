@@ -6,7 +6,6 @@ import { cx, dayClass } from '../../ui/cx.js';
 import { DayStrip, Facts } from '../../ui/day.js';
 import { EstimatePanel, EstimateStrip } from '../../ui/money.js';
 import { Obj, ObjTile } from '../../ui/objects.js';
-import { Tag } from '../../ui/tag.js';
 import type { Scene } from './scenes.js';
 
 /** What a message turns into: a real day panel, its budget and its place, all of it usable. */
@@ -115,15 +114,12 @@ export function PlanPreview({ scene }: { scene: Scene }) {
             className="absolute inset-0 size-full animate-fade object-cover transition-[scale] duration-300 ease-settle group-hover:scale-[1.025]"
           />
           <span className="scrim absolute inset-0" />
-          <Tag tone="paper" className="absolute top-2.5 left-2.5">
-            Example
-          </Tag>
           <Link
             to={`/t/${scene.photo.split('/')[3]}`}
             className="absolute inset-0 flex flex-col justify-end rounded-2xl px-3.5 pb-3 text-white focus-visible:-outline-offset-4 focus-visible:outline-white"
           >
             <span className="display text-xl">{scene.title}</span>
-            <span className="text-sm text-white/90">{scene.dates}</span>
+            <span className="text-sm text-white/90">Example, {scene.dates}</span>
             <span className="absolute top-2.5 right-2.5 flex h-6 items-center rounded-full bg-paper px-2.5 text-xs font-semibold text-ink">
               See a full trip
             </span>

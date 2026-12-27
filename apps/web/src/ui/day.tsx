@@ -1,6 +1,7 @@
-import { useLayoutEffect, useRef, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { cx, dayClass } from './cx.js';
 import { Obj, ObjTile, type ObjectName } from './objects.js';
+import { useSlider } from './slider.js';
 
 /** The number of a stop. The same number and colour mark it on the map. */
 export function StopNumber({ children, className }: { children: ReactNode; className?: string }) {
@@ -96,25 +97,16 @@ export function DayStrip({
   onChange: (number: number) => void;
   className?: string;
 }) {
-  const root = useRef<HTMLDivElement>(null);
-  const thumb = useRef<HTMLSpanElement>(null);
-  useLayoutEffect(() => {
-    const place = () => {
-      const on = root.current?.querySelector<HTMLElement>('[aria-pressed="true"]');
-      if (!on || !thumb.current) return;
-      thumb.current.style.width = `${on.offsetWidth}px`;
-      thumb.current.style.transform = `translateX(${on.offsetLeft}px)`;
-      const strip = root.current!;
+  const { row: root, pill: thumb } = useSlider<HTMLDivElement>(
+    '[aria-pressed="true"]',
+    [value, days.length],
+    (on, strip) => {
       const hidden =
         on.offsetLeft < strip.scrollLeft ||
         on.offsetLeft + on.offsetWidth > strip.scrollLeft + strip.clientWidth;
       if (hidden) strip.scrollLeft = on.offsetLeft - (strip.clientWidth - on.offsetWidth) / 2;
-    };
-    place();
-    const observer = new ResizeObserver(place);
-    if (root.current) observer.observe(root.current);
-    return () => observer.disconnect();
-  }, [value, days.length]);
+    },
+  );
   // Dots only help when some days are fuller than others.
   const uneven = days.some((d) => d.number > 0 && d.stops !== days[0]!.stops);
   return (
@@ -147,7 +139,6 @@ export function DayStrip({
                 'relative flex min-h-9.5 min-w-14 flex-1 flex-col items-center justify-center rounded-md py-1.5 transition-colors pointer-coarse:min-h-11 duration-200 ease-settle',
                 on ? 'text-white' : 'bg-white/45 text-deep hover:bg-white/75',
                 target === d.number && 'bg-white! ring-2 ring-deep',
-                d.busy && !on && 'animate-breathe',
               )}
             >
               {(!d.number || d.weekday) && (
@@ -170,6 +161,7 @@ export function DayStrip({
                 <span className="sr-only">
                   , {d.stops} {d.stops === 1 ? 'stop' : 'stops'}
                   {d.alert && ', something to check'}
+                  {d.busy && ', being planned'}
                 </span>
               )}
               {d.alert && (
@@ -180,6 +172,15 @@ export function DayStrip({
                     days.length > 7 && 'lg:top-0.5 lg:right-0.5',
                     on ? 'ring-deep' : 'ring-tint',
                     d.alert === 'stop' ? 'bg-stop' : 'bg-warn-mark',
+                  )}
+                />
+              )}
+              {d.busy && !d.alert && (
+                <span
+                  aria-hidden
+                  className={cx(
+                    'absolute top-1.25 right-1.25 size-1.5 animate-beat rounded-full',
+                    on ? 'bg-white' : 'bg-line',
                   )}
                 />
               )}

@@ -249,12 +249,15 @@ export function CountField({
   min,
   max,
   onChange,
+  text,
 }: {
   label: string;
   value: number;
   min: number;
   max: number;
   onChange: (value: number) => void;
+  /** The value with its unit, such as "4 days". */
+  text?: string;
 }) {
   const step =
     'grid h-full min-w-8 flex-1 place-items-center rounded-md text-ink transition-colors hover:bg-well active:bg-rule focus-visible:-outline-offset-2 disabled:pointer-events-none disabled:text-edge/60';
@@ -271,8 +274,8 @@ export function CountField({
         >
           <MinusIcon weight="bold" className="size-3.5" />
         </button>
-        <output className="min-w-4 text-center font-semibold" aria-live="polite">
-          {value}
+        <output className="min-w-4 text-center font-semibold whitespace-nowrap" aria-live="polite">
+          {text ?? value}
         </output>
         <button
           type="button"

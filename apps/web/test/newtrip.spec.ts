@@ -1,0 +1,140 @@
+import {
+  KNOWN_PLACES,
+  parseTripPrompt,
+  setupPrompt,
+  tripFromSetup,
+  wishesIn,
+  type Run,
+  type TripSetup,
+} from '@snaptrip/shared';
+import { describe, expect, it } from 'vitest';
+import { budgetOf } from '../src/features/new/draft.js';
+import { keepSettled, tasksOf } from '../src/features/trip/left.js';
+import { newTurn, routeOf, type Step } from '../src/features/trip/turns.js';
+import { applied, NOW, stop, trip } from '../../../packages/shared/test/helpers.js';
+
+const setup: TripSetup = {
+  destination: 'Bali',
+  days: 4,
+  startDate: '2027-01-12',
+  travelers: { adults: 2, children: 1, infants: 0 },
+  origin: 'Jakarta',
+  targetBudgetIdr: 8_500_000,
+  interests: ['Coffee', 'Nature'],
+  pace: 'relaxed',
+  transportPreference: 'AUTO',
+  note: 'no early mornings',
+};
+const make = (patch: Partial<TripSetup> = {}) => {
+  let n = 0;
+  return tripFromSetup(
+    { ...setup, ...patch },
+    { id: 'trip-1', mutationId: 'm-1', newId: () => `id-${++n}` },
+  );
+};
+
+describe('a trip filled in field by field', () => {
+  it('keeps what was chosen apart from what is open', () => {
+    const doc = make({ origin: null, targetBudgetIdr: null, pace: null });
+    expect(doc.days).toHaveLength(4);
+    expect(doc.brief.dates.provenance).toBe('stated');
+    expect(doc.brief.origin).toMatchObject({ value: null, provenance: 'assumed' });
+    expect(doc.brief.pace.provenance).toBe('assumed');
+    expect(make({ startDate: null }).days).toEqual([]);
+  });
+
+  it('says the same in one message, and reads it back', () => {
+    const prompt = setupPrompt(setup);
+    expect(prompt).toContain('4 days in Bali for 2 adults and 1 child');
+    expect(prompt).toContain('We like coffee and nature');
+    expect(prompt).toContain('no early mornings');
+    expect(parseTripPrompt(prompt, Date.parse(NOW))).toMatchObject({
+      destination: 'Bali',
+      origin: 'Jakarta',
+      days: 4,
+      budgetIdr: 8_500_000,
+    });
+  });
+
+  it('asks before it takes a budget that is too small for the group', () => {
+    expect(budgetOf('8,5jt', 2)).toMatchObject({ idr: 8_500_000, error: undefined });
+    expect(budgetOf('8500', 2).suggestion).toBe(8_500_000);
+    expect(budgetOf('soon', 2).error).toBeDefined();
+    expect(budgetOf('', 2)).toMatchObject({ idr: null, error: undefined });
+  });
+});
+
+describe('a sentence about a trip', () => {
+  it.each([
+    ['A week in Tokyo for 2', 7],
+    ['two weeks in Bali', 14],
+    ['seminggu di Bali', 7],
+    ['Bali in a week, 3 days', 3],
+    ['To Bali in a week', null],
+  ])('%s', (words, days) => {
+    expect(parseTripPrompt(words, Date.parse(NOW)).days).toBe(days);
+  });
+
+  it('leaves the wishes when the facts are taken out', () => {
+    expect(wishesIn('5 days in Bali for 2, vegetarian food, budget 8jt')).toBe('vegetarian food');
+    expect(wishesIn('4 days in Bali')).toBe('');
+  });
+
+  it('knows every place it offers', () => {
+    for (const { name } of KNOWN_PLACES) {
+      expect(parseTripPrompt(`3 days in ${name}`).destination, name).toBe(name);
+    }
+  });
+});
+
+describe('Koper’s route', () => {
+  const turn = newTurn({ id: 'r' } as Run);
+  const steps = (days: number, at: number): Step[] =>
+    ['Trip brief', ...Array.from({ length: days }, (_, i) => `Day ${i + 1}`)].map((label, i) => ({
+      id: `s${i}`,
+      label,
+      status: i < at ? 'done' : i === at ? 'active' : 'pending',
+    }));
+
+  it('gives every day a row up to a week', () => {
+    expect(routeOf({ ...turn, steps: steps(7, 3) }).map((r) => r.state)).toEqual([
+      ...Array<string>(3).fill('done'),
+      'active',
+      ...Array<string>(4).fill('pending'),
+    ]);
+  });
+
+  it('keeps a long trip short around the day under way', () => {
+    expect(routeOf({ ...turn, steps: steps(14, 6) }).map((r) => r.label)).toEqual([
+      'Trip brief',
+      'Days 1 to 4',
+      'Day 5',
+      'Day 6',
+      'Day 7',
+      'Days 8 to 14',
+    ]);
+  });
+
+  it('says where a run ended early', () => {
+    const end = { status: 'failed' as const, message: null, suggestions: [] };
+    expect(routeOf({ ...turn, steps: steps(3, 2), end }).map((r) => r.state)).toEqual([
+      'done',
+      'done',
+      'failed',
+      'skipped',
+    ]);
+  });
+});
+
+describe('what is left for the traveler', () => {
+  it('follows the trip, and shows a filled day as done', () => {
+    const doc = trip();
+    const before = tasksOf(doc);
+    const gap = before.find((t) => t.at.kind === 'fill')!;
+    expect(gap.done).toBe(false);
+    const dayId = gap.at.kind === 'fill' ? gap.at.dayId : '';
+    const after = tasksOf(applied(doc, [stop('a', dayId, '10:00')]).doc);
+    expect(after.some((t) => t.id === gap.id)).toBe(false);
+    expect(keepSettled(before, after).find((t) => t.id === gap.id)?.done).toBe(true);
+  });
+});

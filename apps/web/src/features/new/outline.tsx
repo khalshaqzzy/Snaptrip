@@ -1,0 +1,142 @@
+import type { StoryPhoto } from '@snaptrip/shared';
+import type { ReactNode } from 'react';
+import { mediaUrl } from '../../lib/data/media.js';
+import { addDays, dateSpan, dayOfMonth, formatIdr, plural, weekday } from '../../lib/format.js';
+import { cx, dayClass } from '../../ui/cx.js';
+import { Obj } from '../../ui/objects.js';
+import { Rolling } from '../../ui/rolling.js';
+import { peopleIn, type Draft } from './draft.js';
+
+export const tripName = (where: string, days: number) => `${plural(days, 'day')} in ${where}`;
+
+/**
+ * The trip as chosen so far. It holds only what the traveler said, so it never looks like a plan
+ * that does not exist yet. The same photo, name and day colours open the trip.
+ */
+export function Outline({
+  draft,
+  budgetIdr,
+  photo,
+  moving,
+  action,
+}: {
+  draft: Draft;
+  budgetIdr: number | null;
+  photo: StoryPhoto | null;
+  /** On its way to the trip, where it becomes the cover. */
+  moving: boolean;
+  action: ReactNode;
+}) {
+  const where = draft.where.trim();
+  const people = peopleIn(draft);
+  const dates = draft.startDate
+    ? dateSpan(draft.startDate, addDays(draft.startDate, draft.days - 1))
+    : null;
+  return (
+    <section
+      aria-label="Your trip so far"
+      className="rounded-2xl bg-paper p-1.5 shadow-card max-lg:p-1"
+    >
+      <div
+        style={moving ? { viewTransitionName: 'cover' } : undefined}
+        className={cx(
+          'relative isolate flex h-24 flex-col justify-end overflow-hidden rounded-[1.25rem] px-3.5 pb-2.5 transition-colors duration-280 lg:h-44 lg:px-4 lg:pb-3.5',
+          photo ? 'bg-ink text-white' : 'day-1 tinted text-deep',
+        )}
+      >
+        {photo ? (
+          <>
+            <img
+              key={photo.url}
+              src={mediaUrl(photo.url)}
+              alt=""
+              className="absolute inset-0 -z-10 size-full animate-fade object-cover"
+            />
+            <span
+              aria-hidden
+              className="absolute inset-0 -z-10 bg-linear-to-t from-ink/85 via-ink/40 via-45% to-ink/0 to-80%"
+            />
+          </>
+        ) : (
+          <Obj
+            key={where ? 'map' : 'plane'}
+            name={where ? 'map' : 'plane'}
+            className="absolute top-2 right-3 -z-10 size-16 animate-land lg:top-4 lg:right-5 lg:size-24"
+          />
+        )}
+        <h2 aria-live="polite" className="display truncate text-xl lg:text-2xl">
+          {where ? tripName(where, draft.days) : 'Your next trip'}
+        </h2>
+        <p className={cx('truncate text-sm font-medium', photo && 'text-white/90')}>
+          {dates ?? 'Koper finds good dates'}
+        </p>
+      </div>
+      <Days draft={draft} />
+      <dl className="mt-3 flex flex-col gap-2 px-3 text-sm max-lg:hidden">
+        <Row label="Travelers">{plural(people, 'person', 'people')}</Row>
+        <Row label="Leaving from" open="Koper makes a first guess">
+          {draft.origin.trim()}
+        </Row>
+        <Row label="Budget" open="Koper estimates the cost">
+          {budgetIdr !== null && <Rolling>{formatIdr(budgetIdr)}</Rolling>}
+        </Row>
+        {budgetIdr !== null && people * draft.days > 1 && (
+          <Row label="Per person, per day">
+            <Rolling>
+              {formatIdr(Math.round(budgetIdr / people / draft.days / 1000) * 1000)}
+            </Rolling>
+          </Row>
+        )}
+      </dl>
+      <div className="p-2.5 pt-3.5 max-lg:hidden">{action}</div>
+    </section>
+  );
+}
+
+function Row({ label, open, children }: { label: string; open?: string; children: ReactNode }) {
+  return (
+    <div className="flex min-h-5 items-baseline justify-between gap-4">
+      <dt className="text-slate">{label}</dt>
+      <dd className={cx('min-w-0 truncate text-right', children ? 'font-semibold' : 'text-slate')}>
+        {children || open}
+      </dd>
+    </div>
+  );
+}
+
+/** One tile per day. The colours are the ones the days keep in the plan. */
+function Days({ draft }: { draft: Draft }) {
+  const { days, startDate } = draft;
+  return (
+    <ol
+      aria-label={plural(days, 'day')}
+      className={cx(
+        'mt-1 grid gap-1 lg:mt-1.5',
+        days > 7 ? 'grid-cols-7' : 'auto-cols-fr grid-flow-col',
+      )}
+    >
+      {Array.from({ length: days }, (_, i) => {
+        const date = startDate ? addDays(startDate, i) : null;
+        return (
+          <li
+            key={i}
+            style={{ animationDelay: `${i * 30}ms` }}
+            className={cx(
+              dayClass(i + 1),
+              'flex h-10 min-w-0 animate-land flex-col items-center justify-center rounded-md bg-tint text-deep first:rounded-bl-[1.125rem] last:rounded-br-[1.125rem] lg:h-14 lg:rounded-lg',
+              days > 7 && 'rounded-md! lg:h-11',
+            )}
+          >
+            {/* The word goes first where seven of them have to fit. */}
+            <span className={cx('text-2xs font-medium', !date && days > 5 && 'max-lg:hidden')}>
+              {date ? weekday(date) : 'Day'}
+            </span>
+            <span className="text-base leading-4.5 font-semibold">
+              {date ? dayOfMonth(date) : i + 1}
+            </span>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}

@@ -23,6 +23,7 @@ export const createRouter = () =>
               errorElement: <Broken />,
               children: [
                 { index: true, ...page(() => import('../features/home/home.js')) },
+                { path: 'new', ...page(() => import('../features/new/new.js')) },
                 { path: 'explore', ...page(() => import('../features/explore/explore.js')) },
                 { path: 't/:slug', ...page(() => import('../features/story/story.js')) },
                 { path: 'trips', ...page(() => import('../features/account/trips.js')) },
@@ -32,7 +33,15 @@ export const createRouter = () =>
             },
           ],
         },
-        { path: 'trip/:tripId', ...page(() => import('../features/trip/trip.js')) },
+        {
+          path: 'trip/:tripId',
+          loader: async ({ params }) => {
+            const { warmTrip } = await import('../features/trip/edits.js');
+            await warmTrip(params.tripId!);
+            return null;
+          },
+          ...page(() => import('../features/trip/trip.js')),
+        },
         { path: 'trip/:tripId/publish', ...page(() => import('../features/publish/publish.js')) },
       ],
     },
@@ -57,7 +66,7 @@ export function NotFound() {
             <Link to="/explore">Explore trips</Link>
           </Button>
           <Button asChild variant="secondary">
-            <Link to="/">Plan a trip</Link>
+            <Link to="/new">Plan a trip</Link>
           </Button>
         </>
       }

@@ -14,6 +14,8 @@ export interface ToolUse {
   /** What it is doing, then what came out of it. */
   text: string;
   state: 'running' | 'ok' | 'degraded' | 'failed';
+  /** The step it was started for. */
+  step: string | null;
 }
 
 export interface Turn {
@@ -90,7 +92,8 @@ export function advance(turn: Turn, event: RunEvent): Turn {
       return { ...next, steps: event.data.steps };
     case 'tool.started': {
       const { callId: id, tool, label: text } = event.data;
-      return { ...next, tools: [...turn.tools, { id, tool, text, state: 'running' }] };
+      const step = turn.steps.find((s) => s.status === 'active')?.id ?? null;
+      return { ...next, tools: [...turn.tools, { id, tool, text, state: 'running', step }] };
     }
     case 'tool.finished': {
       const { callId, outcome, summary } = event.data;
@@ -141,7 +144,60 @@ export function activity(turn: Turn): string {
   if (tool) return tool.text;
   const step = turn.steps.find((s) => s.status === 'active');
   if (step) return /^day \d/i.test(step.label) ? `Planning ${step.label}` : step.label;
-  return turn.text ? 'Writing' : 'Thinking';
+  return turn.text || turn.steps.length ? 'Writing the summary' : 'Thinking';
+}
+
+const DAY_STEP = /^Day (\d+)$/;
+export type StepState = 'done' | 'active' | 'pending' | 'skipped' | 'stopped' | 'failed';
+/** A step on Koper's route: one thing to do, one day, or several days that need no row each. */
+export interface RouteRow {
+  id: string;
+  label: string;
+  state: StepState;
+  /** First and last day it stands for. */
+  days: [from: number, to: number] | null;
+  tools: ToolUse[];
+}
+
+/** Up to a week every day has a row. A longer trip shows the days around the one being planned. */
+const MOST_DAYS = 7;
+
+/** The plan of a run as rows. Whatever was under way when it ended early says so. */
+export function routeOf({ steps, tools, end }: Pick<Turn, 'steps' | 'tools' | 'end'>): RouteRow[] {
+  const early = end !== null && end.status !== 'completed';
+  const stateOf = ({ status }: Step): StepState =>
+    early && status === 'active'
+      ? end.status === 'failed'
+        ? 'failed'
+        : 'stopped'
+      : early && status === 'pending'
+        ? 'skipped'
+        : status;
+  const rows = steps.map((s): RouteRow => {
+    const day = DAY_STEP.exec(s.label);
+    return {
+      id: s.id,
+      label: s.label,
+      state: stateOf(s),
+      days: day && [Number(day[1]), Number(day[1])],
+      tools: tools.filter((t) => t.step === s.id),
+    };
+  });
+  const days = rows.filter((r) => r.days);
+  if (days.length <= MOST_DAYS) return rows;
+  const at = days.findIndex((r) => r.state !== 'done');
+  // The day under way, the one before it and the one after.
+  const near = new Set(at < 0 ? [] : days.slice(Math.max(0, at - 1), at + 2));
+  const out: RouteRow[] = [];
+  for (const row of rows) {
+    const last = out.at(-1);
+    if (row.days && !near.has(row) && last?.days && last.state === row.state && !near.has(last)) {
+      const from = last.days[0];
+      const to = row.days[1];
+      out[out.length - 1] = { ...last, days: [from, to], label: `Days ${from} to ${to}` };
+    } else out.push(row);
+  }
+  return out;
 }
 
 /** Days of a first plan that are still to come. */

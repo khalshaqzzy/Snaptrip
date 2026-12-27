@@ -24,7 +24,7 @@ import { MODE_LABELS, ORIGINS } from '../remix/setup.js';
 import { closeDialog, openDialog, useDesk, useTrip } from './context.js';
 import { useIsCopy } from './remix.js';
 
-const PACES: Record<BriefValues['pace'], string> = {
+export const PACES: Record<BriefValues['pace'], string> = {
   relaxed: 'Relaxed',
   balanced: 'Balanced',
   packed: 'Full days',
@@ -54,7 +54,7 @@ export function BriefLine({
   news: boolean;
   className?: string;
 }) {
-  const { doc } = useTrip();
+  const { doc, settling } = useTrip();
   const { brief } = doc;
   const copy = useIsCopy(doc.id);
   const { value: dates } = brief.dates;
@@ -99,7 +99,8 @@ export function BriefLine({
           },
         ]
       : []),
-    ...candidates.filter((f) => !f.text),
+    // Koper is about to fill in what is missing.
+    ...(settling && !doc.days.length ? [] : candidates.filter((f) => !f.text)),
   ];
   const edit = () => openDialog({ kind: 'brief' });
   return (

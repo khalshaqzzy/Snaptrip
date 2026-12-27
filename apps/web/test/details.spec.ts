@@ -107,7 +107,7 @@ describe('Koper and the trip details', () => {
   });
 
   it('asks before it changes dates and then takes the flight home along', async () => {
-    const { id } = await p.trips.create({ clientMutationId: 'create-draft' });
+    const { id } = await p.trips.create({ clientMutationId: 'create-draft', setup: null });
     await say('4 days in Yogyakarta from Jakarta, 12-15 March, 2 people, budget 8 juta', id);
     const before = await p.trips.get({ tripId: id });
     const { approvalId, title } = await say('Add one more day', id);
@@ -147,7 +147,7 @@ describe('Koper and the trip details', () => {
   });
 
   it('plans the day it adds to its own draft and leaves time for the flight home', async () => {
-    const { id } = await p.trips.create({ clientMutationId: 'more' });
+    const { id } = await p.trips.create({ clientMutationId: 'more', setup: null });
     await say('4 days in Bali for 2', id);
     const { title } = await say('Add one more day', id);
     expect(title).toMatch(/^Your trip is 5 days now/);
@@ -171,7 +171,7 @@ describe('Koper and the trip details', () => {
   });
 
   it('prices the same flights again for a group of another size', async () => {
-    const { id } = await p.trips.create({ clientMutationId: 'create-fare' });
+    const { id } = await p.trips.create({ clientMutationId: 'create-fare', setup: null });
     await say('4 days in Bali for 2, budget 8.5jt', id);
     const fare = async () => {
       const doc = await p.trips.get({ tripId: id });
@@ -199,7 +199,7 @@ describe('Koper and the trip details', () => {
     expect((await say('Move the flight home to 3pm')).title).toBe(
       'This change needs your approval',
     );
-    const { id } = await p.trips.create({ clientMutationId: 'create-open' });
+    const { id } = await p.trips.create({ clientMutationId: 'create-open', setup: null });
     await say('4 days in Bali for 2', id);
     // Nobody can move an airline.
     expect((await say('Move the flight home to 3pm', id)).title).toBe(
@@ -218,7 +218,7 @@ describe('Koper and the trip details', () => {
   });
 
   it('plans the first day from the hour the flight lands', async () => {
-    const { id } = await p.trips.create({ clientMutationId: 'tokyo' });
+    const { id } = await p.trips.create({ clientMutationId: 'tokyo', setup: null });
     const { text } = await say('5 days in Tokyo for 2', id);
     expect(text).toContain('You land at 17:00, so Day 1 is only the hotel.');
   });

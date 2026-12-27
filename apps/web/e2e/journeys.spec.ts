@@ -90,6 +90,58 @@ test('plans a trip, books it from a file and undoes only the assistant', async (
   await expect(page.getByText('Rp 3.450.000').filter({ visible: true }).first()).toBeVisible();
 });
 
+test('fills in a new trip and signs in without losing it', async ({ page }) => {
+  await page.goto('/');
+  await page.getByLabel('Describe your trip').fill('5 days in Bali for 2, vegetarian food');
+  await button(page, 'Fill in the details').click();
+  await page.waitForURL(/\/new$/);
+  const place = page.getByRole('combobox', { name: 'City or island' });
+  await expect(place).toHaveValue('Bali');
+  await expect(page.getByLabel('Anything else?')).toHaveValue('vegetarian food');
+  await noOverflow(page);
+  await accessible(page);
+
+  // Without a place there is nothing to plan, and the field says so.
+  await place.fill('');
+  await place.press('Escape');
+  await button(page, 'Plan this trip').click();
+  await expect(page.getByText('Add a city or an island')).toBeVisible();
+  await expect(place).toBeFocused();
+  await place.fill('sing');
+  await expect(page.getByRole('option', { name: /Singapore/ })).toBeVisible();
+  await place.press('ArrowDown');
+  await place.press('Enter');
+  await expect(place).toHaveValue('Singapore');
+
+  await page.getByLabel('When').press('Enter');
+  const calendar = page.getByRole('dialog', { name: 'Choose the first day' });
+  await button(calendar, 'Next month').click();
+  await calendar.locator('[data-date]:not([disabled])').nth(9).click();
+  await accessible(page);
+  await button(calendar, 'Done').click();
+  await page.getByLabel('Budget for everyone').fill('12jt');
+  await page.getByLabel('Leaving from').fill('Medan');
+  await page.getByLabel('Leaving from').press('Escape');
+  await button(page, 'Coffee').click();
+
+  await button(page, 'Plan 5 days in Singapore').click();
+  await button(page, 'Continue with Google').click();
+  await page.waitForURL(/\/trip\//);
+  await expect(page.getByRole('heading', { level: 1, name: '5 days in Singapore' })).toBeAttached();
+  await expect(page.getByText(/from Medan/).first()).toBeAttached();
+  await expect(button(page, /See changes|Details|^Undo$/)).toBeVisible({ timeout: 25_000 });
+  await noOverflow(page);
+  await accessible(page);
+
+  // What is left is on a list that settles itself.
+  if (!(await koper(page).isVisible())) await button(page, /Koper$/).click();
+  const left = page.getByRole('region', { name: 'Left for you' });
+  await button(left, /Left for you/).click();
+  await expect(left.getByText('Dates set')).toBeVisible();
+  await expect(button(left, 'Book')).toBeVisible();
+  await accessible(page);
+});
+
 test('copies a public trip after signing in and puts a change back', async ({ page }) => {
   await page.goto('/explore');
   await page

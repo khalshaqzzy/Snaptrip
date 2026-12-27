@@ -202,7 +202,7 @@ describe('another stop in the place of one', () => {
 
 describe('a trip longer than the ideas Koper has', () => {
   it('names the free days, fills them on request and keeps time for the rides', async () => {
-    const { id } = await p.trips.create({ clientMutationId: 'long' });
+    const { id } = await p.trips.create({ clientMutationId: 'long', setup: null });
     const draft = await say('9 days in Bandung and Lombok from Jakarta', id);
     expect(draft.title).toBe('Bandung is planned, Lombok is not');
     const [, free] = /(Days? .+) (?:are|is) still free/.exec(draft.text) ?? [];
@@ -219,7 +219,7 @@ describe('a trip longer than the ideas Koper has', () => {
   });
 
   it('moves to another stay with its real price', async () => {
-    const { id } = await p.trips.create({ clientMutationId: 'stay' });
+    const { id } = await p.trips.create({ clientMutationId: 'stay', setup: null });
     await say('4 days in Bali from Jakarta', id);
     const stayOf = async () =>
       Object.values((await p.trips.get({ tripId: id })).items).find((i) => i.type === 'stay')!;
@@ -273,7 +273,7 @@ describe('meals, diets and days by name', () => {
 
 it('never shows a stop in a first draft that it takes out again', async () => {
   for (const [i, prompt] of ['10 days in Tokyo for 2', '6 days in Istanbul'].entries()) {
-    const { id } = await p.trips.create({ clientMutationId: `create-${i}` });
+    const { id } = await p.trips.create({ clientMutationId: `create-${i}`, setup: null });
     await p.runs.start({ tripId: id, prompt, scope: null });
     const seen = new Set<string>();
     for (let step = 0; step < 100; step++) {

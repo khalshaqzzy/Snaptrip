@@ -6,12 +6,8 @@ import {
   ArrowUpIcon,
   CaretDownIcon,
   CaretRightIcon,
-  CheckCircleIcon,
-  CheckIcon,
-  CircleIcon,
   CircleNotchIcon,
   LockSimpleIcon,
-  MinusCircleIcon,
   StopIcon,
   WarningIcon,
   XIcon,
@@ -20,11 +16,13 @@ import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { data, errorText, queryClient } from '../../lib/data/client.js';
 import { formatIdr, minutes, plural, shortIdr, signedIdr, dateSpan } from '../../lib/format.js';
+import { useMediaQuery } from '../../lib/hooks.js';
 import { Button, IconButton } from '../../ui/button.js';
 import { cx, dayClass } from '../../ui/cx.js';
 import { LoadFailed, Skeleton } from '../../ui/feedback.js';
 import { Input } from '../../ui/fields.js';
 import { Koper, type KoperMood } from '../../ui/koper.js';
+import { Reveal, Stream, Swap } from '../../ui/motion.js';
 import { Obj, objectFor, ObjTile, type ObjectName } from '../../ui/objects.js';
 import { Tag } from '../../ui/tag.js';
 import { toast } from '../../ui/toast.js';
@@ -58,8 +56,10 @@ import {
   undoTurn,
   type Koper as KoperState,
 } from './runs.js';
+import { LeftBar } from './leftbar.js';
 import { replyIn } from './reply.js';
-import { activity, isWorking, type Step, type Turn } from './turns.js';
+import { Elapsed, Route, ToolDot, useQuiet } from './route.js';
+import { activity, isWorking, type Turn } from './turns.js';
 import { dayNumber, daysToFill } from './when.js';
 
 export function useApprovals() {
@@ -234,6 +234,7 @@ export function KoperPanel({ koper }: { koper: KoperState }) {
       {open && open !== last && !sending && !openInView && (
         <StillOpen approval={waiting(open, approvals)!} runId={open.run.id} />
       )}
+      {!trip.settling && !asks && Object.keys(trip.doc.items).length > 0 && <LeftBar />}
       <Composer koper={koper} />
       <Announcer turn={last} asks={asks} />
     </aside>
@@ -380,11 +381,23 @@ function Said({ children, about }: { children: ReactNode; about?: string | null 
     </div>
   );
 }
-function Headline({ mood, children }: { mood: KoperMood; children: ReactNode }) {
+function Headline({
+  mood,
+  children,
+  since,
+}: {
+  mood: KoperMood;
+  children: string;
+  /** When the work began that these words are about. */
+  since?: string | null;
+}) {
   return (
     <div className="flex items-start gap-2">
       <Koper mood={mood} className="-mt-0.5 size-6 shrink-0" />
-      <p className="min-w-0 flex-1 font-semibold">{children}</p>
+      <p className="min-w-0 flex-1 font-semibold">
+        <Swap className={cx(mood === 'busy' && 'shimmer')}>{children}</Swap>
+      </p>
+      {since && <Elapsed since={since} />}
     </div>
   );
 }
@@ -394,6 +407,12 @@ const wayOver = ({ doc, ledger }: Trip) => {
   const budget = doc.brief.targetBudgetIdr.value;
   return budget !== null && ledger.projectedIdr > budget * 1.1;
 };
+
+/** "Planning 4 days in Bali", once it is known where to. */
+const planning = ({ brief, days }: TripDocument) =>
+  brief.destinations.value[0] && days.length
+    ? `Planning ${plural(days.length, 'day')} in ${brief.destinations.value[0]}`
+    : 'Planning your trip';
 
 function scopeName({ doc }: Trip, scope: RunScope | null): string | null {
   if (!scope) return null;
@@ -439,14 +458,17 @@ function TurnView({
               : 'ready'
           : 'ready';
   const again = () => void sendMessage(trip.id, run.prompt, run.scope);
+  // Before there is a plan the page itself asks, and here it would ask a second time.
+  const beside = useMediaQuery('(min-width: 64rem)');
+  const onPage = beside && !trip.doc.days.length && !Object.keys(trip.doc.items).length;
   return (
     <li id={`turn-${run.id}`} className="flex scroll-mt-3 flex-col gap-3">
       <Said about={scopeName(trip, run.scope)}>{run.prompt}</Said>
       <div className="flex flex-col gap-2.5">
-        <Headline mood={mood}>
+        <Headline mood={mood} since={working ? run.createdAt : null}>
           {working
-            ? turn.steps.length
-              ? 'Planning your trip'
+            ? turn.steps.some((s) => s.status !== 'done')
+              ? planning(trip.doc)
               : activity(turn)
             : (turn.question?.question ??
               (pending
@@ -459,12 +481,10 @@ function TurnView({
                       : approvalTitle(trip.doc, answered).replace(/\?$/, '')
                   : (end?.message ?? 'Done')))}
         </Headline>
-        <Work turn={turn} working={working} />
+        <Work turn={turn} working={working} last={last} />
         {/* What Koper said about a proposal is over once the traveler declined it. */}
-        {turn.text && answered?.status !== 'rejected' && (
-          <p className="whitespace-pre-line">{turn.text.trim()}</p>
-        )}
-        {turn.question && last && <Choices turn={turn} />}
+        {turn.text && answered?.status !== 'rejected' && <Stream text={turn.text} />}
+        {turn.question && last && (onPage ? <OnPage /> : <Choices turn={turn} />)}
         {turn.question && !last && !answers && (
           <p className="text-sm text-slate">You went on without an answer.</p>
         )}
@@ -623,7 +643,6 @@ function EndNote({
   );
 }
 
-const DAY_STEP = /^Day (\d+)$/;
 const CHECKED: Record<string, string> = {
   search_flights: 'flights',
   search_places: 'places',
@@ -632,127 +651,79 @@ const CHECKED: Record<string, string> = {
   get_place_details: 'opening hours',
 };
 
+/** How long the finished work stays open, so its last step is seen to end. */
+const LINGER_MS = 700;
+
 /** What is being done while it happens; one line about it afterwards. */
-function Work({ turn, working }: { turn: Turn; working: boolean }) {
-  const [open, setOpen] = useState(false);
-  const { steps, tools } = turn;
-  if (!steps.length && !tools.length) return null;
-  const lines = (
-    <div className="flex flex-col gap-1.5 text-sm">
-      {steps.length > 0 && (
-        <Steps steps={steps} now={tools.findLast((t) => t.state === 'running')?.text ?? null} />
-      )}
-      {(!working || !steps.length) &&
-        tools.map((t) => (
-          <p key={t.id} className="flex items-start gap-2 text-slate">
-            <ToolMark state={t.state} />
-            {t.text}
-          </p>
-        ))}
-    </div>
+function Work({ turn, working, last }: { turn: Turn; working: boolean; last: boolean }) {
+  const { steps, tools, end } = turn;
+  // A run that ended early keeps its steps in view, because they say how far it came.
+  const early = last && end !== null && end.status !== 'completed' && steps.length > 0;
+  const [open, setOpen] = useState(working || early);
+  // Counted only when it was watched. A replay does not say how long it took.
+  const [took, setTook] = useState<number | null>(null);
+  const watched = useRef(working);
+  const quiet = useQuiet(turn, working);
+  useEffect(() => {
+    if (working || !watched.current) return;
+    watched.current = false;
+    const seconds = Math.round((Date.now() - Date.parse(turn.run.createdAt)) / 1000);
+    if (seconds > 0 && seconds < 3600) setTook(seconds);
+    if (early) return;
+    const timer = setTimeout(() => setOpen(false), LINGER_MS);
+    return () => clearTimeout(timer);
+  }, [working, early, turn.run.createdAt]);
+  const waiting = quiet && (
+    <p className="mt-2 animate-fade text-sm text-slate">
+      Still working. You can leave this page, and the plan will be here.
+    </p>
   );
   // One thing at a time is already in the headline.
-  if (working && !steps.length && tools.length < 2) return null;
-  if (working) return <div className="rounded-lg bg-mist px-3 py-2.5">{lines}</div>;
+  const listed = steps.length > 0 || tools.length > (working ? 1 : 0);
+  if (!listed) return waiting || null;
   const names = [...new Set(tools.map((t) => CHECKED[t.tool] ?? 'details'))];
-  const said = names.length
-    ? `Checked ${new Intl.ListFormat('en-GB').format(names)}`
-    : plural(steps.length, 'step');
+  const checked = names.length ? `Checked ${NAMES.format(names)}` : plural(steps.length, 'step');
   return (
     <div>
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-        className="hit flex items-center gap-1 rounded-sm text-left text-sm text-slate hover:text-ink"
-      >
-        {said}
-        <CaretDownIcon
-          weight="bold"
-          aria-hidden
-          className={cx('size-3 shrink-0 transition-transform', open && 'rotate-180')}
-        />
-      </button>
-      {open && <div className="mt-2 animate-fade rounded-lg bg-mist px-3 py-2.5">{lines}</div>}
-    </div>
-  );
-}
-function ToolMark({ state }: { state: 'running' | 'ok' | 'degraded' | 'failed' }) {
-  const box = 'mt-0.5 size-3.5 shrink-0';
-  if (state === 'running')
-    return <CircleNotchIcon className={cx(box, 'animate-spin')} aria-hidden />;
-  if (state === 'ok') return <CheckIcon weight="bold" className={cx(box, 'text-ok')} aria-hidden />;
-  return <WarningIcon weight="fill" className={cx(box, 'text-warn')} aria-hidden />;
-}
-
-/** The plan of a run. Days are shown as days, and fill with their colour as they are planned. */
-function Steps({ steps, now }: { steps: Step[]; now: string | null }) {
-  const days = steps.filter((s) => DAY_STEP.test(s.label));
-  const first = steps.indexOf(days[0]!);
-  return (
-    <ol className="flex flex-col gap-1.5">
-      {steps.map((s, i) => {
-        if (DAY_STEP.test(s.label)) {
-          if (i !== first) return null;
-          return (
-            <li key={s.id} className="flex items-center gap-2 py-0.5">
-              <span className="w-3.5 shrink-0" />
-              <span className="flex flex-wrap gap-1">
-                {days.map((d) => {
-                  const n = Number(DAY_STEP.exec(d.label)![1]);
-                  return (
-                    <span
-                      key={d.id}
-                      className={cx(
-                        dayClass(n),
-                        'grid h-7 min-w-12 place-items-center rounded-sm px-2 text-xs font-semibold text-deep transition-colors duration-300',
-                        d.status === 'done' && 'bg-tint',
-                        d.status === 'active' && 'animate-breathe bg-tint ring-2 ring-deep',
-                        d.status === 'pending' && 'bg-tint/30',
-                        d.status === 'skipped' && 'bg-well text-slate line-through',
-                      )}
-                    >
-                      {d.label}
-                      <span className="sr-only">, {d.status}</span>
-                    </span>
-                  );
-                })}
-              </span>
-            </li>
-          );
-        }
-        return (
-          <li
-            key={s.id}
+      {!working && (
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+          className="hit flex animate-swap items-center gap-1 rounded-sm text-left text-sm text-slate transition-colors hover:text-ink"
+        >
+          {checked}
+          {took !== null && ` in ${took < 60 ? `${took} s` : minutes(took / 60)}`}
+          <CaretDownIcon
+            weight="bold"
+            aria-hidden
             className={cx(
-              'flex items-start gap-2',
-              s.status === 'active' ? 'font-medium' : s.status === 'pending' && 'text-slate',
+              'size-3 shrink-0 transition-transform duration-180',
+              open && 'rotate-180',
             )}
-          >
-            {s.status === 'done' ? (
-              <CheckCircleIcon
-                weight="fill"
-                className="mt-0.5 size-3.5 shrink-0 text-ok"
-                aria-hidden
-              />
-            ) : s.status === 'active' ? (
-              <CircleNotchIcon className="mt-0.5 size-3.5 shrink-0 animate-spin" aria-hidden />
-            ) : s.status === 'skipped' ? (
-              <MinusCircleIcon className="mt-0.5 size-3.5 shrink-0 text-slate" aria-hidden />
-            ) : (
-              <CircleIcon className="mt-0.5 size-3.5 shrink-0 text-edge" aria-hidden />
-            )}
-            <span>
-              {s.label}
-              <span className="sr-only">, {s.status}</span>
-              {s.status === 'active' && now && (
-                <span className="block animate-fade text-xs font-normal text-slate">{now}</span>
-              )}
-            </span>
-          </li>
-        );
-      })}
-    </ol>
+          />
+        </button>
+      )}
+      <Reveal open={open || working}>
+        <div className={cx(!working && 'pt-2')}>
+          {steps.length > 0 ? (
+            <Route turn={turn} working={working} />
+          ) : (
+            <ul className="flex flex-col gap-1 rounded-lg bg-mist px-3 py-2.5 text-sm text-slate">
+              {tools.map((t) => (
+                <li key={t.id} className="flex animate-fade items-start gap-2">
+                  <span className="mt-0.5">
+                    <ToolDot state={t.state} />
+                  </span>
+                  <Swap>{t.text}</Swap>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </Reveal>
+      {waiting}
+    </div>
   );
 }
 
@@ -790,6 +761,8 @@ export function FirstQuestion({ turn }: { turn: Turn }) {
     </section>
   );
 }
+
+const OnPage = () => <p className="text-slate">Choose on the left, or write your answer below.</p>;
 
 function Choices({ turn }: { turn: Turn }) {
   const { id } = useTrip();
@@ -895,9 +868,20 @@ function FromTo({ row, className }: { row: ChangeRowData; className?: string }) 
   );
 }
 
-/** One changed stop, looking like the stop in the plan and leading to it. */
-/** Shows the stop as it was right after this answer. What happened to it later is said next to it. */
-function ChangeRow({ row, action }: { row: ChangeRowData; action: string | null }) {
+/**
+ * One changed stop, looking like the stop in the plan and leading to it. It shows the stop as it was
+ * right after this answer. What happened to it later is said next to it.
+ */
+function ChangeRow({
+  row,
+  action,
+  version,
+}: {
+  row: ChangeRowData;
+  action: string | null;
+  /** The version of the trip that has the change. */
+  version: number;
+}) {
   const { doc } = useTrip();
   const item = row.entity === 'item' ? doc.items[row.id] : undefined;
   const { stop } = row;
@@ -914,15 +898,17 @@ function ChangeRow({ row, action }: { row: ChangeRowData; action: string | null 
     );
   }
   const gone = row.action === 'removed';
-  const since = gone
-    ? null
-    : !item
-      ? 'Removed since'
-      : item.label !== row.label
-        ? 'Replaced since'
-        : dayNumber(doc, item.dayId) !== stop.day || item.startTime !== stop.startTime
-          ? 'Moved since'
-          : null;
+  // The answer can be here before the trip it is about.
+  const since =
+    gone || doc.version < version
+      ? null
+      : !item
+        ? 'Removed since'
+        : item.label !== row.label
+          ? 'Replaced since'
+          : dayNumber(doc, item.dayId) !== stop.day || item.startTime !== stop.startTime
+            ? 'Moved since'
+            : null;
   const when = [stop.day ? `Day ${stop.day}` : 'Ideas', stop.startTime].filter(Boolean).join(', ');
   // "3 → 4 nights" says more than "Changed".
   const note = since ?? (row.value ? null : action);
@@ -1113,6 +1099,7 @@ function Receipt({ turn }: { turn: Turn }) {
             <ChangeRow
               key={`${row.entity}-${row.id}`}
               row={row}
+              version={turn.version}
               // Most rows say the same, so only the odd one out says what happened to it.
               action={row.action === common ? null : ACTION[row.action]}
             />
@@ -1507,7 +1494,10 @@ function Composer({ koper }: { koper: KoperState }) {
       className="pb-safe shrink-0 border-t border-rule px-3 pt-2.5 md:px-4"
       onSubmit={(e) => {
         e.preventDefault();
-        void submit();
+        if (active && !text.trim()) {
+          setStopping(active.run.id);
+          void stopRun(active.run.id);
+        } else void submit();
       }}
     >
       {problem && (
@@ -1526,7 +1516,7 @@ function Composer({ koper }: { koper: KoperState }) {
           </button>
         </div>
       )}
-      <div className="rounded-xl bg-paper p-1.5 ring-1 ring-edge/45 transition-shadow ring-inset focus-within:ring-[1.5px] focus-within:ring-ink">
+      <div className="rounded-xl bg-paper p-1.5 ring-1 ring-edge/45 transition-[box-shadow] duration-180 ring-inset focus-within:ring-ink/60">
         {about && (
           <span className="mb-1 ml-1 inline-flex h-6.5 max-w-full items-center gap-1 rounded-full bg-well pr-1 pl-2.5 text-xs font-medium">
             <span className="truncate">About {about}</span>
@@ -1557,38 +1547,58 @@ function Composer({ koper }: { koper: KoperState }) {
             }}
             className="field-sizing-content max-h-36 min-h-8 min-w-0 flex-1 resize-none bg-transparent px-2 py-1.5 placeholder:text-slate focus:outline-none"
           />
-          {active && !text.trim() && (
-            <Button
-              size="sm"
-              variant="soft"
-              busy={stopping === active.run.id}
-              icon={<StopIcon weight="fill" />}
-              onClick={() => {
-                setStopping(active.run.id);
-                void stopRun(active.run.id);
-              }}
-            >
-              Stop
-            </Button>
-          )}
-          {(!active || text.trim()) &&
-            (active ? (
-              <Button type="submit" size="sm" busy={sending !== null}>
-                Stop and send
-              </Button>
-            ) : (
-              <button
-                type="submit"
-                aria-label="Send"
-                title="Send"
-                disabled={!text.trim() || sending !== null}
-                className="hit grid size-8 shrink-0 place-items-center rounded-full bg-ink text-white transition-[background-color,opacity] hover:bg-ink-soft disabled:opacity-30"
-              >
-                <ArrowUpIcon weight="bold" className="size-4" />
-              </button>
-            ))}
+          <SendButton
+            mode={!active ? 'send' : text.trim() ? 'both' : 'stop'}
+            busy={sending !== null || (active !== null && stopping === active.run.id)}
+            disabled={!active && !text.trim()}
+          />
         </div>
       </div>
     </form>
+  );
+}
+
+const SEND_LABEL = { send: 'Send', stop: 'Stop', both: 'Stop and send' } as const;
+
+/** One button that turns into what it does now. It only says it in words when it does two things. */
+function SendButton({
+  mode,
+  busy,
+  disabled,
+}: {
+  mode: keyof typeof SEND_LABEL;
+  busy: boolean;
+  disabled: boolean;
+}) {
+  const icon = 'absolute size-4 transition-[opacity,scale] duration-180 ease-settle';
+  const gone = 'scale-50 opacity-0';
+  return (
+    <button
+      type="submit"
+      aria-label={SEND_LABEL[mode]}
+      title={SEND_LABEL[mode]}
+      aria-busy={busy || undefined}
+      disabled={disabled || busy}
+      className={cx(
+        'hit flex h-8 shrink-0 items-center rounded-full bg-ink text-sm font-semibold text-white transition-[background-color,opacity,scale] duration-150 hover:bg-ink-soft active:scale-[0.96]',
+        disabled && !busy && 'opacity-30',
+      )}
+    >
+      <span
+        className={cx(
+          'grid transition-[grid-template-columns] duration-220 ease-settle',
+          mode === 'both' ? 'grid-cols-[1fr]' : 'grid-cols-[0fr]',
+        )}
+      >
+        <span aria-hidden className="min-w-0 overflow-hidden whitespace-nowrap">
+          <span className="pl-3.5">Stop and send</span>
+        </span>
+      </span>
+      <span aria-hidden className="relative grid size-8 place-items-center">
+        <CircleNotchIcon className={cx(icon, busy ? 'animate-spin' : gone)} />
+        <ArrowUpIcon weight="bold" className={cx(icon, (busy || mode === 'stop') && gone)} />
+        <StopIcon weight="fill" className={cx(icon, (busy || mode !== 'stop') && gone)} />
+      </span>
+    </button>
   );
 }

@@ -9,7 +9,7 @@ import {
 } from '@snaptrip/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BLUEPRINTS } from '../src/lib/data/mock/blueprints.js';
-import { parseTripPrompt } from '../src/lib/data/mock/parser.js';
+import { parseTripPrompt } from '@snaptrip/shared';
 import { sensibleStart } from '../src/lib/data/mock/scenarios.js';
 import { memoryFlags } from '../src/lib/data/mock/state.js';
 import { createMockHarness } from './mockHarness.js';
@@ -68,7 +68,7 @@ beforeEach(async () => {
     (await p.session.signIn({ returnTo: '/', intentId: null })).redirectUrl,
     'user-1',
   );
-  trip = await p.trips.create({ clientMutationId: id() });
+  trip = await p.trips.create({ clientMutationId: id(), setup: null });
 });
 afterEach(() => h.dispose());
 
@@ -384,7 +384,7 @@ describe('a first draft', () => {
     '5 days in Tokyo from Jakarta for 2 people, 10-14 Mar 2027, budget 30jt',
     '10 days in Seoul and Busan for 2 from Jakarta',
   ])('has no stop that cannot be reached: %s', async (prompt) => {
-    const draft = await p.trips.create({ clientMutationId: id() });
+    const draft = await p.trips.create({ clientMutationId: id(), setup: null });
     await p.runs.start({ tripId: draft.id, prompt, scope: null });
     await h.advance(60_000);
     expect((await p.runs.list({ tripId: draft.id }))[0]!.status).toBe('completed');
@@ -411,7 +411,7 @@ describe('a first draft', () => {
   it.each(['3 days in Tokyo', '3 days in Seoul', '4 days in Bali for 2, budget 5jt'])(
     'prices a bed as the comparison does and a meal as in a longer trip: %s',
     async (prompt) => {
-      const draft = await p.trips.create({ clientMutationId: id() });
+      const draft = await p.trips.create({ clientMutationId: id(), setup: null });
       await p.runs.start({ tripId: draft.id, prompt, scope: null });
       await h.advance(60_000);
       const doc = await p.trips.get({ tripId: draft.id });
@@ -427,7 +427,7 @@ describe('a first draft', () => {
   );
 
   it('says which days are still free, and fills one when asked', async () => {
-    const draft = await p.trips.create({ clientMutationId: id() });
+    const draft = await p.trips.create({ clientMutationId: id(), setup: null });
     const say = async (prompt: string) => {
       await p.runs.start({ tripId: draft.id, prompt, scope: null });
       await h.advance(60_000);
@@ -444,7 +444,7 @@ describe('a first draft', () => {
   });
 
   it('makes only the stop or day that was asked about cheaper', async () => {
-    const draft = await p.trips.create({ clientMutationId: id() });
+    const draft = await p.trips.create({ clientMutationId: id(), setup: null });
     const start = async (prompt: string, scope: { dayId: string; itemId: string } | null) => {
       await p.runs.start({ tripId: draft.id, prompt, scope });
       await h.advance(60_000);
@@ -681,7 +681,7 @@ describe('Koper on a full trip', () => {
 
   it('drafts a stay that the comparison also offers', async () => {
     const { trips, runs, travel } = demo.provider;
-    const draft = await trips.create({ clientMutationId: id() });
+    const draft = await trips.create({ clientMutationId: id(), setup: null });
     await runs.start({ tripId: draft.id, prompt: '4 days in Bali for 2', scope: null });
     await demo.advance(60_000);
     const doc = await trips.get({ tripId: draft.id });
@@ -763,7 +763,7 @@ describe('mock provider richness', () => {
       { prompt: '4 days in Paris for 2 people', dest: 'Paris', flights: true },
     ];
     for (const tc of prompts) {
-      const created = await fp.trips.create({ clientMutationId: id() });
+      const created = await fp.trips.create({ clientMutationId: id(), setup: null });
       const run = await fp.runs.start({ tripId: created.id, prompt: tc.prompt, scope: null });
       const events: RunEvent[] = [];
       for await (const e of fp.runs.events({ runId: run.id, afterSeq: 0 })) events.push(e);
@@ -832,7 +832,7 @@ describe('mock provider richness', () => {
     expect((await p.stories.publication({ tripId: trip.id })).state).toBe('published_public');
 
     // Rejection flow on a second trip
-    const trip2 = await p.trips.create({ clientMutationId: id() });
+    const trip2 = await p.trips.create({ clientMutationId: id(), setup: null });
     const res = await p.trips.applyOps({
       tripId: trip2.id,
       clientMutationId: id(),
@@ -897,7 +897,7 @@ describe('mock provider richness', () => {
       (await fp.session.signIn({ returnTo: '/', intentId: null })).redirectUrl,
       'user-1',
     );
-    const created = await fp.trips.create({ clientMutationId: id() });
+    const created = await fp.trips.create({ clientMutationId: id(), setup: null });
     const metaOp: TripOp[] = [
       {
         type: 'set_meta',

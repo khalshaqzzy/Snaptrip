@@ -1,4 +1,4 @@
-import { dayIn, parseTripPrompt } from './parser.js';
+import { dayIn, parseTripPrompt } from '@snaptrip/shared';
 
 /** What a message asks for, read from its words. Pure, so every rule can be tested on its own. */
 

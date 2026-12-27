@@ -4,6 +4,7 @@ import { formatIdr, plural, shortIdr } from '../lib/format.js';
 import { useCountUp } from '../lib/hooks.js';
 import { cx } from './cx.js';
 import { Obj, type ObjectName } from './objects.js';
+import { Rolling } from './rolling.js';
 import { TickBar } from './tickbar.js';
 
 export const MONEY_PARTS = {
@@ -116,6 +117,8 @@ export function MoneyStrip({
   const over = m.budget !== null && total > m.budget;
   const left = (m.budget ?? 0) - total;
   const early = pending && total === 0;
+  /** Planning ended before anything had a price. */
+  const nothing = !pending && total === 0;
   /** Nothing is booked, so all of it is an estimate. */
   const guess = m.open > 0 && !m.paid && !m.later;
   /** The rides may use up what is left. A phone says so on the line below. */
@@ -135,7 +138,13 @@ export function MoneyStrip({
     >
       <div className="flex items-baseline justify-between gap-3">
         <p className={cx('display whitespace-nowrap', tall ? 'text-3xl leading-8' : 'text-xl')}>
-          {early ? 'Estimating' : formatIdr(total)}
+          {early ? (
+            <span className="shimmer-light">Estimating</span>
+          ) : nothing ? (
+            'No costs yet'
+          ) : (
+            <Rolling>{formatIdr(total)}</Rolling>
+          )}
           {guess && (
             <span className="ml-1.5 text-xs font-medium tracking-normal text-white/75">
               estimate
@@ -143,7 +152,13 @@ export function MoneyStrip({
           )}
         </p>
         {!tall && <StripKey money={m} className="mr-auto @max-[40rem]:hidden" />}
-        <p className={cx('truncate text-xs font-medium', budgetTone(total, m.budget, m.rides))}>
+        <p
+          className={cx(
+            'truncate text-xs font-medium transition-colors duration-280',
+            // Whether it fits is only known once every day has its costs.
+            pending ? 'text-white/75' : budgetTone(total, m.budget, m.rides),
+          )}
+        >
           <span className="@max-[27rem]:hidden">
             {early
               ? m.budget !== null && `Your budget is ${formatIdr(m.budget)}`

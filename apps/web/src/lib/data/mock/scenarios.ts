@@ -5,6 +5,7 @@ import {
   chooseOfferOps,
   airportZone,
   computeLedger,
+  countryIn,
   daysBetween,
   departures,
   deriveLegs,
@@ -22,6 +23,8 @@ import {
   legTiming,
   MINUTE_MS,
   moveOps,
+  parseTripPrompt,
+  placesIn,
   previewOps,
   retimeOps,
   ridesCost,
@@ -49,7 +52,6 @@ import {
 } from '@snaptrip/shared';
 import { findBlueprintByDestination } from './blueprints.js';
 import { idrRange, nightsOf, zoneName } from '../../format.js';
-import { countryIn, parseTripPrompt, placesIn } from './parser.js';
 import { blueprintPlaceId } from './places.js';
 import {
   asksAboutPlan,
@@ -419,6 +421,8 @@ function planStops(
   flies: { lands: string; leaves: string; abroad: boolean } | null,
   /** The first morning is spent on the way there. */
   byLand = false,
+  /** An easy day has two or three stops. */
+  mostStops = Infinity,
 ): {
   type: 'activity' | 'food' | 'transfer';
   label: string;
@@ -488,7 +492,8 @@ function planStops(
         used.add(nameOf(s.label));
         cursor = addMinutes(startTime, s.durationMin + 30);
         return [{ ...s, startTime }];
-      });
+      })
+      .slice(0, mostStops);
   });
   // One stop is not a day. A day that has something gets a second one, after it or before it.
   days.forEach((stops, day) => {
@@ -617,18 +622,37 @@ const coldStart: Scenario = async (api) => {
   // The answer to "Where?" says only that. Days, people and budget were in the message before it.
   const asked = api.lastQuestion();
   const before = asked && parseTripPrompt(asked.prompt, Date.now());
-  const parsed = before
+  // Facts chosen in the form are settled. The message only repeats them and adds wishes, so a city
+  // named in a wish is not where the trip goes.
+  const chosen =
+    existing.version === 0 && existing.brief.destinations.provenance === 'stated'
+      ? existing.brief
+      : null;
+  const parsed = chosen
     ? {
-        destination: answer.destination,
-        others: answer.others,
-        origin: answer.origin ?? before.origin,
-        days: answer.days ?? before.days,
-        dates: answer.dates ?? before.dates,
-        around: answer.around ?? before.around,
-        travelers: answer.travelers ?? before.travelers,
-        budgetIdr: answer.budgetIdr ?? before.budgetIdr,
+        ...answer,
+        destination: chosen.destinations.value[0] ?? null,
+        others: [],
+        dates: chosen.dates.value ?? null,
+        travelers: null,
+        budgetIdr: chosen.targetBudgetIdr.value,
+        origin: chosen.origin.value,
+        days: chosen.dates.value
+          ? daysBetween(chosen.dates.value.startDate, chosen.dates.value.endDate) + 1
+          : answer.days,
       }
-    : answer;
+    : before
+      ? {
+          destination: answer.destination,
+          others: answer.others,
+          origin: answer.origin ?? before.origin,
+          days: answer.days ?? before.days,
+          dates: answer.dates ?? before.dates,
+          around: answer.around ?? before.around,
+          travelers: answer.travelers ?? before.travelers,
+          budgetIdr: answer.budgetIdr ?? before.budgetIdr,
+        }
+      : answer;
   const destination = parsed.destination ?? existing.brief.destinations.value[0] ?? null;
 
   if (!destination) {
@@ -668,9 +692,12 @@ const coldStart: Scenario = async (api) => {
     : existing.brief.origin.value
       ? existing.brief.origin.provenance
       : 'assumed';
-  const travelersCount =
-    parsed.travelers ??
-    (existing.brief.travelers.provenance === 'stated' ? existing.brief.travelers.value.adults : 2);
+  const party =
+    parsed.travelers === null && existing.brief.travelers.provenance === 'stated'
+      ? existing.brief.travelers.value
+      : { adults: parsed.travelers ?? 2, children: 0, infants: 0 };
+  // Infants sit on a lap and share a bed.
+  const travelersCount = party.adults + party.children;
   const travelersProvenance = parsed.travelers
     ? 'stated'
     : existing.brief.travelers.provenance === 'stated'
@@ -700,7 +727,7 @@ const coldStart: Scenario = async (api) => {
         origin: { value: origin, provenance: originProvenance },
         dates: { value: dates, provenance: datesProvenance },
         travelers: {
-          value: { adults: travelersCount, children: 0, infants: 0 },
+          value: party,
           provenance: travelersProvenance,
         },
         ...(budgetIdr !== null && {
@@ -709,7 +736,10 @@ const coldStart: Scenario = async (api) => {
             provenance: parsed.budgetIdr ? 'stated' : existing.brief.targetBudgetIdr.provenance,
           },
         }),
-        ...(bp && { interests: { value: [...bp.tags], provenance: 'assumed' } }),
+        ...(bp &&
+          existing.brief.interests.provenance !== 'stated' && {
+            interests: { value: [...bp.tags], provenance: 'assumed' },
+          }),
         timeZone: { value: timeZone, provenance: 'assumed' },
       },
     },
@@ -769,6 +799,7 @@ const coldStart: Scenario = async (api) => {
           abroad: !INDONESIAN_ZONES.has(timeZone),
         },
     groundOnly && origin.toLowerCase() !== destination.toLowerCase(),
+    chosen?.pace.value === 'relaxed' ? 3 : Infinity,
   );
   // What one stop costs comes from the curated trip, however many days this one has.
   const usualUnit =
@@ -830,7 +861,7 @@ const coldStart: Scenario = async (api) => {
     'compute_routes',
     'Checking travel times and opening hours',
     2200,
-    'Routes and hours checked',
+    'Times checked',
   );
   settle(api, true);
   const finalDoc = api.read();

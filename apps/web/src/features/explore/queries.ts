@@ -1,4 +1,4 @@
-import type { FeedEntry, FeedFilters } from '@snaptrip/shared';
+import type { FeedEntry, FeedFilters, StoryPhoto } from '@snaptrip/shared';
 import {
   keepPreviousData,
   useInfiniteQuery,
@@ -7,6 +7,7 @@ import {
   useQuery,
   type InfiniteData,
 } from '@tanstack/react-query';
+import { useMemo } from 'react';
 import { intentText, useGate } from '../../app/session.js';
 import { data, errorText, queryClient } from '../../lib/data/client.js';
 import { toast } from '../../ui/toast.js';
@@ -111,4 +112,18 @@ export function useSave() {
       },
       () => change.mutate({ slug, saved }),
     );
+}
+
+/** Places with a curated trip and a photo, best first. */
+export function usePopularPlaces(): { name: string; photo: StoryPhoto }[] | undefined {
+  const { data: feed } = useFeed({ sort: 'featured' });
+  return useMemo(() => {
+    const places = new Map<string, StoryPhoto>();
+    for (const e of feed?.pages.flatMap((p) => p.entries) ?? []) {
+      const name = e.destinations[0]!;
+      const usable = e.provenance === 'curated' && e.cover && !e.cover.aiIllustration;
+      if (usable && !places.has(name)) places.set(name, e.cover!);
+    }
+    return feed && [...places].map(([name, photo]) => ({ name, photo }));
+  }, [feed]);
 }

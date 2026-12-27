@@ -1,5 +1,8 @@
-import { addDays, daysBetween, type DateRange } from '@snaptrip/shared';
-import { BLUEPRINTS } from './blueprints.js';
+import { addDays, daysBetween } from './time.js';
+import type { DateRange } from './trip.js';
+
+// Reads the plain facts of a message without a model, in English and Indonesian. It fills in the
+// form for a new trip, and it stands in for the model in the mock.
 
 export interface ParsedPrompt {
   destination: string | null;
@@ -36,6 +39,35 @@ const DESTINATION_ALIASES: [RegExp, string][] = [
   [/\b(london)\b/i, 'London'],
   [/\b(busan)\b/i, 'Busan'],
   [/\b(osaka)\b/i, 'Osaka'],
+];
+
+/** Places that can be planned well, with where they are, for suggestions while typing. */
+export const KNOWN_PLACES: readonly { name: string; country: string }[] = [
+  ...(
+    [
+      'Bali',
+      'Yogyakarta',
+      'Bandung',
+      'Lombok',
+      'Labuan Bajo',
+      'Malang',
+      'Lake Toba',
+      'Raja Ampat',
+      'Jakarta',
+      'Surabaya',
+    ] as const
+  ).map((name) => ({ name, country: 'Indonesia' })),
+  { name: 'Singapore', country: 'Singapore' },
+  { name: 'Kuala Lumpur', country: 'Malaysia' },
+  { name: 'Bangkok', country: 'Thailand' },
+  { name: 'Tokyo', country: 'Japan' },
+  { name: 'Kyoto', country: 'Japan' },
+  { name: 'Osaka', country: 'Japan' },
+  { name: 'Seoul', country: 'South Korea' },
+  { name: 'Busan', country: 'South Korea' },
+  { name: 'Istanbul', country: 'Türkiye' },
+  { name: 'Paris', country: 'France' },
+  { name: 'London', country: 'England' },
 ];
 
 /** Countries, and the places in them that can be planned. */
@@ -126,18 +158,13 @@ function parseOrigin(prompt: string): { origin: string | null; stripped: string 
   return { origin: null, stripped: prompt };
 }
 
+/** The place named first, so "Bali, we did Lombok last year" is about Bali. */
 function parseDestination(text: string): string | null {
-  for (const bp of BLUEPRINTS) {
-    for (const dest of bp.destinations) {
-      if (new RegExp(`\\b${dest.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(text)) {
-        return dest;
-      }
-    }
-  }
-  for (const [re, dest] of DESTINATION_ALIASES) {
-    if (re.test(text)) return dest;
-  }
-  return null;
+  const named = DESTINATION_ALIASES.flatMap(([re, place]) => {
+    const index = text.search(re);
+    return index < 0 ? [] : [{ place, index }];
+  });
+  return named.sort((a, b) => a.index - b.index)[0]?.place ?? null;
 }
 
 function parseDates(prompt: string, nowMs: number): DateRange | null {
@@ -207,6 +234,10 @@ function parseDays(prompt: string): number | null {
     const n = Number(explicit[1]);
     if (n >= 1 && n <= 14) return n;
   }
+  const weeks = /(?<!\bin\s)\b(a|one|1|two|2|satu|dua|se)[\s-]*(?:weeks?|minggu)\b/i.exec(
+    prompt,
+  )?.[1];
+  if (weeks) return /^(two|2|dua)$/i.test(weeks) ? 14 : 7;
   if (/\b(long weekend)\b/i.test(prompt)) return 3;
   if (/\b(weekend|akhir pekan)\b/i.test(prompt)) return 2;
   return null;
@@ -329,4 +360,17 @@ export function parseTripPrompt(prompt: string, nowMs = Date.now()): ParsedPromp
   const travelers = parseTravelers(prompt);
   const budgetIdr = parseBudgetIdr(prompt);
   return { destination, others, origin, days, dates, around: loose.around, travelers, budgetIdr };
+}
+
+/** The parts of a message that say more than the facts read from it, such as "love coffee". */
+export function wishesIn(prompt: string, nowMs = Date.now()): string {
+  const says = (part: string) =>
+    Object.values(parseTripPrompt(part, nowMs)).some((v) =>
+      Array.isArray(v) ? v.length > 0 : v !== null,
+    );
+  return prompt
+    .split(/[,.;\n]\s+/)
+    .map((part) => part.trim().replace(/[.,;]$/, ''))
+    .filter((part) => part && !says(part))
+    .join(', ');
 }
