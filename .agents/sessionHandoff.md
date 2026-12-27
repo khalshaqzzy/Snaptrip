@@ -36,6 +36,7 @@ Nothing is deployed. There is no UI, database schema, OAuth or CI workflow yet.
 
 ## Read before continuing
 
+- Lasting context, settled decisions and pitfalls: `.agents/MEMORY.md`.
 - Provider results: `docs/spikes/provider-findings.md`. Two of them change later work:
   - The main model's first chunk took 2.3–13.9 s, so 5.3 must send a server-written progress event.
   - Kiwi reports failures inside a successful response and failed most calls. 5.1 needs cache, retry

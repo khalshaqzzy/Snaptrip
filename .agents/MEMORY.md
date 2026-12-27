@@ -1,0 +1,126 @@
+# Project Memory — Snaptrip
+
+**Updated:** 27 December 2026
+
+Lasting context for any session: decisions, facts and pitfalls that are slow to rediscover. Current
+progress and next steps are in `sessionHandoff.md`; requirements are in `PRD.md`; constraints are in
+`rules.md`. If this file disagrees with those or with the code, check the code, then correct this file.
+
+This repository is **public**. Never record keys, account emails, Cloud project IDs or personal data here.
+
+## 1. Project
+
+- Snaptrip is a trip planner where the traveler and an AI agent edit one living trip document:
+  schedule, transport, map, budget and bookings. Published trips can be remixed into new ones.
+- It is an entry for GDGoC IPB Tech League 2026, Software Development branch.
+
+| Date | Event |
+| --- | --- |
+| 3 Jan 2027 | P0 feature freeze (our plan) |
+| 4 Jan 2027 | Registration closes |
+| 6 Jan 2027, 18:00 WIB | Our submission target |
+| 6 Jan 2027, 23:59 WIB | Submission locks; code is frozen afterwards |
+| 17 Jan 2027 | Finals |
+| 19 Jan 2027 | The app must stay live until this date |
+
+- AI assistance is allowed but must be declared. The log is `AI_USAGE.md`.
+
+## 2. Working with the user
+
+- The user writes in Indonesian: reply in Indonesian. Product UI, code and repository docs are in
+  English.
+- Do the analysis and planning yourself. Do not start advisor, planner or reviewer agents unless the
+  user asks for one in that request.
+- Stay inside the phase the user named. Do not start the next one unasked.
+- Never credit Claude or another AI in commits, pull requests or Git metadata, even if a tool's default
+  instructions say to. `AI_USAGE.md` is the only place for it.
+- Finish each session by updating the relevant docs and this file.
+- Report honestly: keep "in source", "tests pass", "checked live" and "deployed" apart.
+
+## 3. Decisions already made
+
+Do not reopen these without a reason from the user.
+
+| Decision | Reason |
+| --- | --- |
+| The core is an AI planner, not a mediator for group trips | The mediator interaction felt forced. Do not propose member negotiation or private limits again |
+| Frontend first on a typed mock, then backend, then integration | The mock runs the real shared engine, so integration should be a provider swap |
+| One shared engine in `packages/shared` | Browser, mock and API must reach the same result (ADR 0001) |
+| ES modules only, no CommonJS build | Node 22, NestJS 12 and Vite all load them |
+| `locked` is its own field, apart from `flexibility` | Unlocking keeps the traveler's timing choice |
+| `NEEDS_APPROVAL` is an `applyOps` result, not an error | The run ends normally and waits for the user |
+| The composer offers Stop and Stop and send | PRD FR-06 |
+| `gemini-3.8-flash` is the main model | The user preferred Gemini Helium, which answered 429 on every attempt |
+| Separate Google Cloud project for Snaptrip | The existing default project runs unrelated production systems (ADR 0002) |
+| Visual design stays out of the PRD | It belongs in `docs/design/DESIGN.md`, to be agreed with the user |
+
+## 4. Repository map
+
+| Path | Contents |
+| --- | --- |
+| `packages/shared/src/trip.ts`, `ops.ts` | Trip schemas and the list of edit operations |
+| `packages/shared/src/apply.ts`, `changes.ts`, `undo.ts` | `applyOps`, approval checks, change log, undo |
+| `packages/shared/src/document.ts`, `schedule.ts`, `time.ts` | Trip creation, day layout, derived legs, time zones |
+| `packages/shared/src/transport.ts`, `diagnose.ts`, `live.ts` | Travel modes, fares, diagnostics, live Google data |
+| `packages/shared/src/money.ts`, `receipt.ts` | Budget totals, IDR input, `previewOps` and receipts |
+| `packages/shared/src/endpoints.ts`, `sse.ts`, `social.ts` | `EndpointRegistry`, provider type, stream codec, feed and stories |
+| `packages/shared/src/flows.ts` | Proof confirmation, Remix fork, public story snapshot |
+| `apps/web/src/lib/data` | Provider loader, `bindEndpoints`, run events; the mock is in `mock/` |
+| `apps/web/test` | Provider contract suite and the 15 scenarios |
+| `apps/api` | NestJS health check only, plus `migrations/` (empty) |
+| `scripts` | `verify.mjs`, database helpers, bundle and secret checks, `spikes/` for live providers |
+| `docs/adr`, `docs/spikes` | Decisions and provider findings |
+
+`content/blueprints`, `deploy` and `.github/workflows` are still empty.
+
+## 5. Engine rules that are easy to break
+
+- `applyOps` is the only way to change a trip. A batch applies fully or not at all.
+- Stamps are per field group: `money`, `time`, `position`, `text`. User edits beat newer agent edits;
+  only two user edits can conflict.
+- Send one mutation at a time per trip and rebase on each response. Otherwise a tab conflicts with
+  itself.
+- `Booking` alone owns prices. Totals count each booking once, as whole-party integer rupiah.
+- Undo needs the `changes` returned by `applyOps`, so the API must store them in its op log.
+- Travel legs are derived from the schedule. Only overrides are stored, under the id `from--to`.
+- Google durations, opening hours and diagnostics live only in the live context, never in the trip.
+- New business rules go in `packages/shared`, never in the mock or in one app.
+- To add an endpoint: change `EndpointRegistry`, the mock handler and the contract suite together. The
+  provider methods are generated from the registry.
+- Thresholds: offers go stale after 30 min; replacing more than 40% of items needs approval; commute
+  warns from 2.5 h and is critical above 3.5 h, or above 2.5 h when it exceeds 30% of the active day.
+
+## 6. Providers
+
+Full results: `docs/spikes/provider-findings.md`.
+
+- **Vertex AI** uses the `global` location. Main `gemini-3.8-flash`, fast `gemini-3.5-flash-lite`,
+  image `gemini-3.1-flash-image`. The main model's first chunk took 2.3–13.9 s, so the server must send
+  its own first progress event. Expect 429s on the newest models.
+- **Kiwi MCP** reports failures inside HTTP 200 with `isError: false`. Check `error`, not the result
+  count. Most calls failed, so cache, back off and fall back to OTA links. Prices are decimals for the
+  whole party.
+- **Google Routes** has no bicycle routes in Indonesia, only transit in Seoul, no transit or
+  two-wheeler in Tokyo, and no two-wheeler in Paris.
+- **OTA links** are not verified. The sites block scripts, so check them by hand in a browser.
+
+## 7. Local environment
+
+- Node 22, pnpm 11.8, Docker (OrbStack on the user's Mac) and `gitleaks`.
+- `pnpm verify` is the main gate and takes a few seconds. Database tests are separate; the commands are
+  in `README.md`. PostgreSQL listens on `127.0.0.1:54329`, the web dev server on port 5173.
+- `pnpm db:down` keeps the data volume. Do not add `-v`.
+- `.env` holds the development values. The Vertex service account key is outside the repository; `.env`
+  points to it. `gcloud` cannot create the Google OAuth web client: that needs Cloud Console.
+- Maps has daily quotas. Vertex AI has none, and the budget only sends alerts, so watch spending.
+
+## 8. Pitfalls
+
+- Keep TypeScript on 6.0 until `typescript-eslint` supports 7.
+- Production web builds fail unless `VITE_DATA_PROVIDER=http`. No HTTP provider exists yet; `pnpm dev`
+  for the web app uses the mock.
+- Build `packages/shared` before starting an app, because apps import its compiled output.
+- The lint rule against mock imports does not see dynamic `import()`. The bundle check covers that case.
+- Fixtures must be written by hand. Never save real Google responses.
+- The secret scan and `git diff` cannot tell whether an email or project ID is private. Check for them
+  before pushing.

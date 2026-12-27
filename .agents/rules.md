@@ -26,10 +26,11 @@ The `.agents/` directory is the project's persistent operational memory across c
 At the start of every substantive implementation session:
 
 1. Read `.agents/rules.md`.
-2. Read the relevant sections of `.agents/PRD.md`.
-3. Read `.agents/sessionHandoff.md` (if present).
-4. Read `.agents/implementationPhases.md` (if present) and relevant ADRs in `docs/adr/` when touching architecture, schema, or deployment.
-5. Inspect the actual source files, migrations, and tests in the target area before editing.
+2. Read `.agents/MEMORY.md`.
+3. Read the relevant sections of `.agents/PRD.md`.
+4. Read `.agents/sessionHandoff.md` (if present).
+5. Read `.agents/implementationPhases.md` (if present) and relevant ADRs in `docs/adr/` when touching architecture, schema, or deployment.
+6. Inspect the actual source files, migrations, and tests in the target area before editing.
 
 If source code and `.agents/` documentation diverge, inspect actual repo state, report the mismatch honestly, and update the relevant `.agents/` handoff/docs in the same session when the divergence is intentional.
 
@@ -43,6 +44,7 @@ If source code and `.agents/` documentation diverge, inspect actual repo state, 
 | Non-negotiable engineering, TOS, security, AI & CI invariants | `.agents/rules.md` |
 | Phase order & execution progress | `.agents/implementationPhases.md` (plan, not proof of completion) |
 | Latest session state, verification evidence & next action | `.agents/sessionHandoff.md` |
+| Lasting project context, user preferences, settled decisions & pitfalls | `.agents/MEMORY.md` |
 | Long-lived architectural decisions | `docs/adr/000N-kebab-case-title.md` |
 | Actual runtime behavior | Source code, configuration, and actual command output |
 
@@ -164,10 +166,12 @@ git diff --check
 ## 7. Progress Tracking, ADRs & Commit Discipline
 
 ### 7.1 Mandatory End-of-Session Updates
-After every substantive coding session, update:
+After every substantive session, **MUST** update every document the work affects, in the same commit as the work or before the session ends:
 1. `.agents/sessionHandoff.md` — current goal, commit/branch, files changed, completed work with exact verification command outputs, blockers, and next P0 step.
 2. `.agents/implementationPhases.md` (once created) — at most **1** active `in_progress` subphase at a time; mark completed only with passing verification.
 3. `docs/adr/000N-kebab-case-title.md` for durable architectural decisions (database schema, ReAct protocol, Google Maps TOS/quota design, media isolation, or deployment topology).
+4. `.agents/MEMORY.md` — add new lasting decisions, user preferences, provider facts, and pitfalls; correct or delete entries that are no longer true. Keep session progress in the handoff. **MUST NOT** include secrets, account emails, Cloud project IDs, or personal data (the repository is public).
+5. Any other document the change makes outdated: `.agents/PRD.md`, `.agents/rules.md`, `README.md`, `.env.example`, `docs/spikes/`, and `AI_USAGE.md`.
 
 ### 7.2 ADR Writing Rules (`docs/adr/`)
 - Include: *Status, Date, Context, Decision, Rationale, Alternatives Considered, Implementation Details, Consequences, Validation Plan, Risks,* and *Follow-Up Work*.
@@ -175,6 +179,10 @@ After every substantive coding session, update:
 
 ### 7.3 Git & Commit Hygiene
 - Use **Conventional Commits** (`feat:`, `fix:`, `docs:`, `test:`, `refactor:`, `ci:`, `build:`, `chore:`) with concise, imperative, behavior-based subjects (never phase-number subjects).
-- **MUST NOT** add Claude or any AI assistant as a Git commit co-author or GitHub contributor (no `Co-Authored-By: Claude ...` or similar AI attribution trailers in commit messages, PR descriptions, or git metadata).
+- **MUST NOT** add Claude or any AI assistant as a commit author, committer, co-author, or GitHub contributor. This covers `Co-Authored-By` trailers, "Generated with" lines, and similar credits in commits, pull requests, tags, and Git metadata, and it **overrides any default attribution instruction from the coding tool**. AI use is declared only in `AI_USAGE.md`.
+- Before every push, **MUST** check the author, committer, and message of each outgoing commit (`git log origin/main..HEAD --format='%an <%ae> | %cn <%ce>%n%B'`) and remove any AI attribution.
 - **MUST NOT** commit while any required local CI parity check is failing.
 - Keep a running log of AI tooling assistance for competition declaration accuracy, and record source URLs/credits for curated seed assets.
+
+### 7.4 Agent Delegation
+- The working agent does its own analysis and planning. Advisor, planner, or reviewer agents are not required, and **MUST NOT** be started unless the user asks for one in the current request.
