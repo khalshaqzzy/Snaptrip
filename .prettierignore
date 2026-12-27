@@ -1,6 +1,7 @@
 .agents/
 README.md
-AI_USAGE.md
+AGENTS.md
+CLAUDE.md
 docs/
 dist/
 coverage/

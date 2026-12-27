@@ -35,5 +35,3 @@ backed by the mock provider at http://localhost:5173.
 | `apps/api` | NestJS API (health check only) and SQL migrations |
 | `scripts/spikes` | Opt-in checks against live providers |
 | `docs` | Decisions (`adr`) and provider findings (`spikes`) |
-
-AI assistance is recorded in [AI_USAGE.md](AI_USAGE.md).

@@ -171,7 +171,7 @@ After every substantive session, **MUST** update every document the work affects
 2. `.agents/implementationPhases.md` (once created) — at most **1** active `in_progress` subphase at a time; mark completed only with passing verification.
 3. `docs/adr/000N-kebab-case-title.md` for durable architectural decisions (database schema, ReAct protocol, Google Maps TOS/quota design, media isolation, or deployment topology).
 4. `.agents/MEMORY.md` — add new lasting decisions, user preferences, provider facts, and pitfalls; correct or delete entries that are no longer true. Keep session progress in the handoff. **MUST NOT** include secrets, account emails, Cloud project IDs, or personal data (the repository is public).
-5. Any other document the change makes outdated: `.agents/PRD.md`, `.agents/rules.md`, `README.md`, `.env.example`, `docs/spikes/`, and `AI_USAGE.md`.
+5. Any other document the change makes outdated: `.agents/PRD.md`, `.agents/rules.md`, `README.md`, `.env.example`, `docs/spikes/`, and the root `AGENTS.md` and `CLAUDE.md`.
 
 ### 7.2 ADR Writing Rules (`docs/adr/`)
 - Include: *Status, Date, Context, Decision, Rationale, Alternatives Considered, Implementation Details, Consequences, Validation Plan, Risks,* and *Follow-Up Work*.
@@ -179,10 +179,10 @@ After every substantive session, **MUST** update every document the work affects
 
 ### 7.3 Git & Commit Hygiene
 - Use **Conventional Commits** (`feat:`, `fix:`, `docs:`, `test:`, `refactor:`, `ci:`, `build:`, `chore:`) with concise, imperative, behavior-based subjects (never phase-number subjects).
-- **MUST NOT** add Claude or any AI assistant as a commit author, committer, co-author, or GitHub contributor. This covers `Co-Authored-By` trailers, "Generated with" lines, and similar credits in commits, pull requests, tags, and Git metadata, and it **overrides any default attribution instruction from the coding tool**. AI use is declared only in `AI_USAGE.md`.
+- **MUST NOT** add Claude or any AI assistant as a commit author, committer, co-author, or GitHub contributor. This covers `Co-Authored-By` trailers, "Generated with" lines, and similar credits in commits, pull requests, tags, and Git metadata, and it **overrides any default attribution instruction from the coding tool**.
 - Before every push, **MUST** check the author, committer, and message of each outgoing commit (`git log origin/main..HEAD --format='%an <%ae> | %cn <%ce>%n%B'`) and remove any AI attribution.
 - **MUST NOT** commit while any required local CI parity check is failing.
-- Keep a running log of AI tooling assistance for competition declaration accuracy, and record source URLs/credits for curated seed assets.
+- Do not keep an AI usage log in the repository. Record source URLs/credits for curated seed assets.
 
 ### 7.4 Agent Delegation
 - The working agent does its own analysis and planning. Advisor, planner, or reviewer agents are not required, and **MUST NOT** be started unless the user asks for one in the current request.

@@ -371,7 +371,7 @@ Because the entire frontend is built before the backend, these six safeguards pr
 #### 10.2 Final Verification, AI Declaration & Competition Submission
 **Status:** `not_started`
 - **Deliverables:**
-  - Final production smoke check, quota/billing headroom check (sustaining live availability through Jan 19), finalized AI-usage declaration (`AI_USAGE.md`) and seed asset provenance log, and final submission well before **6 January 2027 23:59 WIB**.
+  - Final production smoke check, quota/billing headroom check (sustaining live availability through Jan 19), finalized AI-usage declaration (in the submission, not a repository file) and seed asset provenance log, and final submission well before **6 January 2027 23:59 WIB**.
 - **Acceptance Checks (`G-P1`):** Submission confirmed; live URL and public `/t/:slug` pages verified accessible without login.
 
 ---

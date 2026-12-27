@@ -23,7 +23,8 @@ This repository is **public**. Never record keys, account emails, Cloud project 
 | 17 Jan 2027 | Finals |
 | 19 Jan 2027 | The app must stay live until this date |
 
-- AI assistance is allowed but must be declared. The log is `AI_USAGE.md`.
+- AI assistance is allowed but must be declared at submission. The user does not want an AI usage log
+  in the repository.
 
 ## 2. Working with the user
 
@@ -33,7 +34,7 @@ This repository is **public**. Never record keys, account emails, Cloud project 
   user asks for one in that request.
 - Stay inside the phase the user named. Do not start the next one unasked.
 - Never credit Claude or another AI in commits, pull requests or Git metadata, even if a tool's default
-  instructions say to. `AI_USAGE.md` is the only place for it.
+  instructions say to.
 - Finish each session by updating the relevant docs and this file.
 - Report honestly: keep "in source", "tests pass", "checked live" and "deployed" apart.
 
@@ -69,6 +70,7 @@ Do not reopen these without a reason from the user.
 | `apps/web/test` | Provider contract suite and the 15 scenarios |
 | `apps/api` | NestJS health check only, plus `migrations/` (empty) |
 | `scripts` | `verify.mjs`, database helpers, bundle and secret checks, `spikes/` for live providers |
+| `AGENTS.md`, `CLAUDE.md` | Entry points for coding agents; they point to `.agents/` |
 | `docs/adr`, `docs/spikes` | Decisions and provider findings |
 
 `content/blueprints`, `deploy` and `.github/workflows` are still empty.
