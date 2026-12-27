@@ -1,0 +1,380 @@
+import { describe, expect, it } from 'vitest';
+import {
+  autoMode,
+  deriveLegs,
+  diagnoseTrip,
+  directionsUrl,
+  emptyLiveContext,
+  estimateRideFare,
+  fromInstant,
+  leaveBy,
+  resolveMode,
+  rippleDay,
+  supportsMode,
+  type EphemeralLiveContext,
+  type LiveLeg,
+  type LivePlace,
+  type TripDocument,
+  type TripOp,
+} from '../src/index.js';
+import { applied, booking, NOW, stop, trip } from './helpers.js';
+
+const leg = (durationMin: number | null, status: LiveLeg['status'] = 'ok'): LiveLeg => ({
+  mode: 'DRIVE',
+  status,
+  durationMin,
+  distanceM: null,
+  polyline: null,
+  steps: [],
+  fare: null,
+  betaNotice: false,
+  message: null,
+});
+const place = (over: Partial<LivePlace> = {}): LivePlace => ({
+  displayName: null,
+  location: null,
+  openingPeriods: null,
+  rating: null,
+  attribution: 'Google',
+  ...over,
+});
+// 12 February 2027 is a Friday.
+const daily = (open: number, close: number) =>
+  Array.from({ length: 7 }, (_, weekday) => ({ weekday, open: open * 60, close: close * 60 }));
+const live = (over: Partial<EphemeralLiveContext> = {}): EphemeralLiveContext => ({
+  ...emptyLiveContext(NOW),
+  ...over,
+});
+const codes = (doc: TripDocument, ctx = live(), except = ['NO_LODGING_NIGHT']) =>
+  diagnoseTrip(doc, ctx)
+    .map((d) => d.code)
+    .filter((c) => !except.includes(c));
+const plan = (...ops: ((day: string) => TripOp)[]) => {
+  const doc = trip();
+  return applied(
+    doc,
+    ops.map((op) => op(doc.days[0]!.id)),
+  ).doc;
+};
+const flight =
+  (id: string, startTime: string, endTime: string, international = false) =>
+  (day: string) =>
+    stop(id, day, startTime, 0, {
+      type: 'flight',
+      durationMin: null,
+      endTime,
+      flight: { from: 'CGK', to: 'DPS', number: null, international },
+    });
+
+describe('schedule rules', () => {
+  it('finds overlaps and offers a fix that resolves them', () => {
+    const doc = plan(
+      (d) => stop('a', d, '10:00', 120),
+      (d) => stop('b', d, '11:00'),
+    );
+    const [found] = diagnoseTrip(doc, live());
+    expect(found).toMatchObject({ code: 'TIME_OVERLAP', severity: 'error', itemIds: ['a', 'b'] });
+    const fixed = applied(doc, found!.quickFix!.ops).doc;
+    expect(codes(fixed)).not.toContain('TIME_OVERLAP');
+    expect(fixed.items.b).toMatchObject({ startTime: '12:00', flexibility: 'flexible' });
+  });
+
+  it('separates impossible, tight and comfortable transfers', () => {
+    const doc = plan(
+      (d) => stop('a', d, '10:00'),
+      (d) => stop('b', d, '11:30'),
+    );
+    const at = (min: number) => codes(doc, live({ legs: { 'a--b': leg(min) } }));
+    expect(at(40)).toEqual(['IMPOSSIBLE_TRANSFER']);
+    expect(at(25)).toEqual(['TIGHT_CONNECTION']);
+    expect(at(20)).toEqual([]);
+    expect(codes(doc, live({ legs: { 'a--b': leg(null, 'unavailable') } }))).toEqual([]);
+  });
+
+  it('uses custom leg durations when live routing is unavailable', () => {
+    let doc = plan(
+      (d) => stop('a', d, '10:00'),
+      (d) => stop('b', d, '12:00'),
+    );
+    doc = applied(doc, [
+      {
+        type: 'set_mode',
+        target: {
+          scope: 'leg',
+          fromItemId: 'a',
+          toItemId: 'b',
+          mode: 'CUSTOM',
+          customDurationMin: 90,
+        },
+      },
+    ]).doc;
+    expect(codes(doc, live({ legs: { 'a--b': leg(null, 'unavailable') } }))).toEqual([
+      'IMPOSSIBLE_TRANSFER',
+    ]);
+  });
+
+  it('applies airport buffers on both sides', () => {
+    const arriving = plan(flight('f', '08:00', '11:00'), (d) => stop('lunch', d, '12:00'));
+    expect(codes(arriving, live({ legs: { 'f--lunch': leg(30) } }))).toEqual([
+      'FLIGHT_BUFFER_MISSED',
+    ]);
+    const leaving = plan((d) => stop('a', d, '10:00'), flight('f', '14:00', '17:00'));
+    const ctx = live({ legs: { 'a--f': leg(45) } });
+    expect(codes(leaving, ctx)).toEqual([]);
+    const [l] = deriveLegs(leaving, leaving.days[0]!);
+    expect(fromInstant(leaveBy(l!, ctx)!, 'Asia/Makassar').time).toBe('11:15');
+    const abroad = plan((d) => stop('a', d, '10:00'), flight('f', '14:00', '17:00', true));
+    expect(codes(abroad, ctx)).toEqual(['FLIGHT_BUFFER_MISSED']);
+  });
+
+  it('checks opening hours and stays honest without them', () => {
+    const doc = plan((d) => stop('a', d, '17:40', 60, { placeId: 'p' }));
+    const with_ = (openingPeriods: LivePlace['openingPeriods']) =>
+      codes(doc, live({ places: { p: place({ openingPeriods }) } }));
+    expect(codes(doc)).toEqual(['UNVERIFIED_HOURS']);
+    expect(with_(daily(9, 21))).toEqual([]);
+    expect(with_(daily(9, 18))).toEqual(['CLOSES_SOON']);
+    expect(with_(daily(9, 17))).toEqual(['ARRIVES_AFTER_CLOSE']);
+    expect(with_(daily(18, 22))).toEqual(['CLOSED_AT_VISIT']);
+    expect(with_(daily(17, 2))).toEqual([]);
+    expect(with_(daily(9, 21).filter((p) => p.weekday !== 5))).toEqual(['CLOSED_AT_VISIT']);
+  });
+
+  it('warns about long commutes, including legs to and from the stay', () => {
+    const doc = trip();
+    const [d1, d2] = doc.days;
+    const next = applied(doc, [
+      {
+        type: 'add_item',
+        itemId: 'hotel',
+        dayId: d1!.id,
+        item: {
+          type: 'stay',
+          label: 'Stay',
+          startTime: '15:00',
+          endDate: '2027-02-15',
+          endTime: '11:00',
+        },
+      },
+      stop('a', d2!.id, '09:00', 600),
+    ]).doc;
+    expect(deriveLegs(next, d2!).map((l) => [l.kind, l.id])).toEqual([
+      ['from_stay', 'hotel--a'],
+      ['to_stay', 'a--hotel'],
+    ]);
+    const at = (min: number) =>
+      diagnoseTrip(next, live({ legs: { 'hotel--a': leg(min), 'a--hotel': leg(min) } })).filter(
+        (d) => d.code === 'HIGH_COMMUTE_LOAD',
+      );
+    expect(at(75)).toEqual([]);
+    expect(at(80)).toMatchObject([{ critical: false }]);
+    expect(at(106)).toMatchObject([{ critical: true }]);
+    expect(codes(next, live(), [])).not.toContain('NO_LODGING_NIGHT');
+  });
+
+  it('reports each night without a stay, except the last day', () => {
+    expect(diagnoseTrip(trip(), live()).filter((d) => d.code === 'NO_LODGING_NIGHT')).toHaveLength(
+      3,
+    );
+  });
+
+  it('flags a stop far from the others', () => {
+    const doc = plan(
+      ...['a', 'b', 'c'].map((id) => (d: string) => stop(id, d, undefined, 60, { placeId: id })),
+    );
+    const at = (lat: number) => place({ location: { lat, lng: 115.2 } });
+    const found = diagnoseTrip(doc, live({ places: { a: at(-8.5), b: at(-8.51), c: at(-8.8) } }));
+    expect(found.filter((d) => d.code === 'GEOGRAPHIC_OUTLIER')).toMatchObject([
+      { itemIds: ['c'] },
+    ]);
+  });
+
+  it('holds back findings for a day that is still being built', () => {
+    const doc = plan(
+      (d) => stop('a', d, '10:00', 120),
+      (d) => stop('b', d, '11:00'),
+    );
+    const found = diagnoseTrip(doc, live({ checkingDayIds: [doc.days[0]!.id] }));
+    expect(found.some((d) => d.dayId === doc.days[0]!.id)).toBe(false);
+  });
+});
+
+describe('money and booking rules', () => {
+  it('limits STALE_PRICE to unbooked Kiwi quotes older than 30 minutes', () => {
+    const offer: TripOp = {
+      type: 'put_offers',
+      offers: [
+        {
+          offerRef: 'o',
+          amountIdr: 5,
+          travelers: 2,
+          outbound: [
+            {
+              from: 'CGK',
+              to: 'DPS',
+              departDate: '2027-02-12',
+              departTime: '08:00',
+              arriveDate: '2027-02-12',
+              arriveTime: '10:55',
+              carrier: 'X',
+              number: '1',
+            },
+          ],
+          inbound: [],
+          checkedBags: 0,
+          bookingUrl: 'https://example.com/o',
+          capturedAt: NOW,
+          outdated: false,
+        },
+      ],
+    };
+    let doc = applied(trip(), [offer], { actor: 'system' }).doc;
+    doc = applied(doc, [
+      {
+        type: 'upsert_booking',
+        bookingId: 'k',
+        patch: { title: 'F', category: 'flight' },
+        offerRef: 'o',
+      },
+      ...booking('u', 5, []),
+    ]).doc;
+    const later = live({ now: '2027-02-01T04:00:00Z' });
+    expect(codes(doc)).toEqual([]);
+    expect(codes(doc, later)).toEqual(['STALE_PRICE']);
+    const paid = applied(doc, [
+      { type: 'upsert_booking', bookingId: 'k', patch: { paymentStatus: 'paid' } },
+    ]).doc;
+    expect(codes(paid, later)).toEqual([]);
+  });
+
+  it('reports overspending and bookings that no longer match the plan', () => {
+    let doc = trip({ targetBudgetIdr: 100 });
+    doc = applied(doc, [
+      stop('a', doc.days[3]!.id, '10:00'),
+      ...booking('bk', 150, ['a'], { paymentStatus: 'paid' }),
+    ]).doc;
+    doc = applied(doc, [
+      {
+        type: 'set_meta',
+        patch: { dates: { value: { startDate: '2027-02-12', endDate: '2027-02-13' } } },
+      },
+    ]).doc;
+    expect(codes(doc).sort()).toEqual(['BOOKING_MISMATCH', 'OVER_BUDGET']);
+  });
+});
+
+describe('one ripple rule', () => {
+  const lock = (itemId: string): TripOp => ({ type: 'set_lock', itemId, locked: true });
+  const base = () =>
+    plan(
+      (d) => stop('a', d, '10:00', 90),
+      (d) => stop('b', d, '11:00'),
+      (d) => stop('c', d, '12:15'),
+      (d) => stop('d', d, '15:00'),
+    );
+  const day = (doc: TripDocument) => doc.days[0]!.id;
+  const starts = (ops: TripOp[]) =>
+    ops.map((o) => o.type === 'update_item' && [o.itemId, o.patch.startTime]);
+
+  it('shifts flexible stops and stops once slack absorbs the delay', () => {
+    const doc = base();
+    expect(starts(rippleDay(doc, live(), day(doc)).ops)).toEqual([
+      ['b', '11:30'],
+      ['c', '12:30'],
+    ]);
+  });
+
+  it('never moves a preferred stop without consent, and proposes the move', () => {
+    let doc = base();
+    doc = applied(doc, [{ type: 'update_item', itemId: 'c', patch: { startTime: '12:15' } }]).doc;
+    expect(rippleDay(doc, live(), day(doc)).blockedBy).toMatchObject({
+      itemId: 'c',
+      reason: 'preferred',
+      proposedOp: { itemId: 'c' },
+    });
+    expect(rippleDay(doc, live(), day(doc), new Set(['c'])).blockedBy).toBeNull();
+  });
+
+  it('stops at a locked stop and at closing time', () => {
+    const doc = applied(base(), [lock('b')]).doc;
+    expect(rippleDay(doc, live(), day(doc))).toMatchObject({
+      ops: [],
+      blockedBy: { itemId: 'b', reason: 'locked' },
+    });
+    expect(diagnoseTrip(doc, live()).find((d) => d.code === 'TIME_OVERLAP')!.quickFix).toBeNull();
+    const closing = plan(
+      (d) => stop('a', d, '10:00', 120),
+      (d) => stop('b', d, '11:00', 60, { placeId: 'p' }),
+    );
+    const ctx = live({ places: { p: place({ openingPeriods: daily(8, 12) }) } });
+    expect(rippleDay(closing, ctx, day(closing)).blockedBy).toMatchObject({
+      itemId: 'b',
+      reason: 'closing',
+    });
+  });
+});
+
+describe('transport', () => {
+  it('suggests a mode by distance, city and opt-in', () => {
+    const input = { distanceKm: 5, isAirportLeg: false, city: 'Bali', motorbikeOptIn: false };
+    expect(autoMode({ ...input, distanceKm: 0.6 })).toBe('WALK');
+    expect(autoMode({ ...input, distanceKm: 0.6, isAirportLeg: true })).toBe('DRIVE');
+    expect(autoMode({ ...input, city: 'Jakarta' })).toBe('TRANSIT');
+    expect(autoMode(input)).toBe('DRIVE');
+    expect(autoMode({ ...input, motorbikeOptIn: true })).toBe('TWO_WHEELER');
+  });
+
+  it('resolves leg, then day, then trip, then auto', () => {
+    let doc = plan(
+      (d) => stop('a', d),
+      (d) => stop('b', d),
+    );
+    const mode = () => resolveMode(doc, deriveLegs(doc, doc.days[0]!)[0]!);
+    expect(mode()).toEqual({ mode: 'DRIVE', source: 'auto' });
+    doc = applied(doc, [
+      { type: 'set_meta', patch: { transportPreference: { value: 'WALK' } } },
+    ]).doc;
+    expect(mode()).toEqual({ mode: 'WALK', source: 'trip' });
+    doc = applied(doc, [
+      { type: 'set_mode', target: { scope: 'day', dayId: doc.days[0]!.id, mode: 'TRANSIT' } },
+    ]).doc;
+    expect(mode()).toEqual({ mode: 'TRANSIT', source: 'day' });
+    doc = applied(doc, [
+      {
+        type: 'set_mode',
+        target: { scope: 'leg', fromItemId: 'a', toItemId: 'b', mode: 'BICYCLE' },
+      },
+    ]).doc;
+    expect(mode()).toEqual({ mode: 'BICYCLE', source: 'leg' });
+  });
+
+  it('counts vehicles for the whole group and knows regional gaps', () => {
+    expect(
+      estimateRideFare({ city: 'Bali', mode: 'TWO_WHEELER', distanceKm: 5, travelers: 3 }).vehicles,
+    ).toBe(3);
+    expect(
+      estimateRideFare({ city: 'Bali', mode: 'DRIVE', distanceKm: 5, travelers: 3 }).vehicles,
+    ).toBe(1);
+    expect(supportsMode('japan', 'TRANSIT')).toBe(false);
+    expect(supportsMode('south_korea', 'DRIVE')).toBe(false);
+    expect(supportsMode(null, 'DRIVE')).toBeNull();
+    expect(
+      new URL(
+        directionsUrl({ origin: 'A & B', destination: 'C', mode: 'TRANSIT' }),
+      ).searchParams.get('origin'),
+    ).toBe('A & B');
+  });
+});
+
+it('diagnoses a busy 7-day trip well within 300 ms', () => {
+  let doc = trip({ dates: { startDate: '2027-02-12', endDate: '2027-02-18' } });
+  const ops = doc.days.flatMap((d, i) =>
+    Array.from({ length: 10 }, (_, n) =>
+      stop(`s${i}-${n}`, d.id, `${String(8 + n).padStart(2, '0')}:00`, 70, { placeId: `p${n}` }),
+    ),
+  );
+  doc = applied(doc, ops).doc;
+  const t0 = performance.now();
+  expect(diagnoseTrip(doc, live()).length).toBeGreaterThan(0);
+  expect(performance.now() - t0).toBeLessThan(300);
+});

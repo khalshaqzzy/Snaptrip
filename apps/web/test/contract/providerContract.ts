@@ -1,0 +1,456 @@
+import type { RunEvent, SnaptripDataProvider, TripDocument, TripOp } from '@snaptrip/shared';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+export interface ProviderHarness {
+  provider: SnaptripDataProvider;
+  /** Completes a real redirect sign-in for `redirectUrl` as this user and returns `returnTo`. */
+  completeSignIn(redirectUrl: string, userId: string): Promise<string>;
+  /** Lets background runs make progress for this much time. */
+  advance(ms: number): Promise<void>;
+  dispose(): Promise<void>;
+}
+
+export const PDF_BYTES = new TextEncoder().encode('%PDF-1.7 synthetic sample');
+
+/** Behaviour every provider must share. Runs against the mock and, later, the HTTP client. */
+export function describeProviderContract(name: string, create: () => Promise<ProviderHarness>) {
+  describe(`provider contract: ${name}`, () => {
+    let h: ProviderHarness;
+    let p: SnaptripDataProvider;
+    let n = 0;
+    const id = () => `client-${Date.now()}-${++n}`;
+
+    beforeEach(async () => {
+      h = await create();
+      p = h.provider;
+    });
+    afterEach(() => h.dispose());
+
+    const signIn = async (
+      userId = 'user-1',
+      intentId: string | null = null,
+      returnTo = '/trips',
+    ) => {
+      const { redirectUrl } = await p.session.signIn({ returnTo, intentId });
+      return h.completeSignIn(redirectUrl, userId);
+    };
+    const edit = (
+      trip: TripDocument,
+      ops: TripOp[],
+      over: { baseVersion?: number; id?: string } = {},
+    ) =>
+      p.trips.applyOps({
+        tripId: trip.id,
+        clientMutationId: over.id ?? id(),
+        baseVersion: over.baseVersion ?? trip.version,
+        ops,
+      });
+    const apply = async (trip: TripDocument, ops: TripOp[], mutationId?: string) => {
+      const result = await edit(trip, ops, mutationId ? { id: mutationId } : {});
+      if (result.status !== 'applied') throw new Error(JSON.stringify(result));
+      return result.trip;
+    };
+    const planned = async () => {
+      const trip = await p.trips.create({ clientMutationId: id() });
+      return apply(trip, [
+        {
+          type: 'set_meta',
+          patch: {
+            origin: { value: 'Jakarta' },
+            destinations: { value: ['Bali'] },
+            dates: { value: { startDate: '2027-02-12', endDate: '2027-02-15' } },
+            travelers: { value: { adults: 2, children: 0, infants: 0 } },
+          },
+        },
+      ]);
+    };
+    const stop = (trip: TripDocument, itemId: string, startTime = '10:00'): TripOp => ({
+      type: 'add_item',
+      itemId,
+      dayId: trip.days[0]!.id,
+      item: { type: 'activity', label: `Stop ${itemId}`, startTime, durationMin: 60 },
+    });
+    const collect = async (runId: string, afterSeq = 0) => {
+      const events: RunEvent[] = [];
+      let finished = false;
+      const reading = (async () => {
+        for await (const event of p.runs.events({ runId, afterSeq })) events.push(event);
+      })().finally(() => (finished = true));
+      for (let i = 0; i < 200 && !finished; i++) await h.advance(500);
+      await reading;
+      return events;
+    };
+
+    describe('access', () => {
+      it('lets guests browse but not touch trips', async () => {
+        expect(await p.session.get({})).toBeNull();
+        const { entries } = await p.feed.list({ filters: {}, cursor: null });
+        expect((await p.stories.get({ slug: entries[0]!.slug })).isOwner).toBe(false);
+        await expect(p.trips.list({})).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+        await expect(p.feed.save({ slug: entries[0]!.slug })).rejects.toMatchObject({
+          code: 'UNAUTHORIZED',
+        });
+      });
+
+      it('hides another user’s trip as if it did not exist', async () => {
+        await signIn('user-1');
+        const trip = await planned();
+        const run = await p.runs.start({ tripId: trip.id, prompt: '[ask]', scope: null });
+        await collect(run.id);
+        await p.session.signOut({});
+        await signIn('user-2');
+        const calls = [
+          p.trips.get({ tripId: trip.id }),
+          p.trips.delete({ tripId: trip.id }),
+          p.trips.getLiveContext({ tripId: trip.id }),
+          edit(trip, [stop(trip, 'x')]),
+          p.runs.stop({ runId: run.id }),
+          p.approvals.list({ tripId: trip.id }),
+          p.proofs.list({ tripId: trip.id }),
+        ];
+        for (const result of await Promise.allSettled(calls)) {
+          expect(result).toMatchObject({ status: 'rejected', reason: { code: 'NOT_FOUND' } });
+        }
+        expect(await p.trips.list({})).toEqual([]);
+      });
+
+      it('rejects a return path to another site', async () => {
+        await expect(
+          p.session.signIn({ returnTo: '//evil.test', intentId: null }),
+        ).rejects.toMatchObject({ code: 'VALIDATION' });
+      });
+    });
+
+    describe('guest intents', () => {
+      it('turns a prompt into one trip, however often it is claimed', async () => {
+        const { intentId } = await p.intents.create({
+          action: { kind: 'plan_prompt', prompt: '3 days in Bali' },
+        });
+        const returnTo = await signIn('user-1', intentId);
+        const first = await p.intents.claim({ intentId });
+        const second = await p.intents.claim({ intentId });
+        expect(first).toMatchObject({ status: 'claimed_and_consumed' });
+        expect(second.resultTripId).toBe(first.resultTripId);
+        expect(returnTo).toBe(`/trip/${first.resultTripId}`);
+        expect(await p.trips.list({})).toHaveLength(1);
+      });
+
+      it('keeps the guest input when sign-in is cancelled', async () => {
+        const action = { kind: 'plan_prompt' as const, prompt: 'Weekend in Bandung' };
+        const { intentId } = await p.intents.create({ action });
+        await p.session.signIn({ returnTo: '/', intentId });
+        expect(await p.intents.get({ intentId })).toMatchObject({ status: 'created', action });
+      });
+
+      it('resumes a save', async () => {
+        const slug = (await p.feed.list({ filters: {}, cursor: null })).entries[0]!.slug;
+        const { intentId } = await p.intents.create({ action: { kind: 'save', slug } });
+        expect(await signIn('user-1', intentId, `/t/${slug}`)).toBe(`/t/${slug}`);
+        expect((await p.feed.saved({})).map((s) => s.slug)).toEqual([slug]);
+      });
+    });
+
+    describe('trip mutations', () => {
+      beforeEach(() => signIn());
+
+      it('creates a trip once per client mutation id', async () => {
+        const clientMutationId = id();
+        const a = await p.trips.create({ clientMutationId });
+        expect((await p.trips.create({ clientMutationId })).id).toBe(a.id);
+      });
+
+      it('applies, persists and deduplicates edits', async () => {
+        const trip = await planned();
+        const mutationId = id();
+        const next = await apply(trip, [stop(trip, 'a')], mutationId);
+        expect(await p.trips.get({ tripId: trip.id })).toEqual(next);
+        const again = await edit(trip, [stop(trip, 'a')], { id: mutationId });
+        expect(again).toMatchObject({ status: 'duplicate', trip: { version: next.version } });
+      });
+
+      it('reports a two-tab conflict with the current value', async () => {
+        const trip = await planned();
+        const base = await apply(trip, [stop(trip, 'a')]);
+        const rename = (label: string): TripOp[] => [
+          { type: 'update_item', itemId: 'a', patch: { label } },
+        ];
+        await apply(base, rename('Tab 1'));
+        expect(await edit(base, rename('Tab 2'))).toMatchObject({
+          status: 'conflict',
+          conflicts: [{ id: 'a', group: 'text', current: { label: 'Tab 1' } }],
+        });
+      });
+
+      it('undoes a deletion', async () => {
+        const trip = await planned();
+        const before = await apply(trip, [stop(trip, 'a')]);
+        const mutationId = id();
+        await apply(before, [{ type: 'remove_item', itemId: 'a' }], mutationId);
+        const undone = await p.trips.undoMutation({
+          tripId: trip.id,
+          mutationId,
+          clientMutationId: id(),
+        });
+        expect(undone.trip.items.a).toMatchObject({ label: 'Stop a' });
+        expect(undone).toMatchObject({ revertedCount: 1, keptCount: 0 });
+      });
+
+      it('keeps live data out of the trip', async () => {
+        let trip = await planned();
+        trip = await apply(trip, [
+          {
+            ...stop(trip, 'a'),
+            item: { type: 'activity', label: 'Mine', placeId: 'place-1' },
+          } as TripOp,
+          stop(trip, 'b', '14:00'),
+        ]);
+        const live = await p.trips.getLiveContext({ tripId: trip.id });
+        const name = live.places['place-1']!.displayName!;
+        expect(name).toBeTruthy();
+        expect(live.legs['a--b']!.durationMin).toBeGreaterThan(0);
+        expect(JSON.stringify(await p.trips.get({ tripId: trip.id }))).not.toContain(name);
+      });
+
+      it('does not accept proof prices or offers through the edit endpoint', async () => {
+        const trip = await planned();
+        await expect(
+          edit(trip, [
+            {
+              type: 'upsert_booking',
+              bookingId: 'b',
+              fromProof: true,
+              patch: { title: 'x', category: 'other', amountIdr: 1 },
+            },
+          ]),
+        ).rejects.toMatchObject({ code: 'VALIDATION' });
+        expect(await edit(trip, [{ type: 'put_offers', offers: [] }])).toMatchObject({
+          status: 'error',
+        });
+      });
+
+      it('deletes a trip', async () => {
+        const trip = await planned();
+        await p.trips.delete({ tripId: trip.id });
+        await expect(p.trips.get({ tripId: trip.id })).rejects.toMatchObject({ code: 'NOT_FOUND' });
+      });
+    });
+
+    describe('runs', () => {
+      beforeEach(() => signIn());
+
+      it('streams ordered events and ends once', async () => {
+        const trip = await planned();
+        const run = await p.runs.start({ tripId: trip.id, prompt: '3 days in Bali', scope: null });
+        const events = await collect(run.id);
+        expect(events.map((e) => e.seq)).toEqual(events.map((_, i) => i + 1));
+        expect(events.at(-1)).toMatchObject({
+          type: 'run.finished',
+          data: { status: 'completed' },
+        });
+        expect(await p.runs.active({ tripId: trip.id })).toBeNull();
+        expect(await collect(run.id, 3)).toEqual(events.slice(3));
+      });
+
+      it('allows one active run and can stop and send', async () => {
+        const trip = await planned();
+        const first = await p.runs.start({ tripId: trip.id, prompt: '[slow]', scope: null });
+        await expect(
+          p.runs.start({ tripId: trip.id, prompt: 'x', scope: null }),
+        ).rejects.toMatchObject({ code: 'CONFLICT' });
+        const second = await p.runs.stopAndSend({ runId: first.id, prompt: '[ask]' });
+        expect((await p.runs.active({ tripId: trip.id }))?.id).toBe(second.id);
+        expect((await collect(first.id)).at(-1)).toMatchObject({ data: { status: 'stopped' } });
+      });
+
+      it('stages protected changes and applies them once approved', async () => {
+        let trip = await planned();
+        trip = await apply(trip, [
+          stop(trip, 'a'),
+          { type: 'set_lock', itemId: 'a', locked: true },
+        ]);
+        const run = await p.runs.start({ tripId: trip.id, prompt: '[approval]', scope: null });
+        const events = await collect(run.id);
+        expect(events.at(-1)).toMatchObject({ data: { status: 'completed' } });
+        expect(events.some((e) => e.type === 'approval.requested')).toBe(true);
+        expect((await p.trips.get({ tripId: trip.id })).items.a!.startTime).toBe('10:00');
+        const [approval] = await p.approvals.list({ tripId: trip.id });
+        const result = await p.approvals.approve({ approvalId: approval!.id });
+        expect(result.approval.status).toBe('approved');
+        expect(result.trip.items.a).toMatchObject({ startTime: '15:00', locked: true });
+        const repeat = await p.approvals.approve({ approvalId: approval!.id });
+        expect(repeat.trip.version).toBe(result.trip.version);
+      });
+    });
+
+    describe('bookings', () => {
+      beforeEach(() => signIn());
+
+      it('uses a stored fare by reference', async () => {
+        const trip = await planned();
+        const { offers, status, trip: next } = await p.travel.searchFlights({ tripId: trip.id });
+        expect(status).toBe('live');
+        const done = await apply(next, [
+          {
+            type: 'upsert_booking',
+            bookingId: 'f',
+            patch: { title: 'Flight', category: 'flight' },
+            offerRef: offers[0]!.offerRef,
+          },
+        ]);
+        expect(done.bookings.f).toMatchObject({
+          amountIdr: offers[0]!.amountIdr,
+          priceSource: 'kiwi_quote',
+        });
+      });
+
+      it('combines several opened booking sites into one check', async () => {
+        const trip = await planned();
+        await apply(trip, [stop(trip, 'a')]);
+        const target = { tripId: trip.id, itemId: 'a' };
+        await p.handoff.opened({ ...target, ota: 'traveloka' });
+        const check = await p.handoff.opened({ ...target, ota: 'tiket' });
+        expect(await p.handoff.pending({ tripId: trip.id })).toEqual([check]);
+        expect(check.openedOtas).toEqual(['traveloka', 'tiket']);
+        await p.handoff.close({ checkId: check.id, outcome: 'dismissed' });
+        expect(await p.handoff.pending({ tripId: trip.id })).toEqual([]);
+        expect((await p.trips.get({ tripId: trip.id })).bookings).toEqual({});
+      });
+
+      it('changes nothing until a proof is confirmed, then counts a round trip once', async () => {
+        const trip = await planned();
+        const proof = await p.proofs.upload({
+          tripId: trip.id,
+          fileName: 'round-trip.pdf',
+          bytes: PDF_BYTES,
+        });
+        expect(proof.status).toBe('pending_confirmation');
+        expect((await p.trips.get({ tripId: trip.id })).version).toBe(trip.version);
+        const confirm = {
+          proofId: proof.id,
+          bookingIndex: 0,
+          paymentStatus: 'paid' as const,
+          itemIds: null,
+          amountIdr: null,
+          clientMutationId: id(),
+          baseVersion: trip.version,
+        };
+        const result = await p.proofs.confirm(confirm);
+        if (result.status !== 'applied') throw new Error(JSON.stringify(result));
+        expect(Object.values(result.trip.bookings)).toMatchObject([
+          {
+            amountIdr: 3_450_000,
+            priceSource: 'proof_extracted',
+            paymentStatus: 'paid',
+            confirmationMasked: 'SA••••',
+          },
+        ]);
+        expect(Object.values(result.trip.items).map((i) => i.locked)).toEqual([true, true]);
+        expect(result.receipt.paidDeltaIdr).toBe(3_450_000);
+        expect((await p.proofs.confirm(confirm)).status).toBe('duplicate');
+      });
+    });
+
+    describe('feed and stories', () => {
+      it('pages without duplicates and ends', async () => {
+        const ids: string[] = [];
+        let cursor: string | null = null;
+        do {
+          const page: Awaited<ReturnType<typeof p.feed.list>> = await p.feed.list({
+            filters: { sort: 'budget' },
+            cursor,
+          });
+          ids.push(...page.entries.map((e) => e.id));
+          cursor = page.nextCursor;
+        } while (cursor);
+        expect(ids.length).toBeGreaterThan(6);
+        expect(new Set(ids).size).toBe(ids.length);
+      });
+
+      it('filters', async () => {
+        const { entries } = await p.feed.list({
+          filters: { destination: 'bali', duration: '3-4' },
+          cursor: null,
+        });
+        expect(entries.length).toBeGreaterThan(0);
+        expect(entries.every((e) => e.destinations.includes('Bali') && e.durationDays === 3)).toBe(
+          true,
+        );
+      });
+
+      it('publishes without private data and withdraws with GONE', async () => {
+        await signIn();
+        let trip = await planned();
+        trip = await apply(trip, [
+          stop(trip, 'a'),
+          { type: 'update_item', itemId: 'a', patch: { notes: 'PRIVATE-NOTE' } },
+        ]);
+        const input = {
+          tripId: trip.id,
+          title: 'My Bali trip',
+          tripState: 'planned' as const,
+          includeCosts: true,
+          includeDates: false,
+        };
+        const preview = await p.stories.preview(input);
+        expect(preview.leftOut.privateNotes).toBe(1);
+        const { slug } = await p.stories.publish(input);
+        expect((await p.stories.publish(input)).slug).toBe(slug);
+        const { story, isOwner } = await p.stories.get({ slug: slug! });
+        expect(isOwner).toBe(true);
+        expect(JSON.stringify(story)).not.toMatch(/PRIVATE-NOTE|Jakarta|2027-02/);
+        await p.stories.unpublish({ slug: slug! });
+        await expect(p.stories.get({ slug: slug! })).rejects.toMatchObject({ code: 'GONE' });
+        const { entries } = await p.feed.list({ filters: { sort: 'recent' }, cursor: null });
+        expect(entries.some((e) => e.slug === slug)).toBe(false);
+      });
+
+      it('lets only an operator hide a story', async () => {
+        await signIn('user-1');
+        await expect(p.stories.hide({ slug: 'singapore-by-mrt' })).rejects.toMatchObject({
+          code: 'NOT_FOUND',
+        });
+        await p.session.signOut({});
+        await signIn('operator');
+        await p.stories.hide({ slug: 'singapore-by-mrt' });
+        await expect(p.stories.get({ slug: 'singapore-by-mrt' })).rejects.toMatchObject({
+          code: 'GONE',
+        });
+      });
+    });
+
+    it('remixes a story, reports the diff and restores a stop', async () => {
+      await signIn();
+      const setup = {
+        origin: 'Surabaya',
+        startDate: '2027-03-01',
+        travelers: { adults: 2, children: 0, infants: 0 },
+        targetBudgetIdr: 6_000_000,
+        transportPreference: 'AUTO' as const,
+        note: '',
+      };
+      const { trip, run } = await p.remix.start({ slug: 'bali-temples-and-coffee', setup });
+      expect(trip.bookings).toEqual({});
+      expect(trip.brief.dates).toMatchObject({
+        provenance: 'stated',
+        value: { startDate: '2027-03-01', endDate: '2027-03-03' },
+      });
+      expect(
+        (await p.remix.diff({ tripId: trip.id })).entries.some(
+          (e) => e.progress === 'carried_over',
+        ),
+      ).toBe(true);
+      await collect(run.id);
+      const { entries } = await p.remix.diff({ tripId: trip.id });
+      const adapted = entries.filter((e) => e.state === 'adapted');
+      expect(adapted).toHaveLength(1);
+      expect(entries.filter((e) => e.state === 'kept')).toHaveLength(entries.length - 1);
+      const restored = await p.remix.restore({
+        tripId: trip.id,
+        itemId: adapted[0]!.itemId,
+        clientMutationId: id(),
+      });
+      if (restored.status !== 'applied') throw new Error('expected applied');
+      expect(restored.trip.items[adapted[0]!.itemId]!.label).toBe(adapted[0]!.originalLabel);
+    });
+  });
+}

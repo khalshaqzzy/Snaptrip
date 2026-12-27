@@ -1,0 +1,355 @@
+import {
+  computeLedger,
+  diagnoseTrip,
+  type RunEvent,
+  type SnaptripDataProvider,
+  type TripDocument,
+  type TripOp,
+} from '@snaptrip/shared';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createMockHarness } from './mockHarness.js';
+import { PDF_BYTES } from './contract/providerContract.js';
+
+// The numbers match the scenario list in .agents/implementationPhases.md, section 0.4.
+
+let h: ReturnType<typeof createMockHarness>;
+let p: SnaptripDataProvider;
+let trip: TripDocument;
+let n = 0;
+const id = () => `m-${++n}`;
+
+const apply = async (ops: TripOp[], mutationId = id()) => {
+  const current = await p.trips.get({ tripId: trip.id });
+  const result = await p.trips.applyOps({
+    tripId: trip.id,
+    clientMutationId: mutationId,
+    baseVersion: current.version,
+    ops,
+  });
+  if (result.status !== 'applied') throw new Error(JSON.stringify(result));
+  return (trip = result.trip);
+};
+const stop = (itemId: string, startTime = '10:00', day = 0): TripOp => ({
+  type: 'add_item',
+  itemId,
+  dayId: trip.days[day]!.id,
+  item: { type: 'activity', label: `Stop ${itemId}`, startTime, durationMin: 60 },
+});
+const start = (prompt: string) => p.runs.start({ tripId: trip.id, prompt, scope: null });
+
+/** Reads a run in the background, recording when each event arrived. */
+function follow(runId: string, afterSeq = 0) {
+  const events: (RunEvent & { at: number })[] = [];
+  const signal = new AbortController();
+  const done = (async () => {
+    for await (const e of p.runs.events({ runId, afterSeq, signal: signal.signal }))
+      events.push({ ...e, at: Date.now() });
+  })();
+  return { events, done, disconnect: () => signal.abort() };
+}
+async function finish(prompt: string) {
+  const run = await start(prompt);
+  const stream = follow(run.id);
+  await h.advance(60_000);
+  await stream.done;
+  return { run, events: stream.events, types: stream.events.map((e) => e.type) };
+}
+
+beforeEach(async () => {
+  vi.useFakeTimers({ now: new Date('2027-01-02T03:00:00Z') });
+  h = createMockHarness();
+  p = h.provider;
+  await h.completeSignIn(
+    (await p.session.signIn({ returnTo: '/', intentId: null })).redirectUrl,
+    'user-1',
+  );
+  trip = await p.trips.create({ clientMutationId: id() });
+});
+afterEach(() => h.dispose());
+
+const setDates = () =>
+  apply([
+    {
+      type: 'set_meta',
+      patch: {
+        origin: { value: 'Jakarta' },
+        destinations: { value: ['Bali'] },
+        dates: { value: { startDate: '2027-02-12', endDate: '2027-02-15' } },
+        timeZone: { value: 'Asia/Makassar' },
+      },
+    },
+  ]);
+
+describe('run scenarios', () => {
+  it('1: cold start shows progress, commits the brief early and overlaps its reads', async () => {
+    const { events, types } = await finish('4 days in Bali');
+    const startedAt = Date.parse('2027-01-02T03:00:00Z');
+    expect(events[0]).toMatchObject({ type: 'plan' });
+    expect(events[0]!.at - startedAt).toBeLessThanOrEqual(2000);
+    expect(events.find((e) => e.type === 'ops.applied')!.at - startedAt).toBeLessThanOrEqual(5000);
+    const firstFinish = types.indexOf('tool.finished');
+    expect(types.slice(0, firstFinish).filter((t) => t === 'tool.started')).toHaveLength(2);
+    const doc = await p.trips.get({ tripId: trip.id });
+    expect(doc.brief.origin.provenance).toBe('assumed');
+    expect(doc.brief.destinations.provenance).toBe('stated');
+    expect(Object.keys(doc.items)).toHaveLength(6);
+  });
+
+  it('2: a 25 second tool never leaves a gap over 10 seconds', async () => {
+    const { events, types } = await finish('[slow]');
+    expect(types.filter((t) => t === 'heartbeat')).toHaveLength(3);
+    const gaps = events.slice(1).map((e, i) => e.at - events[i]!.at);
+    expect(Math.max(...gaps)).toBeLessThanOrEqual(10_000);
+    expect(events.at(-1)!.at - events[0]!.at).toBeGreaterThanOrEqual(25_000);
+  });
+
+  it('3: a traveler edit during a run wins and the agent adapts', async () => {
+    await setDates();
+    await apply([stop('a')]);
+    const run = await start('[concurrent]');
+    const stream = follow(run.id);
+    await h.advance(1000);
+    await apply([{ type: 'update_item', itemId: 'a', patch: { label: 'My choice' } }]);
+    await h.advance(10_000);
+    await stream.done;
+    expect((await p.trips.get({ tripId: trip.id })).items.a!.label).toBe('My choice');
+    expect(
+      stream.events.some(
+        (e) => e.type === 'text.delta' && e.data.text.includes('Kept your "My choice"'),
+      ),
+    ).toBe(true);
+    expect(stream.events.some((e) => e.type === 'ops.applied')).toBe(false);
+  });
+
+  it('4: approvals can be approved, rejected, expire or go stale', async () => {
+    await setDates();
+    await apply([stop('a'), { type: 'set_lock', itemId: 'a', locked: true }]);
+    const request = async () => {
+      await finish('[approval]');
+      return (await p.approvals.list({ tripId: trip.id })).at(-1)!;
+    };
+    const rejected = await request();
+    expect((await p.approvals.reject({ approvalId: rejected.id })).approval.status).toBe(
+      'rejected',
+    );
+
+    const stale = await request();
+    await apply([{ type: 'update_item', itemId: 'a', patch: { startTime: '11:00' } }]);
+    const late = await p.approvals.approve({ approvalId: stale.id });
+    expect(late).toMatchObject({
+      approval: { status: 'stale' },
+      trip: { items: { a: { startTime: '11:00' } } },
+    });
+
+    const expired = await request();
+    await h.advance(25 * 3_600_000);
+    expect((await p.approvals.approve({ approvalId: expired.id })).approval.status).toBe('expired');
+
+    const approved = await request();
+    expect(await p.approvals.approve({ approvalId: approved.id })).toMatchObject({
+      approval: { status: 'approved' },
+      trip: { items: { a: { startTime: '15:00' } } },
+    });
+  });
+
+  it('5: Stop settles at once and keeps committed work', async () => {
+    const run = await start('Bali');
+    const stream = follow(run.id);
+    await h.advance(2100);
+    const before = await p.trips.get({ tripId: trip.id });
+    expect(Object.keys(before.items).length).toBeGreaterThan(0);
+    expect((await p.runs.stop({ runId: run.id })).status).toBe('stopped');
+    await h.advance(10_000);
+    await stream.done;
+    expect(stream.events.at(-1)).toMatchObject({
+      type: 'run.finished',
+      data: { status: 'stopped' },
+    });
+    expect(await p.trips.get({ tripId: trip.id })).toEqual(before);
+  });
+
+  it('6: a dropped connection resumes without losing or repeating events', async () => {
+    const { events } = await finish('[disconnect] Bali');
+    expect(events.map((e) => e.seq)).toEqual(events.map((_, i) => i + 1));
+    expect(events.at(-1)!.type).toBe('run.finished');
+  });
+
+  it('7: a restart interrupts the run and it can be resumed', async () => {
+    const run = await start('[slow] Bali');
+    await h.advance(1000);
+    h.reload();
+    const stream = follow(run.id);
+    await h.advance(1000);
+    await stream.done;
+    expect(stream.events.at(-1)).toMatchObject({ data: { status: 'interrupted' } });
+    const resumed = await p.runs.resume({ runId: run.id });
+    const next = follow(resumed.id);
+    await h.advance(30_000);
+    await next.done;
+    expect(next.events.at(-1)).toMatchObject({ data: { status: 'completed' } });
+  });
+
+  it('8: throttling is retryable and editing still works', async () => {
+    await setDates();
+    const { events } = await finish('[throttled]');
+    expect(events.at(-1)).toMatchObject({
+      type: 'run.error',
+      data: { retryable: true, error: { code: 'RATE_LIMITED' } },
+    });
+    expect((await apply([stop('a')])).items.a).toBeDefined();
+    expect((await finish('[ask]')).events.at(-1)).toMatchObject({ data: { status: 'completed' } });
+  });
+
+  it('9: without Kiwi, older fares are shown as cached, or none at all', async () => {
+    await setDates();
+    const offers = async () =>
+      (await finish('[kiwi-down]')).events.find((e) => e.type === 'flight_offers')!.data;
+    expect(await offers()).toEqual({ source: 'unavailable', offers: [] });
+    const { offers: live } = await p.travel.searchFlights({ tripId: trip.id });
+    expect(await offers()).toEqual({ source: 'cached', offers: live });
+    expect(live[0]!.capturedAt).toBeTruthy();
+  });
+
+  it('10 and 11: questions offer choices and research keeps its sources', async () => {
+    const asked = (await finish('[ask]')).events.find((e) => e.type === 'ask_user');
+    expect(asked).toMatchObject({ data: { choices: [{ id: 'ubud' }, { id: 'sanur' }] } });
+    const cited = (await finish('[research]')).events.find((e) => e.type === 'research_citations');
+    expect(cited).toMatchObject({
+      data: {
+        citations: [{ url: 'https://example.com/advice' }],
+        searchSuggestionsHtml: expect.any(String),
+      },
+    });
+  });
+
+  it('12: turn undo keeps the item the traveler edited', async () => {
+    const { run } = await finish('Bali');
+    const doc = await p.trips.get({ tripId: trip.id });
+    const mine = Object.keys(doc.items)[0]!;
+    trip = doc;
+    await apply([{ type: 'update_item', itemId: mine, patch: { label: 'Mine' } }]);
+    const result = await p.trips.undoTurn({
+      tripId: trip.id,
+      turnId: run.turnId,
+      clientMutationId: id(),
+    });
+    expect(Object.values(result.trip.items).map((i) => i.label)).toEqual(['Mine']);
+    expect(result.keptCount).toBe(1);
+    expect(result.revertedCount).toBeGreaterThan(4);
+  });
+});
+
+describe('booking proofs', () => {
+  const upload = (fileName: string, bytes = PDF_BYTES) =>
+    p.proofs.upload({ tripId: trip.id, fileName, bytes });
+  const confirm = (proofId: string, over: object = {}) =>
+    p.proofs.confirm({
+      proofId,
+      bookingIndex: 0,
+      paymentStatus: 'paid',
+      itemIds: null,
+      amountIdr: null,
+      clientMutationId: id(),
+      baseVersion: trip.version,
+      ...over,
+    });
+
+  it('13: a round trip is one booking and exposes a new conflict with lunch', async () => {
+    await setDates();
+    await apply([
+      {
+        type: 'add_item',
+        itemId: 'out',
+        dayId: trip.days[0]!.id,
+        item: {
+          type: 'flight',
+          label: 'Out',
+          startTime: '07:00',
+          endTime: '09:55',
+          startZone: 'Asia/Jakarta',
+          endZone: 'Asia/Makassar',
+          flight: { from: 'CGK', to: 'DPS', number: null, international: false },
+        },
+      },
+      {
+        type: 'add_item',
+        itemId: 'back',
+        dayId: trip.days[3]!.id,
+        item: {
+          type: 'flight',
+          label: 'Back',
+          startTime: '18:00',
+          flight: { from: 'DPS', to: 'CGK', number: null, international: false },
+        },
+      },
+      stop('lunch', '12:30'),
+    ]);
+    const conflicts = async (doc: TripDocument) =>
+      diagnoseTrip(doc, await p.trips.getLiveContext({ tripId: doc.id }))
+        .filter((d) => d.severity === 'error')
+        .map((d) => d.code);
+    expect(await conflicts(trip)).toEqual([]);
+    const proof = await upload('round-trip.pdf');
+    expect(proof.matches).toEqual([['back', 'out']]);
+    const result = await confirm(proof.id, { itemIds: ['out', 'back'] });
+    if (result.status !== 'applied') throw new Error(JSON.stringify(result));
+    expect(Object.keys(result.trip.items)).toHaveLength(3);
+    expect(computeLedger(result.trip)).toMatchObject({
+      projectedIdr: 3_450_000,
+      paidIdr: 3_450_000,
+    });
+    expect(await conflicts(result.trip)).toEqual(['FLIGHT_BUFFER_MISSED']);
+  });
+
+  it('14: reports unusable files, unknown payment and ambiguous matches', async () => {
+    await setDates();
+    expect(await upload('encrypted.pdf')).toMatchObject({ status: 'failed', failure: 'ENCRYPTED' });
+    expect(await upload('photo.png', new TextEncoder().encode('<svg/>'))).toMatchObject({
+      failure: 'UNSUPPORTED',
+    });
+    expect((await upload('unknown-payment.pdf')).extraction!.bookings[0]!.paymentStatus).toBe(
+      'unknown',
+    );
+    const flight = (itemId: string): TripOp => ({
+      type: 'add_item',
+      itemId,
+      dayId: trip.days[0]!.id,
+      item: {
+        type: 'flight',
+        label: itemId,
+        flight: { from: 'CGK', to: 'DPS', number: null, international: false },
+      },
+    });
+    await apply([flight('f1'), flight('f2')]);
+    expect((await upload('ambiguous.pdf')).matches).toEqual([['f1', 'f2']]);
+  });
+
+  it('leaves a foreign total unpriced until the traveler enters rupiah', async () => {
+    await setDates();
+    const result = await confirm((await upload('foreign.pdf')).id);
+    if (result.status !== 'applied') throw new Error(JSON.stringify(result));
+    expect(Object.values(result.trip.bookings)).toMatchObject([
+      { amountIdr: null, originalAmount: 320, originalCurrency: 'SGD' },
+    ]);
+  });
+});
+
+it('15: a remix stopped early leaves the rest marked as not checked', async () => {
+  const setup = {
+    origin: 'Surabaya',
+    startDate: '2027-03-01',
+    travelers: { adults: 1, children: 0, infants: 0 },
+    targetBudgetIdr: null,
+    transportPreference: 'AUTO' as const,
+    note: '',
+  };
+  const { trip: remix, run } = await p.remix.start({ slug: 'bali-temples-and-coffee', setup });
+  await h.advance(1100);
+  await p.runs.stop({ runId: run.id });
+  const { entries } = await p.remix.diff({ tripId: remix.id });
+  expect(entries.map((e) => [e.state, e.progress])).toEqual([
+    ['kept', 'checked'],
+    ['adapted', 'adapted'],
+    ...Array.from({ length: entries.length - 2 }, () => ['needs_attention', 'not_checked']),
+  ]);
+});

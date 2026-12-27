@@ -1,0 +1,274 @@
+import type { z } from 'zod';
+import { SnaptripError } from './common.js';
+import { createTrip } from './document.js';
+import { applyOps } from './apply.js';
+import { computeLedger } from './money.js';
+import type { TripOp } from './ops.js';
+import { itemsInDay } from './schedule.js';
+import { addDays } from './time.js';
+import type { ExtractedBookingSchema, PublicStorySnapshot, RemixSetupSchema } from './social.js';
+import type { Item, PaymentStatus, TripDocument } from './trip.js';
+
+// Multi-step rules shared by the mock provider and the API, so both build identical ops.
+
+export type ExtractedBooking = z.infer<typeof ExtractedBookingSchema>;
+export type RemixSetup = z.infer<typeof RemixSetupSchema>;
+
+const AIRPORT_ZONES: Record<string, string> = {
+  CGK: 'Asia/Jakarta',
+  HLP: 'Asia/Jakarta',
+  SUB: 'Asia/Jakarta',
+  YIA: 'Asia/Jakarta',
+  JOG: 'Asia/Jakarta',
+  SRG: 'Asia/Jakarta',
+  SOC: 'Asia/Jakarta',
+  KNO: 'Asia/Jakarta',
+  DTB: 'Asia/Jakarta',
+  TJQ: 'Asia/Jakarta',
+  BTH: 'Asia/Jakarta',
+  TNJ: 'Asia/Jakarta',
+  MLG: 'Asia/Jakarta',
+  BDO: 'Asia/Jakarta',
+  KJT: 'Asia/Jakarta',
+  DPS: 'Asia/Makassar',
+  LOP: 'Asia/Makassar',
+  LBJ: 'Asia/Makassar',
+  UPG: 'Asia/Makassar',
+  MDC: 'Asia/Makassar',
+  SOQ: 'Asia/Jayapura',
+  RJM: 'Asia/Jayapura',
+  SIN: 'Asia/Singapore',
+  KUL: 'Asia/Kuala_Lumpur',
+  BKK: 'Asia/Bangkok',
+  DMK: 'Asia/Bangkok',
+  HND: 'Asia/Tokyo',
+  NRT: 'Asia/Tokyo',
+  KIX: 'Asia/Tokyo',
+  ICN: 'Asia/Seoul',
+  GMP: 'Asia/Seoul',
+  CDG: 'Europe/Paris',
+  ORY: 'Europe/Paris',
+  LHR: 'Europe/London',
+  LGW: 'Europe/London',
+  IST: 'Europe/Istanbul',
+  SAW: 'Europe/Istanbul',
+  ZRH: 'Europe/Zurich',
+  GVA: 'Europe/Zurich',
+};
+const INDONESIAN_ZONES = new Set(['Asia/Jakarta', 'Asia/Makassar', 'Asia/Jayapura']);
+
+/** null for an airport outside the table; callers must then ask instead of guessing. */
+export function airportZone(iata: string): string | null {
+  return AIRPORT_ZONES[iata] ?? null;
+}
+
+/** Items an extracted booking may belong to, best match first. */
+export function matchProofItems(doc: TripDocument, booking: ExtractedBooking): string[] {
+  const type =
+    booking.category === 'flight' || booking.category === 'stay' ? booking.category : null;
+  const dates = new Set([...booking.segments.map((s) => s.departDate), booking.stay?.checkIn]);
+  const score = (item: Item) => {
+    const route = booking.segments.some(
+      (s) => item.flight?.from === s.from && item.flight.to === s.to,
+    );
+    return (route ? 2 : 0) + (item.startDate && dates.has(item.startDate) ? 1 : 0);
+  };
+  return Object.values(doc.items)
+    .filter(
+      (i) =>
+        i.type !== 'note' && (type ? i.type === type : i.type !== 'flight' && i.type !== 'stay'),
+    )
+    .map((item) => ({ item, score: score(item) }))
+    .filter((c) => c.score > 0)
+    .sort((a, b) => b.score - a.score || (a.item.id < b.item.id ? -1 : 1))
+    .map((c) => c.item.id);
+}
+
+/** Ops that commit a confirmed proof. They must run as the user. */
+export function proofConfirmOps(
+  doc: TripDocument,
+  booking: ExtractedBooking,
+  input: {
+    paymentStatus: Exclude<PaymentStatus, 'unbooked'>;
+    itemIds: string[] | null;
+    amountIdr: number | null;
+    documentId: string;
+    newId: () => string;
+  },
+): TripOp[] {
+  const slots = booking.segments.length || 1;
+  if (input.itemIds && input.itemIds.length !== slots) {
+    throw new SnaptripError('VALIDATION', `Choose ${slots} trip item(s) for this booking`);
+  }
+  const title = booking.provider || 'Booking';
+  const ids = input.itemIds ?? Array.from({ length: slots }, () => input.newId());
+  const ops: TripOp[] = ids.map((itemId, i) => {
+    const segment = booking.segments[i];
+    const patch = segment ? segmentFields(segment, title) : stayFields(booking);
+    if (input.itemIds) return { type: 'update_item', itemId, patch };
+    const dayId = doc.days.find((d) => d.date === patch.startDate)?.id ?? null;
+    const type = segment ? 'flight' : booking.stay ? 'stay' : 'activity';
+    return { type: 'add_item', itemId, dayId, item: { type, label: title, ...patch } };
+  });
+  const isIdr = booking.currency === 'IDR' && booking.total !== null;
+  const amountIdr = input.amountIdr ?? (isIdr ? Math.round(booking.total!) : null);
+  const foreign = booking.currency !== null && booking.currency !== 'IDR' && booking.total !== null;
+  const existing = input.itemIds?.map((id) => doc.items[id]?.bookingId).find((id) => id);
+  const bookingId = existing ?? input.newId();
+  ops.push({
+    type: 'upsert_booking',
+    bookingId,
+    fromProof: true,
+    patch: {
+      title,
+      category: booking.category,
+      paymentStatus: input.paymentStatus,
+      confirmationMasked: booking.confirmationMasked,
+      documentId: input.documentId,
+      amountIdr,
+      ...(foreign && { originalAmount: booking.total, originalCurrency: booking.currency }),
+    },
+  });
+  for (const itemId of ids) {
+    if (doc.items[itemId]?.bookingId !== bookingId) {
+      ops.push({ type: 'link_booking', target: { kind: 'item', itemId }, bookingId });
+    }
+  }
+  return ops;
+}
+
+type ItemPatch = Extract<TripOp, { type: 'update_item' }>['patch'];
+
+function segmentFields(segment: ExtractedBooking['segments'][number], title: string): ItemPatch {
+  const startZone = airportZone(segment.from);
+  const endZone = airportZone(segment.to);
+  if (!startZone || !endZone) {
+    const unknown = startZone ? segment.to : segment.from;
+    throw new SnaptripError('VALIDATION', `Set the time zone for airport ${unknown} first`);
+  }
+  return {
+    label: `${title} ${segment.from} → ${segment.to}`,
+    startDate: segment.departDate,
+    startTime: segment.departTime,
+    startZone,
+    endDate: segment.arriveDate,
+    endTime: segment.arriveTime,
+    endZone,
+    flight: {
+      from: segment.from,
+      to: segment.to,
+      number: segment.number || null,
+      international: !(INDONESIAN_ZONES.has(startZone) && INDONESIAN_ZONES.has(endZone)),
+    },
+  };
+}
+
+function stayFields(booking: ExtractedBooking): ItemPatch {
+  return booking.stay ? { startDate: booking.stay.checkIn, endDate: booking.stay.checkOut } : {};
+}
+
+/** A new private trip from a public story: structure only, no prices, proofs or photos. */
+export function forkStory(
+  story: PublicStorySnapshot,
+  setup: RemixSetup,
+  ids: { tripId: string; mutationId: string; newId: () => string; now: string; timeZone?: string },
+): TripDocument {
+  const doc = createTrip({
+    id: ids.tripId,
+    mutationId: ids.mutationId,
+    newId: ids.newId,
+    brief: {
+      title: story.title,
+      destinations: story.destinations,
+      origin: setup.origin,
+      dates: {
+        startDate: setup.startDate,
+        endDate: addDays(setup.startDate, story.durationDays - 1),
+      },
+      travelers: setup.travelers,
+      targetBudgetIdr: setup.targetBudgetIdr,
+      transportPreference: setup.transportPreference,
+      interests: story.tags,
+      ...(ids.timeZone && { timeZone: ids.timeZone }),
+    },
+    stated: [
+      'origin',
+      'dates',
+      'travelers',
+      'targetBudgetIdr',
+      'transportPreference',
+      'destinations',
+    ],
+  });
+  const ops = story.days.flatMap((day) =>
+    day.stops.map((s): TripOp => ({
+      type: 'add_item',
+      itemId: ids.newId(),
+      dayId: doc.days[day.number - 1]?.id ?? null,
+      item: { type: s.type, label: s.label, ...(s.startTime && { startTime: s.startTime }) },
+    })),
+  );
+  if (!ops.length) return doc;
+  const result = applyOps(doc, ops, {
+    actor: 'system',
+    mutationId: ids.newId(),
+    baseVersion: doc.version,
+    now: ids.now,
+    newId: ids.newId,
+  });
+  if (result.status !== 'applied') {
+    throw new SnaptripError('VALIDATION', 'This story cannot be remixed');
+  }
+  return result.doc;
+}
+
+/** Builds the public snapshot field by field; anything not named here stays private. */
+export function buildStorySnapshot(
+  doc: TripDocument,
+  input: {
+    slug: string;
+    title: string;
+    tripState: 'planned' | 'traveled';
+    includeCosts: boolean;
+    includeDates: boolean;
+    publishedAt: string;
+  },
+): PublicStorySnapshot {
+  const days = doc.days.map((day, i) => ({
+    number: i + 1,
+    stops: itemsInDay(doc, day.id).flatMap((item) =>
+      item.type === 'note'
+        ? []
+        : [{ type: item.type, label: item.label, startTime: item.startTime, photos: [] }],
+    ),
+  }));
+  if (!days.some((d) => d.stops.length)) {
+    throw new SnaptripError('VALIDATION', 'Add at least one scheduled stop before publishing');
+  }
+  const destinations = doc.brief.destinations.value;
+  if (!destinations.length) {
+    throw new SnaptripError('VALIDATION', 'Add a destination before publishing');
+  }
+  const ledger = computeLedger(doc);
+  return {
+    slug: input.slug,
+    title: input.title,
+    destinations: [...destinations],
+    provenance: 'community',
+    tripState: input.tripState,
+    durationDays: doc.days.length,
+    dates: input.includeDates ? doc.brief.dates.value : null,
+    tags: [...doc.brief.interests.value],
+    cover: null,
+    costSummary: input.includeCosts
+      ? {
+          perPersonIdr: ledger.perPersonIdr,
+          basis:
+            ledger.paidIdr === ledger.projectedIdr && ledger.paidIdr > 0 ? 'actual' : 'estimate',
+          byCategory: ledger.byCategory,
+        }
+      : null,
+    days,
+    publishedAt: input.publishedAt,
+  };
+}

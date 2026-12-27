@@ -1,0 +1,7 @@
+.agents/
+README.md
+AI_USAGE.md
+docs/
+dist/
+coverage/
+pnpm-lock.yaml

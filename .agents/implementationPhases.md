@@ -17,7 +17,7 @@
 
 | Phase | Phase Name | Target Dates | Gate | Status | Dependencies |
 | --- | --- | --- | --- | --- | --- |
-| **Phase 0** | Monorepo Scaffold, Shared Domain Engine (`packages/shared`), Contract Harness & Day-1 Spikes | Dec 27 – Dec 28 AM | `G-SCAFFOLD` | `not_started` | — |
+| **Phase 0** | Monorepo Scaffold, Shared Domain Engine (`packages/shared`), Contract Harness & Day-1 Spikes | Dec 27 – Dec 28 AM | `G-SCAFFOLD` | `done` except 0.5 owner actions | — |
 | **Phase 1** | Frontend Foundation, Design System, Auth/Guest Shell, Explore Feed, Stories & Remix UI | Dec 28 PM – Dec 29 AM | — | `not_started` | Phase 0 |
 | **Phase 2** | Frontend Living Trip Workspace — Schedule, Direct Manipulation, Two-Axis Ledger, Map & Transport | Dec 29 PM – Dec 30 AM | — | `not_started` | Phase 1 |
 | **Phase 3** | Frontend ReAct Stream UI, Approvals, Undo, Flights/OTA Handoff & Multimodal Proof Reconciliation | Dec 30 PM *(hard stop 22:00)* | `G-FE` | `not_started` | Phase 2 |
@@ -47,10 +47,10 @@ Because the entire frontend is built before the backend, these six safeguards pr
 ## 3. Detailed Phase & Subphase Breakdown
 
 ### Phase 0 — Monorepo Scaffold, Shared Domain Engine & Day-1 Spikes
-**Status:** `not_started` | **Gate:** `G-SCAFFOLD` | **Target:** Dec 27 – Dec 28 AM
+**Status:** `G-SCAFFOLD` acceptance checks passed 27 Dec 2026; 0.5 has open owner actions | **Gate:** `G-SCAFFOLD` | **Target:** Dec 27 – Dec 28 AM
 
 #### 0.1 Monorepo Directory Tree, `.gitkeep` Baseline & Quality Tooling
-**Status:** `not_started`
+**Status:** `done`
 - **Deliverables:**
   - Initialize `pnpm` workspace (`apps/web`, `apps/api`, `packages/shared`, `deploy/`, `scripts/spikes/`, `content/blueprints/`, `docs/adr/`, `.github/workflows/`) with `.gitkeep` in empty directories.
   - Pin Node.js `22.x` (`.nvmrc`) and `pnpm` (`packageManager`), strict TypeScript configs, ESLint (`--max-warnings=0`), Prettier, `.gitleaks.toml`, `.env.example` (placeholders only), local `compose.yaml` (`postgres:17-alpine`), and root scripts (`format:check`, `lint`, `typecheck`, `test:unit`, `test:integration`, `build`, `secrets:scan`, `db:up/wait/down/migrate/test:reset/test:migrate`, `verify`).
@@ -58,7 +58,7 @@ Because the entire frontend is built before the backend, these six safeguards pr
 - **Acceptance Checks:** Clean clone runs `pnpm install --frozen-lockfile && pnpm verify` (format, lint, typecheck, unit, build, `docker compose config --quiet`, Gitleaks, `git diff --check`) with 0 errors (`NFR-04`).
 
 #### 0.2 Canonical Shared Contracts, State Machines & SSE Codec (`packages/shared`)
-**Status:** `not_started`
+**Status:** `done`
 - **Deliverables:**
   - Strict Zod v4 schemas (`.strict()` on persisted models): `TripDocument`, `Item`, `Booking` (sole owner of `amountIdr`, `originalAmount`, `originalCurrency`, `priceSource`, `paymentStatus`), `TransitLeg`, `Offer`, `Approval`, `Diagnostic`, `EphemeralLiveContext`, `PendingIntent`, `ExtractedBookingsPayload` (`bookings[]` with `segments[]`), `PublicStorySnapshot` (explicit allowlist), `FeedEntry`, and `EndpointRegistry`.
   - Unified typed error union: `CONFLICT | STALE | NOT_FOUND | GONE | RATE_LIMITED | UPSTREAM_DEGRADED | VALIDATION`.
@@ -66,7 +66,7 @@ Because the entire frontend is built before the backend, these six safeguards pr
 - **Acceptance Checks:** Unit tests verify round-trip validation of all schemas, `.strict()` rejection of forbidden Google fields on `TripDocument`, and random chunk-split SSE decoding (`FR-03`, `FR-06`, `FR-15`, `FR-16`).
 
 #### 0.3 Shared Pure Engines: `applyOps`, `previewOps`, Undo, Unit-Safe Ledger & `diagnoseTrip`
-**Status:** `not_started`
+**Status:** `done`
 - **Deliverables:**
   - Pure `applyOps(doc, ops, ctx)` taking injected IDs/timestamps, enforcing field-group revisions (`money`, `time`, `position`, `text`) with **user-over-agent precedence** (user ops always commit over newer agent writes; conflicts only on user-vs-user edits), non-destructive date-shortening parking (`Unscheduled`), server-side approval boundary detector (`actor = 'agent'` lock/paid/`user_edited` price/40%-cumulative-per-turn/stated-dates-or-dest checks + empty/`assumed`/initial-Remix exemptions), and `clientMutationId` idempotency.
   - Pure `previewOps(doc, ops, ephemeralContext)` producing the unified **Change Receipt** (persisted part = ops/IDs/authored labels/protected IDs/booking cost delta; live-only part = ephemeral travel-time & diagnostic deltas).
@@ -76,9 +76,9 @@ Because the entire frontend is built before the backend, these six safeguards pr
 - **Acceptance Checks:** Unit suite proves round-trip flight counted once, `1,25jt/org` for 2 → `2500000`, `850` flags confirmation, user edit beats newer agent write, date shortening parks items with zero data loss, Session Undo restores deleted item & proof lock state, `previewOps` matches committed results identically, and `diagnoseTrip` executes ≤300 ms on a 7-day trip (`FR-03`, `FR-05`, `FR-07`, `FR-08`, `FR-09`, `FR-12`, `FR-13`, `FR-14`, `FR-23`, `FR-25`, `NFR-02`).
 
 #### 0.4 `SnaptripDataProvider` Interface, Mock Provider + 15-Scenario SSE Simulator & Contract Suite
-**Status:** `not_started`
+**Status:** `done`
 - **Deliverables:**
-  - `SnaptripDataProvider` TypeScript interface in `apps/web/src/lib/data/provider.ts`.
+  - `SnaptripDataProvider` type and `EndpointRegistry` in `packages/shared`, re-exported by `apps/web/src/lib/data/provider.ts`.
   - `MockDataProvider` backed by real `applyOps` / `diagnoseTrip` / Zod output validation, full-page redirect auth mock, synthetic hand-authored Places/Routes fixtures (no live captures), and `MockSseStream` supporting all 15 scenarios:
     1. Cold start with parallel read tools & early brief/day scaffold
     2. Slow 25s tool with 8s heartbeats (no silent gap >10s)
@@ -100,7 +100,7 @@ Because the entire frontend is built before the backend, these six safeguards pr
 - **Acceptance Checks:** `providerContract.spec.ts` green on `MockDataProvider`; all 15 SSE/error scenarios verified by automated tests (`FR-03`, `FR-06`).
 
 #### 0.5 Day-1 Throwaway Provider Spikes & Account Prerequisites
-**Status:** `not_started`
+**Status:** `blocked` — Vertex AI, Kiwi and Maps spikes and the Google Cloud setup are done. Open: OAuth web client, manual OTA link check, domain (see `.agents/sessionHandoff.md`).
 - **Deliverables:**
   - Throwaway CLI scripts in `scripts/spikes/` (never imported by app; outputs summarized without storing Google payloads):
     1. **Vertex AI spike:** verify exact active `VERTEX_MODEL_MAIN`, `VERTEX_MODEL_FAST`, `VERTEX_MODEL_IMAGE` IDs, streaming parallel function calls + thought signatures, separate Google Search Grounding call, and multi-page PDF → strict JSON extraction.
@@ -176,7 +176,7 @@ Because the entire frontend is built before the backend, these six safeguards pr
 #### 3.1 Streaming ReAct Conversation, Plan Progress, Stop, Reconnect & Selective Undo
 **Status:** `not_started`
 - **Deliverables:**
-  - Streaming assistant surface consuming `SnaptripDataProvider.runs.events` through the shared SSE decoder: live execution steps (`update_plan`), readable tool activity rows, `ask_user` selectable choices, `web_research` citations + unmodified Google Search Suggestions, `Stop` action (disabling concurrent prompt sends in P0 while active), reconnect replay handling, `interrupted` Resume, and throttled Retry.
+  - Streaming assistant surface consuming `SnaptripDataProvider.runs.events` through the shared SSE decoder: live execution steps (`update_plan`), readable tool activity rows, `ask_user` selectable choices, `web_research` citations + unmodified Google Search Suggestions, `Stop` and `Stop and send` (one active run per trip; the composer stays typable), reconnect replay handling, `interrupted` Resume, and throttled Retry.
   - Per-turn change summary with **Selective Undo** reporting exact reverted vs. kept counts (*"Undid 4 changes; kept 1 item you edited"*), plus non-blocking **Agent Approval** confirmation flow (`Approve` / `Reject` / `Stale` handling) for gated agent mutations.
 - **Acceptance Checks:** Mock SSE Scenarios 1–8 and 10–12 pass end-to-end; ARIA live announcements fire for streaming status and diagnostics (`FR-06`, `FR-08`, `FR-09`, `NFR-01`, `NFR-03`, `NFR-06`).
 

@@ -1,0 +1,19 @@
+name: snaptrip
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: snaptrip
+      POSTGRES_PASSWORD: snaptrip
+      POSTGRES_DB: snaptrip
+    ports:
+      - '127.0.0.1:54329:5432'
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U snaptrip -d snaptrip']
+      interval: 1s
+      timeout: 3s
+      retries: 30
+volumes:
+  postgres_data:

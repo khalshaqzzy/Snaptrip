@@ -1,0 +1,41 @@
+{
+  "name": "snaptrip",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@11.8.0",
+  "engines": {
+    "node": ">=22.12 <23"
+  },
+  "scripts": {
+    "build": "pnpm --filter @snaptrip/shared build && pnpm --parallel --filter \"./apps/*\" build",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "lint": "eslint . --max-warnings=0",
+    "typecheck": "pnpm --filter @snaptrip/shared build && pnpm --parallel -r typecheck",
+    "test:unit": "vitest run --project shared --project web --project api",
+    "test:integration": "vitest run --project integration",
+    "test:esm": "node scripts/check-api-import.mjs",
+    "secrets:scan": "node scripts/secrets-scan.mjs",
+    "db:up": "docker compose up -d postgres",
+    "db:wait": "docker compose up -d --wait postgres",
+    "db:down": "docker compose down",
+    "db:migrate": "node scripts/db.mjs migrate",
+    "db:test:reset": "node scripts/db.mjs test-reset",
+    "db:test:migrate": "node scripts/db.mjs test-migrate",
+    "verify": "node scripts/verify.mjs"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@google/genai": "^3.12.0",
+    "@types/node": "^22.20.8",
+    "@types/pg": "^8.23.1",
+    "eslint": "^10.17.0",
+    "fast-check": "^5.0.1",
+    "pdfkit": "^0.21.0",
+    "pg": "^8.23.1",
+    "prettier": "^3.10.3",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.77.0",
+    "vitest": "^5.1.2"
+  }
+}

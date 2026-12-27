@@ -1,0 +1,154 @@
+import { z } from 'zod';
+import { applyOps, type ApplyContext, type ApplyResult, type Notice } from './apply.js';
+import { IdSchema } from './common.js';
+import { diagnoseTrip, type Diagnostic } from './diagnose.js';
+import type { EphemeralLiveContext } from './live.js';
+import { computeLedger } from './money.js';
+import { EntityKindSchema, type Change, type EntityKind, type TripOp } from './ops.js';
+import { bookingOf, deriveLegs, isProtected } from './schedule.js';
+import { legTiming } from './transport.js';
+import type { BriefKey, TripDocument } from './trip.js';
+
+/** The part of a receipt that may be stored: ids, authored labels and booking money only. */
+export const StoredReceiptSchema = z.strictObject({
+  changes: z.array(
+    z.strictObject({
+      entity: EntityKindSchema,
+      id: IdSchema,
+      label: z.string(),
+      action: z.enum(['added', 'removed', 'moved', 'parked', 'changed']),
+    }),
+  ),
+  protectedIds: z.array(IdSchema),
+  projectedDeltaIdr: z.int(),
+  paidDeltaIdr: z.int(),
+});
+export type StoredReceipt = z.infer<typeof StoredReceiptSchema>;
+
+/** Derived from live routing and opening hours, so it is shown but never stored. */
+export interface LiveReceipt {
+  /** null when a leg on either side has no known travel time. */
+  travelDeltaMin: number | null;
+  introduced: Diagnostic[];
+  resolved: Diagnostic[];
+}
+
+export interface ChangeReceipt {
+  stored: StoredReceipt;
+  live: LiveReceipt;
+}
+
+const BRIEF_LABELS: Record<BriefKey, string> = {
+  title: 'Trip name',
+  origin: 'Origin',
+  destinations: 'Destinations',
+  dates: 'Dates',
+  travelers: 'Travelers',
+  targetBudgetIdr: 'Budget',
+  interests: 'Interests',
+  pace: 'Pace',
+  transportPreference: 'Getting around',
+  timeZone: 'Time zone',
+};
+
+function label(before: TripDocument, after: TripDocument, entity: EntityKind, id: string): string {
+  if (entity === 'item') return (after.items[id] ?? before.items[id])!.label;
+  if (entity === 'booking') return (after.bookings[id] ?? before.bookings[id])!.title;
+  if (entity === 'brief') return BRIEF_LABELS[id as BriefKey];
+  if (entity === 'day') return [...after.days, ...before.days].find((d) => d.id === id)!.date;
+  const leg = (after.legs[id] ?? before.legs[id])!;
+  const name = (itemId: string) =>
+    (after.items[itemId] ?? before.items[itemId])?.label ?? 'removed stop';
+  return `${name(leg.fromItemId)} → ${name(leg.toItemId)}`;
+}
+
+function travelMinutes(doc: TripDocument, live: EphemeralLiveContext): number | null {
+  let total = 0;
+  for (const day of doc.days) {
+    for (const leg of deriveLegs(doc, day)) {
+      const { travelMin } = legTiming(leg, live);
+      if (travelMin === null) return null;
+      total += travelMin;
+    }
+  }
+  return total;
+}
+
+export function buildReceipt(
+  before: TripDocument,
+  after: TripDocument,
+  changes: readonly Change[],
+  live: EphemeralLiveContext,
+  /** Live context after the change when routes were refetched; defaults to the same one. */
+  liveAfter: EphemeralLiveContext = live,
+): ChangeReceipt {
+  const rows = new Map<string, StoredReceipt['changes'][number]>();
+  for (const change of changes) {
+    const { entity, id } = change;
+    let action: StoredReceipt['changes'][number]['action'];
+    if (change.kind === 'created') action = 'added';
+    else if (change.kind === 'removed') action = 'removed';
+    else if (entity === 'item' && change.group === 'position') {
+      action = change.after.dayId === null && change.before.dayId !== null ? 'parked' : 'moved';
+    } else action = 'changed';
+    const key = `${entity}:${id}`;
+    const row = rows.get(key);
+    if (row && (row.action !== 'changed' || action === 'changed')) continue;
+    rows.set(key, { entity, id, label: label(before, after, entity, id), action });
+  }
+  const touched = new Set(changes.map((c) => `${c.entity}:${c.id}`));
+  const protectedIds = Object.values(before.items)
+    .filter((i) => {
+      const userPriced = bookingOf(before, i)?.priceSource === 'user_edited';
+      const untouched = !touched.has(`item:${i.id}`) && !touched.has(`booking:${i.bookingId}`);
+      return untouched && (isProtected(before, i) || userPriced);
+    })
+    .map((i) => i.id);
+  const [a, b] = [computeLedger(before), computeLedger(after)];
+  const [minutesBefore, minutesAfter] = [
+    travelMinutes(before, live),
+    travelMinutes(after, liveAfter),
+  ];
+  const [old, now] = [diagnoseTrip(before, live), diagnoseTrip(after, liveAfter)];
+  const oldIds = new Set(old.map((d) => d.id));
+  const nowIds = new Set(now.map((d) => d.id));
+  return {
+    stored: {
+      changes: [...rows.values()],
+      protectedIds,
+      projectedDeltaIdr: b.projectedIdr - a.projectedIdr,
+      paidDeltaIdr: b.paidIdr - a.paidIdr,
+    },
+    live: {
+      travelDeltaMin:
+        minutesBefore === null || minutesAfter === null ? null : minutesAfter - minutesBefore,
+      introduced: now.filter((d) => !oldIds.has(d.id)),
+      resolved: old.filter((d) => !nowIds.has(d.id)),
+    },
+  };
+}
+
+export type PreviewResult =
+  | { status: 'ok'; receipt: ChangeReceipt; notices: Notice[]; doc: TripDocument }
+  | Exclude<ApplyResult, { status: 'applied' | 'duplicate' | 'needs_approval' }>;
+
+/** Consequences of a mutation before it is committed, computed by the same code as the commit. */
+export function previewOps(
+  doc: TripDocument,
+  ops: readonly TripOp[],
+  ctx: Omit<ApplyContext, 'approved' | 'mutationId' | 'newId'>,
+  live: EphemeralLiveContext,
+  liveAfter?: EphemeralLiveContext,
+): PreviewResult {
+  let n = 0;
+  const result = applyOps(doc, ops, {
+    ...ctx,
+    mutationId: `preview-${doc.version}`,
+    newId: () => `preview-day-${n++}`,
+    approved: true,
+  });
+  if (result.status === 'conflict' || result.status === 'error') return result;
+  if (result.status !== 'applied') throw new Error(`Unexpected preview status: ${result.status}`);
+  const receipt = buildReceipt(doc, result.doc, result.changes, live, liveAfter);
+  return { status: 'ok', receipt, notices: result.notices, doc: result.doc };
+}
