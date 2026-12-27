@@ -81,6 +81,7 @@ export function Stepper({
   value,
   min,
   max,
+  step: by = 1,
   onChange,
 }: {
   label: string;
@@ -88,6 +89,7 @@ export function Stepper({
   value: number;
   min: number;
   max: number;
+  step?: number;
   onChange: (value: number) => void;
 }) {
   const step =
@@ -103,7 +105,7 @@ export function Stepper({
           type="button"
           className={step}
           disabled={value <= min}
-          onClick={() => onChange(value - 1)}
+          onClick={() => onChange(Math.max(min, value - by))}
           aria-label={`Fewer ${label.toLowerCase()}`}
         >
           <MinusIcon weight="bold" />
@@ -115,7 +117,7 @@ export function Stepper({
           type="button"
           className={step}
           disabled={value >= max}
-          onClick={() => onChange(value + 1)}
+          onClick={() => onChange(Math.min(max, value + by))}
           aria-label={`More ${label.toLowerCase()}`}
         >
           <PlusIcon weight="bold" />
@@ -200,7 +202,7 @@ export function CountField({
   onChange: (value: number) => void;
 }) {
   const step =
-    'hit grid h-full w-8 place-items-center text-ink disabled:pointer-events-none disabled:text-edge/60';
+    'grid h-full min-w-8 flex-1 place-items-center text-ink disabled:pointer-events-none disabled:text-edge/60';
   return (
     <div role="group" aria-label={label} className="flex min-w-0 flex-col gap-1.5">
       <span className="text-sm font-semibold">{label}</span>
@@ -214,7 +216,7 @@ export function CountField({
         >
           <MinusIcon weight="bold" className="size-3.5" />
         </button>
-        <output className="font-semibold" aria-live="polite">
+        <output className="min-w-4 text-center font-semibold" aria-live="polite">
           {value}
         </output>
         <button

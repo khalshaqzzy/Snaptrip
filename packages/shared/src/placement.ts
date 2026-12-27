@@ -1,0 +1,123 @@
+import { applyOps } from './apply.js';
+import { rippleDay } from './diagnose.js';
+import type { EphemeralLiveContext } from './live.js';
+import type { OpOf, TripOp } from './ops.js';
+import { deriveLegs, isProtected, itemsInDay } from './schedule.js';
+import { itemDurationMin, itemEnd, itemStart, MINUTE_MS, shiftTiming, toInstant } from './time.js';
+import { legTiming } from './transport.js';
+import type { Item, TripDocument } from './trip.js';
+
+/** Travel time assumed between two stops until a route is known. */
+const DEFAULT_TRAVEL_MIN = 20;
+const STEP_MS = 5 * MINUTE_MS;
+const FIRST_START = '09:00';
+
+function applied(doc: TripDocument, ops: TripOp[], now: string): TripDocument | null {
+  let n = 0;
+  const result = applyOps(doc, ops, {
+    actor: 'user',
+    mutationId: 'placement-check',
+    baseVersion: doc.version,
+    now,
+    newId: () => `placement-${n++}`,
+  });
+  return result.status === 'applied' ? result.doc : null;
+}
+
+const timed = (item: Item) => item.type !== 'note' && item.type !== 'stay' && itemStart(item);
+
+/** Milliseconds between two neighbours: a known ride, or a cautious default. */
+function gap(doc: TripDocument, live: EphemeralLiveContext, from: Item, to: Item): number {
+  const day = doc.days.find((d) => d.id === to.dayId);
+  const leg = day && deriveLegs(doc, day).find((l) => l.from.id === from.id && l.to.id === to.id);
+  const timing = leg ? legTiming(leg, live) : { travelMin: null, bufferMin: 0 };
+  return ((timing.travelMin ?? DEFAULT_TRAVEL_MIN) + timing.bufferMin) * MINUTE_MS;
+}
+
+/**
+ * Moves a stop and gives it a time that fits its new neighbours. The time stays as it is when it
+ * already fits. Flexible stops after it shift later when they have to; protected ones never do.
+ */
+export function moveOps(
+  doc: TripDocument,
+  live: EphemeralLiveContext,
+  move: OpOf<'move_item'>,
+): TripOp[] {
+  const moved = applied(doc, [move], live.now);
+  const item = moved?.items[move.itemId];
+  const day = moved?.days.find((d) => d.id === item?.dayId);
+  if (!moved || !item || !day || item.type === 'note' || item.type === 'stay') return [move];
+  // Times that were booked or locked belong to the traveler's real plans.
+  if (item.type === 'flight' || isProtected(moved, item)) return [move];
+
+  const around = itemsInDay(moved, day.id);
+  const at = around.findIndex((i) => i.id === item.id);
+  const before = around.slice(0, at).filter(timed).at(-1);
+  const after = around.slice(at + 1).find(timed);
+  const earliest = before
+    ? (itemEnd(before) ?? itemStart(before)!) + gap(moved, live, before, item)
+    : null;
+  const length = (itemDurationMin(item) ?? 60) * MINUTE_MS;
+  const latest = after ? itemStart(after)! - gap(moved, live, item, after) - length : null;
+
+  const own = itemStart(item);
+  const fits =
+    own !== null &&
+    (before === undefined || own >= (itemEnd(before) ?? itemStart(before)!)) &&
+    (after === undefined || own + length <= itemStart(after)!);
+  if (fits) return [move];
+  let start: number;
+  if (earliest !== null) start = Math.ceil(earliest / STEP_MS) * STEP_MS;
+  else if (latest !== null) start = Math.floor(latest / STEP_MS) * STEP_MS;
+  else start = toInstant(day.date, FIRST_START, item.startZone);
+
+  const shifted = shiftTiming(item, start);
+  if (shifted.startDate !== day.date) return [move];
+  const retime: TripOp = {
+    type: 'update_item',
+    itemId: item.id,
+    patch: { ...shifted, flexibility: item.flexibility },
+  };
+  const ops = [move, retime];
+  const settled = applied(doc, ops, live.now);
+  if (!settled) return [move];
+  const ripple = rippleDay(settled, live, day.id).ops.filter(
+    (op) => op.type === 'update_item' && op.itemId !== item.id,
+  );
+  return [...ops, ...ripple];
+}
+
+/** Changes the time of a stop and keeps the day in the order things happen. */
+export function retimeOps(doc: TripDocument, update: OpOf<'update_item'>, now: string): TripOp[] {
+  const next = applied(doc, [update], now);
+  const item = next?.items[update.itemId];
+  const start = item && item.type !== 'note' ? itemStart(item) : null;
+  if (!next || !item || start === null || item.dayId === null) return [update];
+  const others = itemsInDay(next, item.dayId).filter((i) => i.id !== item.id);
+  const at = itemsInDay(next, item.dayId).findIndex((i) => i.id === item.id);
+  const early = others.slice(0, at).some((i) => timed(i) && itemStart(i)! > start);
+  const late = others.slice(at).some((i) => timed(i) && itemStart(i)! < start);
+  if (!early && !late) return [update];
+  const previous = others.filter((i) => timed(i) && itemStart(i)! <= start).at(-1);
+  return [
+    update,
+    {
+      type: 'move_item',
+      itemId: item.id,
+      dayId: item.dayId,
+      afterItemId: previous?.id ?? null,
+    },
+  ];
+}
+
+/** Where a stop belongs in a day by its time: the stop it follows, null for first. */
+export function slotInDay(
+  doc: TripDocument,
+  itemId: string,
+  dayId: string,
+): string | null | undefined {
+  const time = doc.items[itemId]?.startTime;
+  const others = itemsInDay(doc, dayId).filter((i) => i.id !== itemId);
+  if (!time) return undefined;
+  return others.filter((i) => i.startTime !== null && i.startTime <= time).at(-1)?.id ?? null;
+}

@@ -18,6 +18,8 @@
   },
   "days": [
     {
+      "title": "Around Shinjuku",
+      "mode": "WALK",
       "stops": [
         {
           "key": "shinjuku-checkin",
@@ -54,6 +56,8 @@
       ]
     },
     {
+      "title": "Old Tokyo",
+      "mode": "WALK",
       "stops": [
         {
           "key": "sensoji",
@@ -93,6 +97,8 @@
       ]
     },
     {
+      "title": "Harajuku to Shibuya",
+      "mode": "WALK",
       "stops": [
         {
           "key": "meiji-jingu",
@@ -135,6 +141,8 @@
       ]
     },
     {
+      "title": "Tsukiji and Ginza",
+      "mode": "WALK",
       "stops": [
         {
           "key": "tsukiji-breakfast",
@@ -171,6 +179,8 @@
       ]
     },
     {
+      "title": "Day trip to Kamakura",
+      "mode": "TRANSIT",
       "stops": [
         {
           "key": "train-kamakura",

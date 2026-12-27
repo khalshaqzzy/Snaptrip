@@ -22,6 +22,7 @@ import { EmptyState, LoadFailed, Notice, Skeleton } from '../../ui/feedback.js';
 import { Field, Input, Switch } from '../../ui/fields.js';
 import { Koper } from '../../ui/koper.js';
 import { CostPanel } from '../../ui/money.js';
+import { Tag } from '../../ui/tag.js';
 import { Segmented } from '../../ui/segmented.js';
 import { toast } from '../../ui/toast.js';
 import { SignedInOnly } from '../account/gate.js';
@@ -86,6 +87,7 @@ function withDraftPhotos(story: PublicStorySnapshot, drafts: readonly DraftPhoto
   return {
     ...story,
     cover: story.cover && own(story.cover),
+    photos: story.photos.map(own),
     days: story.days.map((d) => ({
       ...d,
       stops: d.stops.map((s) => ({ ...s, photos: s.photos.map(own) })),
@@ -94,22 +96,28 @@ function withDraftPhotos(story: PublicStorySnapshot, drafts: readonly DraftPhoto
 }
 
 type Choices = Omit<Parameters<SnaptripDataProvider['stories']['publish']>[0], 'tripId'>;
+interface Draft extends Choices {
+  /** Title that was last sent, to know if a refused one was changed since. */
+  sent: string | null;
+}
 
 function Editor({ doc }: { doc: TripDocument }) {
   const tripId = doc.id;
   const dates = doc.brief.dates.value;
   const ended = dates !== null && dates.endDate < today();
   const [stored, store] = useDraft(`draft:publish:${tripId}`);
-  const choices: Choices = {
+  const { sent, ...choices }: Draft = {
+    sent: null,
     title: doc.brief.title.value,
     tripState: ended ? 'traveled' : 'planned',
     includeCosts: true,
     includeDates: false,
-    ...(stored && (JSON.parse(stored) as Partial<Choices>)),
+    ...(stored && (JSON.parse(stored) as Partial<Draft>)),
   };
-  const set = (patch: Partial<Choices>) => store(JSON.stringify({ ...choices, ...patch }));
+  const set = (patch: Partial<Draft>) => store(JSON.stringify({ sent, ...choices, ...patch }));
   const [side, setSide] = useState<'edit' | 'preview'>('edit');
   const [takeDown, setTakeDown] = useState(false);
+  const [fixed, setFixed] = useState(false);
 
   const publication = useQuery({
     queryKey: ['publication', tripId],
@@ -122,6 +130,11 @@ function Editor({ doc }: { doc: TripDocument }) {
   const live = state === 'published_public' && slug !== null;
   const checking = state === 'checking';
 
+  const page = useQuery({
+    queryKey: ['story', slug],
+    queryFn: () => data().stories.get({ slug: slug! }),
+    enabled: live,
+  });
   const photos = useQuery(photosQuery(tripId));
   const input = useDebounced(
     JSON.stringify({ ...choices, title: choices.title.trim() || 'Untitled trip' }),
@@ -143,12 +156,15 @@ function Editor({ doc }: { doc: TripDocument }) {
   }, []);
   const publish = useMutation({
     mutationFn: () => data().stories.publish({ tripId, ...choices, title: choices.title.trim() }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['publication', tripId] }),
+    onSuccess: () => {
+      setFixed(false);
+      set({ sent: choices.title });
+      return queryClient.invalidateQueries({ queryKey: ['publication', tripId] });
+    },
   });
   const before = useRef(state);
   useEffect(() => {
     if (before.current === 'checking' && state === 'published_public') {
-      store('');
       toast('Published');
       void queryClient.invalidateQueries({ queryKey: ['feed'] });
       void queryClient.invalidateQueries({ queryKey: ['trips'] });
@@ -159,6 +175,11 @@ function Editor({ doc }: { doc: TripDocument }) {
 
   const cannot = preview.isError && errorCode(preview.error) === 'VALIDATION';
   const noTitle = !choices.title.trim();
+  // A refusal is about one photo or about the words. Once that changed, it says nothing anymore.
+  const badPhoto = state === 'rejected' ? (publication.data?.photoId ?? null) : null;
+  const badTitle = state === 'rejected' && !badPhoto && (sent === null || sent === choices.title);
+  const refused = badTitle || (!fixed && (photos.data?.some((p) => p.id === badPhoto) ?? false));
+  const shown = live ? page.data?.story : preview.data?.story;
   const button = (className?: string) =>
     live ? (
       <Button asChild className={className}>
@@ -191,19 +212,21 @@ function Editor({ doc }: { doc: TripDocument }) {
             <ArrowLeftIcon weight="bold" className="size-4.5" />
           </Link>
           <h1 className="display min-w-0 flex-1 truncate text-lg md:text-xl">
-            Publish {doc.brief.title.value}
+            {live ? 'Public page of' : 'Publish'} {doc.brief.title.value}
           </h1>
-          <Segmented
-            label="Show"
-            size="sm"
-            className="lg:hidden"
-            value={side}
-            onChange={setSide}
-            options={[
-              { value: 'edit', label: 'Edit' },
-              { value: 'preview', label: 'Preview' },
-            ]}
-          />
+          {!live && (
+            <Segmented
+              label="Show"
+              size="sm"
+              className="lg:hidden"
+              value={side}
+              onChange={setSide}
+              options={[
+                { value: 'edit', label: 'Edit' },
+                { value: 'preview', label: 'Preview' },
+              ]}
+            />
+          )}
           {button('max-lg:hidden')}
         </div>
       </header>
@@ -212,9 +235,14 @@ function Editor({ doc }: { doc: TripDocument }) {
         id="main"
         className="page grid flex-1 items-start gap-4 pt-3 pb-24 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.08fr)] lg:pt-5 lg:pb-10"
       >
-        <div className={cx('flex min-w-0 flex-col gap-2.5', side === 'preview' && 'max-lg:hidden')}>
+        <div
+          className={cx(
+            'flex min-w-0 flex-col gap-2.5',
+            !live && side === 'preview' && 'max-lg:hidden',
+          )}
+        >
           <Standing
-            state={state}
+            state={state === 'rejected' && !refused ? 'private' : state}
             slug={slug}
             reason={publication.data?.reason ?? null}
             onTakeDown={() => setTakeDown(true)}
@@ -243,7 +271,13 @@ function Editor({ doc }: { doc: TripDocument }) {
               <section className="rounded-2xl bg-paper p-3.5 shadow-card md:p-4">
                 <Field
                   label="Title"
-                  error={noTitle ? 'Give the trip a title' : undefined}
+                  error={
+                    noTitle
+                      ? 'Give the trip a title'
+                      : badTitle
+                        ? (publication.data?.reason ?? 'This title cannot be public')
+                        : undefined
+                  }
                   className="mb-3.5"
                 >
                   {(p) => (
@@ -286,7 +320,8 @@ function Editor({ doc }: { doc: TripDocument }) {
                 <PhotoEditor
                   doc={doc}
                   disabled={checking}
-                  flagged={state === 'rejected' ? (publication.data?.photoId ?? null) : null}
+                  flagged={fixed ? null : badPhoto}
+                  onFix={() => setFixed(true)}
                 />
               </section>
 
@@ -324,23 +359,23 @@ function Editor({ doc }: { doc: TripDocument }) {
           aria-label="Public page preview"
           className={cx(
             'min-w-0 lg:sticky lg:top-20 lg:max-h-[calc(100dvh-6rem)] lg:overflow-y-auto lg:overscroll-contain lg:rounded-2xl lg:bg-paper lg:p-2.5 lg:shadow-card',
-            side === 'edit' && 'max-lg:hidden',
-            preview.isPlaceholderData && 'opacity-70',
+            !live && side === 'edit' && 'max-lg:hidden',
+            !live && preview.isPlaceholderData && 'opacity-70',
           )}
         >
           <p className="px-1.5 pb-2 text-sm font-medium text-slate">
-            {live ? 'Your trip as it is now' : 'What people will see'}
+            {live ? 'Your public page' : 'What people will see'}
           </p>
-          {preview.data ? (
+          {shown ? (
             <>
-              <StoryHead story={preview.data.story} as="h3" small />
-              {preview.data.story.costSummary && (
-                <CostPanel {...preview.data.story.costSummary} className="mt-2" />
-              )}
-              <StoryDays story={preview.data.story} className="mt-2" />
+              <StoryHead story={shown} as="h3" small />
+              {shown.costSummary && <CostPanel {...shown.costSummary} className="mt-2" />}
+              <StoryDays story={shown} className="mt-2" />
             </>
-          ) : preview.isError ? (
-            <p className="p-6 text-center text-slate">{errorText(preview.error)}.</p>
+          ) : (live ? page : preview).isError ? (
+            <p className="p-6 text-center text-slate">
+              {errorText((live ? page : preview).error)}.
+            </p>
           ) : (
             <Skeleton className="h-96 rounded-2xl" />
           )}
@@ -400,17 +435,18 @@ function Standing({
       }
     };
     return (
-      <section className="day-2 tinted rounded-2xl p-3.5 text-deep md:p-4">
+      <section className="rounded-2xl bg-paper p-3.5 shadow-card md:p-4">
         <div className="flex items-start gap-3">
           <div className="min-w-0 flex-1">
-            <h2 className="display text-xl">This trip is public</h2>
-            <p className="mt-0.5 text-sm font-medium">
+            <Tag tone="ok">Published</Tag>
+            <h2 className="display mt-1.5 text-xl">This trip is public</h2>
+            <p className="mt-0.5 text-sm text-slate">
               Anyone can open the link, and it is listed in Explore.
             </p>
           </div>
           <Koper mood="happy" className="size-12 shrink-0" />
         </div>
-        <div className="mt-3 flex items-center gap-1.5 rounded-lg bg-paper p-1.5 pl-3 text-ink">
+        <div className="mt-3 flex items-center gap-1.5 rounded-lg bg-well p-1.5 pl-3">
           <input
             readOnly
             aria-label="Public link"
@@ -422,12 +458,12 @@ function Standing({
             Copy link
           </Button>
         </div>
-        <p className="mt-3 text-sm font-medium">
-          Later changes to your plan do not appear here. To update the page, unpublish it and
-          publish again with a new link.
+        <p className="mt-3 text-sm text-slate">
+          Changes to your plan do not appear on this page. To update it, take it offline, edit it
+          and publish again. The new page gets a new link.
         </p>
-        <Button size="sm" variant="day" className="mt-3" onClick={onTakeDown}>
-          Unpublish
+        <Button size="sm" variant="soft" className="mt-3" onClick={onTakeDown}>
+          Unpublish to edit
         </Button>
       </section>
     );

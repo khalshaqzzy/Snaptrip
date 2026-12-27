@@ -4,8 +4,9 @@ import { createTrip } from './document.js';
 import { applyOps } from './apply.js';
 import { computeLedger, countTravelers } from './money.js';
 import type { TripOp } from './ops.js';
-import { itemsInDay } from './schedule.js';
-import { addDays } from './time.js';
+import { bookingOf, deriveLegs, itemsInDay, timedItems } from './schedule.js';
+import { addDays, itemStart } from './time.js';
+import { resolveMode } from './transport.js';
 import type {
   ExtractedBookingSchema,
   PublicStorySnapshot,
@@ -257,6 +258,30 @@ export function forkStory(
   return result.doc;
 }
 
+/** Stops of a day in the order they happen, without notes. Ones without a time come last. */
+function publicStops(doc: TripDocument, dayId: string): Item[] {
+  const stops = itemsInDay(doc, dayId).filter((i) => i.type !== 'note');
+  return [...timedItems(doc, dayId), ...stops.filter((i) => itemStart(i) === null)];
+}
+
+/** The first and last flight would reveal where the traveler lives. */
+function flightLabel(doc: TripDocument, flights: readonly Item[], item: Item): string {
+  const index = flights.indexOf(item);
+  const alone = flights.length === 1 && item.dayId !== doc.days[0]?.id;
+  if (index === flights.length - 1 && (index > 0 || alone)) return 'Flight home';
+  if (index === 0) return `Flight to ${doc.brief.destinations.value[0]}`;
+  return item.flight ? `Flight ${item.flight.from} to ${item.flight.to}` : item.label;
+}
+
+/** A total that covers one homestay out of six stops would look like a very cheap trip. */
+function mostlyUnpriced(doc: TripDocument, scheduled: readonly Item[]): boolean {
+  const priced = (i: Item) => bookingOf(doc, i)?.amountIdr != null;
+  return (
+    scheduled.some((i) => (i.type === 'stay' || i.type === 'flight') && !priced(i)) ||
+    scheduled.filter(priced).length < scheduled.length / 2
+  );
+}
+
 /** Builds the public snapshot field by field; anything not named here stays private. */
 export function buildStorySnapshot(
   doc: TripDocument,
@@ -273,21 +298,29 @@ export function buildStorySnapshot(
 ): PublicStorySnapshot {
   const photos = input.photos ?? [];
   const cover = photos.find((p) => p.isCover) ?? photos[0];
-  const days = doc.days.map((day, i) => ({
-    number: i + 1,
-    stops: itemsInDay(doc, day.id).flatMap((item) =>
-      item.type === 'note'
-        ? []
-        : [
-            {
-              type: item.type,
-              label: item.label,
-              startTime: item.startTime,
-              photos: photos.filter((p) => p.itemId === item.id).map((p) => p.photo),
-            },
-          ],
-    ),
-  }));
+  const flights = doc.days.flatMap((d) =>
+    publicStops(doc, d.id).filter((i) => i.type === 'flight'),
+  );
+  const scheduled = doc.days.flatMap((d) => publicStops(doc, d.id));
+  const days = doc.days.map((day, i) => {
+    const stops = publicStops(doc, day.id);
+    const legs = new Map(deriveLegs(doc, day).map((l) => [`${l.from.id}>${l.to.id}`, l]));
+    return {
+      number: i + 1,
+      title: null,
+      stops: stops.map((item, at) => {
+        const next = stops[at + 1];
+        const leg = next && legs.get(`${item.id}>${next.id}`);
+        return {
+          type: item.type as Exclude<Item['type'], 'note'>,
+          label: item.type === 'flight' ? flightLabel(doc, flights, item) : item.label,
+          startTime: item.startTime,
+          photos: photos.filter((p) => p.itemId === item.id).map((p) => p.photo),
+          onward: leg ? resolveMode(doc, leg).mode : null,
+        };
+      }),
+    };
+  });
   if (!days.some((d) => d.stops.length)) {
     throw new SnaptripError('VALIDATION', 'Add at least one scheduled stop before publishing');
   }
@@ -306,11 +339,15 @@ export function buildStorySnapshot(
     dates: input.includeDates ? doc.brief.dates.value : null,
     tags: [...doc.brief.interests.value],
     cover: cover?.photo ?? null,
+    photos: photos.filter((p) => p.itemId === null && p !== cover).map((p) => p.photo),
     costSummary: input.includeCosts
       ? {
           perPersonIdr: ledger.perPersonIdr,
-          basis:
-            ledger.paidIdr === ledger.projectedIdr && ledger.paidIdr > 0 ? 'actual' : 'estimate',
+          basis: mostlyUnpriced(doc, scheduled)
+            ? 'partial'
+            : ledger.paidIdr === ledger.projectedIdr && ledger.paidIdr > 0
+              ? 'actual'
+              : 'estimate',
           byCategory: Object.fromEntries(
             Object.entries(ledger.byCategory).map(([category, total]) => [
               category,

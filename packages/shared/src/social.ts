@@ -5,6 +5,7 @@ import {
   IsoDateSchema,
   IsoInstantSchema,
   ModePreferenceSchema,
+  TravelModeSchema,
 } from './common.js';
 import {
   BookingCategorySchema,
@@ -28,6 +29,9 @@ export const StoryPhotoSchema = z.strictObject({
   aiIllustration: z.boolean(),
 });
 
+/** `partial` means that many stops have no price, so the real cost is higher. */
+export const CostBasisSchema = z.enum(['estimate', 'actual', 'partial']);
+
 /**
  * Everything a public story may contain. Snapshots are built field by field from this list, never
  * by removing private fields from a trip.
@@ -42,10 +46,12 @@ export const PublicStorySnapshotSchema = z.strictObject({
   dates: z.strictObject({ startDate: IsoDateSchema, endDate: IsoDateSchema }).nullable(),
   tags: z.array(Label),
   cover: StoryPhotoSchema.nullable(),
+  /** Photos of the trip as a whole, apart from the cover. */
+  photos: z.array(StoryPhotoSchema),
   costSummary: z
     .strictObject({
       perPersonIdr: IdrSchema,
-      basis: z.enum(['estimate', 'actual']),
+      basis: CostBasisSchema,
       /** Per person, like the total. */
       byCategory: z.partialRecord(BookingCategorySchema, IdrSchema),
     })
@@ -53,12 +59,16 @@ export const PublicStorySnapshotSchema = z.strictObject({
   days: z.array(
     z.strictObject({
       number: z.int().min(1),
+      title: Label.nullable(),
+      /** In the order they happen; stops without a time come last. */
       stops: z.array(
         z.strictObject({
           type: ItemTypeSchema.exclude(['note']),
           label: Label,
           startTime: z.string().nullable(),
           photos: z.array(StoryPhotoSchema),
+          /** Planned way to the next stop. Never a duration, which would be Google's. */
+          onward: TravelModeSchema.nullable(),
         }),
       ),
     }),
@@ -76,6 +86,7 @@ export const FeedEntrySchema = z.strictObject({
   destinations: z.array(Label).min(1),
   durationDays: z.int().min(1),
   perPersonIdr: IdrSchema.nullable(),
+  costBasis: CostBasisSchema.nullable(),
   tags: z.array(Label),
   provenance: ProvenanceLabel,
   tripState: z.enum(['planned', 'traveled']).nullable(),

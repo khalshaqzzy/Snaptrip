@@ -1,10 +1,11 @@
 import type { FeedEntry } from '@snaptrip/shared';
 import { BookmarkSimpleIcon } from '@phosphor-icons/react';
 import type { ReactNode } from 'react';
-import { Link } from 'react-router';
+import { Link, useViewTransitionState } from 'react-router';
 import { plural, shortIdr } from '../../lib/format.js';
 import { IconButton } from '../../ui/button.js';
 import { cx, dayClass } from '../../ui/cx.js';
+import { COST_BASIS } from '../../ui/money.js';
 import { Obj, objectFor, ObjTile } from '../../ui/objects.js';
 import { Photo } from '../../ui/photo.js';
 import { useSave } from './queries.js';
@@ -45,9 +46,14 @@ export function TripCard({
   index: number;
   action?: ReactNode;
 }) {
+  const to = `/t/${entry.slug}`;
+  const opening = useViewTransitionState(to);
   return (
     <article className={cx(shell, 'bg-paper shadow-card hover:shadow-raised')}>
-      <div className="relative overflow-hidden rounded-lg">
+      <div
+        className="relative overflow-hidden rounded-lg"
+        style={opening ? { viewTransitionName: 'cover' } : undefined}
+      >
         {entry.cover ? (
           <Photo
             photo={entry.cover}
@@ -62,24 +68,14 @@ export function TripCard({
       </div>
       <div className="flex flex-1 flex-col px-1.5 pt-2 pb-1.5">
         <h3 className="leading-4.5 font-semibold tracking-[-0.01em]">
-          <Link to={`/t/${entry.slug}`} className={cover} viewTransition>
+          <Link to={to} state={peekOf(entry)} className={cover} viewTransition>
             {entry.title}
           </Link>
         </h3>
         <p className="mt-0.5 truncate text-sm text-slate">
-          {entry.destinations.slice(0, 2).join(', ')}, {plural(entry.durationDays, 'day')}
+          {plural(entry.durationDays, 'day')}, {entry.destinations.slice(0, 2).join(', ')}
         </p>
-        <p className="mt-auto pt-2 text-sm">
-          {entry.perPersonIdr !== null ? (
-            <>
-              <span className="text-slate">Est. </span>
-              <span className="text-base font-semibold">{shortIdr(entry.perPersonIdr)}</span>
-              <span className="text-slate"> / person</span>
-            </>
-          ) : (
-            <span className="text-slate">Cost not shared</span>
-          )}
-        </p>
+        <Price entry={entry} className="mt-auto pt-2" />
         <p className="mt-0.5 text-xs text-slate">{origin(entry)}</p>
         {action}
       </div>
@@ -90,38 +86,48 @@ export function TripCard({
   );
 }
 
+const peekOf = (entry: FeedEntry) => ({ title: entry.title, cover: entry.cover });
+
+function Price({ entry, className }: { entry: FeedEntry; className?: string }) {
+  return (
+    <p className={cx('text-sm whitespace-nowrap text-slate', className)}>
+      {entry.perPersonIdr !== null ? (
+        <>
+          {COST_BASIS[entry.costBasis ?? 'estimate'].short}{' '}
+          <span className="text-base font-semibold text-ink">{shortIdr(entry.perPersonIdr)}</span>
+          <span className="max-[22.5rem]:hidden"> / person</span>
+        </>
+      ) : (
+        'Cost not shared'
+      )}
+    </p>
+  );
+}
+
 /** Who made it and how often it was used, in words that need no legend. */
 function origin(entry: FeedEntry): string {
   const by =
     entry.provenance === 'curated'
       ? 'By Snaptrip'
-      : `Community, ${entry.tripState === 'traveled' ? 'traveled' : 'planned'}`;
+      : entry.tripState === 'traveled'
+        ? 'Traveled'
+        : 'Community plan';
   if (entry.remixCount === 0) return by;
-  return `${by}, used ${entry.remixCount === 1 ? 'once' : `${entry.remixCount} times`}`;
+  return `${by}, ${plural(entry.remixCount, 'use')}`;
 }
 
 /** Stands in for a missing cover: what the trip starts with, never a generic picture. */
 function FirstDay({ stops }: { stops: readonly string[] }) {
   return (
     <div className="day-1 tinted flex aspect-[4/3] flex-col p-1.5 text-deep">
-      <p className="flex h-8 items-center pl-1.5 text-sm font-semibold">Day 1</p>
-      <div className="flex flex-1 items-center gap-1.5 px-1 pb-2 sm:hidden" aria-hidden>
-        {stops.slice(0, 3).map((label) => (
-          <ObjTile
-            key={label}
-            name={objectFor(label)}
-            tone="bg-paper"
-            className="aspect-square max-w-12 min-w-0 flex-1 rounded-md"
-          />
-        ))}
-      </div>
-      <ol className="mt-1 flex min-h-0 flex-1 flex-col gap-1 text-ink max-sm:sr-only">
+      <p className="flex h-6 items-center pl-1.5 text-sm font-semibold sm:h-8">Day 1</p>
+      <ol className="mt-0.5 flex min-h-0 flex-1 flex-col gap-1 text-ink sm:mt-1">
         {stops.slice(0, 3).map((label) => (
           <li
             key={label}
-            className="flex min-h-0 flex-1 items-center gap-2 rounded-sm bg-paper px-2 text-sm font-medium"
+            className="flex min-h-0 flex-1 items-center gap-1.5 rounded-sm bg-paper px-1.5 text-xs font-medium sm:gap-2 sm:px-2 sm:text-sm"
           >
-            <Obj name={objectFor(label)} className="size-5.5 shrink-0" />
+            <Obj name={objectFor(label)} className="size-4.5 shrink-0 sm:size-5.5" />
             <span className="truncate">{label}</span>
           </li>
         ))}
@@ -144,7 +150,7 @@ function DayCard({ entry }: { entry: FeedEntry }) {
       <div className="flex items-start gap-2 pt-1.5 pr-0.5 pb-2 pl-2">
         <div className="min-w-0 flex-1">
           <h3 className="display text-xl">
-            <Link to={`/t/${entry.slug}?day=${number}`} className={cover} viewTransition>
+            <Link to={`/t/${entry.slug}?day=${number}`} className={cover}>
               One day in {entry.destinations[0]}
             </Link>
           </h3>
@@ -178,11 +184,12 @@ function RouteCard({ entry }: { entry: FeedEntry }) {
       <div className="flex items-start gap-2 pt-1.5 pr-0.5 pb-2 pl-2">
         <div className="min-w-0 flex-1">
           <h3 className="display text-xl">
-            <Link to={`/t/${entry.slug}`} className={cover} viewTransition>
+            <Link to={`/t/${entry.slug}`} className={cover}>
               {entry.destinations[0]}, day by day
             </Link>
           </h3>
           <p className="truncate text-sm text-slate">{entry.title}</p>
+          <Price entry={entry} className="mt-0.5" />
         </div>
         <SaveButton entry={entry} tone="plain" />
       </div>

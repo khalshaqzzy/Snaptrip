@@ -52,7 +52,11 @@ export const TripSummarySchema = z.strictObject({
   destinations: z.array(z.string()),
   startDate: z.string().nullable(),
   endDate: z.string().nullable(),
+  /** For the whole group. */
   projectedIdr: IdrSchema,
+  travelers: z.int().min(1),
+  /** The first stops of the first planned day. */
+  opening: z.array(z.string()).max(3),
   attention: z.enum(['needs_approval', 'proof_to_review', 'building', 'published']).nullable(),
   /** Scheduled stops per day, in day order. */
   stopsPerDay: z.array(z.int().min(0)),
@@ -496,6 +500,7 @@ export const EndpointRegistry = {
     ),
   },
   feed: {
+    /** Without filters the feed mixes in single days and routes; a search returns whole trips only. */
     list: endpoint(
       'public',
       'GET',

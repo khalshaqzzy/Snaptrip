@@ -54,6 +54,7 @@ describe('persisted schemas', () => {
       dates: null,
       tags: [],
       cover: null,
+      photos: [],
       costSummary: null,
       days: [],
       publishedAt: NOW,

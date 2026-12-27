@@ -18,6 +18,8 @@
   },
   "days": [
     {
+      "title": "Ubud on foot",
+      "mode": "WALK",
       "stops": [
         {
           "key": "ubud-checkin",
@@ -57,6 +59,8 @@
       ]
     },
     {
+      "title": "Temples above Ubud",
+      "mode": "TWO_WHEELER",
       "stops": [
         {
           "key": "tirta-empul",
@@ -99,6 +103,8 @@
       ]
     },
     {
+      "title": "Caves and waterfalls",
+      "mode": "TWO_WHEELER",
       "stops": [
         {
           "key": "penestanan-coffee",

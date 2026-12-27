@@ -1,5 +1,6 @@
 import { CheckCircleIcon, InfoIcon, WarningCircleIcon, XIcon } from '@phosphor-icons/react';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
+import { useLocation } from 'react-router';
 import { create } from 'zustand';
 import { cx } from './cx.js';
 
@@ -10,7 +11,7 @@ export interface ToastInput {
   /** Keeps one toast per key, so repeated edits replace the last message. */
   key?: string;
 }
-type Toast = ToastInput & { id: number };
+type Toast = ToastInput & { id: number; at: number };
 
 const useToasts = create<{ toasts: Toast[] }>(() => ({ toasts: [] }));
 let next = 0;
@@ -20,21 +21,29 @@ export function dismissToast(id: number): void {
 }
 export function toast(input: ToastInput | string): void {
   const value: ToastInput = typeof input === 'string' ? { message: input } : input;
-  const item: Toast = { ...value, id: ++next };
+  const item: Toast = { ...value, id: ++next, at: Date.now() };
   useToasts.setState((s) => ({
     toasts: [...s.toasts.filter((t) => !value.key || t.key !== value.key), item].slice(-2),
   }));
 }
 
 function ToastRow({ toast: t }: { toast: Toast }) {
+  const [held, setHeld] = useState(false);
   useEffect(() => {
-    const timer = setTimeout(() => dismissToast(t.id), t.action ? 8000 : 4500);
+    if (held) return;
+    const timer = setTimeout(() => dismissToast(t.id), t.action ? 8000 : 5000);
     return () => clearTimeout(timer);
-  }, [t]);
+  }, [t, held]);
   const Icon =
     t.tone === 'problem' ? WarningCircleIcon : t.tone === 'info' ? InfoIcon : CheckCircleIcon;
   return (
-    <div className="pointer-events-auto flex min-h-10.5 max-w-full animate-pop items-center gap-2 rounded-xl bg-ink py-1 pr-1.5 pl-3.5 text-white shadow-float">
+    <div
+      onPointerEnter={() => setHeld(true)}
+      onPointerLeave={() => setHeld(false)}
+      onFocus={() => setHeld(true)}
+      onBlur={() => setHeld(false)}
+      className="pointer-events-auto flex min-h-10.5 max-w-full animate-pop items-center gap-2 rounded-xl bg-ink py-1 pr-1.5 pl-3.5 text-white shadow-float ring-1 ring-white/16"
+    >
       <Icon
         weight="fill"
         aria-hidden
@@ -70,11 +79,16 @@ function ToastRow({ toast: t }: { toast: Toast }) {
 
 export function Toaster() {
   const toasts = useToasts((s) => s.toasts);
+  const { pathname } = useLocation();
+  // A message about the last page would be a riddle on this one. One that came with the move stays.
+  useEffect(() => {
+    useToasts.setState((s) => ({ toasts: s.toasts.filter((t) => Date.now() - t.at < 1000) }));
+  }, [pathname]);
   return (
     <div
       role="status"
       aria-live="polite"
-      className="pointer-events-none fixed inset-x-3 bottom-[calc(var(--dock,0px)+1rem)] z-60 flex flex-col items-center gap-2"
+      className="pointer-events-none fixed inset-x-3 bottom-[calc(var(--dock,0px)+1rem)] z-60 flex flex-col items-center gap-2 lg:right-auto lg:left-6 lg:items-start"
     >
       {toasts.map((t) => (
         <ToastRow key={t.id} toast={t} />

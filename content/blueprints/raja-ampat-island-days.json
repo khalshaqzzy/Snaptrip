@@ -18,6 +18,8 @@
   },
   "days": [
     {
+      "title": "Boats to Kri",
+      "mode": "CUSTOM",
       "stops": [
         {
           "key": "sorong-waisai-ferry",
@@ -54,6 +56,8 @@
       ]
     },
     {
+      "title": "Piaynemo and Arborek",
+      "mode": "CUSTOM",
       "stops": [
         {
           "key": "boat-piaynemo",
@@ -96,6 +100,8 @@
       ]
     },
     {
+      "title": "Birds, reefs and a sandbank",
+      "mode": "CUSTOM",
       "stops": [
         {
           "key": "gam-birding",
@@ -132,6 +138,8 @@
       ]
     },
     {
+      "title": "Kabui Bay",
+      "mode": "CUSTOM",
       "stops": [
         {
           "key": "kabui-bay",
@@ -171,6 +179,8 @@
       ]
     },
     {
+      "title": "The way back",
+      "mode": "CUSTOM",
       "stops": [
         {
           "key": "kri-morning",

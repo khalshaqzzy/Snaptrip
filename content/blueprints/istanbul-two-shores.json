@@ -18,6 +18,8 @@
   },
   "days": [
     {
+      "title": "Around Sultanahmet",
+      "mode": "WALK",
       "stops": [
         {
           "key": "istanbul-checkin",
@@ -57,6 +59,8 @@
       ]
     },
     {
+      "title": "Palaces and the bazaar",
+      "mode": "WALK",
       "stops": [
         {
           "key": "hagia-sophia",
@@ -96,6 +100,8 @@
       ]
     },
     {
+      "title": "Across the Golden Horn",
+      "mode": "WALK",
       "stops": [
         {
           "key": "spice-bazaar",
@@ -135,6 +141,8 @@
       ]
     },
     {
+      "title": "The Asian shore",
+      "mode": "WALK",
       "stops": [
         {
           "key": "bosphorus-ferry",

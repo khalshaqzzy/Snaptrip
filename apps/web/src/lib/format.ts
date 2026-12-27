@@ -50,9 +50,10 @@ export function distance(meters: number): string {
   return `${km < 10 ? km.toFixed(1) : Math.round(km)} km`;
 }
 
-/** "Rp 2,6 jt": for comparing trips at a glance, where the last rupiah does not matter. */
+/** "Rp 2,6 jt" or "Rp 325 rb": for comparing trips at a glance, where the last rupiah does not matter. */
 export function shortIdr(amount: number): string {
-  if (amount < 1_000_000) return formatIdr(amount);
+  if (amount < 1000) return formatIdr(amount);
+  if (amount < 999_500) return `Rp ${Math.round(amount / 1000)} rb`;
   const short = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 1 });
   return `Rp ${short.format(amount / 1_000_000)} jt`;
 }

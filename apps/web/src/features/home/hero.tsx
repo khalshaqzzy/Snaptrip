@@ -15,7 +15,7 @@ export function Hero() {
         <p className="mt-2 max-w-[27rem] text-slate max-sm:hidden md:mt-4 md:text-lg">
           Snaptrip turns one message into a plan you can edit, with every cost in rupiah.
         </p>
-        <div className="mt-3 max-w-[40rem] sm:mt-5 md:mt-6">
+        <div className="mt-3 sm:mt-5 md:mt-6">
           <TripPrompt scenes={SCENES} selected={scene.key} onPick={setScene} />
         </div>
       </div>

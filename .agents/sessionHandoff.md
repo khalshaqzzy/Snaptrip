@@ -18,7 +18,7 @@ They were checked by eye in headless Chromium at 1440, 1024, 768, 390 and 360 px
 
 ## Verification (27 December 2026)
 
-`pnpm verify`: all 10 checks pass, 168 unit tests.
+`pnpm verify`: all 10 checks pass, 193 unit tests.
 
 ## Found while building the screens
 
@@ -27,6 +27,19 @@ They were checked by eye in headless Chromium at 1440, 1024, 768, 390 and 360 px
 - A confirmed flight was placed at the end of its day. `proofConfirmOps` now places it by the clock.
 - Photos in a publish preview have no public address yet. The page shows each draft's `previewUrl`; the
   API must do the same as the mock (see the comment on `stories.preview`).
+
+- A trip with most prices missing was published as if it were cheap. Its cost basis is now `partial`.
+- The first and last flight named the home airport on the public page. They are now “Flight to Bali” and
+  “Flight home”.
+
+## Contract additions the API must follow
+
+- `PublicStorySnapshot`: `photos` for the whole trip, a `title` per day, and `onward`, the way to the next
+  stop (a mode, never a duration). `costSummary.basis` can be `partial`.
+- `FeedEntry.costBasis`; `TripSummary.travelers` and `TripSummary.opening`.
+- `Blueprint` days have a `title` and a `mode`.
+- A filtered feed returns whole trips only. Day and route cards appear only in the open feed.
+- Moving a stop: use `moveOps` and `retimeOps` from `packages/shared/src/placement.ts`.
 
 ## Needs the account owner
 
@@ -60,4 +73,5 @@ They were checked by eye in headless Chromium at 1440, 1024, 768, 390 and 360 px
 
 ## Next step
 
-Second design review of the Phase 1 screens, then Phase 2.1.
+Two more design reviews of the Phase 1 screens, asked for by the user with a focus on UI and UX detail,
+then Phase 2.1.

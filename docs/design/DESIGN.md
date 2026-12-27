@@ -60,9 +60,9 @@ and glides when the day changes. On a tint, text is `deep` or `ink`, never `slat
 The feed follows the same rule: “One day in Seoul” has the colour of the day it shows. A trip without a
 cover photo opens with its first day instead of a stand-in picture.
 
-Money parts are lime for paid, yellow for booked and payable later, and blue for still to book. An
-estimate splits by what it is for (flights, stay, rides, food) in blue, violet, mint and apricot. Both
-appear only on ink and always with their label.
+Money parts are lime for paid, yellow for booked and payable later, and blue for still to book. A cost
+split by what it is for has a fixed colour per category: flights blue, stay violet, rides mint,
+activities pink, food apricot. Both appear only on ink and always with their label.
 
 The product has one light theme.
 
@@ -103,8 +103,9 @@ Sentence case everywhere.
 | --- | --- | --- |
 | `DayStrip` | On a day panel | Every day with its date, and dots for stops when some days are fuller than others. The selection slides and the panel takes the day's colour |
 | `EstimatePanel`, `EstimateStrip` | Home | The same ticks for a plan with nothing booked, one colour per kind of cost |
-| `TripBar` | Remix setup | A segment per day in its colour, as wide as the day is full |
-| `DayBlocks` | Trip lists | The same shape with day numbers |
+| `CostPanel` | Story, publish | The cost per person in the same ticks, and how far to trust it: paid, estimate, or at least |
+| `TripBar` | Remix setup, trip lists on phones | A segment per day in its colour, as wide as the day is full |
+| `DayBlocks` | Trip lists, stories without photos | Days as equal numbered blocks; dots say how full each one is |
 | `MoneyPanel`, `MoneyStrip` | Trip, home | Ticks of equal value for paid, payable later, still to book and what is left. A line marks the budget when it is exceeded |
 | `StopRow`, `RideRow` | Schedule | A stop is a row; the ride hangs on the line between two object tiles |
 
@@ -116,7 +117,8 @@ the top left, so they read as one set.
 
 - `objectFor(label, type)` picks one from what the stop is called. When nothing matches it falls back
   to a camera, or a bowl for food. Objects are true to the place: a Balinese gate only for Balinese
-  temples, a torii for shrines, a pagoda, a mosque or a tumpeng where they belong.
+  temples, a stone candi for Javanese ones, a torii for shrines, a pagoda, a mosque or a tumpeng where
+  they belong. `apps/web/test/objects.spec.ts` keeps the wording rules honest.
 - They sit on a tile in the day's colour, or directly on a tinted panel.
 - They are decoration for screen readers. The text next to them always says the same.
 - Interface actions use Phosphor icons, never objects.
@@ -140,7 +142,8 @@ The suitcase (Indonesian: *koper*) is the brand mark and the face of the assista
 - The one staged moment is a plan arriving: its object lands, stops follow 80 ms apart, budget ticks
   fill and the total counts to its new value. It plays on the home page when an example is chosen.
   Nothing animates on scroll.
-- Opening a story keeps its photo in place with a view transition.
+- Opening a trip grows its photo from the card into the cover with a view transition. The card also
+  hands over the title, so the page never opens empty.
 - With reduced motion, everything appears at its end state.
 
 ## 9. Words
@@ -151,7 +154,10 @@ The suitcase (Indonesian: *koper*) is the brand mark and the face of the assista
 - Money is always `Rp 1.250.000`, and says if it is for one person or for everyone.
 - Every price says what it is: estimate, live fare with its age, your price, or paid. Cards that are
   compared at a glance shorten it: “Est. Rp 2,6 jt / person”.
-- Facts are written out, not coded in icons: “By Snaptrip, used 63 times”.
+- Facts are written out, not coded in icons: “By Snaptrip, 63 uses”.
+- A public price says how sure it is: “Paid”, “Est.” or “From” when many stops have no price.
+- A message stays five seconds, longer when it offers an action, and waits while it is pointed at. It
+  leaves with the page it belongs to.
 - Times are 24 hour. A range is “08:30 – 10:30”.
 
 ## 10. Layout
@@ -163,6 +169,10 @@ The suitcase (Indonesian: *koper*) is the brand mark and the face of the assista
 | from 1024 px | Four columns; search and filters in one row, interests below | Plan beside the map. Koper opens next to them |
 
 Everything works at 360 px, with a keyboard and without dragging.
+
+A story shows its days in two columns from 1240 px, each day under the shorter column. On phones a strip
+with the days stays at the top while reading. Without photos the title sits on a white panel with the
+shape of the trip, and nothing stands in for the missing cover. Photos open full screen on ink.
 
 ## 11. Google Maps
 

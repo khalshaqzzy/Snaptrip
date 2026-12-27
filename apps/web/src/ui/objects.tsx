@@ -399,6 +399,49 @@ const OBJECTS = {
       <rect x="16" y="81" width="64" height="8" rx="4" fill="#a9b0bd" />
     </>
   ),
+  candi: (
+    <>
+      <path d="M45 4h6l2 12H43z" fill="#7d8595" />
+      <path d="M48 12c7 5 10 12 10 22H38c0-10 3-17 10-22z" fill="#a9b1bf" />
+      <path d="M48 12c7 5 10 12 10 22h-9c1-9 1-15-1-22z" fill="#868fa0" />
+      <path
+        d="M22 34c4 3 6 7 6 13H16c0-6 2-10 6-13zM74 34c4 3 6 7 6 13H68c0-6 2-10 6-13z"
+        fill="#a9b1bf"
+      />
+      <path d="M32 34h32v13H32z" fill="#c3cad5" />
+      <path d="M54 34h10v13H54z" fill="#9aa3b2" />
+      <path d="M22 47h52v13H22z" fill="#a9b1bf" />
+      <path d="M58 47h16v13H58z" fill="#868fa0" />
+      <path d="M14 60h68v13H14z" fill="#c3cad5" />
+      <path d="M62 60h20v13H62z" fill="#9aa3b2" />
+      <path d="M6 73h84v14H6z" fill="#a9b1bf" />
+      <path d="M66 73h24v14H66z" fill="#868fa0" />
+      <path d="M42 87V64c0-5 2-8 6-10 4 2 6 5 6 10v23z" fill="#4a5160" />
+    </>
+  ),
+  vase: (
+    <>
+      <path d="M36 12h24l-3 14H39z" fill="#e8743b" />
+      <ellipse cx="48" cy="12" rx="13" ry="5" fill="#5b2f1a" />
+      <path
+        d="M39 24h18c16 7 24 19 24 33 0 16-14 29-33 29S15 73 15 57c0-14 8-26 24-33z"
+        fill="#ff9156"
+      />
+      <path
+        d="M57 24c16 7 24 19 24 33 0 16-14 29-33 29 13-10 18-20 18-33 0-12-3-21-9-29z"
+        fill="#e8743b"
+      />
+      <path d="M16 50c10 5 21 7 32 7s22-2 32-7l1 9c-10 5-21 7-33 7s-23-2-33-7z" fill="#fff1dc" />
+      <path
+        d="m22 56 5 5 5-4 6 5 6-4 6 4 6-4 6 4 5-5 6 3"
+        stroke="#3a7bd5"
+        strokeWidth="3.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        fill="none"
+      />
+    </>
+  ),
   mosque: (
     <>
       <path d="M12 34h9v52h-9zM75 34h9v52h-9z" fill="#e7f4ef" />
@@ -511,56 +554,104 @@ export function Obj({ name, className }: { name: ObjectName; className?: string 
 }
 
 /** First match wins, so the specific words come before the general ones. */
+const word = (list: string) => new RegExp(`\\b(?:${list})s?\\b`, 'i');
 const WORDS: [RegExp, ObjectName][] = [
-  [/airport|(?<!filter )flight|fly |bandara|landing|depart/i, 'plane'],
+  [word('airport|flights? (?:to|home|from)|fly|bandara|landing'), 'plane'],
   [
-    /check[- ]?in|check[- ]?out|hotel|homestay|villas?\b|hostel|guesthouse|resort|penginapan/i,
+    word(
+      'check[- ]?in|check[- ]?out|hotel|homestay(?! breakfast)|villas?|hostel|guesthouse|resort|penginapan',
+    ),
     'bed',
   ],
-  [/coffee|kopi|pour-over|roaster|espresso|caf[eé]|tea\b|matcha|breakfast|sarapan/i, 'cup'],
-  [/mosque|masjid|hagia|istiqlal/i, 'mosque'],
-  [/\bpura\b|tirta|besakih|uluwatu|tanah lot|goa gajah|gapura/i, 'gate'],
-  [/torii|shrine|jingu|jinja|fushimi|hachimangu/i, 'torii'],
-  [/hanok|bukchon|batak|toraja|tongkonan|desa adat|sade|teahouse/i, 'house'],
-  [/pagoda|senso|temple|buddha|wat\b|palace of|gyeongbok/i, 'pagoda'],
-  [/sate\b|satay|yakitori|kebab|barbecue|bbq|skewer/i, 'skewer'],
-  [/ramen|noodle|\bmie\b|bakso|soto|\bpho\b|laksa|udon|soba|guksu|soup|bowl/i, 'bowl'],
-  [/nasi|warung|gudeg|tumpeng|padang/i, 'tumpeng'],
+  [word('jeep|drive|road trip|transfer|taxi'), 'car'],
+  [word('snorkel\\w*|dive|diving|reefs?|swim\\w*|surf\\w*|beach\\w*|pantai|sandbank'), 'beach'],
   [
-    /lunch|dinner|food|hawker|\beat|seafood|makan|meze|sushi|snack|tasting|grill|fish|tilapia|tempeh|batagor|roast|pancake/i,
+    word(
+      'ferry|speedboat|longboat|boat|sail\\w*|cruise|harbou?r|jetty|phinisi|bosphorus|paddle|canoe|kayak',
+    ),
+    'boat',
+  ],
+  [word('bicycle|bike|cycling|sepeda'), 'bike'],
+  [word('candi|prambanan|borobudur|mendut|ratu boko|plaosan|dieng'), 'candi'],
+  [word('mosque|masjid|hagia sophia|istiqlal'), 'mosque'],
+  [word('gedung sate|gallery|galeri|museum|cistern'), 'building'],
+  [
+    word(
+      'coffee|kopi|pour[- ]?over|roaster\\w*|espresso|caf[eé]s?|kafe|matcha|tea(?! plantation)|teh',
+    ),
+    'cup',
+  ],
+  [word('sate|satay|yakitori|kebab|kofte|barbecue|bbq|skewers?'), 'skewer'],
+  [word('nasi|warung|gudeg|tumpeng|taliwang|liwet'), 'tumpeng'],
+  [
+    word(
+      'ramen|noodles?|mie|bakso|soto|rawon|pho|laksa|udon|soba|soup|bowl|breakfast|sarapan|lunch|dinner|food|hawker|eat|seafood|makan|meze|sushi|snacks?|tasting|grill\\w*|dim sum|pancakes?|toast|kitchen|bistro|restaurant',
+    ),
     'bowl',
   ],
+  [word('pura|tirta|besakih|uluwatu|tanah lot|goa gajah|gapura|bali\\w* temple'), 'gate'],
+  [word('torii|shrine|jingu|jinja|fushimi|hachimangu'), 'torii'],
+  [word('pagoda|senso-ji|temple|buddha|wat|gyeongbok\\w*'), 'pagoda'],
   [
-    /palace|kraton|candi|prambanan|borobudur|gate\b|museum|gedung|gallery|tower|monument|cistern|cathedral|palazzo|basilica|house/i,
+    word(
+      'hanok|bukchon|batak|toraja|tongkonan|desa adat|sade|sasak|huta|kampung naga|peranakan|shophouses?',
+    ),
+    'house',
+  ],
+  [
+    word(
+      'ceramics?|pottery|silver|batik|weaving|crafts?|workshop|keramik|perak|tenun|stationery|clay',
+    ),
+    'vase',
+  ],
+  [
+    word('market|shopping|pasar|mall|souvenirs?|malioboro|bazaar|shops?|myeongdong|bookshops?'),
+    'bag',
+  ],
+  [
+    word(
+      'palace|kraton|keraton|gate|gedung|tower|monument|cathedral|palazzo|basilica|building|old town|bridge',
+    ),
     'building',
   ],
   [
-    /mount|volcano|crater|kawah|hill|bukit|ridge|summit|viewpoint|bromo|rinjani|sunrise|piaynemo|padar/i,
+    word(
+      'mount\\w*|gunung|volcan\\w*|crater|kawah|hills?|bukit|ridge|summit|viewpoint|bromo|rinjani|sunrise|piaynemo|padar|rim|cave',
+    ),
     'mountain',
   ],
-  [/snorkel|beach|pantai|sunset|swim|sand|gili|bay|lagoon/i, 'beach'],
-  [/boat|ferry|sail|cruise|harbou?r|island hop|jetty|phinisi|bosphorus|lake|river/i, 'boat'],
-  [/market|shopping|pasar|mall|souvenir|malioboro|bazaar|store|myeongdong/i, 'bag'],
+  [word('sunset|(?<!by the )bay|lagoon|gili|sand|island'), 'beach'],
   [
-    /garden|forest|park|waterfall|terrace|rice|sawah|plantation|savanna|jungle|air terjun|sewu/i,
+    word(
+      'gardens?|forest(?:ed)?|park|waterfall|terraces?|rice|sawah|plantation|savanna|jungle|air terjun|sewu|dome|birds?|trail',
+    ),
     'palm',
   ],
+  [word('train|mrt|subway|metro|station|line'), 'train'],
+  [word('lake|river|danau|sungai'), 'boat'],
+  [word('show|concert|tickets?|dance|theme|ghibli|universal'), 'ticket'],
   [
-    /walk|stroll|hike|trail|trek|street|kampung|village|old town|neighbou?rhood|crossing|alley/i,
+    word(
+      'walk|stroll|hike|trek|streets?|jalan|kampung|village|neighbou?rhood|crossing|alleys?|lanes?',
+    ),
     'shoe',
   ],
-  [/show|concert|ticket|dance|theme|studio|ghibli|universal/i, 'ticket'],
-  [/train|mrt|subway|metro|station/i, 'train'],
-  [/drive|road trip|jeep|transfer/i, 'car'],
-  [/map|tour|route/i, 'map'],
+  [word('map|tour|route'), 'map'],
 ];
+
+const MEAL = word('lunch|dinner|breakfast|brunch|sarapan|makan siang|makan malam');
+const MEALS: readonly ObjectName[] = ['cup', 'skewer', 'tumpeng', 'bowl'];
 
 /** Picks the object that stands for a stop, from what the traveler or assistant called it. */
 export function objectFor(label: string, type?: string): ObjectName {
   if (type === 'flight') return 'plane';
   if (type === 'stay') return 'bed';
-  const word = WORDS.find(([pattern]) => pattern.test(label))?.[1];
-  return word ?? (type === 'food' ? 'bowl' : 'camera');
+  // "Lunch near Mendut" is a meal, not a temple.
+  if (type === 'food' || MEAL.test(label)) {
+    const food = WORDS.find(([p, name]) => MEALS.includes(name) && p.test(label));
+    return food?.[1] ?? 'bowl';
+  }
+  return WORDS.find(([p]) => p.test(label))?.[1] ?? 'camera';
 }
 
 /** An object on its own soft tile. */

@@ -26,447 +26,6 @@ const FEATURED_ORDER = [
   'istanbul-two-shores',
 ];
 
-const FALLBACK_BLUEPRINTS: Blueprint[] = [
-  {
-    slug: 'bali-temples-and-coffee',
-    title: 'Temples and coffee in Bali',
-    region: 'indonesia',
-    destinations: ['Bali'],
-    timeZone: 'Asia/Makassar',
-    tags: ['culture', 'coffee', 'nature'],
-    perPersonIdr: 3_200_000,
-    byCategory: { stay: 1_500_000, food: 900_000, activity: 500_000, transport: 300_000 },
-    cover: null,
-    days: [
-      {
-        stops: [
-          {
-            key: 'ubud-market',
-            type: 'activity',
-            label: 'Morning temple and market walk',
-            startTime: '13:00',
-            durationMin: 90,
-            photo: null,
-          },
-          {
-            key: 'ubud-coffee',
-            type: 'food',
-            label: 'Single-origin coffee tasting',
-            startTime: '15:30',
-            durationMin: 75,
-            photo: null,
-          },
-          {
-            key: 'ubud-dinner',
-            type: 'food',
-            label: 'Balinese garden dinner',
-            startTime: '18:30',
-            durationMin: 90,
-            photo: null,
-          },
-        ],
-      },
-      {
-        stops: [
-          {
-            key: 'tegallalang',
-            type: 'activity',
-            label: 'Tegallalang rice terrace walk',
-            startTime: '08:30',
-            durationMin: 120,
-            photo: null,
-          },
-          {
-            key: 'tirta-empul',
-            type: 'activity',
-            label: 'Tirta Empul spring temple',
-            startTime: '11:30',
-            durationMin: 90,
-            photo: null,
-          },
-          {
-            key: 'uluwatu',
-            type: 'activity',
-            label: 'Cliffside sunset viewpoint',
-            startTime: '16:30',
-            durationMin: 120,
-            photo: null,
-          },
-        ],
-      },
-      {
-        stops: [
-          {
-            key: 'sanur-beach',
-            type: 'activity',
-            label: 'Calm morning walk by Sanur beach',
-            startTime: '08:30',
-            durationMin: 90,
-            photo: null,
-          },
-          {
-            key: 'sanur-brunch',
-            type: 'food',
-            label: 'Seaside roastery brunch',
-            startTime: '10:45',
-            durationMin: 75,
-            photo: null,
-          },
-        ],
-      },
-    ],
-  },
-  {
-    slug: 'yogyakarta-heritage-weekend',
-    title: 'Heritage weekend in Yogyakarta',
-    region: 'indonesia',
-    destinations: ['Yogyakarta'],
-    timeZone: 'Asia/Jakarta',
-    tags: ['culture', 'food'],
-    perPersonIdr: 1_800_000,
-    byCategory: { stay: 800_000, food: 500_000, activity: 350_000, transport: 150_000 },
-    cover: null,
-    days: [
-      {
-        stops: [
-          {
-            key: 'kraton',
-            type: 'activity',
-            label: 'Royal palace courtyard visit',
-            startTime: '09:30',
-            durationMin: 90,
-            photo: null,
-          },
-          {
-            key: 'taman-sari',
-            type: 'activity',
-            label: 'Water castle lanes and batik studios',
-            startTime: '11:30',
-            durationMin: 90,
-            photo: null,
-          },
-          {
-            key: 'gudeg-dinner',
-            type: 'food',
-            label: 'Traditional gudeg evening meal',
-            startTime: '18:00',
-            durationMin: 75,
-            photo: null,
-          },
-        ],
-      },
-      {
-        stops: [
-          {
-            key: 'prambanan',
-            type: 'activity',
-            label: 'Morning Prambanan temple complex',
-            startTime: '08:30',
-            durationMin: 150,
-            photo: null,
-          },
-          {
-            key: 'prawirotaman-cafe',
-            type: 'food',
-            label: 'Prawirotaman coffee and lunch',
-            startTime: '12:30',
-            durationMin: 90,
-            photo: null,
-          },
-        ],
-      },
-    ],
-  },
-  {
-    slug: 'singapore-by-mrt',
-    title: 'Singapore by MRT',
-    region: 'global',
-    destinations: ['Singapore'],
-    timeZone: 'Asia/Singapore',
-    tags: ['city', 'food'],
-    perPersonIdr: 6_500_000,
-    byCategory: { stay: 3_600_000, food: 1_500_000, activity: 950_000, transport: 450_000 },
-    cover: null,
-    days: [
-      {
-        stops: [
-          {
-            key: 'marina-walk',
-            type: 'activity',
-            label: 'Marina waterfront promenade walk',
-            startTime: '10:00',
-            durationMin: 90,
-            photo: null,
-          },
-          {
-            key: 'maxwell-hawker',
-            type: 'food',
-            label: 'Hawker centre lunch',
-            startTime: '12:30',
-            durationMin: 75,
-            photo: null,
-          },
-          {
-            key: 'gardens-bay',
-            type: 'activity',
-            label: 'Conservatory domes and evening light show',
-            startTime: '16:30',
-            durationMin: 150,
-            photo: null,
-          },
-        ],
-      },
-      {
-        stops: [
-          {
-            key: 'tiong-bahru',
-            type: 'food',
-            label: 'Tiong Bahru bakery breakfast',
-            startTime: '09:00',
-            durationMin: 75,
-            photo: null,
-          },
-          {
-            key: 'kampong-glam',
-            type: 'activity',
-            label: 'Kampong Glam lanes and mosque',
-            startTime: '11:30',
-            durationMin: 120,
-            photo: null,
-          },
-          {
-            key: 'river-evening',
-            type: 'activity',
-            label: 'Old riverside evening walk',
-            startTime: '18:00',
-            durationMin: 90,
-            photo: null,
-          },
-        ],
-      },
-      {
-        stops: [
-          {
-            key: 'national-gallery',
-            type: 'activity',
-            label: 'Southeast Asian art museum morning',
-            startTime: '10:00',
-            durationMin: 120,
-            photo: null,
-          },
-          {
-            key: 'katong-lunch',
-            type: 'food',
-            label: 'Peranakan laksa lunch in Katong',
-            startTime: '13:00',
-            durationMin: 75,
-            photo: null,
-          },
-        ],
-      },
-    ],
-  },
-  {
-    slug: 'bandung-highlands-escape',
-    title: 'Highlands and coffee in Bandung',
-    region: 'indonesia',
-    destinations: ['Bandung'],
-    timeZone: 'Asia/Jakarta',
-    tags: ['coffee', 'nature'],
-    perPersonIdr: 1_450_000,
-    byCategory: { stay: 650_000, food: 450_000, activity: 200_000, transport: 150_000 },
-    cover: null,
-    days: [
-      {
-        stops: [
-          {
-            key: 'braga-walk',
-            type: 'activity',
-            label: 'Braga street heritage walk',
-            startTime: '10:00',
-            durationMin: 90,
-            photo: null,
-          },
-          {
-            key: 'dago-coffee',
-            type: 'food',
-            label: 'Hillside roastery lunch',
-            startTime: '12:30',
-            durationMin: 90,
-            photo: null,
-          },
-        ],
-      },
-      {
-        stops: [
-          {
-            key: 'lembang-pine',
-            type: 'activity',
-            label: 'Lembang pine forest trail',
-            startTime: '08:30',
-            durationMin: 150,
-            photo: null,
-          },
-          {
-            key: 'ciumbuleuit-tea',
-            type: 'food',
-            label: 'Afternoon tea overlooking the valley',
-            startTime: '14:00',
-            durationMin: 90,
-            photo: null,
-          },
-        ],
-      },
-    ],
-  },
-  {
-    slug: 'tokyo-neighbourhood-walk',
-    title: 'Neighbourhood walks in Tokyo',
-    region: 'global',
-    destinations: ['Tokyo'],
-    timeZone: 'Asia/Tokyo',
-    tags: ['city', 'food', 'culture'],
-    perPersonIdr: 12_500_000,
-    byCategory: { stay: 6_500_000, food: 3_000_000, activity: 1_800_000, transport: 1_200_000 },
-    cover: null,
-    days: [
-      {
-        stops: [
-          {
-            key: 'asakusa-shrine',
-            type: 'activity',
-            label: 'Early Asakusa temple lanes',
-            startTime: '08:30',
-            durationMin: 120,
-            photo: null,
-          },
-          {
-            key: 'yanaka-lunch',
-            type: 'food',
-            label: 'Yanaka soba and coffee',
-            startTime: '12:00',
-            durationMin: 90,
-            photo: null,
-          },
-        ],
-      },
-      {
-        stops: [
-          {
-            key: 'meiji-park',
-            type: 'activity',
-            label: 'Forest shrine walk in Shibuya',
-            startTime: '09:00',
-            durationMin: 105,
-            photo: null,
-          },
-          {
-            key: 'shimokitazawa',
-            type: 'activity',
-            label: 'Shimokitazawa record shops and cafes',
-            startTime: '14:00',
-            durationMin: 120,
-            photo: null,
-          },
-        ],
-      },
-      {
-        stops: [
-          {
-            key: 'tsukiji-morning',
-            type: 'food',
-            label: 'Outer market breakfast stalls',
-            startTime: '08:30',
-            durationMin: 90,
-            photo: null,
-          },
-          {
-            key: 'kiyosumi-garden',
-            type: 'activity',
-            label: 'Kiyosumi landscape garden and roasters',
-            startTime: '11:30',
-            durationMin: 120,
-            photo: null,
-          },
-        ],
-      },
-    ],
-  },
-  {
-    slug: 'seoul-subway-and-markets',
-    title: 'Markets and palaces in Seoul',
-    region: 'global',
-    destinations: ['Seoul'],
-    timeZone: 'Asia/Seoul',
-    tags: ['city', 'food', 'culture'],
-    perPersonIdr: 9_800_000,
-    byCategory: { stay: 5_200_000, food: 2_400_000, activity: 1_400_000, transport: 800_000 },
-    cover: null,
-    days: [
-      {
-        stops: [
-          {
-            key: 'gyeongbokgung',
-            type: 'activity',
-            label: 'Morning palace courtyards',
-            startTime: '09:30',
-            durationMin: 120,
-            photo: null,
-          },
-          {
-            key: 'gwangjang',
-            type: 'food',
-            label: 'Traditional market street lunch',
-            startTime: '12:30',
-            durationMin: 90,
-            photo: null,
-          },
-        ],
-      },
-      {
-        stops: [
-          {
-            key: 'bukchon',
-            type: 'activity',
-            label: 'Hanok hilltop alleys',
-            startTime: '09:00',
-            durationMin: 105,
-            photo: null,
-          },
-          {
-            key: 'seongsu-cafe',
-            type: 'food',
-            label: 'Seongsu warehouse coffee and bakery',
-            startTime: '13:30',
-            durationMin: 90,
-            photo: null,
-          },
-        ],
-      },
-      {
-        stops: [
-          {
-            key: 'namsan-trail',
-            type: 'activity',
-            label: 'Namsan ridge walk',
-            startTime: '09:30',
-            durationMin: 120,
-            photo: null,
-          },
-          {
-            key: 'ikseondong',
-            type: 'food',
-            label: 'Ikseon-dong courtyard dinner',
-            startTime: '17:30',
-            durationMin: 90,
-            photo: null,
-          },
-        ],
-      },
-    ],
-  },
-];
-
 type CreditMap = Record<string, { credit: string }>;
 
 const rawModules = import.meta.glob('../../../../../../content/blueprints/*.json', {
@@ -487,12 +46,6 @@ function loadBlueprints(): { blueprints: Blueprint[]; credits: CreditMap } {
     const parsed = BlueprintSchema.safeParse(mod);
     if (parsed.success) {
       loaded.set(parsed.data.slug, parsed.data);
-    }
-  }
-
-  if (loaded.size === 0) {
-    for (const fallback of FALLBACK_BLUEPRINTS) {
-      loaded.set(fallback.slug, fallback);
     }
   }
 
@@ -543,15 +96,20 @@ function blueprintToStory(bp: Blueprint, index: number): PublicStorySnapshot {
       basis: 'estimate',
       byCategory: { ...bp.byCategory },
     },
+    photos: [],
     days: bp.days.map((day, d) => ({
       number: d + 1,
-      stops: day.stops.map((s) => {
+      title: day.title,
+      stops: day.stops.map((s, i) => {
         const photo = toSeedPhoto(bp.slug, s.photo);
+        const next = day.stops[i + 1];
         return {
           type: s.type,
           label: s.label,
           startTime: s.startTime,
           photos: photo ? [photo] : [],
+          // A transfer already says how it gets there.
+          onward: next && next.type !== 'transfer' && s.type !== 'transfer' ? day.mode : null,
         };
       }),
     })),
@@ -559,9 +117,18 @@ function blueprintToStory(bp: Blueprint, index: number): PublicStorySnapshot {
   };
 }
 
-const COMMUNITY_STORIES: PublicStorySnapshot[] = [
+type Story = PublicStorySnapshot;
+type CommunitySeed = Omit<Story, 'photos' | 'days'> & {
+  mode: Exclude<Story['days'][number]['stops'][number]['onward'], null>;
+  days: (Omit<Story['days'][number], 'title' | 'stops'> & {
+    title: string;
+    stops: Omit<Story['days'][number]['stops'][number], 'onward'>[];
+  })[];
+};
+const COMMUNITY: CommunitySeed[] = [
   {
     slug: 'slow-weekend-in-ubud',
+    mode: 'TWO_WHEELER',
     title: 'Slow weekend in Ubud on a budget',
     destinations: ['Bali'],
     provenance: 'community',
@@ -578,6 +145,7 @@ const COMMUNITY_STORIES: PublicStorySnapshot[] = [
     days: [
       {
         number: 1,
+        title: 'Ridge walk and rice fields',
         stops: [
           {
             type: 'activity',
@@ -596,6 +164,7 @@ const COMMUNITY_STORIES: PublicStorySnapshot[] = [
       },
       {
         number: 2,
+        title: 'Market and clay',
         stops: [
           { type: 'activity', label: 'Morning village market', startTime: '08:00', photos: [] },
           { type: 'activity', label: 'Ceramic studio visit', startTime: '11:00', photos: [] },
@@ -606,6 +175,7 @@ const COMMUNITY_STORIES: PublicStorySnapshot[] = [
   },
   {
     slug: 'solo-food-run-jogja',
+    mode: 'TWO_WHEELER',
     title: 'Solo food and coffee run in Yogyakarta',
     destinations: ['Yogyakarta'],
     provenance: 'community',
@@ -622,6 +192,7 @@ const COMMUNITY_STORIES: PublicStorySnapshot[] = [
     days: [
       {
         number: 1,
+        title: 'Snacks to charcoal coffee',
         stops: [
           {
             type: 'food',
@@ -635,6 +206,7 @@ const COMMUNITY_STORIES: PublicStorySnapshot[] = [
       },
       {
         number: 2,
+        title: 'Soto and art',
         stops: [
           { type: 'food', label: 'Soto breakfast near Tugu', startTime: '08:00', photos: [] },
           { type: 'activity', label: 'Contemporary art museum', startTime: '10:30', photos: [] },
@@ -645,6 +217,7 @@ const COMMUNITY_STORIES: PublicStorySnapshot[] = [
   },
   {
     slug: 'family-3-days-singapore',
+    mode: 'TRANSIT',
     title: '3 easy days in Singapore with parents',
     destinations: ['Singapore'],
     provenance: 'community',
@@ -661,6 +234,7 @@ const COMMUNITY_STORIES: PublicStorySnapshot[] = [
     days: [
       {
         number: 1,
+        title: 'Orchids and hawkers',
         stops: [
           {
             type: 'activity',
@@ -673,6 +247,7 @@ const COMMUNITY_STORIES: PublicStorySnapshot[] = [
       },
       {
         number: 2,
+        title: 'Under the domes',
         stops: [
           { type: 'activity', label: 'Flower Dome morning', startTime: '10:00', photos: [] },
           { type: 'food', label: 'Chinatown dim sum tea', startTime: '14:00', photos: [] },
@@ -680,6 +255,7 @@ const COMMUNITY_STORIES: PublicStorySnapshot[] = [
       },
       {
         number: 3,
+        title: 'Peranakan East Coast',
         stops: [
           { type: 'activity', label: 'Peranakan museum', startTime: '10:30', photos: [] },
           { type: 'food', label: 'East Coast seafood dinner', startTime: '17:30', photos: [] },
@@ -690,6 +266,7 @@ const COMMUNITY_STORIES: PublicStorySnapshot[] = [
   },
   {
     slug: 'bandung-rainy-day-cafes',
+    mode: 'DRIVE',
     title: 'Rainy-day cafes and bookstores in Bandung',
     destinations: ['Bandung'],
     provenance: 'community',
@@ -706,6 +283,7 @@ const COMMUNITY_STORIES: PublicStorySnapshot[] = [
     days: [
       {
         number: 1,
+        title: 'Books and filter coffee',
         stops: [
           { type: 'food', label: 'Cihapit market breakfast', startTime: '08:30', photos: [] },
           {
@@ -719,6 +297,7 @@ const COMMUNITY_STORIES: PublicStorySnapshot[] = [
       },
       {
         number: 2,
+        title: 'Up in Ciumbuleuit',
         stops: [
           { type: 'activity', label: 'Art gallery in Ciumbuleuit', startTime: '10:00', photos: [] },
           { type: 'food', label: 'Sundanese family lunch', startTime: '13:00', photos: [] },
@@ -728,6 +307,15 @@ const COMMUNITY_STORIES: PublicStorySnapshot[] = [
     publishedAt: '2026-12-23T11:00:00Z',
   },
 ];
+
+const COMMUNITY_STORIES: Story[] = COMMUNITY.map(({ mode, days, ...story }) => ({
+  ...story,
+  photos: [],
+  days: days.map((d) => ({
+    ...d,
+    stops: d.stops.map((s, i) => ({ ...s, onward: i < d.stops.length - 1 ? mode : null })),
+  })),
+}));
 
 export const CURATED_STORIES: PublicStorySnapshot[] = BLUEPRINTS.map((bp, i) =>
   blueprintToStory(bp, i),
@@ -757,6 +345,7 @@ function buildFeed(): FeedEntry[] {
       slug: s.slug,
       destinations: s.destinations,
       perPersonIdr: s.costSummary?.perPersonIdr ?? null,
+      costBasis: s.costSummary?.basis ?? null,
       tags: s.tags,
       provenance: s.provenance,
       tripState: s.tripState,
@@ -811,6 +400,7 @@ function buildFeed(): FeedEntry[] {
     destinations: s.destinations,
     durationDays: s.durationDays,
     perPersonIdr: s.costSummary?.perPersonIdr ?? null,
+    costBasis: s.costSummary?.basis ?? null,
     tags: s.tags,
     provenance: s.provenance,
     tripState: s.tripState,

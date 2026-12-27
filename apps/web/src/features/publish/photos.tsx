@@ -99,11 +99,14 @@ function useUploads(tripId: string, used: number) {
 export function PhotoEditor({
   doc,
   flagged,
+  onFix,
   disabled,
 }: {
   doc: TripDocument;
   /** The photo a safety check refused. */
   flagged: string | null;
+  /** The refused photo got another caption. */
+  onFix: () => void;
   disabled: boolean;
 }) {
   const photos = useQuery(photosQuery(doc.id));
@@ -177,6 +180,7 @@ export function PhotoEditor({
                 photo={photo}
                 doc={doc}
                 flagged={photo.id === flagged}
+                onFix={onFix}
                 disabled={disabled}
               />
             ))}
@@ -243,11 +247,13 @@ function PhotoRow({
   photo,
   doc,
   flagged,
+  onFix,
   disabled,
 }: {
   photo: DraftPhoto;
   doc: TripDocument;
   flagged: boolean;
+  onFix: () => void;
   disabled: boolean;
 }) {
   const [caption, setCaption] = useState(photo.caption);
@@ -285,11 +291,11 @@ function PhotoRow({
     <li
       ref={row}
       className={cx(
-        'flex gap-2.5 rounded-lg p-1.5 pr-1',
+        'grid grid-cols-[5rem_minmax(0,1fr)_auto] gap-x-2 gap-y-1.5 rounded-lg p-1.5 sm:grid-cols-[6.25rem_minmax(0,1fr)_auto] sm:gap-x-2.5',
         flagged ? 'bg-stop-wash ring-1 ring-stop' : 'bg-mist',
       )}
     >
-      <span className="relative h-19.5 w-25 shrink-0 overflow-hidden rounded-sm bg-well max-sm:w-20">
+      <span className="relative h-15 overflow-hidden rounded-sm bg-well sm:row-span-2 sm:h-19.5">
         <img
           src={mediaUrl(photo.previewUrl)}
           alt={photo.caption || photo.fileName}
@@ -301,45 +307,45 @@ function PhotoRow({
           </Tag>
         )}
       </span>
-      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-        <Input
-          aria-label={`Caption for ${photo.fileName}`}
-          placeholder="Caption"
-          maxLength={300}
-          disabled={disabled}
-          className="h-9 px-2.5"
-          value={caption}
-          onChange={(e) => setCaption(e.target.value)}
-          onBlur={() =>
-            caption.trim() !== photo.caption && update.mutate({ caption: caption.trim() })
-          }
-          onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
-        />
-        <Select
-          aria-label={`Stop shown in ${photo.fileName}`}
-          disabled={disabled}
-          className="h-9 pl-2.5"
-          value={photo.itemId ?? ''}
-          onChange={(e) => update.mutate({ itemId: e.target.value || null })}
-        >
-          <option value="">Whole trip</option>
-          {doc.days.map((day, i) => {
-            const stops = itemsInDay(doc, day.id).filter((s) => s.type !== 'note');
-            return (
-              stops.length > 0 && (
-                <optgroup key={day.id} label={`Day ${i + 1}`}>
-                  {stops.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.label}
-                    </option>
-                  ))}
-                </optgroup>
-              )
-            );
-          })}
-        </Select>
-      </div>
-      <div className="flex flex-col justify-between">
+      <Input
+        aria-label={`Caption for ${photo.fileName}`}
+        placeholder="Caption"
+        maxLength={300}
+        disabled={disabled}
+        className="col-span-3 h-9 px-2.5 sm:col-span-1 sm:col-start-2 sm:row-start-1"
+        value={caption}
+        onChange={(e) => setCaption(e.target.value)}
+        onBlur={() => {
+          if (caption.trim() === photo.caption) return;
+          update.mutate({ caption: caption.trim() });
+          if (flagged) onFix();
+        }}
+        onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+      />
+      <Select
+        aria-label={`Stop shown in ${photo.fileName}`}
+        disabled={disabled}
+        className="col-start-2 row-start-1 h-9 self-center pl-2.5 sm:row-start-2"
+        value={photo.itemId ?? ''}
+        onChange={(e) => update.mutate({ itemId: e.target.value || null })}
+      >
+        <option value="">Whole trip</option>
+        {doc.days.map((day, i) => {
+          const stops = itemsInDay(doc, day.id).filter((s) => s.type !== 'note');
+          return (
+            stops.length > 0 && (
+              <optgroup key={day.id} label={`Day ${i + 1}`}>
+                {stops.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.label}
+                  </option>
+                ))}
+              </optgroup>
+            )
+          );
+        })}
+      </Select>
+      <div className="col-start-3 row-start-1 flex items-center sm:row-span-2 sm:flex-col sm:justify-between">
         <IconButton
           size="sm"
           disabled={disabled}

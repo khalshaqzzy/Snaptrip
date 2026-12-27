@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { IdrSchema, LocalTimeSchema, TimeZoneSchema } from './common.js';
+import { IdrSchema, LocalTimeSchema, TimeZoneSchema, TravelModeSchema } from './common.js';
 import { SlugSchema } from './social.js';
 import { BookingCategorySchema, ItemTypeSchema } from './trip.js';
 
@@ -31,6 +31,9 @@ export const BlueprintSchema = z.strictObject({
   days: z
     .array(
       z.strictObject({
+        title: Label.nullable().default(null),
+        /** How this day gets around; `CUSTOM` is a boat or a private driver. */
+        mode: TravelModeSchema.default('DRIVE'),
         stops: z
           .array(
             z.strictObject({

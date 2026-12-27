@@ -18,6 +18,8 @@
   },
   "days": [
     {
+      "title": "Downtown to the tower",
+      "mode": "TRANSIT",
       "stops": [
         {
           "key": "jongno-checkin",
@@ -57,6 +59,8 @@
       ]
     },
     {
+      "title": "Palace and hanok lanes",
+      "mode": "WALK",
       "stops": [
         {
           "key": "gyeongbokgung",
@@ -99,6 +103,8 @@
       ]
     },
     {
+      "title": "Seongsu and the forest",
+      "mode": "TRANSIT",
       "stops": [
         {
           "key": "seoul-forest",
@@ -135,6 +141,8 @@
       ]
     },
     {
+      "title": "Yeonnam and Hongdae",
+      "mode": "WALK",
       "stops": [
         {
           "key": "yeonnam-park",

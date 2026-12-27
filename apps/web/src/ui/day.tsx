@@ -39,7 +39,7 @@ export function TripBar({ stops, className }: { stops: readonly number[]; classN
   );
 }
 
-/** The same shape with day numbers, for places where a day is worth naming. */
+/** Days as equal blocks; dots under the number say how full each one is. */
 export function DayBlocks({ stops, className }: { stops: readonly number[]; className?: string }) {
   const total = stops.reduce((a, b) => a + b, 0);
   return (
@@ -53,11 +53,15 @@ export function DayBlocks({ stops, className }: { stops: readonly number[]; clas
           key={i}
           className={cx(
             dayClass(i + 1),
-            'flex h-6 min-w-5 items-center justify-center rounded-xs bg-tint text-xs font-semibold text-deep',
+            'flex h-7 min-w-5 flex-1 flex-col items-center justify-center rounded-xs bg-tint text-xs leading-3.5 font-semibold text-deep',
           )}
-          style={{ flex: `${Math.max(1, count)} 1 0` }}
         >
           {i + 1}
+          <span className="flex h-0.75 gap-0.5">
+            {Array.from({ length: Math.min(5, count) }, (_, dot) => (
+              <span key={dot} className="size-0.75 rounded-full bg-deep/70" />
+            ))}
+          </span>
         </span>
       ))}
     </span>
@@ -76,11 +80,14 @@ export interface StripDay {
 export function DayStrip({
   days,
   value,
+  target = null,
   onChange,
   className,
 }: {
   days: readonly StripDay[];
   value: number;
+  /** Day a dragged stop would land on. */
+  target?: number | null;
   onChange: (number: number) => void;
   className?: string;
 }) {
@@ -92,6 +99,11 @@ export function DayStrip({
       if (!on || !thumb.current) return;
       thumb.current.style.width = `${on.offsetWidth}px`;
       thumb.current.style.transform = `translateX(${on.offsetLeft}px)`;
+      const strip = root.current!;
+      const hidden =
+        on.offsetLeft < strip.scrollLeft ||
+        on.offsetLeft + on.offsetWidth > strip.scrollLeft + strip.clientWidth;
+      if (hidden) strip.scrollLeft = on.offsetLeft - (strip.clientWidth - on.offsetWidth) / 2;
     };
     place();
     const observer = new ResizeObserver(place);
@@ -99,7 +111,7 @@ export function DayStrip({
     return () => observer.disconnect();
   }, [value, days.length]);
   // Dots only help when some days are fuller than others.
-  const uneven = days.some((d) => d.stops !== days[0]!.stops);
+  const uneven = days.some((d) => d.number > 0 && d.stops !== days[0]!.stops);
   return (
     <div
       ref={root}
@@ -118,12 +130,18 @@ export function DayStrip({
           <button
             key={d.number}
             type="button"
+            data-day={d.number}
             aria-pressed={on}
-            aria-label={`Day ${d.number}, ${d.weekday} ${d.date}, ${d.stops} ${d.stops === 1 ? 'stop' : 'stops'}`}
+            aria-label={
+              d.number
+                ? `Day ${d.number}, ${d.weekday} ${d.date}, ${d.stops} ${d.stops === 1 ? 'stop' : 'stops'}`
+                : `Not scheduled, ${d.date}`
+            }
             onClick={() => onChange(d.number)}
             className={cx(
               'flex min-w-11 flex-1 flex-col items-center rounded-md pt-1.5 pb-1.5 transition-colors duration-200 ease-settle',
               on ? 'text-white' : 'bg-white/45 text-deep hover:bg-white/75',
+              target === d.number && 'bg-white! ring-2 ring-deep',
             )}
           >
             <span className={cx('text-2xs font-medium', !on && 'opacity-80')}>{d.weekday}</span>

@@ -1,4 +1,4 @@
-import type { PublicStorySnapshot } from '@snaptrip/shared';
+import type { FeedEntry, PublicStorySnapshot } from '@snaptrip/shared';
 import {
   ArrowLeftIcon,
   BookmarkSimpleIcon,
@@ -9,22 +9,26 @@ import {
 } from '@phosphor-icons/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useSession } from '../../app/session.js';
 import { data, errorCode, errorText, queryClient } from '../../lib/data/client.js';
-import { formatIdr } from '../../lib/format.js';
+import { addDays, dayMonth, formatIdr, weekday } from '../../lib/format.js';
 import { useTitle } from '../../lib/hooks.js';
 import { Button, IconButton } from '../../ui/button.js';
 import { EmptyState, LoadFailed, Notice, Skeleton } from '../../ui/feedback.js';
 import { Field, Textarea } from '../../ui/fields.js';
+import { cx, dayClass } from '../../ui/cx.js';
+import { DayStrip } from '../../ui/day.js';
 import { Koper } from '../../ui/koper.js';
-import { CostPanel } from '../../ui/money.js';
+import { CostPanel, COST_BASIS } from '../../ui/money.js';
 import { Dialog, Menu, MenuItem } from '../../ui/overlay.js';
 import { toast } from '../../ui/toast.js';
 import { useSave } from '../explore/queries.js';
 import { useSaved } from '../account/queries.js';
 import { RemixSetup } from '../remix/setup.js';
-import { galleryOf, Lightbox, StoryDays, StoryHead } from './parts.js';
+import { Photo } from '../../ui/photo.js';
+import { Lightbox } from './lightbox.js';
+import { galleryOf, StoryDays, StoryHead } from './parts.js';
 
 export default function StoryPage() {
   const { slug = '' } = useParams();
@@ -120,17 +124,20 @@ function StoryView({ story, isOwner }: { story: PublicStorySnapshot; isOwner: bo
 
       <StoryHead story={story} onPhoto={setShot} />
 
+      {story.days.length > 2 && <DayBar story={story} />}
       <div className="mt-2.5 grid items-start gap-2.5 md:grid-cols-[minmax(0,1fr)_17rem] lg:grid-cols-[minmax(0,1fr)_20rem]">
         <StoryDays
           story={story}
           highlight={day}
-          className="lg:grid-cols-2"
+          columns
           onPhoto={(url) => setShot(photos.findIndex((p) => p.url === url))}
         />
         <aside className="md:sticky md:top-17.5">
           {cost ? (
             <CostPanel
               {...cost}
+              id="cost"
+              className="scroll-mt-20"
               action={
                 <Button
                   variant="onInk"
@@ -159,18 +166,24 @@ function StoryView({ story, isOwner }: { story: PublicStorySnapshot; isOwner: bo
 
       <div className="fixed inset-x-0 bottom-0 z-30 border-t border-ink/6 bg-paper/92 backdrop-blur-lg md:hidden">
         <div className="page flex items-center gap-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
-          <p className="min-w-0 flex-1 text-xs text-slate">
-            {cost ? (
-              <>
-                <span className="block text-base font-semibold text-ink">
-                  {formatIdr(cost.perPersonIdr)}
-                </span>
-                {cost.basis === 'actual' ? 'paid' : 'estimate'} per person
-              </>
-            ) : (
-              'Cost not shared'
-            )}
-          </p>
+          {cost ? (
+            <button
+              type="button"
+              className="min-w-0 flex-1 rounded-sm text-left text-xs text-slate"
+              onClick={() =>
+                document.getElementById('cost')?.scrollIntoView({ behavior: 'smooth' })
+              }
+            >
+              <span className="block text-base font-semibold text-ink">
+                {formatIdr(cost.perPersonIdr)}
+              </span>
+              <span className="underline decoration-ink/25 underline-offset-2">
+                {COST_BASIS[cost.basis].line}
+              </span>
+            </button>
+          ) : (
+            <p className="flex-1 text-xs text-slate">Cost not shared</p>
+          )}
           <Button onClick={() => setSetup(true)}>Plan a similar trip</Button>
         </div>
       </div>
@@ -178,6 +191,46 @@ function StoryView({ story, isOwner }: { story: PublicStorySnapshot; isOwner: bo
       <RemixSetup story={story} open={setup} onOpenChange={setSetup} />
       <Lightbox photos={photos} index={shot} onIndex={setShot} />
     </article>
+  );
+}
+
+/** On phones: which day is on screen, and a way to any other. */
+function DayBar({ story }: { story: PublicStorySnapshot }) {
+  const [day, setDay] = useState(1);
+  useEffect(() => {
+    const seen = new IntersectionObserver(
+      (entries) => {
+        const on = entries.find((e) => e.isIntersecting);
+        if (on) setDay(Number((on.target as HTMLElement).dataset.dayPanel));
+      },
+      { rootMargin: '-25% 0px -74% 0px' },
+    );
+    document.querySelectorAll('[data-day-panel]').forEach((el) => seen.observe(el));
+    return () => seen.disconnect();
+  }, [story]);
+  return (
+    <div
+      className={cx(
+        dayClass(day),
+        'tinted sticky top-1.5 z-20 mt-2.5 rounded-lg px-1.5 shadow-card md:hidden',
+      )}
+    >
+      <DayStrip
+        value={day}
+        days={story.days.map((d) => {
+          const date = story.dates && addDays(story.dates.startDate, d.number - 1);
+          return {
+            number: d.number,
+            weekday: date ? weekday(date) : 'Day',
+            date: date ? dayMonth(date).split(' ')[0]! : String(d.number),
+            stops: d.stops.length,
+          };
+        })}
+        onChange={(number) =>
+          document.getElementById(`day-${number}`)?.scrollIntoView({ behavior: 'smooth' })
+        }
+      />
+    </div>
   );
 }
 
@@ -361,13 +414,31 @@ export function TakeDownDialog({
   );
 }
 
+/** What a card already knows about the trip, so its photo can grow into the cover. */
+export interface StoryPeek {
+  title: string;
+  cover: FeedEntry['cover'];
+}
+
 function StorySkeleton() {
+  const peek = useLocation().state as StoryPeek | null;
   return (
     <div className="page pt-4" role="status" aria-label="Loading trip">
       <Skeleton className="mb-2.5 h-8 w-20" />
-      <Skeleton className="h-64 rounded-2xl md:h-84" />
+      {peek?.cover ? (
+        <div
+          className="relative flex h-60 flex-col justify-end overflow-hidden rounded-2xl p-4 text-white md:h-84 md:p-5"
+          style={{ viewTransitionName: 'cover' }}
+        >
+          <Photo photo={peek.cover} alt="" eager className="absolute! inset-0" />
+          <span className="scrim absolute inset-0" />
+          <p className="display relative pb-6 text-3xl md:pb-7 md:text-4xl">{peek.title}</p>
+        </div>
+      ) : (
+        <Skeleton className="h-60 rounded-2xl md:h-84" />
+      )}
       <div className="mt-2.5 grid gap-2.5 md:grid-cols-[minmax(0,1fr)_17rem] lg:grid-cols-[minmax(0,1fr)_20rem]">
-        <div className="grid gap-2.5 lg:grid-cols-2">
+        <div className="grid gap-2.5 xl:grid-cols-2">
           <Skeleton className="h-56 rounded-2xl" />
           <Skeleton className="h-56 rounded-2xl" />
         </div>

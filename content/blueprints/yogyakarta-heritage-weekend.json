@@ -18,6 +18,8 @@
   },
   "days": [
     {
+      "title": "Palace and Prambanan",
+      "mode": "DRIVE",
       "stops": [
         {
           "key": "kraton-taman-sari",
@@ -60,6 +62,8 @@
       ]
     },
     {
+      "title": "Borobudur",
+      "mode": "DRIVE",
       "stops": [
         {
           "key": "drive-borobudur",

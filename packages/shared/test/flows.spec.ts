@@ -104,9 +104,31 @@ describe('buildStorySnapshot', () => {
     });
     expect(story.costSummary).toEqual({
       perPersonIdr: 1_500_001,
-      basis: 'actual',
+      basis: 'partial',
       byCategory: { flight: 1_500_001 },
     });
     expect(story.dates).toBeNull();
+  });
+
+  it('names flights without the home airport and puts stops in the order they happen', () => {
+    const doc = confirm(
+      withStops(),
+      flights(
+        segment('2027-02-12', '07:50', 'CGK', 'DPS'),
+        segment('2027-02-13', '18:00', 'DPS', 'CGK'),
+      ),
+    );
+    const story = buildStorySnapshot(doc, {
+      slug: 'bali',
+      title: 'Bali',
+      tripState: 'planned',
+      includeCosts: false,
+      includeDates: false,
+      publishedAt: NOW,
+    });
+    expect(story.days[0]!.stops[0]!.label).toBe('Flight to Bali');
+    expect(story.days[1]!.stops.at(-1)!.label).toBe('Flight home');
+    expect(JSON.stringify(story)).not.toContain('CGK');
+    expect(story.days[0]!.stops.map((s) => s.startTime)).toEqual(['07:50', '13:00', '19:00', null]);
   });
 });

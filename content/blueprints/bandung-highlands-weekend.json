@@ -18,6 +18,8 @@
   },
   "days": [
     {
+      "title": "Craters and tea hills",
+      "mode": "DRIVE",
       "stops": [
         {
           "key": "kawah-putih",
@@ -60,6 +62,8 @@
       ]
     },
     {
+      "title": "Old Bandung",
+      "mode": "WALK",
       "stops": [
         {
           "key": "cihapit-coffee",

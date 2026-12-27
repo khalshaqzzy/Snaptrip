@@ -3,6 +3,7 @@ import {
   buildReceipt,
   buildStorySnapshot,
   computeLedger,
+  countTravelers,
   createTrip,
   forkStory,
   isApprovalStale,
@@ -868,6 +869,7 @@ export class MockBackend {
       tripState,
       publishedAt,
       perPersonIdr: story.costSummary?.perPersonIdr ?? null,
+      costBasis: story.costSummary?.basis ?? null,
       cover: story.cover,
       remixCount: 0,
       saved: false,
@@ -960,6 +962,14 @@ export class MockBackend {
               startDate: doc.brief.dates.value?.startDate ?? null,
               endDate: doc.brief.dates.value?.endDate ?? null,
               projectedIdr: computeLedger(doc).projectedIdr,
+              travelers: Math.max(1, countTravelers(doc)),
+              opening: (
+                doc.days
+                  .map((d) => itemsInDay(doc, d.id).filter((i) => i.type !== 'note'))
+                  .find((stops) => stops.length > 0) ?? []
+              )
+                .slice(0, 3)
+                .map((i) => i.label),
               attention,
               stopsPerDay,
               publishedSlug,
@@ -1509,7 +1519,10 @@ function matchesFilters(e: FeedEntry, f: Filters): boolean {
     gt15: cost !== null && cost > 15e6,
   };
   const needle = f.destination?.trim().toLowerCase();
+  // Days and routes are for browsing. A search lists each trip once.
+  const searching = Boolean(needle || f.duration || f.budget || f.tag);
   return (
+    (!searching || e.kind === 'trip') &&
     (!needle ||
       e.destinations.some((d) => d.toLowerCase().includes(needle)) ||
       e.title.toLowerCase().includes(needle)) &&

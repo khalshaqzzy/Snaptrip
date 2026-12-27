@@ -12,7 +12,7 @@ import { Dialog } from '../ui/overlay.js';
 import { toast } from '../ui/toast.js';
 
 /** Google's own mark, on white as its brand rules ask. */
-function GoogleMark() {
+export function GoogleMark() {
   return (
     <span aria-hidden className="grid size-5.5 place-items-center rounded-full bg-white">
       <svg viewBox="0 0 18 18" className="size-3.5">
@@ -69,6 +69,23 @@ export function isEmbeddedBrowser(userAgent = navigator.userAgent): boolean {
   return /Instagram|FBAN|FBAV|FB_IAB|Line\/|TikTok|musical_ly|BytedanceWebview|Twitter|MicroMessenger|; wv\)/i.test(
     userAgent,
   );
+}
+
+/** One press to Google, for pages that already say why. Social browsers get the dialog instead. */
+export function useSignIn(request: GateRequest) {
+  const go = useMutation({
+    mutationFn: () =>
+      data().session.signIn({
+        returnTo: request.returnTo ?? location.pathname + location.search,
+        intentId: null,
+      }),
+    onSuccess: ({ redirectUrl }) => location.assign(redirectUrl),
+    onError: (error) => toast({ message: errorText(error), tone: 'problem' }),
+  });
+  return {
+    busy: go.isPending,
+    signIn: () => (isEmbeddedBrowser() ? askToSignIn(request) : go.mutate()),
+  };
 }
 
 export function SignInDialog() {

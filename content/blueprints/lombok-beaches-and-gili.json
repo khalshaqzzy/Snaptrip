@@ -18,6 +18,8 @@
   },
   "days": [
     {
+      "title": "Kuta and its bays",
+      "mode": "TWO_WHEELER",
       "stops": [
         {
           "key": "kuta-lombok-checkin",
@@ -60,6 +62,8 @@
       ]
     },
     {
+      "title": "Surf and a Sasak village",
+      "mode": "TWO_WHEELER",
       "stops": [
         {
           "key": "selong-belanak",
@@ -88,6 +92,8 @@
       ]
     },
     {
+      "title": "Out to Gili Trawangan",
+      "mode": "CUSTOM",
       "stops": [
         {
           "key": "drive-bangsal",
@@ -127,6 +133,8 @@
       ]
     },
     {
+      "title": "Reefs of Gili Meno",
+      "mode": "CUSTOM",
       "stops": [
         {
           "key": "gili-meno-snorkel",

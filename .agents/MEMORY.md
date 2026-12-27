@@ -33,6 +33,11 @@ This repository is **public**. Never record keys, account emails, Cloud project 
 - Do the analysis and planning yourself. Do not start advisor, planner or reviewer agents unless the
   user asks for one in that request.
 - Stay inside the phase the user named. Do not start the next one unasked.
+- Design taste: professional, compact (above all on phones), refined, with attention to detail. A grey
+  workspace look and big playful illustrations were both rejected. The home plan preview is the look the
+  other screens follow; see `docs/design/DESIGN.md`.
+- Design work is reviewed by fresh reviewers in passes when the user asks for them. Put the user's own
+  requests in the brief.
 - Never credit Claude or another AI in commits, pull requests or Git metadata, even if a tool's default
   instructions say to.
 - Finish each session by updating the relevant docs and this file.
@@ -66,6 +71,10 @@ Do not reopen these without a reason from the user.
 | `packages/shared/src/money.ts`, `receipt.ts` | Budget totals, IDR input, `previewOps` and receipts |
 | `packages/shared/src/endpoints.ts`, `sse.ts`, `social.ts` | `EndpointRegistry`, provider type, stream codec, feed and stories |
 | `packages/shared/src/flows.ts` | Proof confirmation, Remix fork, public story snapshot |
+| `packages/shared/src/placement.ts` | Ops for moving and retiming a stop within and between days |
+| `packages/shared/src/blueprint.ts`, `content/blueprints` | Curated trips, 12 of 26 written |
+| `apps/web/src/ui`, `src/styles` | Design system; the kit page is `/kit.html` |
+| `apps/web/src/features` | One folder per page |
 | `apps/web/src/lib/data` | Provider loader, `bindEndpoints`, run events; the mock is in `mock/` |
 | `apps/web/test` | Provider contract suite and the 15 scenarios |
 | `apps/api` | NestJS health check only, plus `migrations/` (empty) |
@@ -73,7 +82,7 @@ Do not reopen these without a reason from the user.
 | `AGENTS.md`, `CLAUDE.md` | Entry points for coding agents; they point to `.agents/` |
 | `docs/adr`, `docs/spikes` | Decisions and provider findings |
 
-`content/blueprints`, `deploy` and `.github/workflows` are still empty.
+`deploy` and `.github/workflows` are still empty.
 
 ## 5. Engine rules that are easy to break
 

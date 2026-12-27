@@ -32,6 +32,8 @@ export const ORIGINS = [
   'Bogor',
 ];
 
+const COST_WAS = { actual: 'cost', estimate: 'is estimated at', partial: 'costs at least' };
+
 interface Draft {
   origin: string;
   startDate: string;
@@ -52,6 +54,9 @@ const EMPTY: Draft = {
   mode: 'AUTO',
   note: '',
 };
+/** The cost of the trip in the short form travelers type, rounded to half a million. */
+const budgetExample = (idr: number) =>
+  `${(Math.max(1, Math.round(idr / 500_000)) / 2).toString().replace('.', ',')}jt`;
 export const today = () => new Date().toLocaleDateString('en-CA');
 
 /** Asks only what a copied plan cannot know, then starts adapting it. */
@@ -173,7 +178,7 @@ export function RemixSetup({
                 list="origins"
                 autoComplete="address-level2"
                 maxLength={100}
-                placeholder="Jakarta"
+                placeholder="e.g. Jakarta"
                 value={draft.origin}
                 onChange={(e) => set({ origin: e.target.value })}
               />
@@ -236,7 +241,7 @@ export function RemixSetup({
               budget.ok
                 ? budget.interpretation
                 : cost
-                  ? `This trip was about ${formatIdr(cost.perPersonIdr * people)} for ${people}`
+                  ? `This trip ${COST_WAS[cost.basis]} ${formatIdr(cost.perPersonIdr * people)} for ${people}`
                   : undefined
             }
           >
@@ -244,7 +249,7 @@ export function RemixSetup({
               <Input
                 {...p}
                 inputMode="text"
-                placeholder="8,5jt"
+                placeholder={`e.g. ${budgetExample((cost?.perPersonIdr ?? 2_500_000) * people)}`}
                 value={draft.budget}
                 onChange={(e) => set({ budget: e.target.value })}
               />
@@ -272,7 +277,7 @@ export function RemixSetup({
               {...p}
               maxLength={1000}
               rows={2}
-              placeholder="Fewer temples, one free afternoon"
+              placeholder="e.g. fewer temples, one free afternoon"
               value={draft.note}
               onChange={(e) => set({ note: e.target.value })}
             />

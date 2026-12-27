@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { askToSignIn, useSession } from '../../app/session.js';
+import { GoogleMark, useSession, useSignIn } from '../../app/session.js';
 import { Button } from '../../ui/button.js';
 import { EmptyState, Skeleton } from '../../ui/feedback.js';
 import { Koper } from '../../ui/koper.js';
@@ -15,6 +15,7 @@ export function SignedInOnly({
   children: ReactNode;
 }) {
   const { data: session, isPending } = useSession();
+  const { signIn, busy } = useSignIn({ title, next: text });
   if (isPending) return <RowsSkeleton />;
   if (!session) {
     return (
@@ -22,7 +23,9 @@ export function SignedInOnly({
         art={<Koper className="size-16" />}
         title={title}
         action={
-          <Button onClick={() => askToSignIn({ title, next: text })}>Continue with Google</Button>
+          <Button size="lg" className="pl-3.5" busy={busy} icon={<GoogleMark />} onClick={signIn}>
+            Continue with Google
+          </Button>
         }
       >
         {text}

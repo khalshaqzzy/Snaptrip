@@ -15,9 +15,10 @@ import { daysBetween } from '@snaptrip/shared';
 import { useTitle } from '../../lib/hooks.js';
 import { Button, IconButton } from '../../ui/button.js';
 import { cx, dayClass } from '../../ui/cx.js';
-import { DayBlocks } from '../../ui/day.js';
+import { DayBlocks, TripBar } from '../../ui/day.js';
 import { EmptyState, LoadFailed, Notice } from '../../ui/feedback.js';
 import { Koper } from '../../ui/koper.js';
+import { Obj, objectFor } from '../../ui/objects.js';
 import { Dialog, Menu, MenuItem, MenuRule } from '../../ui/overlay.js';
 import { Tag, type Tone } from '../../ui/tag.js';
 import { toast } from '../../ui/toast.js';
@@ -113,8 +114,8 @@ function Trips() {
         <section aria-label={next ? 'Other trips' : 'All trips'} className="mt-6">
           {next && <h2 className="display mb-2 text-lg">Other trips</h2>}
           <ul className="divide-y divide-rule rounded-2xl bg-paper shadow-card">
-            {rest.map((trip, i) => (
-              <TripRow key={trip.id} trip={trip} index={i} onDelete={setDeleting} />
+            {rest.map((trip) => (
+              <TripRow key={trip.id} trip={trip} onDelete={setDeleting} />
             ))}
           </ul>
         </section>
@@ -143,13 +144,14 @@ function NextTrip({
   onDelete: (trip: TripSummary) => void;
 }) {
   const { big, small } = countdown(trip, now);
+  const first = trip.stopsPerDay.findIndex((count) => count > 0) + 1;
   return (
     <article className="relative mt-4 flex gap-1.5 rounded-2xl bg-paper p-1.5 shadow-card transition-shadow hover:shadow-raised has-[a:focus-visible]:outline-2 has-[a:focus-visible]:outline-offset-2 has-[a:focus-visible]:outline-ink">
-      <div className="day-1 tinted flex w-24 shrink-0 flex-col justify-center rounded-[1.125rem] p-3 text-center text-deep sm:w-36">
-        <p className={cx('display', big.length > 3 ? 'text-2xl' : 'text-4xl sm:text-5xl')}>{big}</p>
-        <p className="text-sm font-medium">{small}</p>
+      <div className="flex w-32 shrink-0 flex-col justify-center rounded-[1.125rem] bg-well p-3 text-center max-sm:hidden">
+        <p className={cx('display', big.length > 3 ? 'text-3xl' : 'text-5xl')}>{big}</p>
+        <p className="text-sm text-slate">{small}</p>
       </div>
-      <div className="min-w-0 flex-1 px-2 py-2 sm:px-4 sm:py-3">
+      <div className="flex min-w-0 flex-1 flex-col p-2 sm:px-4 sm:py-3">
         <div className="flex items-start gap-2">
           <div className="min-w-0 flex-1">
             <h2 className="display text-xl sm:text-2xl">
@@ -160,7 +162,12 @@ function NextTrip({
                 {trip.title}
               </Link>
             </h2>
-            <p className="mt-0.5 text-slate">{dateSpan(trip.startDate!, trip.endDate!)}</p>
+            <p className="mt-0.5 text-slate">
+              {dateSpan(trip.startDate!, trip.endDate!)}
+              <span className="font-medium text-ink sm:hidden">
+                , {big} {small}
+              </span>
+            </p>
           </div>
           <span className="max-sm:hidden">
             <Status trip={trip} />
@@ -168,38 +175,61 @@ function NextTrip({
           <TripMenu trip={trip} onDelete={onDelete} />
         </div>
         <DayBlocks stops={trip.stopsPerDay} className="mt-3 max-w-xl" />
-        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-sm">
+        <div className="mt-auto flex flex-wrap items-center justify-between gap-2 pt-3 text-sm">
           <p>
-            <span className="text-base font-semibold">{formatIdr(trip.projectedIdr)}</span>{' '}
-            <span className="text-slate">for everyone</span>
+            <Cost trip={trip} big />
           </p>
           <span className="sm:hidden">
             <Status trip={trip} />
           </span>
         </div>
       </div>
+      {trip.opening.length > 0 && (
+        <div
+          className={cx(
+            dayClass(first),
+            'tinted flex w-76 shrink-0 flex-col rounded-[1.125rem] p-1.5 text-deep max-lg:hidden',
+          )}
+        >
+          <p className="px-1.5 pt-0.5 pb-1.5 text-sm font-semibold">Day {first}</p>
+          <ol className="flex flex-1 flex-col gap-1 text-ink">
+            {trip.opening.map((label, i) => (
+              <li
+                key={i}
+                className="flex min-h-8.5 items-center gap-2 rounded-md bg-paper px-1.5 text-sm font-medium"
+              >
+                <Obj name={objectFor(label)} className="size-6 shrink-0" />
+                <span className="truncate">{label}</span>
+              </li>
+            ))}
+          </ol>
+        </div>
+      )}
     </article>
   );
 }
 
-function TripRow({
-  trip,
-  index,
-  onDelete,
-}: {
-  trip: TripSummary;
-  index: number;
-  onDelete: (trip: TripSummary) => void;
-}) {
+/** The whole cost with the group it is for, so it is never read as a price per person. */
+function Cost({ trip, big = false }: { trip: TripSummary; big?: boolean }) {
+  if (!trip.projectedIdr) return <span className="text-slate">No costs yet</span>;
+  return (
+    <>
+      <span className="text-slate">Est. </span>
+      <span className={cx('font-semibold', big && 'text-base')}>
+        {formatIdr(trip.projectedIdr)}
+      </span>{' '}
+      <span className="text-slate">for {trip.travelers}</span>
+    </>
+  );
+}
+
+function TripRow({ trip, onDelete }: { trip: TripSummary; onDelete: (trip: TripSummary) => void }) {
   const stops = trip.stopsPerDay.reduce((a, b) => a + b, 0);
   return (
     <li className="relative flex items-center gap-3 p-2.5 transition-colors first:rounded-t-2xl last:rounded-b-2xl hover:bg-mist has-[a:focus-visible]:outline-2 has-[a:focus-visible]:-outline-offset-2 has-[a:focus-visible]:outline-ink sm:pr-3">
       <span
         aria-hidden
-        className={cx(
-          dayClass(index + 2),
-          'tinted grid size-12 shrink-0 content-center rounded-lg text-center text-deep',
-        )}
+        className="grid size-12 shrink-0 content-center rounded-lg bg-well text-center"
       >
         {trip.startDate ? (
           <>
@@ -223,10 +253,15 @@ function TripRow({
           {trip.startDate && trip.endDate
             ? dateSpan(trip.startDate, trip.endDate)
             : trip.destinations.join(', ') || 'No destination yet'}
-          {trip.projectedIdr > 0 && (
-            <span className="sm:hidden">, {formatIdr(trip.projectedIdr)}</span>
-          )}
         </p>
+        {stops > 0 && (
+          <p className="mt-1 flex items-center gap-2.5 text-sm sm:hidden">
+            <TripBar stops={trip.stopsPerDay} className="w-14 shrink-0" />
+            <span className="min-w-0 truncate">
+              <Cost trip={trip} />
+            </span>
+          </p>
+        )}
         <span className="mt-1 block empty:hidden sm:hidden">
           <Status trip={trip} />
         </span>
@@ -241,8 +276,8 @@ function TripRow({
           <span className="text-sm text-slate">No stops yet</span>
         )}
       </div>
-      <p className="w-28 text-right text-sm font-semibold max-sm:hidden">
-        {trip.projectedIdr > 0 ? formatIdr(trip.projectedIdr) : ''}
+      <p className="w-40 text-right text-sm whitespace-nowrap max-sm:hidden">
+        <Cost trip={trip} />
       </p>
       <TripMenu trip={trip} onDelete={onDelete} />
     </li>
@@ -267,12 +302,20 @@ function TripMenu({
         }
       >
         {trip.publishedSlug ? (
-          <MenuItem
-            icon={<ArrowSquareOutIcon />}
-            onSelect={() => void navigate(`/t/${trip.publishedSlug}`)}
-          >
-            View public page
-          </MenuItem>
+          <>
+            <MenuItem
+              icon={<ArrowSquareOutIcon />}
+              onSelect={() => void navigate(`/t/${trip.publishedSlug}`)}
+            >
+              View public page
+            </MenuItem>
+            <MenuItem
+              icon={<ShareNetworkIcon />}
+              onSelect={() => void navigate(`/trip/${trip.id}/publish`)}
+            >
+              Manage public page
+            </MenuItem>
+          </>
         ) : (
           <MenuItem
             icon={<ShareNetworkIcon />}

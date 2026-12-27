@@ -1,3 +1,5 @@
+import type { Booking } from '@snaptrip/shared';
+import type { Estimate } from '../../ui/money.js';
 import type { ObjectName } from '../../ui/objects.js';
 
 export interface SceneStop {
@@ -34,7 +36,7 @@ export interface Scene {
   people: number;
   budget: number;
   /** Whole-party estimates that add up to the trip. */
-  costs: readonly { label: string; object: ObjectName; idr: number }[];
+  costs: Estimate['costs'];
   days: readonly SceneDay[];
 }
 
@@ -44,7 +46,11 @@ const stop = (time: string, label: string, object: ObjectName, cost: number | nu
   object,
   cost,
 });
-const cost = (label: string, object: ObjectName, idr: number) => ({ label, object, idr });
+const cost = (label: string, category: Booking['category'], idr: number) => ({
+  label,
+  category,
+  idr,
+});
 const ride = (object: ObjectName, minutes: number, by: string): SceneRide => ({
   object,
   minutes,
@@ -64,10 +70,10 @@ export const SCENES: readonly Scene[] = [
     people: 2,
     budget: 8_500_000,
     costs: [
-      cost('Flights', 'plane', 2_840_000),
-      cost('Stay', 'bed', 1_800_000),
-      cost('Rides', 'scooter', 910_000),
-      cost('Food and tickets', 'bowl', 1_400_000),
+      cost('Flights', 'flight', 2_840_000),
+      cost('Stay', 'stay', 1_800_000),
+      cost('Rides', 'transport', 910_000),
+      cost('Food and tickets', 'food', 1_400_000),
     ],
     days: [
       {
@@ -131,10 +137,10 @@ export const SCENES: readonly Scene[] = [
     people: 2,
     budget: 3_000_000,
     costs: [
-      cost('Stay', 'bed', 850_000),
-      cost('Fuel and tolls', 'car', 620_000),
-      cost('Food', 'bowl', 520_000),
-      cost('Tickets', 'ticket', 290_000),
+      cost('Stay', 'stay', 850_000),
+      cost('Fuel and tolls', 'transport', 620_000),
+      cost('Food', 'food', 520_000),
+      cost('Tickets', 'activity', 290_000),
     ],
     days: [
       {
@@ -175,10 +181,10 @@ export const SCENES: readonly Scene[] = [
     people: 2,
     budget: 22_000_000,
     costs: [
-      cost('Flights', 'plane', 9_600_000),
-      cost('Stay', 'bed', 5_200_000),
-      cost('Trains', 'train', 1_100_000),
-      cost('Food and tickets', 'bowl', 3_600_000),
+      cost('Flights', 'flight', 9_600_000),
+      cost('Stay', 'stay', 5_200_000),
+      cost('Trains', 'transport', 1_100_000),
+      cost('Food and tickets', 'food', 3_600_000),
     ],
     days: [
       {
@@ -254,10 +260,10 @@ export const SCENES: readonly Scene[] = [
     people: 4,
     budget: 20_000_000,
     costs: [
-      cost('Flights', 'plane', 7_400_000),
-      cost('Stay', 'bed', 3_600_000),
-      cost('Boat', 'boat', 3_900_000),
-      cost('Food and tickets', 'bowl', 2_200_000),
+      cost('Flights', 'flight', 7_400_000),
+      cost('Stay', 'stay', 3_600_000),
+      cost('Boat', 'transport', 3_900_000),
+      cost('Food and tickets', 'food', 2_200_000),
     ],
     days: [
       {

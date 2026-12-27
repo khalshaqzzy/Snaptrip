@@ -463,6 +463,21 @@ export function seedDemoAccount(
         target: { kind: 'item', itemId: jogjaStayId },
         bookingId: jogjaStayBookingId,
       },
+      ...(
+        [
+          [kratonId, 'Palace tickets', 'activity', 30_000],
+          [tamanId, 'Water castle tickets', 'activity', 30_000],
+          [gudegId, 'Gudeg for two', 'food', 120_000],
+          [prambananId, 'Prambanan tickets', 'activity', 100_000],
+          [cafeId, 'Lunch and coffee', 'food', 180_000],
+        ] as const
+      ).flatMap(([itemId, title, category, amountIdr]): TripOp[] => {
+        const bookingId = helpers.id('book');
+        return [
+          { type: 'upsert_booking', bookingId, patch: { title, category, amountIdr } },
+          { type: 'link_booking', target: { kind: 'item', itemId }, bookingId },
+        ];
+      }),
     ],
     { actor: 'user', mutationId: helpers.id('mut'), now, newId: newDayId },
   );
@@ -471,7 +486,7 @@ export function seedDemoAccount(
   const jogjaStory = buildStorySnapshot(jogja, {
     slug: jogjaSlug,
     title: 'Yogyakarta heritage weekend',
-    tripState: 'traveled',
+    tripState: 'planned',
     includeCosts: true,
     includeDates: true,
     publishedAt: now,
@@ -486,6 +501,7 @@ export function seedDemoAccount(
     destinations: jogjaStory.destinations,
     durationDays: jogjaStory.durationDays,
     perPersonIdr: jogjaStory.costSummary?.perPersonIdr ?? null,
+    costBasis: jogjaStory.costSummary?.basis ?? null,
     tags: jogjaStory.tags,
     provenance: jogjaStory.provenance,
     tripState: jogjaStory.tripState,
