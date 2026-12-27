@@ -8,7 +8,7 @@ import {
 } from '@snaptrip/shared';
 import { ArrowsClockwiseIcon, PaperclipIcon, PlusIcon } from '@phosphor-icons/react';
 import { useState } from 'react';
-import { dayMonth, formatIdr, plural } from '../../lib/format.js';
+import { dayMonth, formatIdr, idrRange, plural } from '../../lib/format.js';
 import { Button } from '../../ui/button.js';
 import { cx } from '../../ui/cx.js';
 import { EmptyState } from '../../ui/feedback.js';
@@ -19,10 +19,10 @@ import { Tag } from '../../ui/tag.js';
 import { openDialog, showItem, useTrip, type Trip } from './context.js';
 import { ProofList } from './proof.js';
 import { DayDot } from './daydot.js';
-import { ridesCost, ridesOfDay } from './rides.js';
+import { ridesCost } from './rides.js';
 import { isStaleFare, PriceButton, sourceText, STATUS_LABELS } from './price.js';
 
-export function moneyOf({ doc, ledger }: Pick<Trip, 'doc' | 'ledger'>): Money {
+export function moneyOf({ doc, live, ledger }: Pick<Trip, 'doc' | 'live' | 'ledger'>): Money {
   const sum = (status: Booking['paymentStatus']) =>
     Object.values(doc.bookings)
       .filter((b) => b.paymentStatus === status)
@@ -33,6 +33,7 @@ export function moneyOf({ doc, ledger }: Pick<Trip, 'doc' | 'ledger'>): Money {
     open: sum('unbooked'),
     budget: doc.brief.targetBudgetIdr.value,
     people: ledger.travelers,
+    rides: ridesCost(doc, live, ledger.travelers),
   };
 }
 
@@ -60,7 +61,7 @@ function owners(doc: TripDocument): Owner[] {
 
 export function BudgetView() {
   const trip = useTrip();
-  const { doc, live, ledger } = trip;
+  const { doc, ledger } = trip;
   const [filter, setFilter] = useState<Filter>('all');
   const all = owners(doc);
   const shown = all.filter((o) => MATCH[filter](o.booking));
@@ -69,11 +70,6 @@ export function BudgetView() {
     .filter((i) => i.bookingId === null && i.type !== 'note');
   const count = (f: Filter) => all.filter((o) => MATCH[f](o.booking)).length;
   const money = moneyOf(trip);
-  const rides = ridesCost(
-    doc,
-    doc.days.flatMap((d) => ridesOfDay(doc, live, d.id, false)),
-    ledger.travelers,
-  );
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-3 lg:grid-cols-[22rem_minmax(0,1fr)] lg:gap-4">
       <div className="flex flex-col gap-2.5 lg:sticky lg:top-18">
@@ -83,7 +79,12 @@ export function BudgetView() {
           note={
             <>
               {ledger.travelers > 1 && <p>{formatIdr(ledger.perPersonIdr)} per person</p>}
-              {rides && <p>Rides, about {rides}, are not included</p>}
+              {money.budget !== null && <p>Your budget is {formatIdr(money.budget)}</p>}
+              {money.rides && (
+                <p>
+                  Rides may add {idrRange(money.rides.minIdr, money.rides.maxIdr)}, paid on the way
+                </p>
+              )}
               {ledger.unpricedBookingIds.length > 0 && (
                 <p>
                   {plural(ledger.unpricedBookingIds.length, 'booking')} without a rupiah price{' '}
@@ -163,7 +164,7 @@ export function BudgetView() {
                 </header>
                 <ul className="divide-y divide-rule px-3 sm:px-4">
                   {rows.map((o) => (
-                    <CostRow key={o.booking.id} owner={o} now={live.now} />
+                    <CostRow key={o.booking.id} owner={o} now={trip.live.now} />
                   ))}
                 </ul>
               </section>

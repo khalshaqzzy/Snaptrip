@@ -18,6 +18,8 @@ export interface Money {
   open: number;
   budget: number | null;
   people: number;
+  /** What the rides may cost together. They are paid on the way, so they are never in the total. */
+  rides?: { minIdr: number; maxIdr: number } | null;
 }
 
 const segmentsOf = ({ paid, later, open }: Pick<Money, 'paid' | 'later' | 'open'>) => [
@@ -28,15 +30,23 @@ const segmentsOf = ({ paid, later, open }: Pick<Money, 'paid' | 'later' | 'open'
 const spoken = ({ paid, later, open }: Pick<Money, 'paid' | 'later' | 'open'>) =>
   `Paid ${formatIdr(paid)}, booked to pay later ${formatIdr(later)}, still to book ${formatIdr(open)}`;
 
-/** "Rp 1.550.000 left of Rp 8.500.000", or what it is over by. */
-export function budgetLine(total: number, budget: number | null): string {
+/** "Rp 1.550.000 left before rides", or what it is over by. */
+export function budgetLine(total: number, budget: number | null, rides?: Money['rides']): string {
   if (budget === null) return 'No budget set';
   const left = budget - total;
   if (left < 0) return `${formatIdr(-left)} over your budget`;
-  return left === 0 ? 'Exactly on budget' : `${formatIdr(left)} left of ${formatIdr(budget)}`;
+  if (left === 0) return 'Exactly on budget';
+  return `${formatIdr(left)} left ${rides ? 'before rides' : `of ${formatIdr(budget)}`}`;
 }
-const budgetTone = (total: number, budget: number | null) =>
-  budget === null ? 'text-white/70' : total > budget ? 'text-[#ffa391]' : 'text-[#b8e86f]';
+/** Money left that the rides may use up is not green. */
+const budgetTone = (total: number, budget: number | null, rides?: Money['rides']) =>
+  budget === null
+    ? 'text-white/70'
+    : total > budget
+      ? 'text-[#ffa391]'
+      : rides && budget - total < rides.maxIdr
+        ? 'text-[#ffd55c]'
+        : 'text-[#b8e86f]';
 const ground =
   'bg-ink bg-[radial-gradient(120%_120%_at_0%_0%,#2b2e37,#16181d_62%)] text-white focus-within:[--color-focus:white]';
 
@@ -55,8 +65,8 @@ export function MoneyStrip({
     >
       <div className="flex items-baseline justify-between gap-3">
         <p className="display text-xl whitespace-nowrap">{formatIdr(total)}</p>
-        <p className={cx('truncate text-xs font-medium', budgetTone(total, m.budget))}>
-          {budgetLine(total, m.budget)
+        <p className={cx('truncate text-xs font-medium', budgetTone(total, m.budget, m.rides))}>
+          {budgetLine(total, m.budget, m.rides)
             .split(' of ')
             .map((part, i) => (
               <span key={part} className={cx(i > 0 && '@max-[24rem]:sr-only')}>
@@ -86,6 +96,7 @@ export function MoneyPanel({
   open,
   budget,
   people,
+  rides,
   note,
   action,
   className,
@@ -103,8 +114,8 @@ export function MoneyPanel({
         {people > 1 ? `Whole trip for ${people}` : 'Whole trip'}
       </p>
       <p className="display mt-0.5 pr-14 text-3xl whitespace-nowrap">{formatIdr(total)}</p>
-      <p className={cx('mt-0.5 text-sm font-medium', budgetTone(total, budget))}>
-        {budgetLine(total, budget)}
+      <p className={cx('mt-0.5 text-sm font-medium', budgetTone(total, budget, rides))}>
+        {budgetLine(total, budget, rides)}
       </p>
       <TickBar
         className="mt-auto pt-4"

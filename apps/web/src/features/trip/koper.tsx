@@ -24,7 +24,7 @@ import { cx, dayClass } from '../../ui/cx.js';
 import { LoadFailed, Skeleton } from '../../ui/feedback.js';
 import { Input } from '../../ui/fields.js';
 import { Koper, type KoperMood } from '../../ui/koper.js';
-import { Obj, objectFor, type ObjectName } from '../../ui/objects.js';
+import { Obj, objectFor, ObjTile, type ObjectName } from '../../ui/objects.js';
 import { Tag } from '../../ui/tag.js';
 import { toast } from '../../ui/toast.js';
 import { useCompose } from './ask.js';
@@ -54,7 +54,7 @@ import {
   type Koper as KoperState,
 } from './runs.js';
 import { activity, isWorking, type Step, type Turn } from './turns.js';
-import { dayNumber } from './when.js';
+import { dayNumber, timeText } from './when.js';
 
 export function useApprovals() {
   const { id, doc } = useTrip();
@@ -219,7 +219,18 @@ function Announcer({ turn, asks }: { turn: Turn | undefined; asks: boolean }) {
 
 // --- opening ---------------------------------------------------------------------------------------
 
-function ideas({ doc, findings, ledger }: Trip): { icon: ObjectName; text: string }[] {
+interface Idea {
+  icon: ObjectName;
+  text: string;
+  /** What is sent, when the scope already names the stop. */
+  send?: string;
+  scope?: RunScope;
+}
+/** Stops that rain would spoil, going by their names. */
+const OUTDOORS =
+  /walk|beach|terrace|temple|spring|garden|ridge|waterfall|sunset|sunrise|park|hill/i;
+
+function ideas({ doc, findings, ledger }: Trip): Idea[] {
   if (!Object.keys(doc.items).length) {
     return [
       { icon: 'gate', text: '4 days in Bali for 2 from Jakarta, budget 8jt, temples and coffee' },
@@ -230,6 +241,9 @@ function ideas({ doc, findings, ledger }: Trip): { icon: ObjectName; text: strin
   const late = findings.find((f) => f.severity !== 'info' && f.dayId);
   const budget = doc.brief.targetBudgetIdr.value;
   const over = budget !== null && ledger.projectedIdr > budget;
+  const wet = doc.days
+    .flatMap((d) => itemsInDay(doc, d.id))
+    .find((i) => i.type === 'activity' && !i.locked && OUTDOORS.test(i.label));
   const light = doc.days
     .map((d, i) => ({ number: i + 1, stops: itemsInDay(doc, d.id).length }))
     .sort((a, b) => a.stops - b.stops)[0];
@@ -248,7 +262,16 @@ function ideas({ doc, findings, ledger }: Trip): { icon: ObjectName; text: strin
         ? [{ icon: 'bed' as const, text: 'Compare stays' }]
         : []),
     ...(light ? [{ icon: 'cup' as const, text: `Add a coffee stop on Day ${light.number}` }] : []),
-    { icon: 'building', text: 'Suggest indoor options in case it rains' },
+    ...(wet
+      ? [
+          {
+            icon: 'building' as const,
+            text: `Find something indoors instead of ${wet.label}`,
+            send: 'Find something indoors instead',
+            scope: { dayId: wet.dayId, itemId: wet.id },
+          },
+        ]
+      : []),
   ];
 }
 
@@ -274,7 +297,7 @@ function Start() {
           <li key={idea.text}>
             <button
               type="button"
-              onClick={() => followUp(trip, idea.text)}
+              onClick={() => followUp(trip, idea.send ?? idea.text, idea.scope)}
               className="flex w-full items-center gap-2.5 rounded-lg bg-mist py-2 pr-3 pl-2.5 text-left font-medium transition-colors hover:bg-well pointer-coarse:min-h-11"
             >
               <Obj name={idea.icon} className="size-6 shrink-0" />
@@ -333,9 +356,9 @@ function TurnView({ turn, last, koper }: { turn: Turn; last: boolean; koper: Kop
     ? 'busy'
     : asks
       ? 'asking'
-      : end?.status === 'failed'
+      : end?.status === 'failed' || loose.some((d) => d.severity === 'error')
         ? 'worried'
-        : last && end?.status === 'completed' && !loose.some((d) => d.severity === 'error')
+        : last && end?.status === 'completed'
           ? wayOver(trip)
             ? 'worried'
             : turn.receipt?.changes.length
@@ -365,7 +388,6 @@ function TurnView({ turn, last, koper }: { turn: Turn; last: boolean; koper: Kop
         {turn.receipt && tellingChanges(turn.receipt).length > 0 && !working && (
           <Receipt turn={turn} />
         )}
-        {loose.length > 0 && <LooseEnds findings={loose} />}
         {turn.approvals.map((a) => (
           <ApprovalCard
             key={a.id}
@@ -375,6 +397,7 @@ function TurnView({ turn, last, koper }: { turn: Turn; last: boolean; koper: Kop
             onAgain={again}
           />
         ))}
+        {loose.length > 0 && <LooseEnds findings={loose} />}
         {koper.lost && working && (
           <EndNote
             text="The connection was lost. Koper keeps working."
@@ -419,8 +442,12 @@ function TurnView({ turn, last, koper }: { turn: Turn; last: boolean; koper: Kop
 
 /** What still does not fit on the days a turn changed. */
 function looseEnds({ doc, findings }: Trip, turn: Turn): Diagnostic[] {
+  // An approved proposal counts too: it was applied after the run had ended.
+  const changes = [turn.receipt, ...turn.approvals.map((a) => a.receipt)].flatMap(
+    (r) => r?.changes ?? [],
+  );
   const touched = new Set(
-    turn.receipt?.changes.map((c) => (c.entity === 'item' ? doc.items[c.id]?.dayId : null)),
+    changes.map((c) => (c.entity === 'item' ? doc.items[c.id]?.dayId : null)),
   );
   return findings
     .filter((d) => d.severity !== 'info' && d.dayId && touched.has(d.dayId))
@@ -432,7 +459,7 @@ function LooseEnds({ findings }: { findings: Diagnostic[] }) {
   return (
     <section aria-label="Still to solve">
       <ul className="flex flex-col gap-1.5">
-        {findings.map((d) => {
+        {findings.map((d, i) => {
           const item = doc.items[d.itemIds.at(-1) ?? ''];
           return (
             <li
@@ -451,7 +478,11 @@ function LooseEnds({ findings }: { findings: Diagnostic[] }) {
               >
                 {d.message}
               </button>
-              <FixButton finding={d} />
+              {/* Koper works on a whole day, so one request covers its findings. */}
+              {(d.quickFix ||
+                !findings.slice(0, i).some((x) => !x.quickFix && x.dayId === d.dayId)) && (
+                <FixButton finding={d} />
+              )}
             </li>
           );
         })}
@@ -465,13 +496,13 @@ const possible = ({ doc }: Trip, text: string) =>
   !/^(compare|find a cheaper) stay/i.test(text) || openStay(doc) !== undefined;
 
 /** A suggestion the page can do itself opens that place; anything else is the next message. */
-function followUp(trip: Trip, text: string): void {
+function followUp(trip: Trip, text: string, scope: RunScope | null = null): void {
   const stay = openStay(trip.doc);
   if (/^compare flights/i.test(text)) openDialog({ kind: 'flights' });
   else if (stay && /^(compare|find a cheaper) stay/i.test(text)) {
     openDialog({ kind: 'stays', itemId: stay.id });
   } else if (/^review changes/i.test(text)) openDialog({ kind: 'remix' });
-  else void sendMessage(trip.id, text);
+  else void sendMessage(trip.id, text, scope);
 }
 
 function EndNote({
@@ -735,7 +766,81 @@ function Research({ research }: { research: NonNullable<Turn['research']> }) {
   );
 }
 
+/** One changed stop, looking like the stop in the plan and leading to it. */
+function ChangeRow({ row, action }: { row: ChangeRowData; action: string | null }) {
+  const { doc } = useTrip();
+  const item = row.entity === 'item' ? doc.items[row.id] : undefined;
+  if (!item) {
+    return (
+      <li className="flex min-h-8 items-center gap-2 text-sm">
+        <span className="min-w-0 flex-1 truncate">{row.label}</span>
+        {action && <span className="shrink-0 text-xs text-slate">{action}</span>}
+      </li>
+    );
+  }
+  const day = dayNumber(doc, item.dayId);
+  const when = [day ? `Day ${day}` : 'Ideas', timeText(item, null)].filter(Boolean).join(', ');
+  return (
+    <li>
+      <button
+        type="button"
+        onClick={() => showItem(doc, item.id)}
+        className={cx(
+          dayClass(day),
+          'flex min-h-11 w-full items-center gap-2 rounded-md bg-paper py-1 pr-2.5 pl-1 text-left transition-shadow hover:ring-1 hover:ring-edge/45',
+        )}
+      >
+        <ObjTile
+          name={objectFor(item.label, item.type)}
+          tone="bg-tint"
+          className="size-9 rounded-sm"
+        />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm font-medium">{item.label}</span>
+          <span className="block truncate text-xs text-slate">{when}</span>
+        </span>
+        {action && <span className="shrink-0 text-xs font-medium text-slate">{action}</span>}
+      </button>
+    </li>
+  );
+}
+
+/** The days of a new plan, each one a way into it. */
+function DayButtons() {
+  const { doc } = useTrip();
+  return (
+    <div className="mt-2 grid grid-cols-[repeat(auto-fill,minmax(4.25rem,1fr))] gap-1">
+      {doc.days.map((d, i) => {
+        const stops = itemsInDay(doc, d.id).filter((s) => s.type !== 'note').length;
+        return (
+          <button
+            key={d.id}
+            type="button"
+            onClick={() =>
+              setDesk((s) => ({
+                view: 'plan',
+                day: i + 1,
+                open: null,
+                koper: s.koper && matchMedia('(min-width: 64rem)').matches,
+              }))
+            }
+            className={cx(
+              dayClass(i + 1),
+              'flex min-h-11 flex-col justify-center rounded-sm bg-tint px-2.5 text-left text-deep transition-[filter] hover:brightness-96',
+            )}
+          >
+            <span className="text-sm leading-4.5 font-semibold">Day {i + 1}</span>
+            <span className="text-2xs">{stops ? plural(stops, 'stop') : 'Free'}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 const SHORT = 4;
+type ChangeRowData = ReturnType<typeof tellingChanges>[number];
+
 /** What the turn changed, what it left alone, and the way back. */
 function Receipt({ turn }: { turn: Turn }) {
   const { id, doc, ledger } = useTrip();
@@ -744,9 +849,12 @@ function Receipt({ turn }: { turn: Turn }) {
   const receipt = turn.receipt!;
   const rows = tellingChanges(receipt);
   const kept = receipt.protectedIds.length;
-  // Most rows of a receipt say the same, so only the odd one out says what happened to it.
   const common = rows[0]?.action;
   const first = ledger.projectedIdr === receipt.projectedDeltaIdr;
+  const added = rows.filter((r) => r.entity === 'item' && r.action === 'added').length;
+  // A whole new plan reads as its days. Its stops are on the page already.
+  const draft = first && added > SHORT && added === rows.filter((r) => r.entity === 'item').length;
+  const details = rows.every((r) => r.entity === 'brief');
   if (turn.undone) {
     const { reverted, kept: stayed } = turn.undone;
     return (
@@ -759,7 +867,13 @@ function Receipt({ turn }: { turn: Turn }) {
   return (
     <section aria-label="What changed" className="rounded-lg bg-mist px-3 py-2.5">
       <header className="flex items-baseline justify-between gap-3">
-        <h3 className="font-semibold">{sentence(countText(rows))}</h3>
+        <h3 className="font-semibold">
+          {details
+            ? 'Trip details filled in'
+            : draft
+              ? `${plural(added, 'stop')} over ${plural(doc.days.length, 'day')}`
+              : sentence(countText(rows))}
+        </h3>
         {receipt.projectedDeltaIdr !== 0 && (
           <span className="text-sm font-semibold whitespace-nowrap">
             {first
@@ -768,37 +882,27 @@ function Receipt({ turn }: { turn: Turn }) {
           </span>
         )}
       </header>
-      <ul className="mt-1.5 flex flex-col text-sm">
-        {(all ? rows : rows.slice(0, SHORT)).map((row) => (
-          <li key={`${row.entity}-${row.id}`} className="flex items-center gap-2 py-0.75">
-            {row.entity === 'item' && doc.items[row.id] ? (
-              <>
-                <DayDot doc={doc} dayId={doc.items[row.id]!.dayId} />
-                <button
-                  type="button"
-                  className="min-w-0 flex-1 truncate rounded-xs text-left hover:underline"
-                  onClick={() => showItem(doc, row.id)}
-                >
-                  {row.label}
-                </button>
-              </>
-            ) : (
-              <span className="min-w-0 flex-1 truncate">{row.label}</span>
-            )}
-            {row.action !== common && (
-              <span className="shrink-0 text-xs text-slate">{ACTION[row.action]}</span>
-            )}
-          </li>
-        ))}
-      </ul>
-      {rows.length > SHORT && (
+      {draft && <DayButtons />}
+      {!details && (!draft || all) && (
+        <ul className="mt-2 flex flex-col gap-1">
+          {(all ? rows : rows.slice(0, SHORT)).map((row) => (
+            <ChangeRow
+              key={`${row.entity}-${row.id}`}
+              row={row}
+              // Most rows say the same, so only the odd one out says what happened to it.
+              action={row.action === common ? null : ACTION[row.action]}
+            />
+          ))}
+        </ul>
+      )}
+      {rows.length > SHORT && !details && (
         <button
           type="button"
           aria-expanded={all}
           onClick={() => setAll(!all)}
           className="hit mt-0.5 rounded-sm text-sm font-semibold text-signal hover:underline"
         >
-          {all ? 'Show fewer' : 'Show all changes'}
+          {all ? 'Show fewer' : draft ? 'Show every stop' : 'Show all changes'}
         </button>
       )}
       <footer className="mt-2 flex min-h-8 items-center gap-2 border-t border-ink/8 pt-2 text-sm">

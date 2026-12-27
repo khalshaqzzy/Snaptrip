@@ -19,19 +19,29 @@ export function Impact({ ops, className }: { ops: TripOp[]; className?: string }
   const solved = resolved.filter((d) => d.severity !== 'info');
   const total = computeLedger(preview.doc).projectedIdr;
   const delta = total - ledger.projectedIdr;
+  // A price that is not known in rupiah yet is no saving.
+  const uncounted = Object.values(preview.doc.bookings).find(
+    (b) => b.amountIdr === null && doc.bookings[b.id]?.amountIdr != null,
+  );
   return (
     <div aria-live="polite" className={cx('rounded-lg bg-mist px-3 py-2.5 text-sm', className)}>
       <p className="flex flex-wrap items-baseline justify-between gap-x-3">
-        <span className="text-slate">Trip total</span>
+        <span className="text-slate">{uncounted ? 'Trip total without this' : 'Trip total'}</span>
         <span className="font-semibold">
           {formatIdr(total)}
-          {delta !== 0 && (
+          {delta !== 0 && !uncounted && (
             <span className={cx('ml-2', delta > 0 ? 'text-warn' : 'text-ok')}>
               {signedIdr(delta)}
             </span>
           )}
         </span>
       </p>
+      {uncounted && (
+        <p className="mt-1.5 flex items-start gap-1.5">
+          <WarningIcon weight="fill" className="mt-0.5 size-3.5 shrink-0 text-warn" aria-hidden />
+          Not counted until you add what it cost in rupiah
+        </p>
+      )}
       {problems.map((d) => (
         <p key={d.id} className="mt-1.5 flex items-start gap-1.5">
           <WarningIcon weight="fill" className="mt-0.5 size-3.5 shrink-0 text-warn" aria-hidden />

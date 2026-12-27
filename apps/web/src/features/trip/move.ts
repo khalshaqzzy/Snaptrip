@@ -43,14 +43,27 @@ export function moveStop(
   const where = day ? `is on Day ${day}` : 'is in Ideas now';
   const retimed = ops.find((op) => op.type === 'update_item' && op.itemId === item.id);
   const time = retimed?.type === 'update_item' ? retimed.patch.startTime : null;
-  if (dayId !== item.dayId || time || clash) {
+  const at = time ?? (dayId === item.dayId ? null : item.startTime);
+  // Stops that made room are named too, so nothing changes in silence.
+  const others = ops.flatMap((op) =>
+    op.type === 'update_item' && op.itemId !== item.id && op.patch.startTime
+      ? [{ time: op.patch.startTime }]
+      : [],
+  );
+  const also =
+    others.length === 1
+      ? `, the stop after it at ${others[0]!.time}`
+      : others.length
+        ? `. ${others.length} stops after it start later`
+        : '';
+  if (dayId !== item.dayId || time || also || clash) {
     toast({
       ...(clash && { tone: 'info' as const }),
       message: clash
         ? `Moved, but it does not fit yet. ${clash.message}`
         : dayId === item.dayId
-          ? `${item.label} now starts at ${time}`
-          : `${item.label} ${where}${time ? ` at ${time}` : ''}`,
+          ? `${item.label} ${time ? `now starts at ${time}` : 'is moved'}${also}`
+          : `${item.label} ${where}${day && at ? ` at ${at}` : ''}${also}`,
       key: 'trip',
       action: { label: 'Undo', run: () => void undo(trip.id) },
     });

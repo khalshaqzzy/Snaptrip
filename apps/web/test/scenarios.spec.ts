@@ -369,6 +369,7 @@ describe('a first draft', () => {
     'A long weekend in Yogyakarta with street food, budget 3jt',
     '6 days in Tokyo for 2 from Jakarta, small neighbourhoods',
     '3 days in Singapore for 2 from Jakarta by train',
+    'A weekend in Yogyakarta from Jakarta by train',
     '4 days in Seoul for two from Surabaya',
     '5 days in Tokyo from Jakarta for 2 people, 10-14 Mar 2027, budget 30jt',
     '10 days in Seoul and Busan for 2 from Jakarta',

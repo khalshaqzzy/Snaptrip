@@ -174,7 +174,7 @@ export function Stop({
               )}
               {timeText(item, day?.date ?? null) ?? 'No time yet'}
             </span>
-            {hours === 'unverified' && item.type !== 'transfer' && (
+            {hours === 'unverified' && item.type !== 'transfer' && item.type !== 'stay' && (
               <span className="max-sm:hidden">Hours not verified</span>
             )}
           </span>

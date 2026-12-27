@@ -25,7 +25,10 @@ export function tellingChanges(receipt: StoredReceipt): Row[] {
   );
   const brief = receipt.changes.filter((c) => c.entity === 'brief');
   const about = brief.length > 1 ? brief.filter((c) => c.id !== 'title') : brief;
-  const label = about.map((c, i) => (i ? c.label.toLowerCase() : c.label)).join(', ');
+  const label =
+    about.length > 2
+      ? 'Trip details'
+      : about.map((c, i) => (i ? c.label.toLowerCase() : c.label)).join(' and ');
   return [...items, ...others, ...(about[0] ? [{ ...about[0], label }] : [])];
 }
 

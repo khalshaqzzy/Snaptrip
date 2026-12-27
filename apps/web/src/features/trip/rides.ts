@@ -126,12 +126,14 @@ function localFare(
   });
 }
 
-/** What the rides of some days cost together, as far as it is known. */
-export function ridesCost(doc: TripDocument, rides: readonly Ride[], travelers: number) {
-  const fares = rides.flatMap((r) => localFare(doc, r.mode, r.route, travelers) ?? []);
+/** What all rides of the trip cost together, as far as it is known. */
+export function ridesCost(doc: TripDocument, live: EphemeralLiveContext, travelers: number) {
+  const fares = doc.days
+    .flatMap((d) => ridesOfDay(doc, live, d.id, false))
+    .flatMap((r) => localFare(doc, r.mode, r.route, travelers) ?? []);
   if (!fares.length) return null;
   const sum = (key: 'minIdr' | 'maxIdr') => fares.reduce((all, f) => all + f[key], 0);
-  return idrRange(sum('minIdr'), sum('maxIdr'));
+  return { minIdr: sum('minIdr'), maxIdr: sum('maxIdr') };
 }
 
 export function mapsLink(doc: TripDocument, leg: DerivedLeg, mode: TravelMode): string {

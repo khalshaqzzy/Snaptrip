@@ -43,6 +43,15 @@ describe('moving a stop', () => {
     expect(schedule(applied(doc, ops).doc, dayId)).toEqual(['b 11:00', 'a 12:20', 'c 14:00']);
   });
 
+  it('leaves time for a ride that is not known yet, also after the stop', () => {
+    const { doc, dayId } = day();
+    const long = applied(doc, [
+      { type: 'update_item', itemId: 'c', patch: { startTime: '12:25', flexibility: 'flexible' } },
+    ]).doc;
+    const ops = moveOps(long, live, { type: 'move_item', itemId: 'a', dayId, afterItemId: 'b' });
+    expect(schedule(applied(long, ops).doc, dayId)).toEqual(['b 11:00', 'a 12:20', 'c 13:40']);
+  });
+
   it('uses the known ride and shifts flexible stops that no longer fit', () => {
     const { doc, dayId } = day();
     const slow = {
@@ -62,7 +71,7 @@ describe('moving a stop', () => {
       },
     };
     const ops = moveOps(doc, slow, { type: 'move_item', itemId: 'a', dayId, afterItemId: 'b' });
-    expect(schedule(applied(doc, ops).doc, dayId)).toEqual(['b 11:00', 'a 13:40', 'c 14:40']);
+    expect(schedule(applied(doc, ops).doc, dayId)).toEqual(['b 11:00', 'a 13:40', 'c 15:00']);
   });
 
   it('counts the road past a stay between two stops', () => {

@@ -83,6 +83,14 @@ const SEED_PLACES: MockPlaceEntry[] = [
     openingPeriods: dailyHours(7, 19),
   },
   {
+    placeId: 'mock-bali-temples-and-coffee-ubud-stay',
+    city: 'Bali',
+    displayName: 'Ubud Courtyard Guesthouse',
+    address: 'Jl. Bisma, Ubud, Bali',
+    location: { lat: -8.5046, lng: 115.2581 },
+    openingPeriods: null,
+  },
+  {
     placeId: 'mock-bali-temples-and-coffee-ubud-coffee',
     city: 'Bali',
     displayName: 'Kintamani Roastery & Tasting Bar',

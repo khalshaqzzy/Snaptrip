@@ -135,7 +135,15 @@ function Desk({ tripId, doc, version }: { tripId: string; doc: TripDocument; ver
     <TripContext value={trip}>
       <div className={cx('min-h-dvh', talking && 'lg:pr-100')}>
         <Bar tripId={tripId} view={view} wide={wide} koper={koper} inert={covered} />
-        <main id="main" inert={covered} className="page pt-2.5 pb-24 md:pt-3.5 md:pb-8">
+        <main
+          id="main"
+          inert={covered}
+          className={cx(
+            'page pt-2.5 pb-24 md:pt-3.5 md:pb-8',
+            // Beside Koper the plan keeps its width instead of pulling names and prices apart.
+            talking && !wide && view === 'plan' && 'lg:max-w-184',
+          )}
+        >
           <h1 className="sr-only">{doc.brief.title.value}</h1>
           <div
             className={cx(

@@ -251,6 +251,10 @@ button. Anything that can be taken back offers Undo instead of asking first.
 - While a stop is dragged over the days it shrinks to a tag and the list holds still, so there is one
   place it can land.
 - Undo in the header covers every change, Koper's turns included, and its label names the change.
+- Money left is said “before rides”, because rides are paid on the way and never part of the total. It turns
+  yellow when the rides may use it up.
+- What Koper changed looks like the plan: the stop's object on its day's colour with day and time. A whole
+  new plan shows as its days. Each one leads to its place.
 - “Ask Koper” leaves the header while the panel is open. The panel has its own Close button.
 
 A row of chips or days that scrolls sideways fades at the side where more is waiting (`rail`).

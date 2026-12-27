@@ -550,6 +550,13 @@ export class MockBackend {
       },
       remixOriginalIds: () => Object.keys(record.remix?.originals ?? {}),
       declined: () => run.declined ?? [],
+      lastQuestion: () => {
+        const before = Object.values(this.state.runs)
+          .filter((r) => r.tripId === run.tripId && r.id !== run.id)
+          .at(-1);
+        const asked = before?.events.findLast((e) => e.type === 'ask_user');
+        return asked?.type === 'ask_user' ? asked.data.question : null;
+      },
       remixCosts: () => record.remix?.source.costs?.byCategory ?? null,
     };
 

@@ -72,11 +72,17 @@ export function moveOps(
     : null;
 
   const own = itemStart(item);
+  const settle = (ops: TripOp[]): TripOp[] => {
+    const settled = applied(doc, ops, live.now);
+    if (!settled) return ops;
+    const ripple = rippleDay(settled, assumed(settled, live, day.id), day.id).ops;
+    return [...ops, ...ripple.filter((op) => 'itemId' in op && op.itemId !== item.id)];
+  };
   const fits =
     own !== null &&
-    passed.every((stop) => own >= (leaveFrom(stop) ?? itemStart(stop) ?? own)) &&
+    (earliest === null || own >= earliest) &&
     (after === undefined || own + length <= itemStart(after)!);
-  if (fits) return [move];
+  if (fits) return settle([move]);
   let start: number;
   if (earliest !== null) start = Math.ceil(earliest / STEP_MS) * STEP_MS;
   else if (latest !== null) start = Math.floor(latest / STEP_MS) * STEP_MS;
@@ -90,12 +96,28 @@ export function moveOps(
     patch: { ...shifted, flexibility: item.flexibility },
   };
   const ops = [move, retime];
-  const settled = applied(doc, ops, live.now);
-  if (!settled) return [move];
-  const ripple = rippleDay(settled, live, day.id).ops.filter(
-    (op) => op.type === 'update_item' && op.itemId !== item.id,
-  );
-  return [...ops, ...ripple];
+  return applied(doc, ops, live.now) ? settle(ops) : [move];
+}
+
+/** The live data with the usual travel time where a new neighbour has no route yet. */
+function assumed(doc: TripDocument, live: EphemeralLiveContext, dayId: string) {
+  const day = doc.days.find((d) => d.id === dayId)!;
+  const legs = { ...live.legs };
+  for (const leg of deriveLegs(doc, day)) {
+    if (legTiming(leg, live).travelMin !== null) continue;
+    legs[leg.id] = {
+      mode: 'DRIVE',
+      status: 'estimated',
+      durationMin: DEFAULT_TRAVEL_MIN,
+      distanceM: null,
+      polyline: null,
+      steps: [],
+      fare: null,
+      betaNotice: false,
+      message: null,
+    };
+  }
+  return { ...live, legs };
 }
 
 /** Changes the time of a stop and keeps the day in the order things happen. */

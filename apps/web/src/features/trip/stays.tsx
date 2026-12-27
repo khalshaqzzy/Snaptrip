@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { data, newId } from '../../lib/data/client.js';
 import { idrRange, nightsOf, plural, shortIdr, signedIdr } from '../../lib/format.js';
 import { Button } from '../../ui/button.js';
+import { cx } from '../../ui/cx.js';
 import { LoadFailed, Skeleton } from '../../ui/feedback.js';
 import { ChoiceCard } from '../../ui/fields.js';
 import { Dialog } from '../../ui/overlay.js';
@@ -52,9 +53,6 @@ function Stays({ itemId }: { itemId: string }) {
   if (query.isError) return <LoadFailed what="Stays" onRetry={() => void query.refetch()} />;
   const nights = Math.max(1, nightsOf(item));
   const options = [...query.data].sort((a, b) => a.nightlyMinIdr - b.nightlyMinIdr);
-  const low = Math.min(...options.map((o) => o.nightlyMinIdr));
-  const high = Math.max(...options.map((o) => o.nightlyMaxIdr));
-  const at = (amount: number) => ((amount - low) / Math.max(1, high - low)) * 100;
   const current = bookingOf(doc, item)?.amountIdr ?? null;
   const chosen = options.find((o) => o.id === picked);
   const opsFor = (stay: StayOption): TripOp[] => {
@@ -93,27 +91,22 @@ function Stays({ itemId }: { itemId: string }) {
                   <span className="display block text-lg whitespace-nowrap">
                     about {shortIdr(middle(stay, nights))}
                   </span>
-                  <span className="block text-xs text-slate">
-                    {current === null
-                      ? `for ${plural(nights, 'night')}`
-                      : `${signedIdr(middle(stay, nights) - current)} against your plan`}
-                  </span>
+                  <span className="block text-xs text-slate">for {plural(nights, 'night')}</span>
                 </span>
               </span>
               <span className="mt-1.5 block text-sm">{stay.summary}</span>
-              <span className="mt-2 flex items-center gap-3 text-xs text-slate">
-                <span aria-hidden className="relative h-1 flex-1 rounded-full bg-well">
+              <span className="mt-2 flex flex-wrap items-center gap-x-3 text-xs text-slate">
+                <span>{idrRange(stay.nightlyMinIdr, stay.nightlyMaxIdr)} a night</span>
+                {current !== null && middle(stay, nights) !== current && (
                   <span
-                    className="absolute inset-y-0 rounded-full bg-ink"
-                    style={{
-                      left: `${at(stay.nightlyMinIdr)}%`,
-                      right: `${100 - at(stay.nightlyMaxIdr)}%`,
-                    }}
-                  />
-                </span>
-                <span className="shrink-0 text-right whitespace-nowrap">
-                  {idrRange(stay.nightlyMinIdr, stay.nightlyMaxIdr)} a night
-                </span>
+                    className={cx(
+                      'ml-auto font-medium',
+                      middle(stay, nights) < current && 'text-ok',
+                    )}
+                  >
+                    {signedIdr(middle(stay, nights) - current)} against your plan
+                  </span>
+                )}
               </span>
             </ChoiceCard>
           </li>

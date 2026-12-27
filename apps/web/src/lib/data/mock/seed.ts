@@ -95,6 +95,7 @@ export function seedDemoAccount(
           endDate: '2027-02-15',
           startTime: '14:00',
           durationMin: 60,
+          placeId: 'mock-bali-temples-and-coffee-ubud-stay',
         },
       },
       {

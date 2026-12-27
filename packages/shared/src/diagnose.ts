@@ -422,7 +422,8 @@ export function diagnoseTrip(doc: TripDocument, live: EphemeralLiveContext): Dia
   }
 
   function checkHours(item: Item, dayId: string) {
-    if (!item.placeId) return;
+    // Guests of a place to stay come and go as they like.
+    if (!item.placeId || item.type === 'stay') return;
     const state = hoursAt(live.places[item.placeId], itemStart(item)!, item.startZone);
     if (state === 'unverified')
       add(

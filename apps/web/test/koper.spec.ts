@@ -122,7 +122,7 @@ describe('what changed', () => {
         row('leg', 'x--y', 'removed', 'Ride'),
       ]),
     );
-    expect(rows.map((r) => r.label)).toEqual(['Hotel', 'Dates, budget']);
+    expect(rows.map((r) => r.label)).toEqual(['Hotel', 'Dates and budget']);
     expect(countText(rows)).toBe('1 changed');
   });
 

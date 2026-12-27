@@ -19,9 +19,9 @@ They were checked by eye in headless Chromium at 1440, 1024, 768, 390 and 360 px
 
 ## Verification (27 December 2026)
 
-- `pnpm verify`: all 10 checks pass, 236 unit tests.
-- `pnpm test:e2e`: 17 pass, 1 skipped (keyboard test on the phone size). Journeys 1–4 and recovery from
-  failed saves, expired sessions and lost connections, at 1440 and 390 px, with axe (WCAG 2.2 A and AA) on each main screen. Google Maps is blocked there; the map was checked by
+- `pnpm verify`: all 10 checks pass, 238 unit tests.
+- `pnpm test:e2e`: 19 pass, 1 skipped (keyboard test on the phone size). Journeys 1–4 and recovery from
+  failed saves, expired sessions, lost connections and a visit to a booking site, at 1440 and 390 px, with axe (WCAG 2.2 A and AA) on each main screen. Google Maps is blocked there; the map was checked by
   eye.
 
 ## Found while building the screens
@@ -71,7 +71,7 @@ They were checked by eye in headless Chromium at 1440, 1024, 768, 390 and 360 px
 | Pass | Reviewers | Result |
 | --- | --- | --- |
 | 1 | Opus 5.6, Sonnet 5.6, Gemini 4 Neon | Fixed: the approval card, Koper's follow-up, the trip header, laptop layout with Koper, the file check, booking sites, budget rows, drafts with impossible stops |
-| 2 | the same three models, fresh | Fixed: late landings carried through the whole day, fixes that can be applied at once, Koper's undo in the header, the first question before a plan exists, unplanned days said openly, dragging over days, the account menu on tablets, cut amounts on phones |
+| 2 | the same three models, fresh | Fixed: late landings carried through the whole day, fixes that can be applied at once, Koper's undo in the header, the first question before a plan exists, unplanned days said openly, dragging over days, the account menu on tablets, cut amounts on phones, money left said before rides, moved stops that make room for the ride, Koper's changes shown as stops and days of the plan |
 
 Declined in pass 1: changing the time notation inside the browser's own time field (the browser decides
 it), and preselecting “New” when a booking file names another airline (rebooking is the usual case; the
@@ -84,6 +84,7 @@ airline is shown as a difference instead).
 - Say so when it cannot do something, or when days are left without a plan, instead of reporting success.
 - Never offer the same stop twice in a trip, and give stops hours that suit them.
 - Leave a price the traveler typed alone and ask first.
+- Answer a question in words. A list of sources alone is no answer.
 
 ## Needs the account owner
 

@@ -115,12 +115,14 @@ function Diff({ working }: { working: boolean }) {
 function CostThen({ costs }: { costs: CostSummary }) {
   const { doc, ledger } = useTrip();
   const mine = ledger.projectedIdr;
-  const then = costs.perPersonIdr * ledger.travelers;
   if (!mine) return null;
   const totals = new Map<Booking['category'], number>();
   for (const b of Object.values(doc.bookings)) {
     totals.set(b.category, (totals.get(b.category) ?? 0) + (b.amountIdr ?? 0));
   }
+  // Rides are paid on the way and not in a plan's total, so they come off the original as well.
+  const rides = totals.get('transport') ? 0 : (costs.byCategory.transport ?? 0) * ledger.travelers;
+  const then = costs.perPersonIdr * ledger.travelers - rides;
   const parts = (Object.keys(CATEGORIES) as Booking['category'][])
     .map((key) => ({
       key,
@@ -128,7 +130,7 @@ function CostThen({ costs }: { costs: CostSummary }) {
       added: !costs.byCategory[key],
       missing: !totals.get(key),
     }))
-    .filter((p) => Math.abs(p.delta) >= 50_000)
+    .filter((p) => Math.abs(p.delta) >= 50_000 && !(rides && p.key === 'transport'))
     .sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta))
     .slice(0, 3);
   // The lines add up to the difference between the totals.
@@ -161,6 +163,11 @@ function CostThen({ costs }: { costs: CostSummary }) {
           ))}
           {rest !== 0 && <li className="text-slate">Other prices, {signedIdr(rest)}</li>}
         </ul>
+      )}
+      {rides > 0 && (
+        <p className="mt-2 text-sm text-slate">
+          Both without rides, which were {formatIdr(rides)} in the original.
+        </p>
       )}
     </section>
   );

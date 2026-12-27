@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { button, expect, koper, signIn, tell, test } from './app.js';
+import { button, closeKoper, expect, koper, signIn, tell, test } from './app.js';
 
 /** Makes the mock server fail the way a poor connection or an old session does. */
 const flags = (page: Page, value: object) =>
@@ -67,4 +67,33 @@ test('rebuilds the conversation after a lost connection and a reload', async ({ 
   if (!(await koper(page).isVisible())) await button(page, /Koper$/).click();
   await button(koper(page), 'Continue').click();
   await expect(koper(page).getByLabel('What changed').last()).toBeVisible({ timeout: 25_000 });
+});
+
+test('asks about the booking when the traveler returns from the booking site', async ({ page }) => {
+  await page.context().route(/traveloka|tiket\.com|booking\.com/, (r) => r.fulfill({ body: '' }));
+  await signIn(page);
+  await page.goto('/');
+  await page.getByLabel('Describe your trip').fill('2 days in Yogyakarta from Jakarta by train');
+  await button(page, 'Plan this trip').click();
+  await page.waitForURL(/\/trip\//);
+  await expect(button(page, /See changes|^Undo$/)).toBeVisible({ timeout: 25_000 });
+  await closeKoper(page);
+  const stay = page.getByRole('article', { name: /^Guesthouse/ });
+  await stay.locator('[data-toggle]').press('Enter');
+  await button(stay, 'Compare stays').click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('radio').first().press('Space');
+  await button(dialog, 'Use this stay').click();
+  const site = page.context().waitForEvent('page');
+  await page
+    .getByRole('dialog')
+    .getByRole('link', { name: /Traveloka/ })
+    .click();
+  await (await site).close();
+  // Headless tabs never lose the focus, so coming back is said out loud.
+  await page.evaluate(() =>
+    document.dispatchEvent(new Event('visibilitychange', { bubbles: true })),
+  );
+  await expect(page.getByText(/Did you book/).first()).toBeVisible();
+  await expect(page.getByRole('article').first()).toBeVisible();
 });

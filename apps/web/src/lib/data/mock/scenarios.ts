@@ -55,6 +55,8 @@ export interface ScenarioApi {
   remixOriginalIds(): string[];
   /** The proposal the traveler asked to work around. */
   declined(): TripOp[];
+  /** What was asked right before this message, if anything. */
+  lastQuestion(): string | null;
   /** Cost per person of the copied trip, by kind. */
   remixCosts(): CostSummary['byCategory'] | null;
   newId(): string;
@@ -424,9 +426,16 @@ function budgetWords(doc: TripDocument): { over: number; text: string } {
         ? `The estimate is ${formatIdr(projectedIdr)}.`
         : over
           ? `The estimate is ${formatIdr(projectedIdr)}, ${formatIdr(over)} more than you want to spend.`
-          : `The estimate is ${formatIdr(projectedIdr)}, which leaves ${formatIdr(remainingIdr)}.`,
+          : `The estimate is ${formatIdr(projectedIdr)}, which leaves ${formatIdr(remainingIdr)} before rides.`,
   };
 }
+
+const JAVA = /jakarta|bogor|bandung|semarang|yogyakarta|solo|surabaya|malang/i;
+/** Whether someone asked to go by train, car or bus where that is possible. */
+const goesByLand = (prompt: string, origin: string, destination: string) =>
+  /\b(by|naik|pakai|with a) (night )?(train|car|bus|kereta|mobil)\b/i.test(prompt) &&
+  JAVA.test(origin) &&
+  JAVA.test(destination);
 
 const coldStart: Scenario = async (api) => {
   const existing = api.read();
@@ -520,7 +529,8 @@ const coldStart: Scenario = async (api) => {
   api.setCheckingDays(remainingDays);
   emitPlan(api, planLabels, 1);
 
-  const groundOnly = isGroundOnlyPair(origin, destination);
+  const groundOnly =
+    isGroundOnlyPair(origin, destination) || goesByLand(api.prompt, origin, destination);
   const parallelTools: Promise<void>[] = [
     tool(
       api,
@@ -545,7 +555,7 @@ const coldStart: Scenario = async (api) => {
   await Promise.all(parallelTools);
 
   const found = api.offers();
-  if (found.status !== 'not_needed') {
+  if (!groundOnly && found.status !== 'not_needed') {
     api.emit('flight_offers', { offers: found.offers, source: found.status });
   }
 
@@ -617,6 +627,11 @@ const coldStart: Scenario = async (api) => {
 
   const money = budgetWords(finalDoc);
   api.emit('text.delta', { text: `${money.text} ` });
+  if (groundOnly && origin.toLowerCase() !== destination.toLowerCase()) {
+    api.emit('text.delta', {
+      text: `The way from ${origin} and back is not in it yet. Add it as a stop when you have a ticket. `,
+    });
+  }
   if (assumptions.length) {
     api.emit('text.delta', {
       text: `I assumed ${assumptions.join(' and ')}. Change that in the trip details. `,
@@ -635,7 +650,7 @@ const coldStart: Scenario = async (api) => {
   } else if (elsewhere) {
     api.emit('text.delta', { text: elsewhere });
   } else if (!findings.some((f) => f.severity !== 'info' && f.dayId)) {
-    api.emit('text.delta', { text: 'Every day fits, rides included.' });
+    api.emit('text.delta', { text: 'Every day fits, with time for the rides.' });
   }
 
   const suggestions = [
@@ -1004,6 +1019,38 @@ async function fillDay(
   return done(`Day ${number} has a plan`, next >= 0 ? [`Fill Day ${next + 1}`] : []);
 }
 
+const AREAS = new Set(['Ubud', 'Sanur']);
+
+/** Looks for a stay in another area, unless the one in the plan is booked. */
+async function stayIn(api: ScenarioApi, area: string): Promise<Outcome> {
+  const doc = api.read();
+  const stay = Object.values(doc.items).find((i) => i.type === 'stay');
+  await tool(api, 'search_places', `Looking for stays in ${area}`, 700, 'Compared stays');
+  if (!stay || !mayMove(doc, stay)) {
+    api.emit('text.delta', {
+      text: stay
+        ? `${stay.label} is booked or locked, so I left it. Cancel or unlock it first, then I look in ${area}.`
+        : `Your plan has no stay yet. Add one and I look in ${area}.`,
+    });
+    return done('Your stay is as it was');
+  }
+  api.edit([
+    {
+      type: 'update_item',
+      itemId: stay.id,
+      patch: { label: `Guesthouse in ${area}`, placeId: null },
+    },
+  ]);
+  api.emit('text.delta', {
+    text: 'The price is still the old estimate. Compare stays for a new one.',
+  });
+  return done(`You now stay in ${area}`, ['Compare stays']);
+}
+
+/** Stops with a roof, going by their names. */
+const INDOORS =
+  /gallery|museum|coffee|caf[eé]|roast|kopi|espresso|market|class|workshop|tasting|kitchen|library|lunch|dinner|noodle|ramen/i;
+
 const revise: Scenario = async (api) => {
   const doc = api.read();
   const prompt = api.prompt.trim();
@@ -1013,8 +1060,11 @@ const revise: Scenario = async (api) => {
   const useMatch = /^use\s+(.+)$/i.exec(prompt);
   if (useMatch) {
     const nextLabel = useMatch[1]!.trim();
+    // An area answers where to stay. It is never the name of a stop.
+    if (AREAS.has(nextLabel)) return stayIn(api, nextLabel);
     const target =
       (api.scope?.itemId ? doc.items[api.scope.itemId] : null) ??
+      Object.values(doc.items).find((i) => api.lastQuestion()?.includes(`"${i.label}"`)) ??
       Object.values(doc.items).find((i) => !i.locked && i.type !== 'flight' && i.type !== 'stay');
     await api.wait(300);
     if (target) {
@@ -1139,10 +1189,21 @@ const revise: Scenario = async (api) => {
   }
 
   // 5. Indoor / closer / alternatives
-  if (/\b(indoor|closer|alternatives?|dekat|hujan|ganti)\b/i.test(prompt)) {
+  if (/\b(indoors?|rains?|closer|alternatives?|dekat|hujan|ganti)\b/i.test(prompt)) {
     await api.wait(300);
-    const target = api.scope?.itemId ? doc.items[api.scope.itemId] : firstItem(api);
-    const extras = extraStopsForCity(destination);
+    const free = doc.days
+      .flatMap((d) => itemsInDay(doc, d.id))
+      .filter((i) => mayMove(doc, i) && i.type !== 'stay' && i.type !== 'note');
+    const target =
+      askedItem ??
+      free.find((i) => prompt.toLowerCase().includes(i.label.toLowerCase())) ??
+      free.find((i) => !INDOORS.test(i.label)) ??
+      free[0];
+    const dry = /\b(indoors?|rains?|hujan)\b/i.test(prompt);
+    const used = new Set(Object.values(doc.items).map((i) => i.label));
+    const extras = extraStopsForCity(destination).filter(
+      (e) => !used.has(e.label) && (!dry || INDOORS.test(e.label)),
+    );
     api.emit('ask_user', {
       questionId: api.newId(),
       question: target
@@ -1247,6 +1308,9 @@ const askUser: Scenario = async (api) => {
 
 const research: Scenario = async (api) => {
   await tool(api, 'web_research', 'Reading local advice', 800, 'Found 1 source');
+  api.emit('text.delta', {
+    text: 'Temples ask for covered shoulders and knees, and a sarong is usually lent at the gate. Go before nine to walk around in peace.',
+  });
   api.emit('research_citations', {
     citations: [{ title: 'Example travel advice', url: 'https://example.com/advice' }],
     searchSuggestionsHtml:
