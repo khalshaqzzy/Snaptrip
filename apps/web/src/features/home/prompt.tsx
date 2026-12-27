@@ -7,7 +7,7 @@ import { useDraft } from '../../lib/hooks.js';
 import { Button } from '../../ui/button.js';
 import { Notice } from '../../ui/feedback.js';
 import { Obj } from '../../ui/objects.js';
-import type { Scene } from './hero.js';
+import type { Scene } from './scenes.js';
 
 /** Starts a trip from free text. Examples only fill the box; nothing is sent for the traveler. */
 export function TripPrompt({
@@ -51,7 +51,7 @@ export function TripPrompt({
   return (
     <div className="w-full">
       <form
-        className="rounded-xl bg-paper p-2.5 text-left text-ink transition-shadow focus-within:ring-3 focus-within:ring-ink"
+        className="rounded-xl bg-paper p-1.5 shadow-raised transition-shadow focus-within:ring-2 focus-within:ring-ink"
         onSubmit={(e) => {
           e.preventDefault();
           submit();
@@ -66,7 +66,7 @@ export function TripPrompt({
           value={prompt}
           maxLength={4000}
           rows={2}
-          placeholder="4 days in Bali for two, up to Rp 8,5 juta. Bahasa Indonesia works too."
+          placeholder="4 days in Bali for two, up to Rp 8,5 juta, coffee and temples"
           onChange={(e) => setPrompt(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -74,16 +74,17 @@ export function TripPrompt({
               submit();
             }
           }}
-          className="field-sizing-content block max-h-48 min-h-18 w-full resize-none bg-transparent px-3 pt-2.5 pb-1 text-lg placeholder:text-slate focus:outline-none"
+          className="field-sizing-content block max-h-40 min-h-15 w-full resize-none bg-transparent px-2.5 pt-2 pb-1 text-lg placeholder:text-slate focus:outline-none md:min-h-17"
         />
-        <div className="flex justify-end">
-          <Button type="submit" busy={start.isPending}>
+        <div className="flex items-center justify-between gap-3 pl-2.5">
+          <span className="text-xs text-slate">English or Bahasa Indonesia</span>
+          <Button type="submit" busy={start.isPending} className="rounded-lg">
             Plan this trip
           </Button>
         </div>
       </form>
       {start.error && (
-        <Notice tone="stop" role="alert" className="mt-3 text-left">
+        <Notice tone="stop" role="alert" className="mt-3">
           {errorText(start.error)}
         </Notice>
       )}
@@ -91,21 +92,21 @@ export function TripPrompt({
         <div
           role="group"
           aria-label="Examples that fill in the box"
-          className="mt-4 flex flex-wrap justify-center gap-2"
+          className="scroll-none -mx-4 mt-3 flex gap-1.5 overflow-x-auto px-4 py-0.5 sm:mx-0 sm:px-0"
         >
           {scenes.map((scene) => (
             <button
               key={scene.key}
               type="button"
               aria-pressed={scene.key === selected && prompt === scene.prompt}
-              className="flex h-11 items-center gap-2 rounded-full bg-paper/60 pr-4 pl-2 font-semibold text-ink transition-colors hover:bg-paper aria-pressed:bg-paper"
+              className="hit flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-paper pr-3 pl-2 text-sm font-medium shadow-card transition-colors hover:bg-well aria-pressed:bg-ink aria-pressed:text-white"
               onClick={() => {
                 setPrompt(scene.prompt);
                 onPick?.(scene);
                 box.current?.focus();
               }}
             >
-              <Obj name={scene.icon} className="size-7" />
+              <Obj name={scene.icon} className="size-4.5" />
               {scene.chip}
             </button>
           ))}

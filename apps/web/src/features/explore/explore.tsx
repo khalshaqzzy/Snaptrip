@@ -5,12 +5,13 @@ export default function ExplorePage() {
   useTitle('Explore trips');
   const state = useFeedFilters();
   return (
-    <div className="px-4 pt-4 md:px-8 md:pt-6">
-      <h1 className="display mb-5 text-3xl md:text-4xl">Borrow a trip, make it yours</h1>
+    <div className="page pt-4 md:pt-7">
+      <h1 className="display text-3xl">Explore trips</h1>
+      <p className="mt-0.5 text-slate">
+        Open one, change the dates and budget, and it becomes yours.
+      </p>
       <FeedFilterBar state={state} />
-      <div className="mt-6">
-        <Feed state={state} />
-      </div>
+      <Feed state={state} />
     </div>
   );
 }

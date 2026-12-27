@@ -15,7 +15,7 @@ import { Checkbox, Field, Input, Select, Stepper, Switch, Textarea } from '../..
 import { formatIdr } from '../../lib/format.js';
 import { DayBlocks, DayHeader, RideRow, StopNumber, StopRow } from '../../ui/day.js';
 import { Koper } from '../../ui/koper.js';
-import { MoneyPanel } from '../../ui/money.js';
+import { MoneyPanel, MoneyStrip } from '../../ui/money.js';
 import { objectFor, ObjTile, OBJECT_NAMES } from '../../ui/objects.js';
 import { Dialog, Menu, MenuItem, MenuRule, Popover } from '../../ui/overlay.js';
 import { Segmented } from '../../ui/segmented.js';
@@ -29,22 +29,22 @@ export default function KitPage() {
   const [on, setOn] = useState(true);
   const [open, setOpen] = useState(false);
   return (
-    <div className="mx-auto flex max-w-[76rem] flex-col gap-10 px-4 py-6 md:px-8">
+    <div className="mx-auto flex max-w-[76rem] flex-col gap-7 px-4 py-6 md:px-8">
       <h1 className="display text-4xl">Snaptrip kit</h1>
 
       <Block title="Day colours">
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7">
           {[1, 2, 3, 4, 5, 6, 7].map((n) => (
-            <div key={n} className={cx(dayClass(n), 'rounded-xl bg-tint p-4 text-deep')}>
+            <div key={n} className={cx(dayClass(n), 'tinted rounded-xl p-3.5 text-deep')}>
               <div className="display text-2xl">Day {n}</div>
-              <div className="mt-6 flex gap-1.5">
+              <div className="mt-4 flex gap-1.5">
                 <StopNumber>1</StopNumber>
-                <span className="size-6 rounded-full bg-line" />
+                <span className="size-4.5 rounded-full bg-line" />
               </div>
             </div>
           ))}
         </div>
-        <div className="mt-4 grid gap-4 rounded-xl bg-paper p-5 md:grid-cols-3">
+        <div className="mt-4 grid gap-4 rounded-xl bg-paper shadow-card p-5 md:grid-cols-3">
           <DayBlocks stops={[4, 3, 2]} />
           <DayBlocks stops={[3, 4, 4, 3, 2]} />
           <DayBlocks stops={[4, 3, 4, 3, 4, 3, 4, 2]} />
@@ -54,8 +54,11 @@ export default function KitPage() {
       <Block title="Koper">
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
           {(['ready', 'busy', 'happy', 'asking', 'worried'] as const).map((mood) => (
-            <div key={mood} className="flex flex-col items-center gap-2 rounded-xl bg-paper p-5">
-              <Koper mood={mood} className="size-24" />
+            <div
+              key={mood}
+              className="flex flex-col items-center gap-2 rounded-xl bg-paper shadow-card p-5"
+            >
+              <Koper mood={mood} className="size-14" />
               <span className="font-semibold">{mood}</span>
             </div>
           ))}
@@ -63,7 +66,7 @@ export default function KitPage() {
       </Block>
 
       <Block title="Objects">
-        <div className="grid grid-cols-4 gap-3 rounded-xl bg-paper p-5 sm:grid-cols-7">
+        <div className="grid grid-cols-4 gap-3 rounded-xl bg-paper shadow-card p-5 sm:grid-cols-7">
           {OBJECT_NAMES.map((name, i) => (
             <ObjTile
               key={name}
@@ -75,9 +78,9 @@ export default function KitPage() {
       </Block>
 
       <Block title="Type">
-        <div className="grid gap-6 rounded-xl bg-paper p-6 lg:grid-cols-2">
+        <div className="grid gap-6 rounded-xl bg-paper shadow-card p-6 lg:grid-cols-2">
           <div className="flex flex-col gap-3">
-            <p className="display text-5xl">Where are we off to?</p>
+            <p className="display text-5xl">Get the days, the rides and the budget</p>
             <p className="display text-3xl">Day 2, Saturday 13 February</p>
             <p className="display text-2xl">Rp 6.420.000</p>
           </div>
@@ -96,7 +99,7 @@ export default function KitPage() {
       </Block>
 
       <Block title="Actions">
-        <div className="flex flex-wrap items-center gap-3 rounded-xl bg-paper p-5">
+        <div className="flex flex-wrap items-center gap-3 rounded-xl bg-paper shadow-card p-5">
           <Button size="lg">Plan this trip</Button>
           <Button>Use this fare</Button>
           <Button variant="soft" icon={<PlusIcon weight="bold" />}>
@@ -145,7 +148,7 @@ export default function KitPage() {
             Toast
           </Button>
         </div>
-        <div className="mt-3 flex flex-wrap items-center gap-3 rounded-xl bg-paper p-5">
+        <div className="mt-3 flex flex-wrap items-center gap-3 rounded-xl bg-paper shadow-card p-5">
           <Segmented
             label="Side panel"
             value={tab}
@@ -172,7 +175,15 @@ export default function KitPage() {
       </Block>
 
       <Block title="Budget">
-        <div className="grid gap-4 lg:grid-cols-2">
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <MoneyStrip
+            paid={3_450_000}
+            later={1_800_000}
+            open={1_700_000}
+            budget={8_500_000}
+            people={2}
+            className="self-start"
+          />
           <MoneyPanel
             paid={3_450_000}
             later={1_800_000}
@@ -191,7 +202,7 @@ export default function KitPage() {
       </Block>
 
       <Block title="Fields">
-        <div className="grid gap-6 rounded-xl bg-paper p-6 md:grid-cols-2">
+        <div className="grid gap-6 rounded-xl bg-paper shadow-card p-6 md:grid-cols-2">
           <Field label="Price" hint="Rp 2.500.000 total for 2 people (2 × Rp 1.250.000)">
             {(p) => <Input {...p} defaultValue="1,25jt/org" />}
           </Field>
@@ -234,7 +245,7 @@ export default function KitPage() {
             action={<Button size="sm">Move 2 stops later</Button>}
           />
           <LoadFailed what="Trips" onRetry={() => undefined} />
-          <div className="flex flex-col gap-2 rounded-xl bg-paper p-5">
+          <div className="flex flex-col gap-2 rounded-xl bg-paper shadow-card p-5">
             <Skeleton className="h-6 w-1/2" />
             <Skeleton className="h-4 w-full" />
             <Skeleton className="h-4 w-3/4" />
@@ -243,7 +254,7 @@ export default function KitPage() {
         <EmptyState
           title="No trips yet"
           action={<Button>Plan a trip</Button>}
-          art={<Koper mood="asking" className="size-28" />}
+          art={<Koper mood="asking" className="size-16" />}
         >
           Describe a trip and the days, rides and budget appear here.
         </EmptyState>
@@ -299,24 +310,24 @@ function DayExample() {
     { object: 'scooter', text: '14 min by scooter', more: '7,9 km, 16 min to spare' },
   ] as const;
   return (
-    <div className="day-2 max-w-2xl">
+    <div className="day-2 max-w-lg">
       <DayHeader
         number={2}
         title="Saturday in Ubud"
         subtitle="Day 2, 13 February"
-        objects={['gate', 'palm', 'tumpeng']}
+        object="gate"
         facts={[
           { label: 'stops', value: 3 },
           { label: 'on the road', value: '1 h 5 min' },
           { label: 'for two', value: formatIdr(370_000) },
         ]}
         actions={
-          <Button variant="day" icon={<PlusIcon weight="bold" />}>
+          <Button variant="day" size="sm" icon={<PlusIcon weight="bold" />}>
             Add stop
           </Button>
         }
       />
-      <ol className="mt-3">
+      <ol className="mt-2 rounded-xl bg-paper p-1 shadow-card">
         {stops.map((s, i) => (
           <li key={s.label}>
             <StopRow

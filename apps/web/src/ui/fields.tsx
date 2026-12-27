@@ -4,22 +4,22 @@ import { useId, type ComponentProps, type ReactNode } from 'react';
 import { cx } from './cx.js';
 
 const control =
-  'w-full rounded-md bg-mist text-ink ring-1 ring-inset ring-rule placeholder:text-slate ' +
-  'transition-[box-shadow,background-color] duration-150 focus:outline-none focus:ring-2 focus:ring-ink focus:bg-paper ' +
+  'w-full rounded-md bg-paper text-ink ring-1 ring-inset ring-edge/45 placeholder:text-slate hover:ring-edge/70 ' +
+  'transition-[box-shadow,background-color] duration-150 focus:outline-none focus:ring-2 focus:ring-ink ' +
   'aria-invalid:ring-2 aria-invalid:ring-stop disabled:bg-well disabled:text-slate';
 
 export function Input({ className, ...rest }: ComponentProps<'input'>) {
-  return <input className={cx(control, 'h-12 px-4', className)} {...rest} />;
+  return <input className={cx(control, 'h-10 px-3', className)} {...rest} />;
 }
 export function Textarea({ className, ...rest }: ComponentProps<'textarea'>) {
-  return <textarea className={cx(control, 'min-h-22 px-4 py-3', className)} {...rest} />;
+  return <textarea className={cx(control, 'min-h-20 px-3 py-2.5', className)} {...rest} />;
 }
 export function Select({ className, children, ...rest }: ComponentProps<'select'>) {
   return (
     <select
       className={cx(
         control,
-        'h-12 appearance-none bg-[url("data:image/svg+xml,%3Csvg%20xmlns=%27http://www.w3.org/2000/svg%27%20viewBox=%270%200%2016%2016%27%20fill=%27none%27%20stroke=%27%2317181c%27%20stroke-width=%271.8%27%20stroke-linecap=%27round%27%20stroke-linejoin=%27round%27%3E%3Cpath%20d=%27m4%206%204%204%204-4%27/%3E%3C/svg%3E")] bg-[length:16px] bg-[position:right_14px_center] bg-no-repeat pr-10 pl-4',
+        'h-10 appearance-none bg-[url("data:image/svg+xml,%3Csvg%20xmlns=%27http://www.w3.org/2000/svg%27%20viewBox=%270%200%2016%2016%27%20fill=%27none%27%20stroke=%27%2317181c%27%20stroke-width=%271.8%27%20stroke-linecap=%27round%27%20stroke-linejoin=%27round%27%3E%3Cpath%20d=%27m4%206%204%204%204-4%27/%3E%3C/svg%3E")] bg-[length:14px] bg-[position:right_12px_center] bg-no-repeat pr-9 pl-3',
         className,
       )}
       {...rest}
@@ -91,7 +91,7 @@ export function Stepper({
   onChange: (value: number) => void;
 }) {
   const step =
-    'hit grid size-9 place-items-center rounded-full bg-well transition-colors hover:bg-rule disabled:opacity-35 disabled:pointer-events-none';
+    'hit grid size-8 place-items-center rounded-full bg-well transition-colors hover:bg-rule disabled:opacity-35 disabled:pointer-events-none';
   return (
     <div className="flex items-center justify-between gap-4 py-1.5" role="group" aria-label={label}>
       <div>
@@ -108,7 +108,7 @@ export function Stepper({
         >
           <MinusIcon weight="bold" />
         </button>
-        <output className="display w-9 text-center text-xl" aria-live="polite">
+        <output className="display w-8 text-center text-lg" aria-live="polite">
           {value}
         </output>
         <button
@@ -150,9 +150,9 @@ export function Switch({
         checked={checked}
         onCheckedChange={onChange}
         disabled={disabled ?? false}
-        className="hit mt-0.5 h-6.5 w-11 shrink-0 rounded-full bg-edge transition-colors duration-150 disabled:opacity-45 data-[state=checked]:bg-ink"
+        className="hit mt-0.5 h-5.5 w-9.5 shrink-0 rounded-full bg-edge transition-colors duration-150 disabled:opacity-45 data-[state=checked]:bg-ink"
       >
-        <RSwitch.Thumb className="block size-5 translate-x-[3px] rounded-full bg-white transition-transform duration-150 ease-settle data-[state=checked]:translate-x-[21px]" />
+        <RSwitch.Thumb className="block size-4 translate-x-[3px] shadow-[0_1px_2px_rgb(0_0_0/0.25)] rounded-full bg-white transition-transform duration-150 ease-settle data-[state=checked]:translate-x-[19px]" />
       </RSwitch.Root>
     </div>
   );
@@ -174,10 +174,10 @@ export function Checkbox({
         id={id}
         checked={checked}
         onCheckedChange={(v) => onChange(v === true)}
-        className="hit mt-px grid size-5 shrink-0 place-items-center rounded-[6px] bg-paper text-white ring-1 ring-edge ring-inset transition-colors data-[state=checked]:bg-ink data-[state=checked]:ring-ink"
+        className="hit mt-px grid size-4.5 shrink-0 place-items-center rounded-[5px] bg-paper text-white ring-1 ring-edge ring-inset transition-colors data-[state=checked]:bg-ink data-[state=checked]:ring-ink"
       >
         <RCheckbox.Indicator>
-          <CheckIcon weight="bold" className="size-3.5" />
+          <CheckIcon weight="bold" className="size-3" />
         </RCheckbox.Indicator>
       </RCheckbox.Root>
       <label htmlFor={id}>{label}</label>

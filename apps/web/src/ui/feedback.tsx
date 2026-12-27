@@ -33,7 +33,7 @@ export function Notice({
     <div
       role={role}
       className={cx(
-        'flex flex-wrap items-start gap-x-3 gap-y-2 rounded-xl px-5 py-4',
+        'flex flex-wrap items-start gap-x-2.5 gap-y-2 rounded-lg px-3.5 py-3',
         tone === 'info' && 'bg-signal-wash',
         tone === 'warn' && 'bg-warn-wash',
         tone === 'stop' && 'bg-stop-wash',
@@ -44,7 +44,7 @@ export function Notice({
         weight="fill"
         aria-hidden
         className={cx(
-          'mt-0.5 size-5 shrink-0',
+          'mt-0.5 size-4 shrink-0',
           tone === 'info' && 'text-signal',
           tone === 'warn' && 'text-warn',
           tone === 'stop' && 'text-stop',
@@ -73,11 +73,11 @@ export function EmptyState({
   className?: string;
 }) {
   return (
-    <div className={cx('mx-auto flex max-w-md flex-col items-center py-14 text-center', className)}>
-      {art && <div className="mb-6">{art}</div>}
-      <h2 className="display text-3xl">{title}</h2>
-      {children && <p className="mt-3 text-lg text-slate">{children}</p>}
-      {action && <div className="mt-6 flex flex-wrap justify-center gap-2">{action}</div>}
+    <div className={cx('mx-auto flex max-w-md flex-col items-center py-10 text-center', className)}>
+      {art && <div className="mb-4">{art}</div>}
+      <h2 className="display text-2xl">{title}</h2>
+      {children && <p className="mt-1.5 text-slate">{children}</p>}
+      {action && <div className="mt-4 flex flex-wrap justify-center gap-2">{action}</div>}
     </div>
   );
 }

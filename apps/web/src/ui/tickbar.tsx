@@ -21,7 +21,7 @@ export function TickBar({
   label,
   className,
   rest = 'bg-ink/12',
-  tall = false,
+  height = 'h-7',
 }: {
   segments: readonly TickSegment[];
   max: number;
@@ -30,7 +30,7 @@ export function TickBar({
   label: string;
   className?: string;
   rest?: string;
-  tall?: boolean;
+  height?: string;
 }) {
   const total = Math.max(max, 1);
   const fills: string[] = [];
@@ -44,18 +44,18 @@ export function TickBar({
   const limitTick = limit ? Math.round((limit / total) * ticks) : null;
   return (
     <div role="img" aria-label={label} className={className}>
-      <div className={cx('flex w-full items-stretch gap-[3px]', tall ? 'h-14' : 'h-6')}>
+      <div className={cx('flex w-full items-stretch gap-[2px]', height)}>
         {Array.from({ length: ticks }, (_, i) => (
           <span
             key={i}
             className={cx(
-              'relative min-w-0 flex-1 rounded-full transition-colors duration-300 ease-settle',
+              'relative min-w-0 flex-1 rounded-[2px] transition-colors duration-300 ease-settle',
               fills[i] ?? rest,
               limitTick !== null && i >= limitTick && 'opacity-60',
             )}
           >
             {i === limitTick && (
-              <span className="absolute -inset-y-2 -left-[3px] w-[3px] rounded-full bg-[#ff7a4d]" />
+              <span className="absolute -inset-y-1.5 -left-[2px] w-[2px] rounded-full bg-[#ff7a4d]" />
             )}
           </span>
         ))}

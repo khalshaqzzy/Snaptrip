@@ -13,6 +13,7 @@ import { Button } from '../ui/button.js';
 import { cx } from '../ui/cx.js';
 import { Logo } from '../ui/logo.js';
 import { Menu, MenuItem, MenuLabel } from '../ui/overlay.js';
+import { ObjectLight } from '../ui/objects.js';
 import { Toaster, toast } from '../ui/toast.js';
 import { askToSignIn, IntentResume, SignInDialog, useSession } from './session.js';
 import { unsavedTrips } from './unsaved.js';
@@ -26,6 +27,7 @@ export function Root() {
       >
         Skip to content
       </a>
+      <ObjectLight />
       <Outlet />
       <IntentResume />
       <SignInDialog />
@@ -45,39 +47,38 @@ const LINKS = [
 /** Frame for every page except the trip workspace. */
 export function BrowseLayout() {
   useEffect(() => {
-    document.documentElement.style.setProperty('--dock', '5rem');
+    document.documentElement.style.setProperty('--dock', '4.25rem');
     return () => void document.documentElement.style.removeProperty('--dock');
   }, []);
   return (
     <div className="flex min-h-dvh flex-col">
-      <header className="relative flex h-16 w-full items-center gap-2 px-4 md:h-20 md:px-8">
-        <Link to="/" className="mr-4 rounded-full" aria-label="Snaptrip home">
-          <Logo />
-        </Link>
-        <nav
-          aria-label="Main"
-          className="absolute left-1/2 hidden -translate-x-1/2 items-center gap-1 rounded-full bg-paper p-1 md:flex"
-        >
-          {LINKS.filter((l) => !l.mobileOnly).map((l) => (
-            <NavLink
-              key={l.to}
-              to={l.to}
-              className={({ isActive }) =>
-                cx(
-                  'rounded-full px-5 py-2 font-semibold transition-colors',
-                  isActive ? 'bg-ink text-white' : 'text-slate hover:text-ink',
-                )
-              }
-            >
-              {l.label}
-            </NavLink>
-          ))}
-        </nav>
-        <div className="ml-auto">
-          <AccountMenu />
+      <header className="sticky top-0 z-30 border-b border-ink/6 bg-mist/85 backdrop-blur-lg">
+        <div className="page flex h-13 items-center md:h-15">
+          <Link to="/" className="mr-5 rounded-full" aria-label="Snaptrip home">
+            <Logo />
+          </Link>
+          <nav aria-label="Main" className="hidden items-center gap-0.5 md:flex">
+            {LINKS.filter((l) => !l.mobileOnly).map((l) => (
+              <NavLink
+                key={l.to}
+                to={l.to}
+                className={({ isActive }) =>
+                  cx(
+                    'rounded-full px-3 py-1.5 font-medium transition-colors',
+                    isActive ? 'bg-ink/7 text-ink' : 'text-slate hover:text-ink',
+                  )
+                }
+              >
+                {l.label}
+              </NavLink>
+            ))}
+          </nav>
+          <div className="ml-auto">
+            <AccountMenu />
+          </div>
         </div>
       </header>
-      <main id="main" className="flex-1 pb-28 md:pb-16">
+      <main id="main" className="flex-1 pb-24 md:pb-16">
         <Outlet />
       </main>
       <TabDock>
@@ -90,8 +91,8 @@ export function BrowseLayout() {
           >
             {({ isActive }) => (
               <>
-                <l.icon weight={isActive ? 'fill' : 'regular'} className="size-5.5" aria-hidden />
-                <span className="text-xs">{l.label}</span>
+                <l.icon weight={isActive ? 'fill' : 'regular'} className="size-5" aria-hidden />
+                <span className="text-2xs">{l.label}</span>
               </>
             )}
           </NavLink>
@@ -108,7 +109,7 @@ export function TabDock({ children, label = 'Sections' }: { children: ReactNode;
       aria-label={label}
       className="fixed inset-x-0 bottom-0 z-40 flex justify-center px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:hidden"
     >
-      <div className="flex items-stretch gap-1 rounded-full bg-ink p-1.5 shadow-float">
+      <div className="flex w-full max-w-84 items-stretch rounded-full bg-paper/92 p-1 shadow-float backdrop-blur-lg">
         {children}
       </div>
     </nav>
@@ -116,8 +117,8 @@ export function TabDock({ children, label = 'Sections' }: { children: ReactNode;
 }
 export const dockItem = (active: boolean) =>
   cx(
-    'relative flex h-13 min-w-17 flex-1 flex-col items-center justify-center gap-0.5 rounded-full px-2 font-semibold transition-colors duration-150 focus-visible:outline-white',
-    active ? 'bg-white/18 text-white' : 'text-white/70 active:bg-white/10',
+    'relative flex h-11 flex-1 flex-col items-center justify-center gap-px rounded-full font-medium transition-colors duration-150',
+    active ? 'bg-ink text-white' : 'text-slate active:bg-well',
   );
 
 export function Avatar({ name, className }: { name: string; className?: string }) {
@@ -131,7 +132,7 @@ export function Avatar({ name, className }: { name: string; className?: string }
     <span
       aria-hidden
       className={cx(
-        'day-7 grid size-11 place-items-center rounded-full bg-tint text-sm font-semibold text-deep',
+        'day-7 grid size-8.5 place-items-center rounded-full bg-tint text-xs font-semibold text-deep',
         className,
       )}
     >
@@ -156,11 +157,11 @@ export function AccountMenu() {
     onError: (error) => toast({ message: errorText(error), tone: 'problem' }),
   });
 
-  if (isPending) return <span className="block size-11 rounded-full bg-well" />;
+  if (isPending) return <span className="block size-8.5 rounded-full bg-well" />;
   if (!session) {
     return (
       <Button
-        variant="secondary"
+        size="sm"
         onClick={() =>
           askToSignIn({
             title: 'Sign in to Snaptrip',

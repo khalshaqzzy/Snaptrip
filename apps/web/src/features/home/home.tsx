@@ -8,14 +8,15 @@ export default function HomePage() {
   return (
     <>
       <Hero />
-      <section aria-labelledby="borrow" className="px-4 pt-14 md:px-8 md:pt-20">
-        <h2 id="borrow" className="display mb-5 text-3xl md:text-4xl">
-          Or borrow a trip and make it yours
+      <section aria-labelledby="borrow" className="page pt-10 md:pt-16">
+        <h2 id="borrow" className="display text-2xl">
+          Or start from a trip that already works
         </h2>
+        <p className="mt-0.5 text-slate">
+          Open one, change the dates and budget, and it becomes yours.
+        </p>
         <FeedFilterBar state={state} />
-        <div className="mt-6">
-          <Feed state={state} />
-        </div>
+        <Feed state={state} />
       </section>
     </>
   );

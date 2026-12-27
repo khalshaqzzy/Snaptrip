@@ -34,12 +34,12 @@ function ToastRow({ toast: t }: { toast: Toast }) {
   const Icon =
     t.tone === 'problem' ? WarningCircleIcon : t.tone === 'info' ? InfoIcon : CheckCircleIcon;
   return (
-    <div className="pointer-events-auto flex min-h-13 max-w-full animate-pop items-center gap-2.5 rounded-full bg-ink py-1.5 pr-2 pl-4 text-white shadow-float">
+    <div className="pointer-events-auto flex min-h-10.5 max-w-full animate-pop items-center gap-2 rounded-xl bg-ink py-1 pr-1.5 pl-3.5 text-white shadow-float">
       <Icon
         weight="fill"
         aria-hidden
         className={cx(
-          'size-5 shrink-0',
+          'size-4.5 shrink-0',
           t.tone === 'problem' ? 'text-[#ffb3a8]' : 'text-[#b9ec6b]',
         )}
       />
@@ -47,7 +47,7 @@ function ToastRow({ toast: t }: { toast: Toast }) {
       {t.action && (
         <button
           type="button"
-          className="hit ml-1 h-8 shrink-0 rounded-full bg-white/14 px-3 text-sm font-semibold hover:bg-white/22 focus-visible:outline-white"
+          className="hit ml-1 h-7.5 shrink-0 rounded-full bg-white/14 px-3 text-sm font-semibold hover:bg-white/22 focus-visible:outline-white"
           onClick={() => {
             t.action!.run();
             dismissToast(t.id);
@@ -59,7 +59,7 @@ function ToastRow({ toast: t }: { toast: Toast }) {
       <button
         type="button"
         aria-label="Dismiss"
-        className="hit grid size-8 shrink-0 place-items-center rounded-full text-white/80 hover:bg-white/14 focus-visible:outline-white"
+        className="hit grid size-7.5 shrink-0 place-items-center rounded-full text-white/80 hover:bg-white/14 focus-visible:outline-white"
         onClick={() => dismissToast(t.id)}
       >
         <XIcon />

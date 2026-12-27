@@ -1,5 +1,11 @@
 import { FeedFiltersSchema, type FeedFilters } from '@snaptrip/shared';
-import { CaretDownIcon, CheckIcon, MagnifyingGlassIcon, XIcon } from '@phosphor-icons/react';
+import {
+  CaretDownIcon,
+  CheckIcon,
+  MagnifyingGlassIcon,
+  SlidersHorizontalIcon,
+  XIcon,
+} from '@phosphor-icons/react';
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { errorText } from '../../lib/data/client.js';
@@ -9,7 +15,7 @@ import { cx } from '../../ui/cx.js';
 import { EmptyState, LoadFailed } from '../../ui/feedback.js';
 import { Koper } from '../../ui/koper.js';
 import { Obj, type ObjectName } from '../../ui/objects.js';
-import { Menu, MenuItem } from '../../ui/overlay.js';
+import { Dialog, Menu, MenuItem } from '../../ui/overlay.js';
 import { CardSkeleton, FeedCard } from './cards.js';
 import { useFeed } from './queries.js';
 
@@ -83,12 +89,12 @@ function Choice({
         <button
           type="button"
           className={cx(
-            'flex h-11 shrink-0 items-center gap-1.5 rounded-full px-4 font-semibold transition-colors',
-            chosen ? 'bg-ink text-white' : 'bg-paper hover:bg-well',
+            'flex h-9.5 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-sm font-medium transition-colors',
+            chosen ? 'bg-ink text-white' : 'bg-paper shadow-card hover:bg-well',
           )}
         >
           {value ? options[value] : label}
-          <CaretDownIcon weight="bold" className="size-3.5" aria-hidden />
+          <CaretDownIcon weight="bold" className="size-3" aria-hidden />
         </button>
       }
     >
@@ -127,11 +133,14 @@ export function FeedFilterBar({ state }: { state: ReturnType<typeof useFeedFilte
     }
   }, [filters.destination]);
 
+  const [open, setOpen] = useState(false);
+  const narrowed = [filters.duration, filters.budget].filter(Boolean).length;
+
   return (
-    <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-2 max-md:-mx-4 max-md:px-4">
-        <label className="flex h-11 w-full items-center gap-2.5 rounded-full bg-paper px-4 focus-within:ring-2 focus-within:ring-ink md:w-72">
-          <MagnifyingGlassIcon weight="bold" className="size-4.5 shrink-0" aria-hidden />
+    <div className="sticky top-13 z-20 -mx-4 bg-mist/90 px-4 py-2.5 backdrop-blur-lg md:top-15 md:mx-0 md:mt-1 md:px-0">
+      <div className="flex items-center gap-2">
+        <label className="flex h-9.5 min-w-0 flex-1 items-center gap-2 rounded-full bg-paper px-3 shadow-card focus-within:ring-2 focus-within:ring-ink md:max-w-64">
+          <MagnifyingGlassIcon weight="bold" className="size-4 shrink-0 text-slate" aria-hidden />
           <span className="sr-only">Search by destination</span>
           <input
             type="search"
@@ -139,10 +148,11 @@ export function FeedFilterBar({ state }: { state: ReturnType<typeof useFeedFilte
             maxLength={100}
             placeholder="City or island"
             onChange={(e) => setPlace(e.target.value)}
-            className="w-full bg-transparent font-medium placeholder:text-slate focus:outline-none"
+            className="w-full min-w-0 bg-transparent placeholder:text-slate focus:outline-none"
           />
         </label>
-        <div className="scroll-none flex gap-2 overflow-x-auto max-md:-mx-4 max-md:px-4">
+        <Interests state={state} className="max-xl:hidden" />
+        <div className="ml-auto flex gap-1.5 max-md:hidden">
           <Choice
             label="Length"
             value={filters.duration}
@@ -163,22 +173,119 @@ export function FeedFilterBar({ state }: { state: ReturnType<typeof useFeedFilte
             onChange={(v) => set('sort', v)}
           />
         </div>
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          className="hit relative grid size-9.5 shrink-0 place-items-center rounded-full bg-ink text-white md:hidden"
+          aria-label={narrowed ? `Filters, ${narrowed} on` : 'Filters'}
+        >
+          <SlidersHorizontalIcon weight="bold" className="size-4.5" aria-hidden />
+          {narrowed > 0 && (
+            <span className="absolute -top-1 -right-1 grid size-4.5 place-items-center rounded-full bg-signal text-2xs font-semibold ring-2 ring-mist">
+              {narrowed}
+            </span>
+          )}
+        </button>
       </div>
-      <div
-        role="group"
-        aria-label="Interests"
-        className="scroll-none -mx-4 flex gap-2 overflow-x-auto px-4 py-0.5 md:mx-0 md:flex-wrap md:px-0"
+      <Interests state={state} className="-mx-4 mt-2 px-4 md:mx-0 md:px-0 xl:hidden" />
+
+      <Dialog
+        open={open}
+        onOpenChange={setOpen}
+        title="Filters"
+        size="sm"
+        onOpenAutoFocus={(e) => e.preventDefault()}
+        footer={
+          <>
+            {state.active && (
+              <Button variant="quiet" onClick={state.clear}>
+                Clear all
+              </Button>
+            )}
+            <Button className="max-md:flex-1" onClick={() => setOpen(false)}>
+              Show trips
+            </Button>
+          </>
+        }
       >
-        {INTERESTS.map((i) => (
+        <div className="flex flex-col gap-4">
+          <ChipGroup
+            label="Length"
+            options={LENGTHS}
+            value={filters.duration}
+            onChange={(v) => set('duration', v)}
+          />
+          <ChipGroup
+            label="Cost per person"
+            options={BUDGETS}
+            value={filters.budget}
+            onChange={(v) => set('budget', v)}
+          />
+          <ChipGroup
+            label="Sort by"
+            options={SORTS}
+            value={filters.sort}
+            onChange={(v) => v && set('sort', v)}
+          />
+        </div>
+      </Dialog>
+    </div>
+  );
+}
+
+function Interests({
+  state: { filters, set },
+  className,
+}: {
+  state: ReturnType<typeof useFeedFilters>;
+  className?: string;
+}) {
+  return (
+    <div
+      role="group"
+      aria-label="Interests"
+      className={cx('scroll-none flex min-w-0 gap-1 overflow-x-auto p-px', className)}
+    >
+      {INTERESTS.map((i) => (
+        <button
+          key={i.tag}
+          type="button"
+          aria-pressed={filters.tag === i.tag}
+          onClick={() => set('tag', filters.tag === i.tag ? null : i.tag)}
+          className="hit flex h-8 shrink-0 items-center gap-1.5 rounded-full pr-3 pl-2 text-sm font-medium transition-colors hover:bg-ink/6 aria-pressed:bg-ink aria-pressed:text-white max-xl:bg-paper max-xl:shadow-card"
+        >
+          <Obj name={i.icon} className="size-4.5" />
+          {i.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function ChipGroup({
+  label,
+  options,
+  value,
+  onChange,
+}: {
+  label: string;
+  options: Record<string, string>;
+  value: string | undefined;
+  onChange: (value: string | null) => void;
+}) {
+  return (
+    <div role="group" aria-label={label}>
+      <p className="mb-2 text-sm font-semibold">{label}</p>
+      <div className="grid grid-cols-2 gap-1.5">
+        {Object.entries(options).map(([key, text]) => (
           <button
-            key={i.tag}
+            key={key}
             type="button"
-            aria-pressed={filters.tag === i.tag}
-            onClick={() => set('tag', filters.tag === i.tag ? null : i.tag)}
-            className="flex h-12 shrink-0 items-center gap-2 rounded-full bg-paper pr-5 pl-2.5 font-semibold transition-colors hover:bg-well aria-pressed:bg-ink aria-pressed:text-white"
+            aria-pressed={value === key}
+            onClick={() => onChange(value === key ? null : key)}
+            className="h-10 rounded-md bg-well text-sm font-medium transition-colors aria-pressed:bg-ink aria-pressed:text-white"
           >
-            <Obj name={i.icon} className="size-8" />
-            {i.label}
+            {text}
           </button>
         ))}
       </div>
@@ -202,12 +309,13 @@ export function Feed({ state }: { state: ReturnType<typeof useFeedFilters> }) {
   }, [fetchNextPage, hasNextPage, isFetchingNextPage, isFetchNextPageError]);
 
   const entries = feed.data?.pages.flatMap((p) => p.entries) ?? [];
-  const grid = 'grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 md:gap-4';
+  const grid =
+    'grid grid-flow-dense grid-cols-2 gap-2 pt-1.5 sm:grid-cols-3 sm:gap-3 lg:grid-cols-4 lg:gap-3.5';
 
   if (feed.isPending) {
     return (
       <div className={grid} role="status" aria-label="Loading trips">
-        {Array.from({ length: 6 }, (_, i) => (
+        {Array.from({ length: 8 }, (_, i) => (
           <CardSkeleton key={i} />
         ))}
       </div>
@@ -225,7 +333,7 @@ export function Feed({ state }: { state: ReturnType<typeof useFeedFilters> }) {
   if (!entries.length) {
     return (
       <EmptyState
-        art={<Koper mood="asking" className="size-28" />}
+        art={<Koper mood="asking" className="size-16" />}
         title="No trips match yet"
         action={
           <Button icon={<XIcon weight="bold" />} onClick={state.clear}>
@@ -255,10 +363,7 @@ export function Feed({ state }: { state: ReturnType<typeof useFeedFilters> }) {
         </div>
       )}
       {!hasNextPage && entries.length > 6 && (
-        <div className="mt-12 flex flex-col items-center gap-3 text-center">
-          <Koper className="size-16" />
-          <p className="display text-xl">That is every trip for now</p>
-        </div>
+        <p className="mt-8 text-center text-sm text-slate">That is every trip for now.</p>
       )}
       <div ref={sentinel} aria-hidden />
     </div>

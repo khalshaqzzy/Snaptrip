@@ -7,7 +7,7 @@ export function StopNumber({ children, className }: { children: ReactNode; class
   return (
     <span
       className={cx(
-        'grid size-6 place-items-center rounded-full bg-deep text-xs font-bold text-white',
+        'grid size-4.5 place-items-center rounded-full bg-deep text-2xs font-semibold text-white',
         className,
       )}
     >
@@ -16,21 +16,44 @@ export function StopNumber({ children, className }: { children: ReactNode; class
   );
 }
 
-/** Each day of a trip as one numbered block, as wide as the day is full. */
-export function DayBlocks({ stops, className }: { stops: readonly number[]; className?: string }) {
+/** The shape of a trip in one line: a segment per day in its colour, as wide as the day is full. */
+export function TripBar({ stops, className }: { stops: readonly number[]; className?: string }) {
   const total = stops.reduce((a, b) => a + b, 0);
   return (
     <span
       role="img"
       aria-label={`${stops.length} ${stops.length === 1 ? 'day' : 'days'}, ${total} ${total === 1 ? 'stop' : 'stops'}`}
-      className={cx('flex gap-1', className)}
+      className={cx('flex h-1.5 gap-0.5', className)}
     >
       {stops.map((count, i) => (
         <span
           key={i}
           className={cx(
             dayClass(i + 1),
-            'flex h-9 min-w-6 items-center justify-center rounded-sm bg-tint text-sm font-bold text-deep',
+            'min-w-1.5 rounded-full bg-[color-mix(in_oklab,var(--day-tint),var(--day-line)_38%)]',
+          )}
+          style={{ flex: `${Math.max(1, count)} 1 0` }}
+        />
+      ))}
+    </span>
+  );
+}
+
+/** The same shape with day numbers, for places where a day is worth naming. */
+export function DayBlocks({ stops, className }: { stops: readonly number[]; className?: string }) {
+  const total = stops.reduce((a, b) => a + b, 0);
+  return (
+    <span
+      role="img"
+      aria-label={`${stops.length} ${stops.length === 1 ? 'day' : 'days'}, ${total} ${total === 1 ? 'stop' : 'stops'}`}
+      className={cx('flex gap-0.5', className)}
+    >
+      {stops.map((count, i) => (
+        <span
+          key={i}
+          className={cx(
+            dayClass(i + 1),
+            'flex h-6 min-w-5 items-center justify-center rounded-xs bg-tint text-xs font-semibold text-deep',
           )}
           style={{ flex: `${Math.max(1, count)} 1 0` }}
         >
@@ -41,54 +64,118 @@ export function DayBlocks({ stops, className }: { stops: readonly number[]; clas
   );
 }
 
+export interface StripDay {
+  number: number;
+  /** Short weekday, or "Day" when the trip has no dates. */
+  weekday: string;
+  date: string;
+  stops: number;
+}
+
+/** Picks a day. Sits on the day's own panel, so the panel colour confirms the choice. */
+export function DayStrip({
+  days,
+  value,
+  onChange,
+  className,
+}: {
+  days: readonly StripDay[];
+  value: number;
+  onChange: (number: number) => void;
+  className?: string;
+}) {
+  return (
+    <div
+      role="group"
+      aria-label="Days"
+      className={cx('scroll-none -mx-1 flex gap-1 overflow-x-auto p-1', className)}
+    >
+      {days.map((d) => {
+        const on = d.number === value;
+        return (
+          <button
+            key={d.number}
+            type="button"
+            aria-pressed={on}
+            aria-label={`Day ${d.number}, ${d.weekday} ${d.date}, ${d.stops} ${d.stops === 1 ? 'stop' : 'stops'}`}
+            onClick={() => onChange(d.number)}
+            className={cx(
+              'flex min-w-11 flex-1 flex-col items-center rounded-md pt-1.5 pb-1.5 transition-colors duration-200 ease-settle',
+              on ? 'bg-deep text-white' : 'bg-white/45 text-deep hover:bg-white/75',
+            )}
+          >
+            <span className={cx('text-2xs font-medium', !on && 'opacity-80')}>{d.weekday}</span>
+            <span className="text-base leading-4.5 font-semibold">{d.date}</span>
+            <span aria-hidden className="mt-1 flex h-0.75 gap-0.5">
+              {Array.from({ length: Math.min(5, d.stops) }, (_, i) => (
+                <span
+                  key={i}
+                  className={cx(
+                    'size-0.75 rounded-full bg-current',
+                    on ? 'opacity-90' : 'opacity-50',
+                  )}
+                />
+              ))}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+export interface Fact {
+  label: string;
+  value: ReactNode;
+}
+
+/** Figures that decide something, separated by hairlines. */
+export function Facts({ facts, className }: { facts: readonly Fact[]; className?: string }) {
+  return (
+    <dl className={cx('flex divide-x divide-current/15', className)}>
+      {facts.map((f) => (
+        <div key={f.label} className="flex min-w-0 flex-col-reverse px-3.5 first:pl-0 last:pr-0">
+          <dt className="truncate text-xs opacity-80">{f.label}</dt>
+          <dd className="text-base font-semibold whitespace-nowrap">{f.value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
 /** The coloured top of a day: what it is, and the facts that decide if it is a good day. */
 export function DayHeader({
   number,
   title,
   subtitle,
   facts = [],
-  objects = [],
+  object,
   actions,
   children,
+  className,
   as: Heading = 'h2',
 }: {
   number: number | null;
   title: ReactNode;
   subtitle?: ReactNode;
-  facts?: readonly { label: string; value: ReactNode }[];
-  objects?: readonly ObjectName[];
+  facts?: readonly Fact[];
+  object?: ObjectName | undefined;
   actions?: ReactNode;
   children?: ReactNode;
+  className?: string;
   as?: 'h1' | 'h2' | 'h3';
 }) {
   return (
-    <div className={cx(dayClass(number), 'relative rounded-xl bg-tint p-5 text-deep md:p-6')}>
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <Heading className="display text-3xl">{title}</Heading>
-          {subtitle && <p className="mt-1 text-lg font-medium">{subtitle}</p>}
+    <div className={cx(dayClass(number), 'tinted rounded-xl p-3.5 text-deep md:p-4', className)}>
+      <div className="flex items-start gap-3">
+        <div className="min-w-0 flex-1">
+          {subtitle && <p className="text-sm font-medium">{subtitle}</p>}
+          <Heading className="display text-2xl">{title}</Heading>
         </div>
-        {objects.length > 0 && (
-          <span className="-mt-1 hidden shrink-0 sm:flex" aria-hidden>
-            {objects.slice(0, 3).map((name) => (
-              <Obj key={name} name={name} className="-ml-2 size-18 first:ml-0" />
-            ))}
-          </span>
-        )}
+        {actions && <div className="flex shrink-0 gap-1.5">{actions}</div>}
+        {object && <Obj name={object} className="-my-1 size-13 shrink-0 max-sm:hidden" />}
       </div>
-      {(facts.length > 0 || actions) && (
-        <div className="mt-5 flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
-          <dl className="flex flex-wrap gap-x-7 gap-y-3">
-            {facts.map((f) => (
-              <div key={f.label} className="flex flex-col-reverse">
-                <dt className="text-sm font-medium">{f.label}</dt>
-                <dd className="display text-xl">{f.value}</dd>
-              </div>
-            ))}
-          </dl>
-          {actions && <div className="flex gap-2">{actions}</div>}
-        </div>
-      )}
+      {facts.length > 0 && <Facts facts={facts} className="mt-3" />}
       {children}
     </div>
   );
@@ -115,29 +202,31 @@ export function StopRow({
   children?: ReactNode;
 }) {
   return (
-    <div className={cx('rounded-xl bg-paper p-3', className)}>
-      <div className="flex items-center gap-4">
+    <div className={cx('rounded-lg bg-paper p-2', className)}>
+      <div className="flex items-center gap-3">
         <span className="relative shrink-0">
-          <ObjTile name={object} className="size-16 rounded-lg" />
+          <ObjTile name={object} className="size-10 rounded-md" />
           {number !== undefined && (
-            <StopNumber className="absolute -top-1.5 -left-1.5 ring-2 ring-paper">
-              {number}
-            </StopNumber>
+            <StopNumber className="absolute -top-1 -left-1 ring-2 ring-paper">{number}</StopNumber>
           )}
         </span>
         <div className="min-w-0 flex-1">
-          {time && <p className="text-sm font-semibold text-slate">{time}</p>}
-          <div className="text-lg leading-snug font-semibold">{title}</div>
-          {note && <div className="mt-0.5 text-sm text-slate">{note}</div>}
+          <div className="leading-snug font-semibold">{title}</div>
+          {(time || note) && (
+            <div className="flex flex-wrap gap-x-2 text-sm text-slate">
+              {time && <span className="whitespace-nowrap">{time}</span>}
+              {note && <span className="min-w-0">{note}</span>}
+            </div>
+          )}
         </div>
-        {end && <div className="shrink-0 self-center pr-2 text-right">{end}</div>}
+        {end && <div className="shrink-0 pr-1.5 text-right text-sm">{end}</div>}
       </div>
       {children}
     </div>
   );
 }
 
-/** The ride between two stops, hanging on a dotted road between their pictures. */
+/** The ride between two stops, on the line that joins their tiles. */
 export function RideRow({
   object,
   children,
@@ -148,14 +237,16 @@ export function RideRow({
   className?: string;
 }) {
   return (
-    <div className={cx('relative flex min-h-13 items-center gap-4 py-1 pl-3', className)}>
-      <span className="relative flex w-16 shrink-0 items-center justify-center self-stretch">
-        <span aria-hidden className="absolute inset-y-0 border-l-4 border-dotted border-line/55" />
-        <span className="relative grid size-9 place-items-center rounded-full bg-mist">
-          <Obj name={object} className="size-7" />
+    <div className={cx('flex min-h-9 items-center gap-3 pl-2 text-sm', className)}>
+      <span className="relative flex w-10 shrink-0 items-center justify-center self-stretch">
+        <span aria-hidden className="absolute -inset-y-2 w-0.5 bg-line/35" />
+        <span className="relative grid size-6 place-items-center rounded-full bg-paper shadow-card">
+          <Obj name={object} className="size-4.5" />
         </span>
       </span>
-      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-0.5">{children}</div>
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2.5 gap-y-0.5 py-1">
+        {children}
+      </div>
     </div>
   );
 }

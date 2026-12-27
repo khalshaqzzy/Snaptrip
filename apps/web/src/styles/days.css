@@ -4,43 +4,43 @@
  */
 :root,
 .day-1 {
-  --day-tint: #a9d0ff;
-  --day-line: #2b78e4;
-  --day-deep: #0b2f63;
+  --day-tint: #b3d6ff;
+  --day-line: #2672dd;
+  --day-deep: #0c2f60;
 }
 .day-2 {
-  --day-tint: #b9ec6b;
-  --day-line: #5b980d;
-  --day-deep: #233f05;
+  --day-tint: #c0ec7d;
+  --day-line: #568f0e;
+  --day-deep: #213b07;
 }
 .day-3 {
-  --day-tint: #ffc4e2;
-  --day-line: #dd3f8a;
-  --day-deep: #6a1040;
+  --day-tint: #ffc9e3;
+  --day-line: #d43a85;
+  --day-deep: #62103c;
 }
 .day-4 {
-  --day-tint: #ffd95a;
-  --day-line: #a97a00;
-  --day-deep: #4a3500;
+  --day-tint: #ffdd6e;
+  --day-line: #a07400;
+  --day-deep: #453200;
 }
 .day-5 {
-  --day-tint: #9fe6d0;
-  --day-line: #0c8f78;
-  --day-deep: #064237;
+  --day-tint: #aae8d5;
+  --day-line: #0b8a74;
+  --day-deep: #073f35;
 }
 .day-6 {
-  --day-tint: #ffc09f;
-  --day-line: #d9591a;
-  --day-deep: #632405;
+  --day-tint: #ffc8ab;
+  --day-line: #cf5518;
+  --day-deep: #5c2307;
 }
 .day-7 {
-  --day-tint: #d0c0ff;
-  --day-line: #7e57d6;
-  --day-deep: #35186f;
+  --day-tint: #d6c9ff;
+  --day-line: #7850cf;
+  --day-deep: #321968;
 }
 /* Neutral, for parked stops and anything that belongs to no day. */
 .day-0 {
-  --day-tint: #eceef2;
-  --day-line: #6d727e;
-  --day-deep: #17181c;
+  --day-tint: #e6e9ee;
+  --day-line: #6a707c;
+  --day-deep: #16181d;
 }

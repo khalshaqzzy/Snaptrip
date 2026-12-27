@@ -9,7 +9,7 @@ const TONES: Record<Tone, string> = {
   stop: 'bg-stop-wash text-stop',
   signal: 'bg-signal-wash text-signal',
   day: 'bg-tint text-deep',
-  paper: 'bg-paper/92 text-ink',
+  paper: 'bg-paper/90 text-ink',
 };
 
 /** A short state or property. Never a control. */
@@ -27,7 +27,7 @@ export function Tag({
   return (
     <span
       className={cx(
-        'inline-flex h-6 shrink-0 items-center gap-1 rounded-full px-2.5 text-xs font-semibold whitespace-nowrap [&_svg]:size-3.5',
+        'inline-flex h-5.5 shrink-0 items-center gap-1 rounded-full px-2 text-xs font-semibold whitespace-nowrap [&_svg]:size-3',
         TONES[tone],
         className,
       )}

@@ -8,7 +8,7 @@ type Size = 'sm' | 'md' | 'lg';
 
 const VARIANTS: Record<Variant, string> = {
   primary: 'bg-ink text-white hover:bg-ink-soft active:bg-ink-soft',
-  secondary: 'bg-paper text-ink hover:bg-well active:bg-well',
+  secondary: 'bg-paper text-ink shadow-card hover:bg-mist active:bg-well',
   /** Same rank as secondary, for use on white. */
   soft: 'bg-well text-ink hover:bg-rule active:bg-rule',
   quiet: 'text-ink hover:bg-ink/6 active:bg-ink/10',
@@ -17,9 +17,9 @@ const VARIANTS: Record<Variant, string> = {
   day: 'bg-deep text-white hover:bg-deep/88 active:bg-deep/88',
 };
 const SIZES: Record<Size, string> = {
-  sm: 'h-9 gap-1.5 px-3.5 text-sm',
-  md: 'h-11 gap-2 px-5 text-base',
-  lg: 'h-14 gap-2.5 px-7 text-lg',
+  sm: 'h-8 gap-1.5 px-3 text-sm',
+  md: 'h-9.5 gap-1.5 px-4 text-base',
+  lg: 'h-11.5 gap-2 px-5.5 text-lg',
 };
 
 export interface ButtonProps extends ComponentProps<'button'> {
@@ -92,10 +92,10 @@ export function IconButton({
       className={cx(
         'hit inline-grid shrink-0 place-items-center rounded-full transition-[background-color,transform] duration-150 ease-settle active:scale-95',
         'disabled:pointer-events-none disabled:opacity-40',
-        size === 'sm' ? 'size-9 text-[1.125rem]' : 'size-11 text-[1.3125rem]',
+        size === 'sm' ? 'size-8 text-[1rem]' : 'size-9.5 text-[1.125rem]',
         tone === 'plain' && 'hover:bg-ink/6 active:bg-ink/10',
-        tone === 'paper' && 'bg-paper hover:bg-well',
-        tone === 'photo' && 'bg-paper/92 text-ink hover:bg-paper',
+        tone === 'paper' && 'bg-paper shadow-card hover:bg-mist',
+        tone === 'photo' && 'bg-paper/90 text-ink backdrop-blur-md hover:bg-paper',
         className,
       )}
       {...rest}

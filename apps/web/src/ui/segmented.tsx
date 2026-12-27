@@ -60,7 +60,7 @@ export function Segmented<T extends string>({
       role="radiogroup"
       aria-label={label}
       className={cx(
-        'relative isolate inline-flex rounded-full bg-well p-1',
+        'relative isolate inline-flex rounded-full bg-well p-0.75',
         fill && 'flex w-full',
         className,
       )}
@@ -74,7 +74,7 @@ export function Segmented<T extends string>({
       <span
         ref={thumb}
         aria-hidden
-        className="absolute inset-y-1 left-0 -z-10 rounded-full bg-ink opacity-0  transition-[transform,width] duration-220 ease-settle"
+        className="absolute inset-y-0.75 left-0 -z-10 rounded-full bg-ink opacity-0 transition-[transform,width] duration-220 ease-settle"
       />
       {options.map((o) => (
         <button
@@ -87,14 +87,15 @@ export function Segmented<T extends string>({
           onClick={() => onChange(o.value)}
           className={cx(
             'inline-flex items-center justify-center gap-1.5 rounded-full font-semibold whitespace-nowrap transition-colors',
-            size === 'sm' ? 'h-7 px-3 text-sm' : 'h-9 px-4 text-base',
+            'hit',
+            size === 'sm' ? 'h-6.5 px-2.5 text-xs' : 'h-8 px-3.5 text-sm',
             fill && 'min-w-0 flex-1 px-2',
             o.value === value ? 'text-white' : 'text-slate hover:text-ink',
           )}
         >
           {o.icon}
           {o.label}
-          {o.count !== undefined && <span className="text-sm opacity-70">{o.count}</span>}
+          {o.count !== undefined && <span className="opacity-70">{o.count}</span>}
         </button>
       ))}
     </div>

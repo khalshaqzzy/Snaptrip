@@ -27,7 +27,7 @@ export function Dialog({
   return (
     <RDialog.Root open={open} onOpenChange={onOpenChange}>
       <RDialog.Portal>
-        <RDialog.Overlay className="fixed inset-0 z-50 animate-fade bg-ink/50" />
+        <RDialog.Overlay className="fixed inset-0 z-50 animate-fade bg-ink/40" />
         <RDialog.Content
           {...(description === undefined && { 'aria-describedby': undefined })}
           {...(onOpenAutoFocus && { onOpenAutoFocus })}
@@ -36,29 +36,29 @@ export function Dialog({
             'inset-x-0 bottom-0 max-h-[92dvh] animate-sheet rounded-t-2xl',
             'md:inset-auto md:top-1/2 md:left-1/2 md:max-h-[88dvh] md:w-[calc(100vw-3rem)] md:-translate-x-1/2 md:-translate-y-1/2 md:animate-pop-center md:rounded-2xl',
             size === 'sm' && 'md:max-w-md',
-            size === 'md' && 'md:max-w-xl',
-            size === 'lg' && 'md:max-w-3xl',
-            size === 'xl' && 'md:max-w-6xl',
+            size === 'md' && 'md:max-w-lg',
+            size === 'lg' && 'md:max-w-2xl',
+            size === 'xl' && 'md:max-w-5xl',
           )}
         >
-          <header className="flex items-start gap-4 px-5 pt-6 pb-4 md:px-7 md:pt-7">
+          <header className="flex items-center gap-3 px-4 pt-4 pb-3 md:px-6 md:pt-5">
             <div className="min-w-0 flex-1">
-              <RDialog.Title className="display text-2xl">{title}</RDialog.Title>
+              <RDialog.Title className="display text-xl">{title}</RDialog.Title>
               {description !== undefined && (
                 <RDialog.Description className="mt-1 text-slate">{description}</RDialog.Description>
               )}
             </div>
             <RDialog.Close asChild>
-              <IconButton label="Close" className="-mt-1 -mr-2">
+              <IconButton label="Close" size="sm" className="-mr-1">
                 <XIcon />
               </IconButton>
             </RDialog.Close>
           </header>
-          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-6 md:px-7 md:pb-7">
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-5 md:px-6 md:pb-6">
             {children}
           </div>
           {footer && (
-            <footer className="pb-safe flex flex-wrap items-center justify-end gap-2 px-5 pt-3 md:px-7 md:pb-6">
+            <footer className="pb-safe flex flex-wrap items-center justify-end gap-2 border-t border-rule px-4 pt-3 md:px-6 md:pb-4">
               {footer}
             </footer>
           )}
@@ -69,7 +69,7 @@ export function Dialog({
 }
 export const DialogClose = RDialog.Close;
 
-const surface = 'z-50 animate-pop rounded-lg bg-paper p-2 shadow-float focus:outline-none';
+const surface = 'z-50 animate-pop rounded-lg bg-paper p-1.5 shadow-float focus:outline-none';
 
 export function Menu({
   trigger,
@@ -81,14 +81,14 @@ export function Menu({
   align?: 'start' | 'end';
 }) {
   return (
-    <DropdownMenu.Root>
+    <DropdownMenu.Root modal={false}>
       <DropdownMenu.Trigger asChild>{trigger}</DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <DropdownMenu.Content
           align={align}
           sideOffset={6}
           collisionPadding={12}
-          className={cx(surface, 'max-h-[min(26rem,80dvh)] min-w-52 overflow-y-auto')}
+          className={cx(surface, 'max-h-[min(26rem,80dvh)] min-w-48 overflow-y-auto')}
         >
           {children}
         </DropdownMenu.Content>
@@ -97,8 +97,8 @@ export function Menu({
   );
 }
 const menuItem =
-  'flex min-h-9 w-full cursor-pointer items-center gap-2.5 rounded-md px-3 py-2 text-base font-medium outline-none select-none ' +
-  'data-highlighted:bg-mist data-disabled:pointer-events-none data-disabled:opacity-45 pointer-coarse:min-h-11 [&_svg]:size-4.5 [&_svg]:shrink-0';
+  'flex min-h-8 w-full cursor-pointer items-center gap-2 rounded-sm px-2.5 py-1.5 text-base font-medium outline-none select-none ' +
+  'data-highlighted:bg-well data-disabled:pointer-events-none data-disabled:opacity-45 pointer-coarse:min-h-11 [&_svg]:size-4 [&_svg]:shrink-0';
 
 export function MenuItem({
   icon,
@@ -125,7 +125,7 @@ export function MenuSub({
 }) {
   return (
     <DropdownMenu.Sub>
-      <DropdownMenu.SubTrigger className={cx(menuItem, 'data-[state=open]:bg-mist')}>
+      <DropdownMenu.SubTrigger className={cx(menuItem, 'data-[state=open]:bg-well')}>
         {icon}
         {label}
         <span aria-hidden className="ml-auto pl-3 text-slate">
@@ -146,13 +146,13 @@ export function MenuSub({
 }
 export function MenuLabel({ children }: { children: ReactNode }) {
   return (
-    <DropdownMenu.Label className="px-2.5 pt-2 pb-1 text-sm text-slate">
+    <DropdownMenu.Label className="px-2.5 pt-1.5 pb-1 text-xs text-slate">
       {children}
     </DropdownMenu.Label>
   );
 }
 export function MenuRule() {
-  return <DropdownMenu.Separator className="mx-2.5 my-1.5 h-px bg-rule" />;
+  return <DropdownMenu.Separator className="mx-2.5 my-1 h-px bg-rule" />;
 }
 
 export function Popover({
@@ -181,7 +181,7 @@ export function Popover({
           align={align}
           sideOffset={8}
           collisionPadding={12}
-          className={cx(surface, 'w-80 max-w-[calc(100vw-1.5rem)] p-4', className)}
+          className={cx(surface, 'w-76 max-w-[calc(100vw-1.5rem)] p-3.5', className)}
         >
           {children}
         </RPopover.Content>

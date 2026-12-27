@@ -822,15 +822,15 @@ function buildFeed(): FeedEntry[] {
     publishedAt: s.publishedAt,
   }));
 
-  // Each row of three mixes kinds and moves on to another place.
+  // Mostly whole trips. A single day or a route breaks the rhythm, always about another place.
   const out: FeedEntry[] = [];
   const n = trips.length;
   for (let i = 0; i < n; i++) {
     out.push(trips[i]!);
-    const day = spotlights.filter((e) => e.slug === trips[(i + 4) % n]!.slug)[0];
-    if (day) out.push(day);
-    const other = i % 2 ? community[(i - 1) / 2] : guides[(i + 7) % n];
-    if (other) out.push(other);
+    if (i % 3 === 2 && community[(i - 2) / 3]) out.push(community[(i - 2) / 3]!);
+    if (i % 2 === 0) continue;
+    const away = trips[(i + 5) % n]!.slug;
+    out.push((i % 4 === 1 ? spotlights : guides).find((e) => e.slug === away)!);
   }
   return out;
 }

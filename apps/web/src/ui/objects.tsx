@@ -369,10 +369,45 @@ const OBJECTS = {
 export type ObjectName = keyof typeof OBJECTS;
 export const OBJECT_NAMES = Object.keys(OBJECTS) as ObjectName[];
 
+/**
+ * One light for every object: a soft highlight from the top left and a shade along the bottom right.
+ * Rendered once per page; each object refers to it.
+ */
+export function ObjectLight() {
+  return (
+    <svg width="0" height="0" className="absolute" aria-hidden focusable="false">
+      <filter
+        id="object-light"
+        x="-5%"
+        y="-5%"
+        width="110%"
+        height="110%"
+        colorInterpolationFilters="sRGB"
+      >
+        <feOffset in="SourceAlpha" dx="-3" dy="-4.5" result="up" />
+        <feGaussianBlur in="up" stdDeviation="3" result="upSoft" />
+        <feComposite in="SourceAlpha" in2="upSoft" operator="out" result="shade" />
+        <feFlood floodColor="#1b1035" floodOpacity="0.3" />
+        <feComposite in2="shade" operator="in" result="shadeInk" />
+        <feOffset in="SourceAlpha" dx="2" dy="3" result="down" />
+        <feGaussianBlur in="down" stdDeviation="1.6" result="downSoft" />
+        <feComposite in="SourceAlpha" in2="downSoft" operator="out" result="glow" />
+        <feFlood floodColor="#fff" floodOpacity="0.55" />
+        <feComposite in2="glow" operator="in" result="glowInk" />
+        <feMerge>
+          <feMergeNode in="SourceGraphic" />
+          <feMergeNode in="shadeInk" />
+          <feMergeNode in="glowInk" />
+        </feMerge>
+      </filter>
+    </svg>
+  );
+}
+
 export function Obj({ name, className }: { name: ObjectName; className?: string }) {
   return (
     <svg viewBox="0 0 96 96" className={className} aria-hidden focusable="false">
-      {OBJECTS[name]}
+      <g filter="url(#object-light)">{OBJECTS[name]}</g>
     </svg>
   );
 }
@@ -385,17 +420,14 @@ const WORDS: [RegExp, ObjectName][] = [
     'bed',
   ],
   [/coffee|kopi|pour-over|roaster|espresso|caf[eé]|tea\b|matcha|breakfast|sarapan/i, 'cup'],
-  [/ramen|noodle|mie |bakso|soto|pho|laksa|udon|soba|guksu|soup/i, 'bowl'],
+  [/temple|pura\b|tirta|candi|prambanan|borobudur|shrine|torii/i, 'gate'],
+  [/ramen|noodle|\bmie\b|bakso|soto|\bpho\b|laksa|udon|soba|guksu|soup|bowl/i, 'bowl'],
   [
-    /lunch|dinner|nasi|warung|gudeg|food|hawker|eat|bbq|seafood|makan|kebab|meze|sushi|snack|tasting|grill|fish|tilapia|sate\b|satay|tempeh|batagor|roast/i,
+    /lunch|dinner|nasi|warung|gudeg|food|hawker|\beat|bbq|barbecue|seafood|makan|kebab|meze|sushi|snack|tasting|grill|fish|tilapia|sate\b|satay|tempeh|batagor|roast|pancake/i,
     'tumpeng',
   ],
   [
-    /temple|pura|candi|prambanan|borobudur|gate|shrine|torii|palace|kraton|gyeongbok|hanok|senso|meiji/i,
-    'gate',
-  ],
-  [
-    /museum|gedung|mosque|masjid|hagia|gallery|tower|monument|cistern|cathedral|palazzo|basilica|house/i,
+    /palace|kraton|hanok|gate\b|museum|gedung|mosque|masjid|hagia|gallery|tower|monument|cistern|cathedral|palazzo|basilica|house/i,
     'building',
   ],
   [
@@ -431,7 +463,7 @@ export function objectFor(label: string, type?: string): ObjectName {
 export function ObjTile({
   name,
   className,
-  tone = 'bg-tint',
+  tone = 'bg-[color-mix(in_oklab,var(--day-tint),white_42%)]',
 }: {
   name: ObjectName;
   className?: string;
@@ -439,9 +471,13 @@ export function ObjTile({
 }) {
   return (
     <span
-      className={cx('grid shrink-0 place-items-center', tone, className ?? 'size-12 rounded-md')}
+      className={cx(
+        'grid shrink-0 place-items-center inset-ring inset-ring-ink/4',
+        tone,
+        className ?? 'size-10 rounded-md',
+      )}
     >
-      <Obj name={name} className="size-[72%]" />
+      <Obj name={name} className="size-[70%]" />
     </span>
   );
 }
