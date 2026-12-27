@@ -73,7 +73,17 @@ export function Stop({
   const start = itemStart(item);
   const place = item.placeId ? live.places[item.placeId] : undefined;
   const hours = place && start !== null ? hoursAt(place, start, item.startZone) : null;
-  const toggle = () => setDesk({ open: open ? null : item.id });
+  const toggle = () => {
+    setDesk({ open: open ? null : item.id });
+    // What opened near the bottom would be under the tab bar.
+    if (!open) {
+      requestAnimationFrame(() =>
+        document
+          .getElementById(`stop-${item.id}`)
+          ?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }),
+      );
+    }
+  };
   // A round trip has one price, shown on its first flight.
   const shared =
     booking !== null &&
@@ -116,7 +126,7 @@ export function Stop({
       onPointerEnter={(e) => e.pointerType === 'mouse' && setDesk({ hint: item.id })}
       onPointerLeave={() => setDesk({ hint: null })}
       className={cx(
-        'scroll-mt-36 rounded-lg bg-paper transition-shadow duration-150',
+        'scroll-mt-36 scroll-mb-28 rounded-lg bg-paper transition-shadow duration-150',
         'has-[[data-toggle]:focus-visible]:outline-2 has-[[data-toggle]:focus-visible]:outline-offset-2 has-[[data-toggle]:focus-visible]:outline-ink',
         (open || hinted) && !lifted && 'ring-2 ring-deep',
         lifted && 'rotate-1 shadow-lift',
@@ -173,7 +183,7 @@ export function Stop({
                   aria-label="Locked"
                 />
               )}
-              {timeText(item, day?.date ?? null) ?? 'No time yet'}
+              {timeText(item, day?.date ?? null) ?? (item.dayId ? 'No time yet' : 'No day yet')}
             </span>
             {hours === 'unverified' && item.type !== 'transfer' && item.type !== 'stay' && (
               <span className="max-sm:hidden">Hours not verified</span>
@@ -190,13 +200,16 @@ export function Stop({
                 </span>
               </span>
             )}
+            {/* Only what is settled is worth a word on every row. */}
             <span
               className={cx(
                 'block font-medium',
                 booking!.paymentStatus === 'paid'
                   ? 'text-ok'
                   : booking!.paymentStatus === 'unbooked'
-                    ? 'text-slate'
+                    ? !shared
+                      ? 'sr-only'
+                      : 'text-slate'
                     : 'text-warn',
               )}
             >

@@ -294,9 +294,10 @@ describe('bookings', () => {
 
   it('drops a booking with its last item but keeps one that is still shared', () => {
     let doc = trip();
+    const day = doc.days[0]!.id;
     doc = applied(doc, [
-      stop('a', null),
-      stop('b', null),
+      stop('a', day),
+      stop('b', day),
       ...booking('bk', 1_000_000, ['a', 'b']),
     ]).doc;
     doc = applied(doc, [{ type: 'remove_item', itemId: 'a' }]).doc;

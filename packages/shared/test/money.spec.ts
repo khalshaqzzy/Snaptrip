@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   computeLedger,
+  countedBookings,
   formatIdr,
   maskConfirmationCode,
   MaskedCodeSchema,
@@ -122,5 +123,22 @@ describe('confirmation codes', () => {
     expect(maskConfirmationCode('k7-abc9')).toBe('K7••••');
     expect(maskConfirmationCode('AB1')).toBe('••••');
     expect(MaskedCodeSchema.safeParse('K7ABC9').success).toBe(false);
+  });
+});
+
+describe('stops without a day', () => {
+  it('cost nothing until they have a day, unless they are booked', () => {
+    const doc = trip();
+    const ops = [
+      stop('a', doc.days[0]!.id, '10:00'),
+      stop('idea', null),
+      stop('ticket', null),
+      ...booking('b-a', 100_000, ['a']),
+      ...booking('b-idea', 250_000, ['idea']),
+      ...booking('b-ticket', 400_000, ['ticket'], { paymentStatus: 'paid' }),
+    ];
+    const parked = applied(doc, ops).doc;
+    expect(countedBookings(parked).map((b) => b.id)).toEqual(['b-a', 'b-ticket']);
+    expect(computeLedger(parked).projectedIdr).toBe(500_000);
   });
 });

@@ -34,12 +34,17 @@ const spoken = ({ paid, later, open }: Pick<Money, 'paid' | 'later' | 'open'>) =
   `Paid ${formatIdr(paid)}, booked to pay later ${formatIdr(later)}, still to book ${formatIdr(open)}`;
 
 /** "Rp 1.550.000 left before rides", or what it is over by. */
-export function budgetLine(total: number, budget: number | null, rides?: Money['rides']): string {
+export function budgetLine(
+  total: number,
+  budget: number | null,
+  rides?: Money['rides'],
+  amount = formatIdr,
+): string {
   if (budget === null) return 'No budget set';
   const left = budget - total;
   if (left < 0) return `${formatIdr(-left)} over your budget`;
   if (left === 0) return 'Exactly on budget';
-  if (rides && left < rides.maxIdr) return `${formatIdr(left)} left, rides may cost more`;
+  if (rides && left < rides.maxIdr) return `${amount(left)} left, rides may cost more`;
   return `${formatIdr(left)} left ${rides ? 'before rides' : `of ${formatIdr(budget)}`}`;
 }
 /** Money left that the rides may use up is not green. */
@@ -57,13 +62,19 @@ const ground =
 /** What the colours of the strip stand for, where there is room to say it. */
 function StripKey({ money, className }: { money: Money; className: string }) {
   const parts = segmentsOf(money).filter((p) => p.value > 0);
-  if (parts.length < 2) return null;
+  if (!parts.length) return null;
   return (
-    <p aria-hidden className={cx('flex gap-3 text-xs text-white/75', className)}>
+    <p
+      aria-hidden
+      className={cx(
+        'flex gap-x-3 text-xs text-white/75 @max-[24rem]:justify-between @max-[24rem]:text-2xs',
+        className,
+      )}
+    >
       {parts.map((p) => (
         <span key={p.key} className="flex items-center gap-1.5 whitespace-nowrap">
           <span className={cx('size-2 rounded-[3px]', p.fill)} />
-          {p.short} {shortIdr(p.value)}
+          {p.short} <span className="@max-[19rem]:hidden">{shortIdr(p.value)}</span>
         </span>
       ))}
     </p>
@@ -99,21 +110,25 @@ export function MoneyStrip({
       )}
     >
       <div className="flex items-baseline justify-between gap-3">
-        <p className="display text-xl whitespace-nowrap">{formatIdr(total)}</p>
+        <p className={cx('display whitespace-nowrap', tall ? 'text-3xl leading-8' : 'text-xl')}>
+          {formatIdr(total)}
+          {m.open > 0 && !m.paid && !m.later && (
+            <span className="ml-1.5 text-xs font-medium tracking-normal text-white/75">
+              estimate
+            </span>
+          )}
+        </p>
         {!tall && <StripKey money={m} className="mr-auto @max-[40rem]:hidden" />}
         <p className={cx('truncate text-xs font-medium', budgetTone(total, m.budget, m.rides))}>
-          {budgetLine(total, m.budget, m.rides)
-            .split(' of ')
-            .map((part, i) => (
-              <span key={part} className={cx(i > 0 && '@max-[24rem]:sr-only')}>
-                {i > 0 ? ` of ${part}` : part}
-              </span>
-            ))}
+          <span className="@max-[27rem]:hidden">{budgetLine(total, m.budget, m.rides)}</span>
+          <span className="@min-[27rem]:hidden">
+            {budgetLine(total, m.budget, m.rides, shortIdr).split(' of ')[0]}
+          </span>
         </p>
       </div>
       <TickBar
         className="mt-2"
-        height="h-3"
+        height={tall ? 'h-4' : 'h-3'}
         ticks={ticks}
         max={Math.max(m.budget ?? 0, total)}
         rest="bg-white/14"
@@ -121,7 +136,7 @@ export function MoneyStrip({
         segments={segmentsOf(m)}
         {...(over && { limit: m.budget })}
       />
-      {tall && <StripKey money={m} className="mt-2" />}
+      <StripKey money={m} className={cx('mt-2', !tall && '@min-[40rem]:hidden')} />
     </section>
   );
 }
@@ -148,7 +163,8 @@ export function MoneyPanel({
     >
       <Obj name="wallet" className="absolute top-3.5 right-3.5 size-12" />
       <p className="pr-14 text-sm text-white/75">
-        {people > 1 ? `Whole trip for ${people}` : 'Whole trip'}
+        {open > 0 && !paid && !later ? 'Estimate for the whole trip' : 'Whole trip'}
+        {people > 1 && ` for ${people}`}
       </p>
       <p className="display mt-0.5 pr-14 text-3xl whitespace-nowrap">{formatIdr(total)}</p>
       <p className={cx('mt-0.5 text-sm font-medium', budgetTone(total, budget, rides))}>

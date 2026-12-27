@@ -251,6 +251,44 @@ describe('forkStory', () => {
   });
 });
 
+describe('a hotel file for a stay in the plan', () => {
+  const at = (provider: string) => {
+    const doc = trip({ destinations: ['Bali'] });
+    const planned = applied(doc, [
+      {
+        type: 'add_item',
+        itemId: 'stay',
+        dayId: doc.days[0]!.id,
+        item: { type: 'stay', label: 'Guesthouse in Ubud', placeId: 'place-ubud' },
+      },
+    ]).doc;
+    const file: ExtractedBooking = {
+      ...flights(),
+      category: 'stay',
+      provider,
+      stay: { checkIn: '2027-02-12', checkOut: '2027-02-15', sourcePage: 1 },
+    };
+    return applied(
+      planned,
+      proofConfirmOps(planned, file, {
+        paymentStatus: 'paid',
+        itemIds: ['stay'],
+        amountIdr: null,
+        documentId: 'proof-1',
+        newId,
+      }),
+    ).doc.items.stay;
+  };
+
+  it('names the stay after the hotel that was booked and forgets the old place', () => {
+    expect(at('Sanur Hotel')).toMatchObject({ label: 'Sanur Hotel', placeId: null });
+  });
+
+  it('keeps the place when the hotel is the same', () => {
+    expect(at('Guesthouse in Ubud')).toMatchObject({ placeId: 'place-ubud' });
+  });
+});
+
 describe('stops of a booking file', () => {
   const there = segment('2027-02-12', '08:00', 'CGK', 'DPS');
   const back = segment('2027-02-15', '18:00', 'DPS', 'CGK');

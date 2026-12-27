@@ -51,7 +51,7 @@ import { retrySaving, settleClash, undo, useEdits, useShownTrip, useTripQuery } 
 import { FirstQuestion, KoperPanel, moodOf, openTurn, useApprovals, waiting } from './koper.js';
 import { TripMap } from './map.js';
 import { ProofDialog } from './proof.js';
-import { RemixDialog } from './remix.js';
+import { RemixDialog, useIsCopy } from './remix.js';
 import { RideDialog } from './ride.js';
 import { markSeen, useKoper, type Koper as KoperState } from './runs.js';
 import { activity, daysToPlan, isWorking, type Turn } from './turns.js';
@@ -97,7 +97,11 @@ const COLUMNS = 'grid-cols-[minmax(0,1fr)_minmax(0,1.04fr)]';
 function Desk({ tripId, doc, version }: { tripId: string; doc: TripDocument; version: number }) {
   const koper = useKoper(tripId);
   const planning = useMemo(() => daysToPlan(koper.active), [koper.active]);
-  const trip = useTripModel(tripId, doc, version, planning);
+  // Until a first plan is finished, its gaps and clashes are still being worked on.
+  const settling =
+    koper.active !== null &&
+    (koper.active.steps.length > 0 || koper.active.run.id === koper.turns[0]?.run.id);
+  const trip = useTripModel(tripId, doc, version, planning, settling);
   const chosen = useDesk((s) => s.view);
   const talking = useDesk((s) => s.koper);
   // Plan, map and Koper need a large screen to stand side by side. On a laptop the map steps back.
@@ -113,6 +117,15 @@ function Desk({ tripId, doc, version }: { tripId: string; doc: TripDocument; ver
     document.documentElement.style.setProperty('--dock', '4.25rem');
     return () => void document.documentElement.style.removeProperty('--dock');
   }, []);
+
+  // Messages stand under the map, so they never cover the stop that is being edited.
+  useEffect(() => {
+    const { style } = document.documentElement;
+    if (wide) style.setProperty('--toast-left', talking ? '36vw' : 'calc(50vw + 0.75rem)');
+    return () => void style.removeProperty('--toast-left');
+  }, [wide, talking]);
+  // The name is on the photo first, and in the bar once that has scrolled away.
+  const [headline, setHeadline] = useState(false);
 
   // Google counts every new map, so it is created once and then only hidden.
   const [mapped, setMapped] = useState(false);
@@ -147,6 +160,7 @@ function Desk({ tripId, doc, version }: { tripId: string; doc: TripDocument; ver
           koper={koper}
           inert={covered}
           bare={question != null || coming}
+          named={!headline}
         />
         <main
           id="main"
@@ -160,7 +174,13 @@ function Desk({ tripId, doc, version }: { tripId: string; doc: TripDocument; ver
         >
           <h1 className="sr-only">{doc.brief.title.value}</h1>
           {!question && !coming && (
-            <TripHead wide={wide} cost={view !== 'budget' && !empty} slim={view === 'map'} />
+            <TripHead
+              wide={wide}
+              cost={view !== 'budget' && !empty}
+              slim={view === 'map'}
+              news={koper.unseen !== null && !talking}
+              onTitle={setHeadline}
+            />
           )}
           {!question && !coming && <Attention tripId={tripId} koper={koper} />}
           {empty || coming ? (
@@ -188,7 +208,7 @@ function Desk({ tripId, doc, version }: { tripId: string; doc: TripDocument; ver
                   <TripMap
                     full={!wide}
                     className={cx('lg:sticky lg:top-18', !onMap && 'hidden')}
-                    size="max-lg:h-[calc(100dvh-13.5rem)] max-lg:min-h-80 max-md:h-[calc(100dvh-11.5rem)] lg:h-[calc(100dvh-11rem)] lg:max-h-240 lg:min-h-100"
+                    size="max-lg:h-[calc(100dvh-13.5rem)] max-lg:min-h-80 max-md:h-[calc(100dvh-11.5rem)] lg:h-[calc(100dvh-15rem)] lg:max-h-240 lg:min-h-100"
                   />
                 )}
               </div>
@@ -307,6 +327,7 @@ function Bar({
   koper: state,
   inert,
   bare,
+  named: titled,
 }: {
   tripId: string;
   view: View;
@@ -315,6 +336,8 @@ function Bar({
   inert: boolean;
   /** Koper's first question is the page, and there is nothing to act on yet. */
   bare: boolean;
+  /** Says the name of the trip, unless the page does so right below. */
+  named: boolean;
 }) {
   const { doc } = useTrip();
   const named = doc.days.length > 0 || doc.brief.title.provenance !== 'assumed';
@@ -342,7 +365,11 @@ function Bar({
             type="button"
             title="Trip details"
             onClick={() => openDialog({ kind: 'brief' })}
-            className="display -my-2 min-w-0 truncate rounded-sm py-2 text-lg hover:underline hover:decoration-ink/30 hover:underline-offset-4 md:text-xl"
+            inert={!titled}
+            className={cx(
+              'display -my-2 min-w-0 truncate rounded-sm py-2 text-lg transition-opacity duration-200 hover:underline hover:decoration-ink/30 hover:underline-offset-4 md:text-xl',
+              !titled && 'hidden',
+            )}
           >
             {named ? doc.brief.title.value : 'New trip'}
           </button>
@@ -350,7 +377,7 @@ function Bar({
         </div>
         <Segmented<View>
           label="View"
-          className={cx('max-md:hidden', !doc.days.length && 'hidden')}
+          className={cx('max-md:hidden', (bare || !doc.days.length) && 'hidden!')}
           value={view}
           onChange={(next) => setDesk({ view: next })}
           options={[
@@ -449,22 +476,47 @@ function SaveState({ tripId, quiet }: { tripId: string; quiet: boolean }) {
 }
 
 /** Where the trip goes and what it costs, in one card over the plan. */
-function TripHead({ wide, cost, slim }: { wide: boolean; cost: boolean; slim: boolean }) {
+function TripHead({
+  wide,
+  cost,
+  slim,
+  news,
+  onTitle,
+}: {
+  wide: boolean;
+  cost: boolean;
+  slim: boolean;
+  news: boolean;
+  /** Whether the name of the trip can be read here. */
+  onTitle: (visible: boolean) => void;
+}) {
   const { doc } = useTrip();
   const roomy = useMediaQuery('(min-width: 40rem)');
   const photo = usePlacePhoto(doc.brief.destinations.value[0]);
+  // The large opening belongs to the plan. The budget opens with its own total.
+  const opening = wide && cost;
+  const title = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (!opening || !title.current) return;
+    const observer = new IntersectionObserver(([e]) => onTitle(e!.isIntersecting), {
+      rootMargin: '-60px 0px 0px',
+    });
+    observer.observe(title.current);
+    return () => {
+      observer.disconnect();
+      onTitle(false);
+    };
+  }, [opening, onTitle]);
+  if (wide && !cost) return <BriefLine onPhoto={false} news={news} />;
   return (
-    <div
-      className={cx(
-        'overflow-hidden rounded-xl',
-        wide && cost && `grid gap-3 overflow-visible ${COLUMNS}`,
-      )}
-    >
+    <div className={cx('overflow-hidden rounded-xl', opening && `grid gap-3 ${COLUMNS}`)}>
       <div
         className={cx(
-          'relative isolate flex min-w-0 items-center overflow-hidden px-3.5 py-3 md:min-h-18',
-          wide && 'min-h-24! items-end! rounded-xl pb-1.5!',
+          'relative isolate flex min-w-0 px-3.5',
           photo ? 'bg-ink text-white [--color-focus:white]' : 'bg-paper',
+          opening
+            ? 'min-h-34 flex-col justify-end overflow-hidden rounded-xl pt-6 pb-1.5'
+            : 'items-center overflow-hidden py-2.5 md:min-h-18',
         )}
       >
         {photo && (
@@ -479,12 +531,23 @@ function TripHead({ wide, cost, slim }: { wide: boolean; cost: boolean; slim: bo
               aria-hidden
               className={cx(
                 'absolute inset-0 -z-10',
-                wide ? 'bg-linear-to-t from-ink/85 via-ink/45 to-ink/0' : 'bg-ink/50',
+                opening
+                  ? 'bg-linear-to-t from-ink/88 via-ink/48 via-45% to-ink/0 to-85%'
+                  : 'bg-ink/50',
               )}
             />
           </>
         )}
-        <BriefLine onPhoto={photo !== null} className="min-w-0 flex-1" />
+        {opening && (
+          <p ref={title} aria-hidden className="display truncate text-3xl leading-9">
+            {doc.brief.title.value}
+          </p>
+        )}
+        <BriefLine
+          onPhoto={photo !== null}
+          news={news}
+          className={cx('min-w-0', opening ? 'text-sm' : 'flex-1')}
+        />
       </div>
       {cost && (
         <Cost
@@ -593,6 +656,7 @@ function Attention({ tripId, koper }: { tripId: string; koper: KoperState }) {
       return (
         <KoperNews
           turn={open ?? last}
+          first={koper.turns.length === 1}
           pending={pending}
           asks={asks}
           onDismiss={asks || koper.active ? null : () => markSeen(tripId, last.run.id)}
@@ -629,11 +693,14 @@ function Attention({ tripId, koper }: { tripId: string; koper: KoperState }) {
 /** Koper's latest word while its panel is closed. */
 function KoperNews({
   turn,
+  first,
   pending,
   asks,
   onDismiss,
 }: {
   turn: Turn;
+  /** Its first piece of work on this trip. */
+  first: boolean;
   pending: Approval | undefined;
   asks: boolean;
   onDismiss: (() => void) | null;
@@ -649,6 +716,8 @@ function KoperNews({
       : (turn.end?.message ?? 'Koper is done');
   const done = turn.steps.filter((s) => s.status === 'done').length;
   const changed = turn.receipt !== null && turn.receipt.changes.length > 0;
+  // A copied trip is measured against its original, not against an empty page.
+  const compare = useIsCopy(doc.id) && first && !working && !asks && !failed;
   return (
     <div className="relative mt-2.5 flex items-center gap-2.5 overflow-hidden rounded-xl bg-paper py-2 pr-2 pl-3 shadow-card">
       <Koper
@@ -661,9 +730,17 @@ function KoperNews({
       <Button
         size="sm"
         variant={asks ? 'primary' : 'soft'}
-        onClick={() => setDesk({ koper: true })}
+        onClick={() => (compare ? openDialog({ kind: 'remix' }) : setDesk({ koper: true }))}
       >
-        {asks ? 'Answer' : working ? 'Follow' : changed ? 'See changes' : 'Open'}
+        {asks
+          ? 'Answer'
+          : working
+            ? 'Follow'
+            : compare
+              ? 'Compare with the original'
+              : changed
+                ? 'See changes'
+                : 'Open'}
       </Button>
       {onDismiss && (
         <IconButton label="Dismiss" size="sm" onClick={onDismiss}>

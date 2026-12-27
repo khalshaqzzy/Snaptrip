@@ -21,7 +21,9 @@ import {
   retimeOps,
   rippleDay,
   slotInDay,
+  roomsFor,
   span,
+  stayEstimateIdr,
   SnaptripError,
   timedItems,
   toInstant,
@@ -31,6 +33,7 @@ import {
   type EphemeralLiveContext,
   type Item,
   type Offer,
+  type StayOption,
   type RunEvent,
   type RunEventType,
   type RunScope,
@@ -38,8 +41,27 @@ import {
   type TripOp,
 } from '@snaptrip/shared';
 import { findBlueprintByDestination } from './blueprints.js';
+import { nightsOf } from '../../format.js';
 import { countryIn, parseTripPrompt } from './parser.js';
 import { blueprintPlaceId } from './places.js';
+import {
+  asksAboutPlan,
+  asksForFlight,
+  asksForLess,
+  asksForMore,
+  asksForOther,
+  asksForStay,
+  asksWeather,
+  countIn,
+  daysToFill,
+  namesCost,
+  ownWords,
+  partOfDay,
+  swapIn,
+  wantIn,
+  type Want,
+  type Window,
+} from './requests.js';
 import type { ScenarioKey } from './state.js';
 import { airportForCity, compareMockStays, isGroundOnlyPair } from './travel.js';
 
@@ -103,24 +125,31 @@ const INDONESIAN_ZONES = new Set(['Asia/Jakarta', 'Asia/Makassar', 'Asia/Jayapur
 
 const CITY_EXTRAS: Record<string, { type: 'activity' | 'food'; label: string; key: string }[]> = {
   bali: [
-    { type: 'food', label: 'Specialty pour-over in Penestanan', key: 'penestanan-coffee' },
-    { type: 'activity', label: 'Campuhan ridge afternoon walk', key: 'campuhan-ridge' },
+    { type: 'food', label: 'Slow bar coffee in Nyuh Kuning', key: 'nyuh-kuning-coffee' },
+    { type: 'activity', label: 'Monkey Forest shaded walk', key: 'monkey-forest' },
     { type: 'food', label: 'Jimbaran sunset seafood grill', key: 'jimbaran-sunset' },
     { type: 'activity', label: 'Ubud contemporary craft gallery', key: 'ubud-gallery' },
+    { type: 'food', label: 'Small-batch coffee roastery in Mas', key: 'mas-roastery' },
   ],
   yogyakarta: [
     { type: 'food', label: 'Kotabaru roastery coffee break', key: 'kotabaru-coffee' },
     { type: 'activity', label: 'Kotagede silver workshop lane', key: 'kotagede-silver' },
     { type: 'food', label: 'Alun-Alun evening street snacks', key: 'alun-alun-snacks' },
+    { type: 'activity', label: 'Sonobudoyo museum of Javanese art', key: 'sonobudoyo' },
+    { type: 'food', label: 'Filter coffee bar in Prawirotaman', key: 'prawirotaman-coffee' },
   ],
   singapore: [
     { type: 'food', label: 'Kaya toast and kopi stop', key: 'kopi-stop' },
-    { type: 'activity', label: 'Botanic Gardens shaded walk', key: 'botanic-gardens' },
+    { type: 'activity', label: 'Fort Canning hill walk', key: 'fort-canning' },
     { type: 'food', label: 'Lau Pa Sat evening satay', key: 'lau-pa-sat' },
+    { type: 'activity', label: 'Asian Civilisations Museum by the river', key: 'acm' },
+    { type: 'food', label: 'Filter coffee roaster in Jalan Besar', key: 'jalan-besar-coffee' },
   ],
   bandung: [
-    { type: 'food', label: 'Cihapit market coffee and pastries', key: 'cihapit-coffee' },
+    { type: 'food', label: 'Coffee roastery on Jalan Riau', key: 'riau-roastery' },
     { type: 'activity', label: 'Dago Pakar forest overlook', key: 'dago-pakar' },
+    { type: 'activity', label: 'Asian-African Conference museum', key: 'asia-africa-museum' },
+    { type: 'food', label: 'Evening street food on Sudirman', key: 'sudirman-street-food' },
   ],
   tokyo: [
     { type: 'food', label: 'Kiyosumi neighbourhood espresso bar', key: 'kiyosumi-coffee' },
@@ -128,7 +157,7 @@ const CITY_EXTRAS: Record<string, { type: 'activity' | 'food'; label: string; ke
   ],
   seoul: [
     { type: 'food', label: 'Euljiro alley coffee roaster', key: 'euljiro-coffee' },
-    { type: 'activity', label: 'Cheonggyecheon evening stream walk', key: 'cheonggyecheon' },
+    { type: 'activity', label: 'National Folk Museum of Korea', key: 'folk-museum' },
   ],
 };
 
@@ -263,6 +292,7 @@ function buildFlightAndStayOps(
   if (doc.days.length >= 2) {
     // A copied trip already says where it checks in.
     const known = itemsInDay(doc, firstDay.id).find((i) => i.type === 'stay');
+    const draft = compareMockStays(input.destination)[0]!;
     const stayId = known?.id ?? api.newId();
     const stayBookingId = known?.bookingId ?? api.newId();
     if (known) {
@@ -279,7 +309,8 @@ function buildFlightAndStayOps(
         item: {
           type: 'stay',
           // The simplest one of what “Compare stays” offers, so the plan and the list agree.
-          label: compareMockStays(input.destination)[0]!.label,
+          label: draft.label,
+          placeId: draft.placeId,
           startDate: firstDay.date,
           endDate: lastDay.date,
           startTime: '14:00',
@@ -292,7 +323,7 @@ function buildFlightAndStayOps(
         type: 'upsert_booking',
         bookingId: stayBookingId,
         patch: {
-          title: `${input.destination} stay (${doc.days.length - 1} nights)`,
+          title: known?.label ?? draft.label,
           category: 'stay',
           amountIdr: input.stayAmountIdr,
         },
@@ -311,6 +342,7 @@ export function sensibleStart(label: string): [from: string, to: string] {
   if (/lunch/i.test(label)) return ['11:00', '14:30'];
   if (/sunset|afternoon/i.test(label)) return ['15:00', '18:30'];
   if (/dinner|evening|night|satay|barbecue/i.test(label)) return ['17:00', '21:00'];
+  if (/coffee|roast|kopi|pour-over|espresso/i.test(label)) return ['07:30', '17:30'];
   return ['06:00', '20:30'];
 }
 
@@ -342,7 +374,14 @@ function planStops(
     placeId: mockPlace(destination, e.key),
   }));
   const used = new Set<string>();
-  return Array.from({ length: totalDays }, (_, day) => {
+  const beaches = beachesOf(destination).map((b): Stop => ({
+    type: 'activity',
+    label: b.label,
+    startTime: '09:30',
+    durationMin: 90,
+    placeId: mockPlace(destination, b.key),
+  }));
+  const days = Array.from({ length: totalDays }, (_, day) => {
     const raw = bp?.days[day]
       ? bp.days[day]!.stops.filter((s) => s.type !== 'stay').map((s): Stop => ({
           type: s.type as Stop['type'],
@@ -351,7 +390,7 @@ function planStops(
           durationMin: s.durationMin ?? 90,
           placeId: blueprintPlaceId(bp.slug, s.key),
         }))
-      : extras.filter((e) => !used.has(e.label)).slice(0, 2);
+      : extras.filter((e) => !used.has(nameOf(e.label))).slice(0, 2);
     // After landing and checking in, and before leaving for the flight home.
     let cursor = day === 0 && flies ? '15:30' : '05:00';
     const last = day === totalDays - 1 && flies ? '13:30' : '20:30';
@@ -361,12 +400,33 @@ function planStops(
       .sort((a, b) => (bp?.days[day] ? a.startTime.localeCompare(b.startTime) : 0))
       .flatMap(({ window, ...s }) => {
         const startTime = [s.startTime, cursor, window[0]].sort().at(-1)!;
-        if (used.has(s.label) || startTime > window[1] || startTime > last) return [];
-        used.add(s.label);
+        if (used.has(nameOf(s.label)) || startTime > window[1] || startTime > last) return [];
+        used.add(nameOf(s.label));
         cursor = addMinutes(startTime, s.durationMin + 30);
         return [{ ...s, startTime }];
       });
   });
+  // One stop is not a day. A day that has something gets a second one, after it or before it.
+  days.forEach((stops, day) => {
+    const travels = flies && (day === 0 || day === totalDays - 1);
+    if (stops.length !== 1 || travels) return;
+    const only = stops[0]!;
+    const end = addMinutes(only.startTime, only.durationMin + 45);
+    for (const s of [...extras, ...beaches]) {
+      if (used.has(nameOf(s.label))) continue;
+      const window = sensibleStart(s.label);
+      const later = [end, '12:30', window[0]].sort().at(-1)!;
+      const earlier = ['10:00', window[0]].sort().at(-1)!;
+      if (later <= window[1] && later <= '18:30') {
+        stops.push({ ...s, startTime: later });
+      } else if (earlier <= window[1] && addMinutes(earlier, 135) <= only.startTime) {
+        stops.unshift({ ...s, startTime: earlier });
+      } else continue;
+      used.add(nameOf(s.label));
+      break;
+    }
+  });
+  return days;
 }
 
 /** How much a stop costs next to the others: a walk nothing, a proper meal twice a coffee. */
@@ -476,6 +536,7 @@ const coldStart: Scenario = async (api) => {
         origin: answer.origin ?? before.origin,
         days: answer.days ?? before.days,
         dates: answer.dates ?? before.dates,
+        around: answer.around ?? before.around,
         travelers: answer.travelers ?? before.travelers,
         budgetIdr: answer.budgetIdr ?? before.budgetIdr,
       }
@@ -501,7 +562,8 @@ const coldStart: Scenario = async (api) => {
   const bp = findBlueprintByDestination(destination);
   const dayCount =
     parsed.days ?? (existing.days.length > 0 ? existing.days.length : null) ?? bp?.days.length ?? 3;
-  const startDefault = new Date(Date.now() + 45 * 864e5).toISOString().slice(0, 10);
+  const startDefault =
+    parsed.around ?? new Date(Date.now() + 45 * 864e5).toISOString().slice(0, 10);
   const dates = parsed.dates ??
     existing.brief.dates.value ?? {
       startDate: startDefault,
@@ -675,12 +737,10 @@ const coldStart: Scenario = async (api) => {
   }
   if (assumptions.length) {
     api.emit('text.delta', {
-      text: `I assumed ${assumptions.join(' and ')}. Change that in the trip details. `,
+      text: `I assumed ${new Intl.ListFormat('en-GB').format(assumptions)}. Change that in the trip details. `,
     });
   }
-  const free = finalDoc.days.flatMap((d, i) =>
-    itemsInDay(finalDoc, d.id).every((item) => item.type === 'stay') ? [i + 1] : [],
-  );
+  const free = freeDays(finalDoc);
   const elsewhere = parsed.others.length
     ? `${new Intl.ListFormat('en-GB').format(parsed.others)} ${parsed.others.length > 1 ? 'are' : 'is'} not planned yet. `
     : '';
@@ -696,14 +756,14 @@ const coldStart: Scenario = async (api) => {
 
   const suggestions = [
     ...(money.over ? ['Bring it under budget'] : []),
-    ...(free[0] ? [`Fill Day ${free[0]}`] : []),
+    ...(free.length ? [`Fill ${dayList(free)}`] : []),
     ...(groundOnly ? [] : ['Compare flights']),
     'Compare stays',
   ];
   return done(
     money.over
       ? `Your ${days.length} days are drafted, ${formatIdr(money.over)} over your budget`
-      : `Your ${days.length} days in ${destination} are drafted`,
+      : `Your ${days.length} days are drafted`,
     suggestions.slice(0, 2),
   );
 };
@@ -759,6 +819,25 @@ function settle(api: ScenarioApi, mayRemove: boolean): void {
     if (!stop || !mayRemove) break;
     api.edit([{ type: 'remove_item', itemId: stop.id }]);
   }
+  // A first plan leaves no day with a ride that only just works.
+  for (let round = 0; mayRemove && round < 6; round++) {
+    const doc = api.read();
+    const before = diagnoseTrip(doc, api.live()).filter((f) => f.severity !== 'info');
+    const tight = before.find((f) => f.code === 'TIGHT_CONNECTION' && f.quickFix);
+    if (!tight) break;
+    api.edit(tight.quickFix!.ops);
+    const after = diagnoseTrip(api.read(), api.live()).filter((f) => f.severity !== 'info');
+    if (after.length < before.length) continue;
+    // Nothing gained, so the times go back.
+    api.edit(
+      tight.quickFix!.ops.flatMap((op): TripOp[] =>
+        op.type === 'update_item'
+          ? [{ ...op, patch: { startTime: doc.items[op.itemId]!.startTime! } }]
+          : [],
+      ),
+    );
+    break;
+  }
   const doc = api.read();
   const live = api.live();
   const walks = doc.days
@@ -782,10 +861,37 @@ function settle(api: ScenarioApi, mayRemove: boolean): void {
 const mayMove = (doc: TripDocument, item: Item) =>
   !item.locked && item.type !== 'flight' && !isBooked(bookingOf(doc, item));
 
-/** The first free time for a stop that suits it, on the given days in their order. */
-function findRoom(api: ScenarioApi, item: Item, days: TripDocument['days']): boolean {
+/**
+ * The first free time for a stop that suits it. The first day counts most: a tight ride there is
+ * better than another day.
+ */
+function findRoom(
+  api: ScenarioApi,
+  item: Item,
+  [first, ...rest]: TripDocument['days'],
+  window?: Window,
+): boolean {
+  if (!first) return false;
+  return (
+    seek(api, item, [first], window, false) ||
+    seek(api, item, [first], window, true) ||
+    seek(api, item, rest, window, false) ||
+    seek(api, item, rest, window, true)
+  );
+}
+
+/** Tries one time after the other. When none works, the stop is back where it was. */
+function seek(
+  api: ScenarioApi,
+  item: Item,
+  days: TripDocument['days'],
+  window: Window | undefined,
+  tight: boolean,
+): boolean {
   const doc = api.read();
-  const [from, to] = sensibleStart(item.label);
+  const sensible = sensibleStart(item.label);
+  // A stop that suits any hour still does not start at six.
+  const [from, to] = window ?? [sensible[0] === '06:00' ? '08:00' : sensible[0], sensible[1]];
   const length = itemDurationMin(item) ?? 60;
   const minute = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
   // What is already wrong is not this stop's doing. Anything new is.
@@ -807,7 +913,7 @@ function findRoom(api: ScenarioApi, item: Item, days: TripDocument['days']): boo
     const first = lands ? minute(fromInstant(itemEnd(lands)!, lands.endZone).time) + 120 : 0;
     for (let at = Math.max(minute(from), Math.ceil(first / 30) * 30); at <= minute(to); at += 30) {
       if (taken.some((t) => t.item !== lands && at < t.to && at + length > t.from)) continue;
-      if (++tries > 12) return false;
+      if (++tries > 14) break;
       const startTime = addMinutes('00:00', at);
       const before = others.filter((i) => i.startTime! <= startTime).at(-1);
       api.edit([
@@ -818,11 +924,29 @@ function findRoom(api: ScenarioApi, item: Item, days: TripDocument['days']): boo
         (f) =>
           f.dayId === day.id &&
           (f.itemIds.includes(item.id)
-            ? f.severity === 'error' || f.code === 'CLOSES_SOON'
+            ? f.severity === 'error' ||
+              f.code === 'CLOSES_SOON' ||
+              (!tight && f.code === 'TIGHT_CONNECTION')
             : f.severity !== 'info' && !known.has(`${f.code} ${f.dayId}`)),
       );
       if (!trouble) return true;
     }
+  }
+  if (tries) {
+    const home = itemsInDay(doc, item.dayId);
+    const before = home[home.findIndex((i) => i.id === item.id) - 1];
+    api.edit([
+      { type: 'move_item', itemId: item.id, dayId: item.dayId, afterItemId: before?.id ?? null },
+      ...(item.startTime
+        ? [
+            {
+              type: 'update_item' as const,
+              itemId: item.id,
+              patch: { startTime: item.startTime },
+            },
+          ]
+        : []),
+    ]);
   }
   return false;
 }
@@ -1131,29 +1255,309 @@ function addIdeas(api: ScenarioApi, day: { id: string }, destination: string): s
   return stops.map((s) => s.label);
 }
 
-async function fillDay(
+async function fillDays(
   api: ScenarioApi,
-  day: { id: string },
+  days: TripDocument['days'],
   destination: string,
 ): Promise<Outcome> {
-  const number = api.read().days.findIndex((d) => d.id === day.id) + 1;
-  const added = addIdeas(api, day, destination);
-  if (!added.length) {
-    const flies = itemsInDay(api.read(), day.id).some((i) => i.type === 'flight');
+  const number = (id: string) => api.read().days.findIndex((d) => d.id === id) + 1;
+  const filled: number[] = [];
+  const left: number[] = [];
+  const said: string[] = [];
+  for (const day of days) {
+    const added = addIdeas(api, day, destination);
+    if (!added.length) {
+      left.push(number(day.id));
+      continue;
+    }
+    filled.push(number(day.id));
+    said.push(`${days.length > 1 ? `Day ${number(day.id)}: ` : ''}${added.join(' and ')}`);
+  }
+  if (!filled.length) {
+    const flies = days.some((d) => itemsInDay(api.read(), d.id).some((i) => i.type === 'flight'));
     api.emit('text.delta', {
       text: flies
         ? 'The flight takes most of this day. I would keep the rest of it free.'
         : 'Tell me what you feel like, and I look for it.',
     });
-    return done(flies ? `Day ${number} is best left free` : 'I have no new ideas for this day');
+    return done(
+      flies
+        ? `${dayList(left)} is best left free`
+        : `I have no new ideas for ${left.length > 1 ? 'these days' : 'this day'}`,
+    );
   }
   await tool(api, 'compute_routes', 'Checking the rides', 500, 'Checked the rides');
   settle(api, false);
-  api.emit('text.delta', { text: `${added.join(' and ')}, with time for the rides.` });
-  const next = api
-    .read()
-    .days.findIndex((d) => itemsInDay(api.read(), d.id).every((i) => i.type === 'stay'));
-  return done(`Day ${number} has a plan`, next >= 0 ? [`Fill Day ${next + 1}`] : []);
+  api.emit('text.delta', {
+    text:
+      days.length > 1
+        ? `${said.join('\n')}\n${left.length ? `I have no new ideas for ${dayList(left)}. Tell me what you feel like.` : 'There is time for every ride.'}`
+        : `${said[0]}, with time for the rides.`,
+  });
+  const free = freeDays(api.read()).filter((n) => !left.includes(n));
+  return done(
+    `${dayList(filled)} ${filled.length > 1 ? 'have' : 'has'} a plan`,
+    free.length ? [`Fill ${dayList(free)}`] : [],
+  );
+}
+
+/** Days with nothing but a bed, by number. */
+const freeDays = (doc: TripDocument) =>
+  doc.days.flatMap((d, i) =>
+    itemsInDay(doc, d.id).every((item) => item.type === 'stay') ? [i + 1] : [],
+  );
+
+/** Another place to sleep is a choice between real places, so it ends in the comparison. */
+async function otherStay(api: ScenarioApi): Promise<Outcome> {
+  const doc = api.read();
+  const stay = Object.values(doc.items).find((i) => i.type === 'stay');
+  await api.wait(300);
+  if (!stay) {
+    api.emit('text.delta', { text: 'Add one to a day, and I compare places for it.' });
+    return done('Your plan has no stay yet');
+  }
+  if (!mayMove(doc, stay)) {
+    api.emit('text.delta', {
+      text: `${stay.label} is ${stay.locked && !isBooked(bookingOf(doc, stay)) ? 'locked. Unlock it' : 'booked. Cancel it on the booking site'} first, then I compare other places.`,
+    });
+    return done('I left your stay as it is');
+  }
+  if (!asksForLess(api.prompt)) {
+    api.emit('text.delta', { text: `${stay.label} is in your plan now.` });
+    return done('Compare the places that fit your days', ['Compare stays']);
+  }
+  await tool(api, 'search_places', 'Comparing places to stay', 700, 'Compared stays');
+  const booking = bookingOf(doc, stay);
+  const nights = Math.max(1, nightsOf(stay));
+  const price = (o: StayOption) => stayEstimateIdr(o, nights, roomsFor(doc));
+  const best = compareMockStays(doc.brief.destinations.value[0] ?? null)
+    .filter((o) => o.label !== stay.label)
+    .sort((a, b) => price(a) - price(b))[0];
+  if (
+    !best ||
+    !booking ||
+    booking.priceSource === 'user_edited' ||
+    price(best) >= (booking.amountIdr ?? 0)
+  ) {
+    api.emit('text.delta', { text: `I found nothing of this kind for less than ${stay.label}.` });
+    return done('Your stay is the cheapest I know', ['Compare stays']);
+  }
+  api.edit([
+    { type: 'update_item', itemId: stay.id, patch: { label: best.label, placeId: best.placeId } },
+    {
+      type: 'upsert_booking',
+      bookingId: booking.id,
+      patch: { title: best.label, amountIdr: price(best) },
+    },
+  ]);
+  // Other rides start and end the days now.
+  settle(api, false);
+  api.emit('text.delta', {
+    text: `You stay at ${best.label} instead of ${stay.label}. ${budgetWords(api.read()).text}`,
+  });
+  return done(`Saved ${formatIdr((booking.amountIdr ?? 0) - price(best))} on your stay`, [
+    'Compare stays',
+  ]);
+}
+
+async function otherFlight(api: ScenarioApi): Promise<Outcome> {
+  const doc = api.read();
+  const flight = Object.values(doc.items).find((i) => i.type === 'flight');
+  await api.wait(300);
+  if (flight && !mayMove(doc, flight)) {
+    api.emit('text.delta', {
+      text: 'Change it with the airline first, then add the new booking file.',
+    });
+    return done('Your flight is booked, so I left it');
+  }
+  api.emit('text.delta', { text: 'Every fare shows what it changes in your plan.' });
+  return done('Pick the flight that suits you', ['Compare flights']);
+}
+
+interface Found {
+  type: 'activity' | 'food';
+  label: string;
+  placeId: string | null;
+}
+/** Known by name, but only looked for when somebody asks. */
+const BEACHES: Record<string, string[]> = {
+  bali: ['Sanur beach morning swim', 'Jimbaran beach sunset walk', 'Padang Padang beach'],
+  lombok: ['Tanjung Aan beach', 'Selong Belanak beach', 'Mawun beach'],
+  singapore: ['Palawan beach on Sentosa', 'East Coast Park beach walk'],
+  yogyakarta: ['Parangtritis beach', 'Indrayanti beach'],
+};
+
+/** "Tanjung Aan bay swim" and "Tanjung Aan beach" are one place. */
+const nameOf = (label: string) => label.toLowerCase().split(' ').slice(0, 2).join(' ');
+
+const beachesOf = (city: string) =>
+  (BEACHES[city.trim().toLowerCase()] ?? []).map((label) => ({
+    type: 'activity' as const,
+    label,
+    key: label.toLowerCase().replaceAll(' ', '-'),
+  }));
+
+/** Places the trip does not have yet: from curated trips, then the ones known for the city. */
+function placesFor(doc: TripDocument, destination: string): Found[] {
+  const bp = findBlueprintByDestination(destination);
+  const has = new Set(Object.values(doc.items).map((i) => nameOf(i.label)));
+  return [
+    ...(bp?.days.flatMap((d) =>
+      d.stops.flatMap((s): Found[] =>
+        s.type === 'activity' || s.type === 'food'
+          ? [{ type: s.type, label: s.label, placeId: blueprintPlaceId(bp.slug, s.key) }]
+          : [],
+      ),
+    ) ?? []),
+    ...[...extraStopsForCity(destination), ...beachesOf(destination), ...ANYWHERE].map(
+      ({ type, label, key }) => ({ type, label, placeId: mockPlace(destination, key) }),
+    ),
+  ].filter((s) => !has.has(nameOf(s.label)));
+}
+
+/** Adds what was asked for, as many as fit, and says so when that is less. */
+async function addStops(
+  api: ScenarioApi,
+  want: Want | null,
+  askedDay: TripDocument['days'][number] | undefined,
+  destination: string,
+): Promise<Outcome> {
+  const doc = api.read();
+  if (!doc.days.length) {
+    api.emit('text.delta', { text: 'Set trip dates first so I can place the new stop on a day.' });
+    return done('Add dates first');
+  }
+  if (!want && asksForStay(api.prompt)) {
+    const stay = Object.values(doc.items).find((i) => i.type === 'stay');
+    if (stay) {
+      api.emit('text.delta', { text: `You sleep at ${stay.label}.` });
+      return done('Your plan has a stay already', mayMove(doc, stay) ? ['Compare stays'] : []);
+    }
+  }
+  await tool(api, 'search_places', `Looking for a spot in ${destination}`, 500, 'Found an idea');
+  const part = partOfDay(api.prompt);
+  const time = namedTime(api.prompt.replace(/\b(?:day|hari) (?:ke-?)?\d+\b/i, ''));
+  const count = want ? countIn(api.prompt) : 1;
+  const known = placesFor(doc, destination);
+  const fitting = want
+    ? known.filter((s) => (!want.type || s.type === want.type) && want.fits.test(s.label))
+    : known;
+  // Without a place left for it, the stop goes in under its plain name and the traveler picks where.
+  const own = want
+    ? fitting.length
+      ? null
+      : want.one.charAt(0).toUpperCase() + want.one.slice(1)
+    : ownWords(api.prompt);
+  const chosen: Found[] = own
+    ? [
+        known.find((s) => s.label.toLowerCase() === own.toLowerCase()) ?? {
+          type: want?.type ?? 'activity',
+          label: own,
+          placeId: null,
+        },
+      ]
+    : fitting.slice(0, count);
+  if (!chosen.length) {
+    api.emit('text.delta', { text: 'Tell me what you feel like, and I look for it.' });
+    return done('I have no new ideas');
+  }
+  // An hour that was named counts most, then the part of the day, then what the stop is.
+  const window: Window | undefined = time ? [time, time] : (part?.window ?? want?.window);
+  const targetDay =
+    askedDay ??
+    [...doc.days].sort((a, b) => visitsOn(doc, a.id).length - visitsOn(doc, b.id).length)[0]!;
+  const added: Item[] = [];
+  let checked = false;
+  for (const stop of chosen) {
+    const itemId = api.newId();
+    const flightHome = (i: Item) => i.type === 'flight' && targetDay.id === doc.days.at(-1)?.id;
+    const before = timedItems(api.read(), targetDay.id)
+      .filter((i) => !flightHome(i))
+      .at(-1);
+    const free = before && (leaveFrom(before) ?? itemStart(before));
+    const startTime =
+      window?.[0] ?? (free ? addMinutes(fromInstant(free, before.endZone).time, 45) : '10:00');
+    api.edit([
+      {
+        type: 'add_item',
+        itemId,
+        dayId: targetDay.id,
+        item: { ...stop, startTime, durationMin: 75 },
+      },
+      // What the traveler thought of has no price here.
+      ...(own ? [] : estimateOps(api, [{ itemId, ...stop }], 45_000 * travelersOf(doc))),
+    ]);
+    if (!checked)
+      await tool(api, 'compute_routes', 'Checking the ride there', 500, 'Checked the ride');
+    checked = true;
+    const leg = deriveLegs(api.read(), targetDay).find((l) => l.to.id === itemId);
+    const ride = leg && legTiming(leg, api.live()).travelMin;
+    if (!window && free && ride) {
+      // A quarter of an hour to spare, on a round quarter.
+      const { time: from } = fromInstant(free + (ride + 15) * 60_000, before.endZone);
+      const fits = addMinutes(from, (15 - (Number(from.slice(3)) % 15)) % 15);
+      if (fits !== startTime) {
+        api.edit([{ type: 'update_item', itemId, patch: { startTime: fits } }]);
+      }
+    }
+    const placed = api.read().items[itemId]!;
+    const [earliest, latest] = window ?? sensibleStart(placed.label);
+    const trouble = diagnoseTrip(api.read(), api.live()).some(
+      (f) => f.itemIds.includes(itemId) && f.severity !== 'info',
+    );
+    if (trouble || placed.startTime! > latest || placed.startTime! < earliest) {
+      const rest = doc.days.filter((d) => d.id !== targetDay.id);
+      const days = count > 1 && askedDay ? [targetDay] : [targetDay, ...rest];
+      if (!findRoom(api, placed, days, window) && !(part && findRoom(api, placed, days))) {
+        api.edit([{ type: 'remove_item', itemId }]);
+        continue;
+      }
+    }
+    added.push(api.read().items[itemId]!);
+  }
+  const now = api.read();
+  const dayOf = (i: Item) => now.days.findIndex((d) => d.id === i.dayId) + 1;
+  if (!added.length) {
+    const label = chosen[0]!.label;
+    const itemId = api.newId();
+    api.edit([{ type: 'add_item', itemId, dayId: null, item: { ...chosen[0]! } }]);
+    api.emit('text.delta', {
+      text: `${time ? `Nothing can start at ${time} without moving something else` : askedDay ? `Day ${doc.days.indexOf(askedDay) + 1} is full` : 'Every day is full'}, so it waits in Ideas.`,
+    });
+    return done(`Found ${label}, but no time for it`);
+  }
+  if (added.length === 1 && count === 1) {
+    const there = added[0]!;
+    const ahead = timedItems(now, there.dayId!)
+      .filter((i) => i.startTime! < there.startTime!)
+      .at(-1);
+    const elsewhere = askedDay && there.dayId !== askedDay.id;
+    const missed = part && (there.startTime! < part.window[0] || there.startTime! > part.window[1]);
+    api.emit('text.delta', {
+      text: `${elsewhere ? `Day ${doc.days.indexOf(askedDay) + 1} has no good time for it. ` : missed ? `Nothing was free ${part.said}. ` : ''}It is on Day ${dayOf(there)} at ${there.startTime}${ahead ? `, after ${ahead.label}` : ''}${there.placeId ? ', with time for the ride' : ''}.${there.placeId ? '' : ' Open it to set the place, so the ride is counted.'}`,
+    });
+    return done(
+      elsewhere
+        ? `Added ${there.label} on Day ${dayOf(there)} instead`
+        : missed
+          ? `Added ${there.label}, but not ${part.said}`
+          : `Added ${there.label}`,
+    );
+  }
+  const where = askedDay ? ` on Day ${doc.days.indexOf(askedDay) + 1}` : '';
+  api.emit('text.delta', {
+    text:
+      added.length < count
+        ? chosen.length < count
+          ? `I know no more ${want!.many} in ${destination} that are not in your plan.`
+          : 'There is no time for more without moving something else.'
+        : 'There is time for every ride.',
+  });
+  return done(
+    added.length < count
+      ? `Added ${added.length} of ${count} ${want!.many}${where}`
+      : `Added ${count} ${want!.many}${where}`,
+  );
 }
 
 const AREAS = new Set(['Ubud', 'Sanur']);
@@ -1171,16 +1575,30 @@ async function stayIn(api: ScenarioApi, area: string): Promise<Outcome> {
     });
     return done('Your stay is as it was');
   }
+  const nights = Math.max(1, nightsOf(stay));
+  const place = compareMockStays(doc.brief.destinations.value[0] ?? null).find((o) =>
+    o.area.includes(area),
+  );
+  if (!place) {
+    api.emit('text.delta', { text: `I know no place in ${area} for these nights.` });
+    return done('Your stay is as it was', ['Compare stays']);
+  }
+  const booking = bookingOf(doc, stay);
+  const amountIdr = stayEstimateIdr(place, nights, roomsFor(doc));
   api.edit([
-    {
-      type: 'update_item',
-      itemId: stay.id,
-      patch: { label: `Guesthouse in ${area}`, placeId: null },
-    },
+    { type: 'update_item', itemId: stay.id, patch: { label: place.label, placeId: place.placeId } },
+    ...(booking && booking.priceSource !== 'user_edited'
+      ? [
+          {
+            type: 'upsert_booking' as const,
+            bookingId: booking.id,
+            patch: { title: place.label, amountIdr },
+          },
+        ]
+      : []),
   ]);
-  api.emit('text.delta', {
-    text: 'The price is still the old estimate. Compare stays for a new one.',
-  });
+  settle(api, false);
+  api.emit('text.delta', { text: `${place.label}. ${budgetWords(api.read()).text}` });
   return done(`You now stay in ${area}`, ['Compare stays']);
 }
 
@@ -1213,7 +1631,13 @@ function namedStop(doc: TripDocument, words: string): Item | undefined {
     .sort((a, b) => b.hits - a.hits);
   // "The walk" could be any of three, so it takes more than a shared word.
   const sure = best && best.hits > (second?.hits ?? 0) && best.hits * 2 >= heard.size;
-  return sure ? best.item : undefined;
+  if (sure) return best.item;
+  // "The dinner" is clear when the trip has one.
+  const kind = wantIn(words);
+  const alike = kind
+    ? stops.filter((i) => (!kind.type || i.type === kind.type) && kind.fits.test(i.label))
+    : [];
+  return alike.length === 1 ? alike[0] : undefined;
 }
 
 const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
@@ -1237,6 +1661,51 @@ function namedTime(words: string): string | null {
   return Number(m ?? 0) < 60 ? `${String(hour).padStart(2, '0')}:${m ?? '00'}` : null;
 }
 
+/** Two days trade their stops. What is booked, locked or a bed stays on its date. */
+async function swapDays(api: ScenarioApi, [a, b]: [number, number]): Promise<Outcome> {
+  const doc = api.read();
+  const [first, second] = [doc.days[a - 1], doc.days[b - 1]];
+  if (!first || !second) {
+    return done(`Your trip has ${doc.days.length} days`);
+  }
+  await tool(api, 'compute_routes', 'Checking both days', 600, 'Checked the rides');
+  const free = (dayId: string) =>
+    visitsOn(doc, dayId).filter((i) => VISITS.has(i.type) && mayMove(doc, i));
+  const stays = [first, second].flatMap((d) =>
+    visitsOn(doc, d.id).filter((i) => !free(d.id).includes(i)),
+  );
+  const ops = (
+    [
+      [first, second],
+      [second, first],
+    ] as const
+  ).flatMap(([from, to]) => {
+    const coming = free(from.id);
+    const order = [...visitsOn(doc, to.id).filter((i) => !free(to.id).includes(i)), ...coming].sort(
+      (x, y) => (x.startTime ?? '').localeCompare(y.startTime ?? ''),
+    );
+    return coming.map((item): TripOp => ({
+      type: 'move_item',
+      itemId: item.id,
+      dayId: to.id,
+      afterItemId: order[order.indexOf(item) - 1]?.id ?? null,
+    }));
+  });
+  if (!ops.length) return done(`Day ${a} and Day ${b} have nothing that can move`);
+  if (api.edit(ops).status === 'needs_approval') return done('This change needs your approval');
+  const said = [
+    ...relocateClashes(api, first),
+    ...relocateClashes(api, second),
+    ...(stays.length
+      ? [
+          `${new Intl.ListFormat('en-GB').format(stays.map((i) => i.label))} ${stays.length > 1 ? 'keep their' : 'keeps its'} date`,
+        ]
+      : []),
+  ];
+  if (said.length) api.emit('text.delta', { text: `${said.join('. ')}.` });
+  return done(`Day ${a} and Day ${b} have swapped`);
+}
+
 /** Requests that name what should happen to a stop or a day. */
 async function directRequest(
   api: ScenarioApi,
@@ -1252,17 +1721,34 @@ async function directRequest(
     return done('I do not know which stop you mean');
   };
 
-  const move = /\b(?:move|shift|put|pindah(?:kan)?)\b(.*?)\b(?:to|on|until|ke)\b(.+)$/i.exec(
-    prompt,
-  );
+  // The page takes back the last answer itself. This is for when nothing of it is left.
+  if (/^(?:please )?(?:undo|revert|batalkan)\b/i.test(prompt)) {
+    api.emit('text.delta', { text: 'The undo button at the top goes further back.' });
+    return done('My last answer changed nothing that is left to undo');
+  }
+
+  const swap = swapIn(prompt);
+  if (swap) return swapDays(api, swap);
+
+  // "Move the walk on Day 1 to Day 2" goes by the last "to". Without one, "on" says where.
+  const move =
+    /\b(?:move|shift|put|pindah(?:kan)?)\b(.*)\b(?:to|until|ke(?!-))\b(.+)$/i.exec(prompt) ??
+    /\b(?:move|shift|put|pindah(?:kan)?)\b(.*?)\b(?:on|in)\b(.+)$/i.exec(prompt);
   const to = move && namedDay(doc, move[2]!);
-  const time = move && namedTime(move[2]!.replace(/\bday \d+\b/i, ''));
+  const time = move && namedTime(move[2]!.replace(/\b(?:day|hari) (?:ke-?)?\d+\b/i, ''));
   const ideas = move !== null && /\bideas?\b/i.test(move[2]!);
-  if (move && (to || time || ideas)) {
+  const part = move && !time ? partOfDay(move[2]!) : null;
+  if (move && (to || time || ideas || part)) {
     const item = namedStop(doc, move[1]!) ?? askedItem;
     if (!item) return unknown();
     await tool(api, 'compute_routes', 'Looking for a time that fits', 600, 'Checked the rides');
     const dayId = ideas ? null : (to?.id ?? item.dayId);
+    const there = doc.days.find((d) => d.id === dayId);
+    if (part && there && mayMove(doc, item) && findRoom(api, item, [there], part.window)) {
+      return done(
+        `${item.label} is on ${dayName(dayId)} at ${api.read().items[item.id]!.startTime}`,
+      );
+    }
     let ops: TripOp[] = [];
     if (dayId !== item.dayId) {
       const after = dayId ? slotInDay(doc, item.id, dayId) : undefined;
@@ -1295,12 +1781,28 @@ async function directRequest(
               retime,
             ];
     }
-    if (!ops.length) return done(`${item.label} is already on ${dayName(item.dayId)}`);
+    if (!ops.length) {
+      return done(
+        part
+          ? `Nothing is free on ${dayName(item.dayId)} ${part.said}`
+          : `${item.label} is already on ${dayName(item.dayId)}`,
+      );
+    }
     if (api.edit(ops).status === 'needs_approval') {
       return done('This change needs your approval');
     }
+    // An hour the traveler named stays. Any other has to work.
+    const wrong = () =>
+      diagnoseTrip(api.read(), api.live()).find(
+        (f) => f.severity === 'error' && f.itemIds.includes(item.id),
+      );
+    if (!time && there && mayMove(doc, item) && wrong()) {
+      findRoom(api, api.read().items[item.id]!, [there]);
+    }
     const now = api.read();
     const moved = now.items[item.id]!;
+    const trouble = wrong();
+    if (trouble) api.emit('text.delta', { text: `${trouble.message}. ` });
     const others = Object.values(now.items).filter(
       (i) => i.id !== item.id && i.startTime !== doc.items[i.id]?.startTime,
     );
@@ -1310,6 +1812,12 @@ async function directRequest(
       api.emit('text.delta', {
         text: `To make room, I moved ${new Intl.ListFormat('en-GB').format(names)}.`,
       });
+    }
+    if (part && moved.startTime) {
+      api.emit('text.delta', {
+        text: `Nothing was free ${part.said}. It starts at ${moved.startTime}.`,
+      });
+      return done(`${item.label} is on ${dayName(moved.dayId)}, but not ${part.said}`);
     }
     return done(`${item.label} is ${moved.dayId ? 'on' : 'in'} ${dayName(moved.dayId)}${at}`);
   }
@@ -1326,7 +1834,7 @@ async function directRequest(
   }
 
   if (
-    /\b(relax(?:ed|ing)?|slower|calmer|lighter|less packed|too (?:full|busy)|santai)\b/i.test(
+    /\b(relax(?:ed|ing)?|slower|calmer|light(?:er|en)|less (?:packed|busy)|fewer stops|too (?:full|busy|much)|santai)\b/i.test(
       prompt,
     )
   ) {
@@ -1383,13 +1891,25 @@ const revise: Scenario = async (api) => {
     return done('Nothing changed');
   }
 
-  const named = Number(/\bday (\d+)\b/i.exec(prompt)?.[1] ?? 0);
+  const beyond = Number(/\b(?:day|hari) (?:ke-?)?(\d+)\b/i.exec(prompt)?.[1] ?? 0);
+  if (beyond > doc.days.length && doc.days.length) {
+    api.emit('text.delta', { text: 'Change the dates in the trip details to add days.' });
+    return done(`Your trip has ${doc.days.length} days, so there is no Day ${beyond}`);
+  }
   const askedDay =
-    doc.days[named - 1] ?? doc.days.find((d) => d.id === api.scope?.dayId) ?? undefined;
+    namedDay(doc, prompt) ?? doc.days.find((d) => d.id === api.scope?.dayId) ?? undefined;
   const askedItem = api.scope?.itemId ? doc.items[api.scope.itemId] : undefined;
 
   const direct = await directRequest(api, askedItem, askedDay);
   if (direct) return direct;
+
+  const asking = /\?|^(?:check|how|what|which|when|where|is|are|does|will|cek|berapa|apa)\b/i.test(
+    prompt,
+  );
+  if (!askedItem && (asksForLess(prompt) || asksForOther(prompt))) {
+    if (asksForStay(prompt)) return otherStay(api);
+    if (asksForFlight(prompt)) return otherFlight(api);
+  }
 
   // 2. Fix / rebalance / conflict / around / less travel
   if (
@@ -1402,129 +1922,41 @@ const revise: Scenario = async (api) => {
   }
 
   // 3. Cheaper / budget / hemat: a lower price needs another place, never just another number.
-  if (/\b(cheaper|budget|hemat|murah)\b/i.test(prompt)) {
+  if (asksForLess(prompt) && !asking) {
     await tool(api, 'search_places', 'Looking for cheaper places', 700, 'Compared prices');
     return cheaper(api, askedItem, askedDay);
   }
 
   // 4. Add / coffee / food / sunset
-  if (/^fill\b/i.test(prompt) && askedDay) {
+  const toFill = daysToFill(prompt).flatMap((n) => doc.days[n - 1] ?? []);
+  if (/^fill\b/i.test(prompt) && (toFill.length || askedDay)) {
     await tool(api, 'search_places', `Looking for ideas in ${destination}`, 700, 'Found ideas');
-    return fillDay(api, askedDay, destination);
+    return fillDays(api, toFill.length ? toFill : [askedDay!], destination);
   }
   const instead =
     /\b(indoors?|rains?|closer|alternatives?|swap|replace|instead|dekat|hujan|ganti)\b/i.test(
       prompt,
     );
-  if (!instead && /\b(add|coffee|food|sunset|tambah|kopi|makan|sore)\b/i.test(prompt)) {
-    await tool(api, 'search_places', `Looking for a spot in ${destination}`, 500, 'Found an idea');
-    const bp = findBlueprintByDestination(destination);
-    const existingLabels = new Set(Object.values(doc.items).map((i) => i.label.toLowerCase()));
-    const pool = [
-      ...(bp?.days.flatMap((d) =>
-        d.stops.map((s) => ({
-          type: s.type,
-          label: s.label,
-          placeId: blueprintPlaceId(bp.slug, s.key),
-        })),
-      ) ?? []),
-      ...extraStopsForCity(destination).map((e) => ({
-        type: e.type,
-        label: e.label,
-        placeId: mockPlace(destination, e.key),
-      })),
-    ].filter((s) => !existingLabels.has(s.label.toLowerCase()));
+  const want = wantIn(prompt);
+  if (!instead && (/\b(?:add|tambah(?:kan)?|include)\b/i.test(prompt) || (want && !asking))) {
+    return addStops(api, want, askedDay, destination);
+  }
 
-    const wantsCoffee = /\b(coffee|kopi)\b/i.test(prompt);
-    const wantsFood = /\b(food|makan)\b/i.test(prompt);
-    const wantsSunset = /\b(sunset|sore)\b/i.test(prompt);
-    const chosen = (wantsCoffee &&
-      pool.find((s) => /coffee|roast|kopi|pour-over|espresso/i.test(s.label))) ||
-      (wantsSunset && pool.find((s) => /sunset|evening|cliff|ridge/i.test(s.label))) ||
-      (wantsFood && pool.find((s) => s.type === 'food')) ||
-      pool[0] || {
-        type: 'food' as const,
-        label: `Local coffee stop in ${destination}`,
-        placeId: `mock-extra-coffee`,
-      };
-
-    const targetDay =
+  if (!asking && asksForMore(prompt) && doc.days.length) {
+    const day =
       askedDay ??
-      [...doc.days].sort(
-        (a, b) =>
-          itemsInDay(doc, a.id).filter((i) => i.type !== 'note').length -
-          itemsInDay(doc, b.id).filter((i) => i.type !== 'note').length,
-      )[0];
-    if (!targetDay) {
-      api.emit('text.delta', {
-        text: 'Set trip dates first so I can place the new stop on a day.',
-      });
-      return done('Add dates first');
+      [...doc.days].sort((a, b) => visitsOn(doc, a.id).length - visitsOn(doc, b.id).length)[0]!;
+    if (visitsOn(doc, day.id).some((i) => i.type !== 'flight')) {
+      return addStops(api, null, day, destination);
     }
-    const flightHome = (i: Item) => i.type === 'flight' && targetDay.id === doc.days.at(-1)?.id;
-    const before = timedItems(doc, targetDay.id)
-      .filter((i) => !flightHome(i))
-      .at(-1);
-    const free = before && (leaveFrom(before) ?? itemStart(before));
-    const startTime = free ? addMinutes(fromInstant(free, before.endZone).time, 45) : '10:00';
-    const itemId = api.newId();
-    api.edit([
-      {
-        type: 'add_item',
-        itemId,
-        dayId: targetDay.id,
-        item: {
-          type: chosen.type,
-          label: chosen.label,
-          startTime,
-          durationMin: 75,
-          placeId: chosen.placeId,
-        },
-      },
-      ...estimateOps(api, [{ itemId, ...chosen }], 45_000 * travelersOf(doc)),
-    ]);
-    await tool(api, 'compute_routes', 'Checking the ride there', 500, 'Checked the ride');
-    const leg = deriveLegs(api.read(), targetDay).find((l) => l.to.id === itemId);
-    const ride = leg && legTiming(leg, api.live()).travelMin;
-    if (free && ride) {
-      // A quarter of an hour to spare, on a round quarter.
-      const { time } = fromInstant(free + (ride + 15) * 60_000, before.endZone);
-      const fits = addMinutes(time, (15 - (Number(time.slice(3)) % 15)) % 15);
-      if (fits !== startTime) {
-        api.edit([{ type: 'update_item', itemId, patch: { startTime: fits } }]);
-      }
-    }
-    const placed = api.read().items[itemId]!;
-    const late = placed.startTime! > sensibleStart(placed.label)[1];
-    const trouble = diagnoseTrip(api.read(), api.live()).some(
-      (f) => f.itemIds.includes(itemId) && f.severity !== 'info',
-    );
-    if (late || trouble) {
-      // The end of the day does not suit every stop, so it goes where it fits.
-      const rest = doc.days.filter((d) => d.id !== targetDay.id);
-      if (!findRoom(api, placed, [targetDay, ...rest])) {
-        api.edit([{ type: 'move_item', itemId, dayId: null }]);
-        api.emit('text.delta', { text: 'No day has room for it now, so it waits in Ideas.' });
-        return done(`Found ${chosen.label}`);
-      }
-    }
-    const now = api.read();
-    const there = now.items[itemId]!;
-    const dayOf = now.days.findIndex((d) => d.id === there.dayId);
-    const ahead = timedItems(now, there.dayId!)
-      .filter((i) => i.startTime! < there.startTime!)
-      .at(-1);
-    const moved = askedDay && there.dayId !== askedDay.id;
-    api.emit('text.delta', {
-      text: `${moved ? `Day ${doc.days.indexOf(askedDay) + 1} has no good time for it. ` : ''}It is on Day ${dayOf + 1} at ${there.startTime}${ahead ? `, after ${ahead.label}` : ''}, with time for the ride.`,
-    });
-    return done(`Added ${chosen.label}`);
+    await tool(api, 'search_places', `Looking for ideas in ${destination}`, 700, 'Found ideas');
+    return fillDays(api, [day], destination);
   }
 
   // 5. Indoor / closer / alternatives
   if (instead) {
     await api.wait(300);
-    const free = doc.days
+    const free = (askedDay ? [askedDay] : doc.days)
       .flatMap((d) => itemsInDay(doc, d.id))
       .filter((i) => mayMove(doc, i) && i.type !== 'stay' && i.type !== 'note');
     const target =
@@ -1562,7 +1994,40 @@ const revise: Scenario = async (api) => {
 
   // 6. A question gets one or two true facts from the trip. Anything else is said to be too much.
   await api.wait(300);
-  if (!/\?|\b(check|how|what|which|when|is|are|does|total|cost|cek|berapa|apa)\b/i.test(prompt)) {
+  if (asksWeather(prompt)) {
+    const day = askedDay ?? doc.days.find((d) => visitsOn(doc, d.id).some((i) => mayMove(doc, i)));
+    api.emit('text.delta', { text: 'I can look for something with a roof in case it rains.' });
+    return done('I cannot check the weather yet', [
+      ...(day ? [`Find something indoors for Day ${doc.days.indexOf(day) + 1}`] : []),
+    ]);
+  }
+  if (asking && askedDay && !asksForLess(prompt)) {
+    const visits = visitsOn(doc, askedDay.id);
+    const last = timedItems(doc, askedDay.id).at(-1);
+    const road = deriveLegs(doc, askedDay).reduce(
+      (sum, l) => sum + (legTiming(l, api.live()).travelMin ?? 0),
+      0,
+    );
+    const day = `Day ${doc.days.indexOf(askedDay) + 1}`;
+    api.emit('text.delta', {
+      text: visits.length
+        ? `${visits.length === 1 ? '1 stop' : `${visits.length} stops`} from ${visits.find((i) => i.startTime)?.startTime ?? 'any time'}${last ? ` to ${fromInstant(itemEnd(last) ?? itemStart(last)!, last.endZone).time}` : ''}, with ${span(Math.round(road))} of travel.`
+        : 'Nothing is planned on it yet.',
+    });
+    const check = diagnoseTrip(doc, api.live()).find(
+      (f) => f.dayId === askedDay.id && f.severity !== 'info' && f.code !== 'HIGH_COMMUTE_LOAD',
+    );
+    if (check) api.emit('text.delta', { text: ` ${check.message}.` });
+    return done(`This is ${day}`, visits.length ? [] : [`Fill ${day}`]);
+  }
+  const about = asking ? asksAboutPlan(prompt) : namesCost(prompt);
+  if (asking && !about) {
+    api.emit('text.delta', {
+      text: 'I know your plan, its times and its costs. Ask me about those, or tell me what to change.',
+    });
+    return done('I cannot answer that yet');
+  }
+  if (!asking && !about) {
     api.emit('text.delta', {
       text: 'I can move, add, swap or remove a stop, make a day lighter, fix the timing or cut the cost. Name the stop or the day, and I do it.',
     });
@@ -1726,21 +2191,32 @@ const remix: Scenario = async (api) => {
     ...itemsInDay(doc, null).map((i) => i.id),
   ].filter((id) => originalSet.has(id));
 
-  // One meal changes, for another meal.
-  const labels = new Set(Object.values(doc.items).map((i) => i.label));
-  const swap = extraStopsForCity(destination).find((e) => !labels.has(e.label));
-  const adaptId =
-    orderedIds.find((id) => doc.items[id]?.type === swap?.type) ?? orderedIds[1] ?? orderedIds[0];
-  const replacement = swap?.label ?? `Local roastery in ${destination}`;
+  // One stop changes, for another of its kind and price. Without a real one, everything stays.
+  const alike = (stop: { type: string; label: string }) =>
+    `${stop.type} ${wantIn(stop.label)?.one} ${priceWeight(stop.type, stop.label)} ${sensibleStart(stop.label).join()}`;
+  const [adaptId, replacement] =
+    orderedIds
+      .map((id) => doc.items[id]!)
+      .filter((i) => i.type === 'activity' || i.type === 'food')
+      .flatMap((i) => {
+        const other = placesFor(doc, destination).find(
+          (e) => !ANYWHERE.some((a) => a.label === e.label) && alike(e) === alike(i),
+        );
+        return other ? [[i.id, other] as const] : [];
+      })[0] ?? [];
 
   for (const [i, itemId] of orderedIds.entries()) {
     await api.wait(450);
-    if (itemId === adaptId) {
+    if (replacement && itemId === adaptId) {
       const bookingId = doc.items[itemId]?.bookingId;
       api.edit([
-        { type: 'update_item', itemId, patch: { label: replacement } },
+        {
+          type: 'update_item',
+          itemId,
+          patch: { label: replacement.label, placeId: replacement.placeId },
+        },
         ...(bookingId
-          ? [{ type: 'upsert_booking' as const, bookingId, patch: { title: replacement } }]
+          ? [{ type: 'upsert_booking' as const, bookingId, patch: { title: replacement.label } }]
           : []),
       ]);
       api.markChecked(itemId, 'Closer to your next stop');
@@ -1812,10 +2288,13 @@ const adapt: Scenario = async (api) => {
   });
   if (ops.length) {
     api.edit(ops);
-    api.emit('text.delta', {
-      text: 'I moved other stops instead. What you locked or booked stays as it is.',
-    });
-    return done('Worked around it');
+    api.emit('text.delta', { text: 'What you locked or booked stays as it is.' });
+    const moved = ops.flatMap((op) => ('itemId' in op ? (doc.items[op.itemId]?.label ?? []) : []));
+    return done(
+      moved.length === 1
+        ? `${moved[0]} moved instead`
+        : `${moved.length} other stops moved instead`,
+    );
   }
   const kept = api
     .declined()
@@ -1828,9 +2307,11 @@ const adapt: Scenario = async (api) => {
   const later = kept.dayId && startLater(api, kept.dayId);
   if (later) {
     api.emit('text.delta', {
-      text: `${kept.label} stays at ${kept.startTime}. The rest of that day starts ${later} min later instead.`,
+      text: `${kept.label} stays at ${kept.startTime}. The rest of the day moves instead.`,
     });
-    return done('Worked around it');
+    return done(
+      `Day ${doc.days.findIndex((d) => d.id === kept.dayId) + 1} starts ${later} min later`,
+    );
   }
   api.emit('text.delta', {
     text: `I found no way to do this without changing ${kept.label}, which is ${isBooked(bookingOf(doc, kept)) ? 'booked' : 'locked'}. Tell me what matters more and I try again.`,

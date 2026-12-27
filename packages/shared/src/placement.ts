@@ -1,5 +1,5 @@
 import { applyOps } from './apply.js';
-import { rippleDay } from './diagnose.js';
+import { hoursAt, rippleDay, TIGHT_MIN } from './diagnose.js';
 import type { EphemeralLiveContext } from './live.js';
 import type { OpOf, TripOp } from './ops.js';
 import { deriveLegs, isProtected, itemsInDay, leaveFrom } from './schedule.js';
@@ -10,6 +10,8 @@ import type { Item, TripDocument } from './trip.js';
 /** Travel time assumed between two stops until a route is known. */
 const DEFAULT_TRAVEL_MIN = 20;
 const STEP_MS = 5 * MINUTE_MS;
+/** A stop that arrives with nothing to spare would only be the next thing to fix. */
+const SPARE_MS = TIGHT_MIN * MINUTE_MS;
 const FIRST_START = '09:00';
 
 function applied(doc: TripDocument, ops: TripOp[], now: string): TripDocument | null {
@@ -72,21 +74,52 @@ export function moveOps(
     : null;
 
   const own = itemStart(item);
-  const settle = (ops: TripOp[]): TripOp[] => {
+  const settle = (own: TripOp[]): TripOp[] => {
+    const placed = applied(doc, own, live.now);
+    if (!placed) return own;
+    const here = placed.items[item.id]!;
+    const next = after && placed.items[after.id]!;
+    // By the clock the next stop would now come first, so it goes behind before the rest is settled.
+    const passedBy =
+      next && itemStart(next)! <= itemStart(here)! && next.flexibility === 'flexible';
+    const behind: TripOp[] =
+      passedBy && next.type !== 'flight' && !isProtected(placed, next)
+        ? [
+            {
+              type: 'update_item',
+              itemId: next.id,
+              patch: {
+                ...shiftTiming(
+                  next,
+                  Math.ceil(
+                    (itemStart(here)! +
+                      length +
+                      road(moved, live, around.slice(at, around.indexOf(after) + 1)) +
+                      SPARE_MS) /
+                      STEP_MS,
+                  ) * STEP_MS,
+                ),
+                flexibility: next.flexibility,
+              },
+            },
+          ]
+        : [];
+    const ops = [...own, ...behind];
     const settled = applied(doc, ops, live.now);
-    if (!settled) return ops;
+    if (!settled) return own;
     const ripple = rippleDay(settled, assumed(settled, live, day.id), day.id).ops;
     return [...ops, ...ripple.filter((op) => 'itemId' in op && op.itemId !== item.id)];
   };
   const fits =
     own !== null &&
-    (earliest === null || own >= earliest) &&
+    (earliest === null || own >= earliest + SPARE_MS) &&
     (after === undefined || own + length <= itemStart(after)!);
   if (fits) return settle([move]);
   let start: number;
-  if (earliest !== null) start = Math.ceil(earliest / STEP_MS) * STEP_MS;
+  if (earliest !== null) start = Math.ceil((earliest + SPARE_MS) / STEP_MS) * STEP_MS;
   else if (latest !== null) start = Math.floor(latest / STEP_MS) * STEP_MS;
   else start = toInstant(day.date, FIRST_START, item.startZone);
+  start = whenOpen(item, live, start);
 
   const shifted = shiftTiming(item, start);
   if (shifted.startDate !== day.date) return [move];
@@ -97,6 +130,16 @@ export function moveOps(
   };
   const ops = [move, retime];
   return applied(doc, ops, live.now) ? settle(ops) : [move];
+}
+
+/** The first time from `start` on that the place is open, or `start` when it does not open again. */
+function whenOpen(item: Item, live: EphemeralLiveContext, start: number): number {
+  const place = item.placeId ? live.places[item.placeId] : undefined;
+  for (let at = start; at < start + 12 * 60 * MINUTE_MS; at += STEP_MS) {
+    const hours = hoursAt(place, at, item.startZone);
+    if (hours !== 'closed' && hours !== 'after_close') return at;
+  }
+  return start;
 }
 
 /** The live data with the usual travel time where a new neighbour has no route yet. */

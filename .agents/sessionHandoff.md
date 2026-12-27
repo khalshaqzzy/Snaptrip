@@ -1,6 +1,6 @@
 # Session Handoff — Snaptrip
 
-**Updated:** 27 December 2026 · **Branch:** `feat/web-frontend` (not pushed) · **Scope of session:**
+**Updated:** 28 December 2026 · **Branch:** `feat/web-frontend` (not pushed) · **Scope of session:**
 Phases 1–3, frontend on the mock provider
 
 ## State
@@ -17,9 +17,9 @@ Phases 1–3, frontend on the mock provider
 Nothing is deployed. There is no database schema, real OAuth or CI workflow. All screens run on the mock.
 They were checked by eye in headless Chromium at 1440, 1024, 768, 390 and 360 px.
 
-## Verification (27 December 2026)
+## Verification (28 December 2026)
 
-- `pnpm verify`: all 10 checks pass, 254 unit tests.
+- `pnpm verify`: all 10 checks pass, 306 unit tests.
 - `pnpm test:e2e`: 19 pass, 1 skipped (keyboard test on the phone size). Journeys 1–4 and recovery from
   failed saves, expired sessions, lost connections and a visit to a booking site, at 1440 and 390 px, with axe (WCAG 2.2 A and AA) on each main screen. Google Maps is blocked there; the map was checked by
   eye.
@@ -52,6 +52,13 @@ They were checked by eye in headless Chromium at 1440, 1024, 768, 390 and 360 px
 - `upsert_booking.estimated` marks a price the traveler did not type, such as a compared stay.
 - `remix.diff` of a trip that was not copied is an empty list, not an error.
 - A copied trip keeps its check-in stop. The run adds the flight first in day 1 and prices that stop.
+- `StayOption.placeId`: choosing a stay also moves it on the map. Its old travel times are dropped.
+- `countedBookings`: an unbooked price counts only when one of its stops has a day. Stops in Ideas cost
+  nothing; what is paid or booked always counts.
+- `proofConfirmOps` renames a stay and clears its place when the booking file names another hotel.
+- `rippleDay` and `moveOps` leave 10 minutes to spare when the ride is known, and `moveOps` waits until the
+  place is open.
+- `HIGH_COMMUTE_LOAD` leaves out rides to and from an airport.
 - Moving a stop: use `moveOps` and `retimeOps` from `packages/shared/src/placement.ts`.
 
 - `add_item` without `afterItemId` goes where its time puts it in the day.
@@ -73,6 +80,7 @@ They were checked by eye in headless Chromium at 1440, 1024, 768, 390 and 360 px
 | 1 | Opus 5.6, Sonnet 5.6, Gemini 4 Neon | Fixed: the approval card, Koper's follow-up, the trip header, laptop layout with Koper, the file check, booking sites, budget rows, drafts with impossible stops |
 | 2 | the same three models, fresh | Fixed: late landings carried through the whole day, fixes that can be applied at once, Koper's undo in the header, the first question before a plan exists, unplanned days said openly, dragging over days, the account menu on tablets, cut amounts on phones, money left said before rides, moved stops that make room for the ride, Koper's changes shown as stops and days of the plan |
 | 3 | the same three models, fresh | Fixed: quick fixes that never leave another clash, one finding per clash, countries asked down to a place, moving, removing and lightening on request, a real “Work around it”, open approvals kept in view, later days listed on large screens, no empty frames before a new plan, a destination photo and one line of facts at the head of the trip, one button for all clashes of a day, added stops that cause no new problem, clashes moved to another day instead of dropped, copied trips priced per category from the original, stays that match the comparison |
+| 4 | the same three models, fresh | Fixed: Koper does what was asked or says what it did instead (counts, part of the day, own words, swapped days, weather, “undo that”, fuller days), a larger opening for the trip page, free days that look free, Ideas that cost nothing, stays compared at the plan's own price, no airport rides in the travel warning, copied trips that trade a stop only for its own kind, first drafts with more than one stop a day, weekends and months read as dates, approval buttons that stay in view |
 
 Declined in pass 1: changing the time notation inside the browser's own time field (the browser decides
 it), and preselecting “New” when a booking file names another airline (rebooking is the usual case; the
@@ -83,7 +91,14 @@ is no redo; Koper's card has it), a subtotal on budget cards with one row, a sto
 shows another time than the plan (there is no field for it in the contract; Koper's card says it), and
 flights on the map.
 
+Declined in pass 4: a longer ride to Borobudur in the mock (real times come from Google), hiding business
+pins on the map (that needs a style in Google Cloud), a border or fill for the idle Koper panel, and taller
+controls with a mouse (touch already has 44 px).
+
 ### What the real agent must do as the mock does
+
+- Never report another change as if it were the one that was asked. Name the difference in the title.
+- Say how many of the stops asked for were added, and why not all.
 
 - Stay inside what was asked: a message about one stop or day changes only that. The contract does not
   enforce this yet; `Run.scope` carries it.
@@ -131,5 +146,5 @@ flights on the map.
 
 ## Next step
 
-Five design reviews of phases 1–3 in total, each followed by a round of fixes, as the user asked. Then a
+Six design reviews of phases 1–3 in total, each followed by a round of fixes, as the user asked. Then a
 full documentation update and a pull request to `main`. Phase 4 comes after that.

@@ -1,6 +1,6 @@
 # Project Memory — Snaptrip
 
-**Updated:** 27 December 2026
+**Updated:** 28 December 2026
 
 Lasting context for any session: decisions, facts and pitfalls that are slow to rediscover. Current
 progress and next steps are in `sessionHandoff.md`; requirements are in `PRD.md`; constraints are in
@@ -102,6 +102,8 @@ Do not reopen these without a reason from the user.
 - The mock's first draft must have no error findings; `scenarios.spec.ts` checks five cities.
 - To add an endpoint: change `EndpointRegistry`, the mock handler and the contract suite together. The
   provider methods are generated from the registry.
+- Prices of stops in Ideas are not counted (`countedBookings`), and airport rides do not count towards the
+  commute warning.
 - Thresholds: offers go stale after 30 min; replacing more than 40% of items needs approval; commute
   warns from 2.5 h and is critical above 3.5 h, or above 2.5 h when it exceeds 30% of the active day.
 

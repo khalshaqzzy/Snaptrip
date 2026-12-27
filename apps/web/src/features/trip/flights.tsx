@@ -11,7 +11,7 @@ import { ArrowsClockwiseIcon, BriefcaseIcon } from '@phosphor-icons/react';
 import { useMutation } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 import { data, errorText, newId } from '../../lib/data/client.js';
-import { ago, dayMonth, formatIdr, minutes, plural, signedIdr } from '../../lib/format.js';
+import { ago, dayMonth, formatIdr, minutes, plural, signedIdr, weekday } from '../../lib/format.js';
 import { Button } from '../../ui/button.js';
 import { cx } from '../../ui/cx.js';
 import { Notice, Skeleton } from '../../ui/feedback.js';
@@ -217,7 +217,7 @@ function OfferRow({
         {inPlan && <Tag tone="ok">In your plan</Tag>}
         <span className="display text-lg whitespace-nowrap">{formatIdr(offer.amountIdr)}</span>
       </span>
-      <span className="mt-2 grid gap-x-6 gap-y-2 sm:grid-cols-2">
+      <span className="mt-2 grid gap-x-5 gap-y-2.5 sm:grid-cols-2 sm:*:last:border-l sm:*:last:border-rule sm:*:last:pl-5">
         <Way segments={offer.outbound} />
         {offer.inbound.length > 0 && <Way segments={offer.inbound} />}
       </span>
@@ -249,15 +249,15 @@ function Way({ segments }: { segments: Offer['outbound'] }) {
   const stops = segments.slice(0, -1).map((s) => s.to);
   return (
     <span className="grid grid-cols-[auto_minmax(3rem,1fr)_auto] items-center gap-x-2.5">
+      <span className="col-span-3 mb-0.5 text-xs text-slate">
+        {weekday(first.departDate)} {dayMonth(first.departDate)}
+      </span>
       <span>
         <span className="block font-semibold">{first.departTime}</span>
         <span className="block text-xs text-slate">{first.from}</span>
       </span>
       <span className="flex flex-col items-center text-2xs whitespace-nowrap text-slate">
-        <span>
-          <span className="sr-only">{dayMonth(first.departDate)}, </span>
-          {length !== null && minutes(length)}
-        </span>
+        <span>{length !== null && minutes(length)}</span>
         <span aria-hidden className="relative my-0.5 flex h-1.5 w-full items-center">
           <span className="h-px w-full bg-edge/60" />
           {stops.map((s, i) => (

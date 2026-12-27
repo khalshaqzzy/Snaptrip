@@ -1,4 +1,10 @@
-import { bookingOf, type StayOption, type TripOp } from '@snaptrip/shared';
+import {
+  bookingOf,
+  roomsFor,
+  stayEstimateIdr,
+  type StayOption,
+  type TripOp,
+} from '@snaptrip/shared';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { data, newId } from '../../lib/data/client.js';
@@ -28,10 +34,6 @@ export function StaysDialog() {
   );
 }
 
-/** Rounded to the nearest ten thousand: an estimate should not look exact. */
-const middle = (s: StayOption, nights: number) =>
-  Math.round((((s.nightlyMinIdr + s.nightlyMaxIdr) / 2) * nights) / 10_000) * 10_000;
-
 function Stays({ itemId }: { itemId: string }) {
   const { id, doc, edit } = useTrip();
   const [picked, setPicked] = useState<string | null>(null);
@@ -55,17 +57,21 @@ function Stays({ itemId }: { itemId: string }) {
   if (query.isError) return <LoadFailed what="Stays" onRetry={() => void query.refetch()} />;
   const nights = Math.max(1, nightsOf(item));
   const options = [...query.data].sort((a, b) => a.nightlyMinIdr - b.nightlyMinIdr);
+  const rooms = roomsFor(doc);
   const current = bookingOf(doc, item)?.amountIdr ?? null;
+  // The plan's own price is the one the others are measured against.
+  const priceOf = (s: StayOption) =>
+    s.label === planned && current !== null ? current : stayEstimateIdr(s, nights, rooms);
   const chosen = options.find((o) => o.id === picked && o.label !== planned);
   const opsFor = (stay: StayOption): TripOp[] => {
     const bookingId = item.bookingId ?? newId('booking');
     return [
-      { type: 'update_item', itemId, patch: { label: stay.label, placeId: null } },
+      { type: 'update_item', itemId, patch: { label: stay.label, placeId: stay.placeId } },
       {
         type: 'upsert_booking',
         bookingId,
         estimated: true,
-        patch: { title: stay.label, category: 'stay', amountIdr: middle(stay, nights) },
+        patch: { title: stay.label, category: 'stay', amountIdr: priceOf(stay) },
       },
       ...(item.bookingId
         ? []
@@ -86,34 +92,32 @@ function Stays({ itemId }: { itemId: string }) {
             >
               <span className="flex items-start gap-3">
                 <span className="min-w-0 flex-1">
-                  <span className="block font-semibold">
+                  <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-semibold">
                     {stay.label}
-                    {stay.label === planned && (
-                      <Tag tone="ok" className="ml-2 align-middle">
-                        In your plan
-                      </Tag>
-                    )}
+                    {stay.label === planned && <Tag tone="ok">In your plan</Tag>}
                   </span>
                   <span className="block text-sm text-slate">{stay.area}</span>
                 </span>
                 <span className="shrink-0 text-right">
                   <span className="display block text-lg whitespace-nowrap">
-                    about {shortIdr(middle(stay, nights))}
+                    {stay.label === planned ? '' : 'about '}
+                    {shortIdr(priceOf(stay))}
                   </span>
-                  <span className="block text-xs text-slate">for {plural(nights, 'night')}</span>
+                  <span className="block text-xs text-slate">
+                    for {plural(nights, 'night')}
+                    {rooms > 1 && `, ${rooms} rooms`}
+                  </span>
                 </span>
               </span>
               <span className="mt-1.5 block text-sm">{stay.summary}</span>
               <span className="mt-2 flex flex-wrap items-center gap-x-3 text-xs text-slate">
-                <span>{idrRange(stay.nightlyMinIdr, stay.nightlyMaxIdr)} a night</span>
-                {current !== null && stay.label !== planned && middle(stay, nights) !== current && (
-                  <span
-                    className={cx(
-                      'ml-auto font-medium',
-                      middle(stay, nights) < current && 'text-ok',
-                    )}
-                  >
-                    {signedIdr(middle(stay, nights) - current)} against your plan
+                <span>
+                  {stay.label === planned && 'usually '}
+                  {idrRange(stay.nightlyMinIdr, stay.nightlyMaxIdr)} a night{rooms > 1 && ' a room'}
+                </span>
+                {current !== null && priceOf(stay) !== current && (
+                  <span className={cx('ml-auto font-medium', priceOf(stay) < current && 'text-ok')}>
+                    {signedIdr(priceOf(stay) - current)} against your plan
                   </span>
                 )}
               </span>

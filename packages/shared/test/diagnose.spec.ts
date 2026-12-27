@@ -280,6 +280,35 @@ describe('schedule rules', () => {
     expect(codes(next, live(), [])).not.toContain('NO_LODGING_NIGHT');
   });
 
+  it('leaves the ride from the airport out of the travel of a day', () => {
+    const doc = trip();
+    const day = doc.days[0]!.id;
+    const next = applied(doc, [
+      {
+        type: 'add_item',
+        itemId: 'landing',
+        dayId: day,
+        item: {
+          type: 'flight',
+          label: 'CGK to DPS',
+          startTime: '06:00',
+          durationMin: 120,
+          flight: { from: 'CGK', to: 'DPS', number: null, international: false },
+        },
+      },
+      stop('a', day, '13:00'),
+      stop('b', day, '17:00'),
+    ]).doc;
+    const load = (toFirst: number, toSecond: number) =>
+      codes(
+        next,
+        live({ legs: { 'landing--a': leg(toFirst), 'a--b': leg(toSecond) } }),
+        [],
+      ).includes('HIGH_COMMUTE_LOAD');
+    expect(load(160, 20)).toBe(false);
+    expect(load(20, 160)).toBe(true);
+  });
+
   it('reports each night without a stay, except the last day', () => {
     expect(diagnoseTrip(trip(), live()).filter((d) => d.code === 'NO_LODGING_NIGHT')).toHaveLength(
       3,

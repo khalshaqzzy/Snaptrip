@@ -1,3 +1,4 @@
+import { isBooked } from './schedule.js';
 import type { Booking, TripDocument } from './trip.js';
 
 export interface Ledger {
@@ -19,6 +20,35 @@ export function countTravelers(doc: TripDocument): number {
   return adults + children + infants;
 }
 
+/** Rooms a group needs when two share one. */
+export const roomsFor = (doc: TripDocument): number => {
+  const { adults, children } = doc.brief.travelers.value;
+  return Math.max(1, Math.ceil((adults + children) / 2));
+};
+
+/** What a kind of place costs for the whole stay. Rounded: an estimate should not look exact. */
+export const stayEstimateIdr = (
+  option: { nightlyMinIdr: number; nightlyMaxIdr: number },
+  nights: number,
+  rooms: number,
+): number =>
+  Math.round((((option.nightlyMinIdr + option.nightlyMaxIdr) / 2) * nights * rooms) / 10_000) *
+  10_000;
+
+/**
+ * The bookings a trip pays for. A price that only belongs to stops without a day is an idea, not a
+ * cost, until it is booked.
+ */
+export function countedBookings(doc: TripDocument): Booking[] {
+  const items = Object.values(doc.items);
+  const onLeg = new Set(Object.values(doc.legs).map((l) => l.bookingId));
+  return Object.values(doc.bookings).filter((b) => {
+    if (isBooked(b) || onLeg.has(b.id)) return true;
+    const linked = items.filter((i) => i.bookingId === b.id);
+    return !linked.length || linked.some((i) => i.dayId !== null);
+  });
+}
+
 export function computeLedger(doc: TripDocument): Ledger {
   const ledger: Ledger = {
     projectedIdr: 0,
@@ -30,7 +60,7 @@ export function computeLedger(doc: TripDocument): Ledger {
     foreignBookingIds: [],
     byCategory: {},
   };
-  for (const booking of Object.values(doc.bookings)) {
+  for (const booking of countedBookings(doc)) {
     if (booking.amountIdr === null) {
       ledger.unpricedBookingIds.push(booking.id);
       if (booking.originalAmount !== null) ledger.foreignBookingIds.push(booking.id);

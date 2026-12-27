@@ -71,8 +71,11 @@ test('plans a trip, books it from a file and undoes only the assistant', async (
 
   // Koper changes something; undo takes back only that.
   await tell(page, 'Add a coffee stop');
-  await expect(koper(page).getByLabel('What changed').last()).toBeVisible();
-  await button(koper(page), /^Undo/).click();
+  const answer = koper(page)
+    .getByRole('listitem')
+    .filter({ hasText: /^Add a coffee stop/ });
+  await expect(answer.getByLabel('What changed')).toBeVisible();
+  await button(answer, /^Undo/).click();
   await expect(
     page
       .getByText(/^Taken back/)

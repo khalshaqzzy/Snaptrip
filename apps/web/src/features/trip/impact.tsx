@@ -1,12 +1,27 @@
 import { computeLedger, previewOps, type TripOp } from '@snaptrip/shared';
-import { CheckCircleIcon, WarningIcon } from '@phosphor-icons/react';
+import { CheckCircleIcon, InfoIcon, WarningIcon } from '@phosphor-icons/react';
 import { formatIdr, signedIdr } from '../../lib/format.js';
 import { cx } from '../../ui/cx.js';
 import { useTrip } from './context.js';
 
 /** What a choice would do to the total and the schedule, before anything is saved. */
 export function Impact({ ops, className }: { ops: TripOp[]; className?: string }) {
-  const { doc, live, ledger } = useTrip();
+  const { doc, live: known, ledger } = useTrip();
+  // The rides of a stop that goes somewhere else are still those of the old place.
+  const moved = ops.flatMap((op) => {
+    if (op.type !== 'update_item' || op.patch.placeId === undefined) return [];
+    return op.patch.placeId === doc.items[op.itemId]?.placeId ? [] : [op.itemId];
+  });
+  const live = moved.length
+    ? {
+        ...known,
+        legs: Object.fromEntries(
+          Object.entries(known.legs).filter(
+            ([id]) => !moved.some((item) => id.split('--').includes(item)),
+          ),
+        ),
+      }
+    : known;
   const preview = previewOps(
     doc,
     ops,
@@ -56,7 +71,13 @@ export function Impact({ ops, className }: { ops: TripOp[]; className?: string }
           </span>
         </p>
       ))}
-      {!problems.length && !solved.length && (
+      {moved.length > 0 && !problems.length && (
+        <p className="mt-1.5 flex items-start gap-1.5">
+          <InfoIcon weight="fill" className="mt-0.5 size-3.5 shrink-0 text-slate" aria-hidden />
+          Travel times change with this place. They are checked once it is in your plan.
+        </p>
+      )}
+      {!moved.length && !problems.length && !solved.length && (
         <p className="mt-1.5 flex items-start gap-1.5">
           <CheckCircleIcon weight="fill" className="mt-0.5 size-3.5 shrink-0 text-ok" aria-hidden />
           The schedule still fits

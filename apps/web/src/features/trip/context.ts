@@ -74,6 +74,8 @@ export interface Trip {
   ledger: Ledger;
   /** Days Koper is about to fill, by number. */
   planning: ReadonlySet<number>;
+  /** A first plan is not finished, so what does not fit yet is not a problem yet. */
+  settling: boolean;
   edit: (ops: TripOp[], label: string) => boolean;
 }
 export const TripContext = createContext<Trip | null>(null);
@@ -91,6 +93,7 @@ export function useTripModel(
   doc: TripDocument,
   savedVersion: number,
   planning: ReadonlySet<number>,
+  settling: boolean,
 ): Trip {
   // Routes are asked for once the edits have settled.
   const version = useDebounced(savedVersion, 700);
@@ -114,13 +117,13 @@ export function useTripModel(
       live,
       checking: query.isFetching || version !== savedVersion || doc.version !== savedVersion,
       liveFailed: query.isError,
-      // A plan that is still being filled has no mistakes yet.
-      findings: planning.size ? [] : diagnoseTrip(doc, live),
+      findings: settling ? [] : diagnoseTrip(doc, live),
       ledger: computeLedger(doc),
       planning,
+      settling,
       edit: (ops, label) => edit(id, ops, label),
     }),
-    [id, doc, live, query.isFetching, query.isError, version, savedVersion, planning],
+    [id, doc, live, query.isFetching, query.isError, version, savedVersion, planning, settling],
   );
 }
 

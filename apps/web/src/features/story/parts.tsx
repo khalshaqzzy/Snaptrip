@@ -5,7 +5,7 @@ import { byMode, MODES } from '../../lib/modes.js';
 import { cx, dayClass } from '../../ui/cx.js';
 import { DayBlocks } from '../../ui/day.js';
 import { Koper } from '../../ui/koper.js';
-import { Obj, objectFor, objectForDay, ObjTile } from '../../ui/objects.js';
+import { Obj, objectFor, objectsForDays, ObjTile, type ObjectName } from '../../ui/objects.js';
 import { Photo } from '../../ui/photo.js';
 import { Tag, type Tone } from '../../ui/tag.js';
 
@@ -79,7 +79,10 @@ export function StoryHead({
     </>
   );
   if (!photos.length) {
-    const days = story.days.map((d) => ({ day: d.number, name: objectForDay(d.stops, d.title) }));
+    const days = objectsForDays(story.days).map((name, i) => ({
+      day: story.days[i]!.number,
+      name,
+    }));
     const every = [
       ...days,
       ...story.days.flatMap((d) =>
@@ -202,6 +205,7 @@ export function StoryDays({
   columns?: boolean;
   className?: string;
 }) {
+  const objects = objectsForDays(story.days);
   return (
     <div
       className={cx(
@@ -211,10 +215,11 @@ export function StoryDays({
         className,
       )}
     >
-      {story.days.map((day) => (
+      {story.days.map((day, i) => (
         <DayPanel
           key={day.number}
           day={day}
+          object={objects[i]}
           date={story.dates && addDays(story.dates.startDate, day.number - 1)}
           highlight={highlight === day.number}
           onPhoto={onPhoto}
@@ -226,16 +231,17 @@ export function StoryDays({
 
 function DayPanel({
   day,
+  object,
   date,
   highlight,
   onPhoto,
 }: {
   day: Day;
+  object: ObjectName | undefined;
   date: string | null;
   highlight: boolean;
   onPhoto: ((url: string) => void) | undefined;
 }) {
-  const object = objectForDay(day.stops, day.title);
   const name = `Day ${day.number}`;
   const when = date ? `${weekday(date)} ${dayMonth(date)}` : plural(day.stops.length, 'stop');
   // A day without a title is named by its date, or by its number when that is private too.

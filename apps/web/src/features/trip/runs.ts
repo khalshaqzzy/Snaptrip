@@ -71,7 +71,7 @@ function react(tripId: string, event: RunEvent): void {
   }
 }
 /** A change to the plan. A whole new plan is only taken back from its own message. */
-export const canUndo = (turn: Turn) =>
+const canUndo = (turn: Turn) =>
   turn.receipt !== null && turn.receipt.changes.length > 0 && changedStops(turn.receipt) <= 6;
 
 interface Wire {
@@ -234,6 +234,15 @@ export async function stopRun(runId: string): Promise<void> {
   } catch (error) {
     toast({ message: errorText(error), tone: 'problem' });
   }
+}
+
+const UNDO =
+  /^(?:please |tolong )?(?:undo|revert|batalkan|balikin|kembalikan|take (?:it|that) back)(?: (?:that|it|this|please|yang tadi|itu|the last (?:change|one)|(?:your|the) (?:last )?changes?))*[.!]?$/i;
+/** The turn a message like "undo that" is about: the last one, while it can still be taken back. */
+export function turnToUndo(tripId: string, prompt: string): Turn | null {
+  if (!UNDO.test(prompt.trim())) return null;
+  const last = read(tripId)?.turns.at(-1);
+  return last && !isWorking(last) && last.receipt?.changes.length && !last.undone ? last : null;
 }
 
 /** Takes back what is left of a turn. Whatever the traveler changed since stays. */

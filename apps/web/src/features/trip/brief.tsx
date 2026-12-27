@@ -42,18 +42,33 @@ export function travelersText(doc: TripDocument): string {
 }
 
 /** The facts the plan is built on, in one line. What is missing or only assumed stands apart. */
-export function BriefLine({ onPhoto, className }: { onPhoto: boolean; className?: string }) {
+export function BriefLine({
+  onPhoto,
+  news,
+  className,
+}: {
+  onPhoto: boolean;
+  /** Koper's message about the copy is on screen and leads to the same comparison. */
+  news: boolean;
+  className?: string;
+}) {
   const { doc } = useTrip();
   const { brief } = doc;
   const copy = useIsCopy(doc.id);
   const { value: dates } = brief.dates;
   const { value: budget } = brief.targetBudgetIdr;
   const { value: origin } = brief.origin;
-  const facts: { key: BriefKey; text: string | null; missing: string }[] = [
+  const facts: { key: BriefKey; text: string | null; short?: string; missing: string }[] = [
     { key: 'destinations', text: brief.destinations.value.join(', '), missing: 'Where to?' },
-    { key: 'dates', text: dates && dateSpan(dates.startDate, dates.endDate), missing: 'Add dates' },
+    {
+      key: 'dates',
+      text: dates && dateSpan(dates.startDate, dates.endDate),
+      ...(dates && { short: dateSpan(dates.startDate, dates.endDate).replace(/ \d{4}$/, '') }),
+      missing: 'Add dates',
+    },
     { key: 'travelers', text: travelersText(doc), missing: '' },
-    { key: 'origin', text: origin && `from ${origin}`, missing: 'Leaving from?' },
+    // A phone leaves out what the traveler knows best.
+    { key: 'origin', text: origin && `from ${origin}`, short: '', missing: 'Leaving from?' },
   ];
   const guessed = (key: BriefKey) => brief[key].provenance === 'assumed';
   const known = facts.filter((f) => f.text && !guessed(f.key));
@@ -72,24 +87,32 @@ export function BriefLine({ onPhoto, className }: { onPhoto: boolean; className?
   ];
   const edit = () => openDialog({ kind: 'brief' });
   return (
-    <div
-      className={cx(
-        'rail flex items-center gap-1.5 overflow-x-auto py-0.5 lg:flex-wrap lg:overflow-visible',
-        className,
-      )}
-    >
+    <div className={cx('flex flex-wrap items-center gap-1.5 py-0.5', className)}>
       {known.length > 0 && (
         <button
           type="button"
           onClick={edit}
           className={cx(
-            'hit group -ml-1.5 flex h-8 shrink-0 items-center gap-2 rounded-sm px-1.5 font-semibold whitespace-nowrap transition-colors',
+            'hit group -ml-1.5 flex h-8 max-w-full min-w-0 items-center gap-2 rounded-sm px-1.5 font-semibold transition-colors',
             onPhoto ? 'hover:bg-white/15' : 'hover:bg-ink/5',
           )}
         >
-          {sentence(known.map((f) => f.text).join(', '))}
+          <span className="truncate sm:hidden">
+            {sentence(
+              known
+                .map((f) => f.short ?? f.text)
+                .filter(Boolean)
+                .join(', '),
+            )}
+          </span>
+          <span className="truncate max-sm:hidden">
+            {sentence(known.map((f) => f.text).join(', '))}
+          </span>
           <PencilSimpleIcon
-            className={cx('size-4', onPhoto ? 'text-white/85' : 'text-slate group-hover:text-ink')}
+            className={cx(
+              'size-4 shrink-0',
+              onPhoto ? 'text-white/85' : 'text-slate group-hover:text-ink',
+            )}
             aria-hidden
           />
           <span className="sr-only">. Change trip details</span>
@@ -113,7 +136,7 @@ export function BriefLine({ onPhoto, className }: { onPhoto: boolean; className?
           {f.text && <span className="text-xs text-warn">assumed</span>}
         </button>
       ))}
-      {copy && (
+      {copy && !news && (
         <button
           type="button"
           onClick={() => openDialog({ kind: 'remix' })}

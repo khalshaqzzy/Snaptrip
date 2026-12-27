@@ -592,7 +592,7 @@ function CheckBooking({
   const old = items?.map((i) => bookingOf(doc, i)).find(Boolean) ?? null;
   const rows = rowsOf(doc, booking, items, { read, plan: old?.amountIdr ?? null });
   const differs = (r: Row) => r.values.some((v) => v.plan !== null);
-  const differing = rows.flatMap((r) => r.values).filter((v) => v.plan !== null).length;
+  const differing = rows.filter(differs).length;
   const look = rows.filter((r) => differs(r) || r.unsure);
   const same = rows.filter((r) => !differs(r) && !r.unsure);
   const unsure = booking.lowConfidenceFields.map((f) => UNSURE[f] ?? f);

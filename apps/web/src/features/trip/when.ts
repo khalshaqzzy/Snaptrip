@@ -15,7 +15,8 @@ export function timeText(item: Item, dayDate: string | null): string | null {
         .join(', ') || null
     );
   }
-  if (!item.startTime) return null;
+  // Without a day an hour says nothing.
+  if (!item.startTime || item.dayId === null) return null;
   const end = itemEnd(item);
   const zones = item.startZone !== item.endZone && item.startDate;
   const start = zones

@@ -10,11 +10,12 @@ export function DayDot({ doc, dayId }: { doc: TripDocument; dayId: string | null
       title={n ? `Day ${n}` : 'Ideas, without a day'}
       className={cx(
         dayClass(n),
-        'grid size-5 shrink-0 place-items-center rounded-xs bg-tint text-2xs font-semibold text-deep',
+        'grid h-5 min-w-5 shrink-0 place-items-center rounded-xs bg-tint text-2xs font-semibold text-deep',
+        !n && 'px-1.5',
       )}
     >
-      <span className="sr-only">Day </span>
-      {n || '?'}
+      {n > 0 && <span className="sr-only">Day </span>}
+      {n || 'Ideas'}
     </span>
   );
 }

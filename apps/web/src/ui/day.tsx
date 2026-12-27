@@ -139,7 +139,7 @@ export function DayStrip({
               aria-pressed={on}
               onClick={() => onChange(d.number)}
               className={cx(
-                'relative flex min-h-9.5 min-w-12 flex-1 flex-col items-center justify-center rounded-md py-1.5 transition-colors pointer-coarse:min-h-11 duration-200 ease-settle',
+                'relative flex min-h-9.5 min-w-14 flex-1 flex-col items-center justify-center rounded-md py-1.5 transition-colors pointer-coarse:min-h-11 duration-200 ease-settle',
                 on ? 'text-white' : 'bg-white/45 text-deep hover:bg-white/75',
                 target === d.number && 'bg-white! ring-2 ring-deep',
                 d.busy && !on && 'animate-breathe',
@@ -171,7 +171,7 @@ export function DayStrip({
                 <span
                   aria-hidden
                   className={cx(
-                    'absolute top-0.75 right-0.75 size-1.75 rounded-full ring-2',
+                    'absolute top-1 right-1 size-1.75 rounded-full ring-2',
                     on ? 'ring-deep' : 'ring-tint',
                     d.alert === 'stop' ? 'bg-stop' : 'bg-warn-mark',
                   )}

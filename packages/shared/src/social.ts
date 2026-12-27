@@ -171,6 +171,8 @@ export const StayOptionSchema = z.strictObject({
   id: IdSchema,
   label: Label,
   area: Label,
+  /** Where it is, so its rides can be checked. Null when only the area is known. */
+  placeId: z.string().nullable(),
   summary: z.string().max(300),
   nightlyMinIdr: IdrSchema,
   nightlyMaxIdr: IdrSchema,

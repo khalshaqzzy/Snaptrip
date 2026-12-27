@@ -144,7 +144,15 @@ export function proofConfirmOps(
   const ops: TripOp[] = ids.map((itemId, i) => {
     const segment = booking.segments[i];
     const patch = segment ? segmentFields(segment, title) : stayFields(booking);
-    if (input.itemIds) return { type: 'update_item', itemId, patch };
+    if (input.itemIds) {
+      // The hotel on the file is where the traveler sleeps, whatever the plan called it before.
+      const renamed = booking.stay && !segment && doc.items[itemId]?.label !== title;
+      return {
+        type: 'update_item',
+        itemId,
+        patch: { ...patch, ...(renamed && { label: title, placeId: null }) },
+      };
+    }
     const dayId = doc.days.find((d) => d.date === patch.startDate)?.id ?? null;
     const type = segment ? 'flight' : booking.stay ? 'stay' : 'activity';
     const start =

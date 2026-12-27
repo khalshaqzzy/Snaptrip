@@ -353,14 +353,24 @@ it('15: a remix stopped early leaves the rest marked as not checked', async () =
     note: '',
   };
   const { trip: remix, run } = await p.remix.start({ slug: 'bali-temples-and-coffee', setup });
-  await h.advance(1700);
+  await h.advance(4000);
   await p.runs.stop({ runId: run.id });
   const { entries } = await p.remix.diff({ tripId: remix.id });
+  const changed = entries.findIndex((e) => e.state === 'adapted');
+  expect(changed).toBeGreaterThan(0);
   expect(entries.map((e) => [e.state, e.progress])).toEqual([
-    ['kept', 'checked'],
+    ...Array.from({ length: changed }, () => ['kept', 'checked']),
     ['adapted', 'adapted'],
-    ...Array.from({ length: entries.length - 2 }, () => ['needs_attention', 'not_checked']),
+    ...Array.from({ length: entries.length - changed - 1 }, () => [
+      'needs_attention',
+      'not_checked',
+    ]),
   ]);
+  // A coffee stop is only ever traded for another one.
+  expect(entries[changed]).toMatchObject({
+    label: expect.stringMatching(/coffee/i) as string,
+    originalLabel: expect.stringMatching(/coffee|pour-over/i) as string,
+  });
 });
 
 describe('a first draft', () => {
@@ -459,6 +469,27 @@ describe('a first draft', () => {
   ])('reads the number of people in "%s"', (prompt, people) => {
     expect(parseTripPrompt(prompt).travelers).toBe(people);
   });
+});
+
+describe('the dates of a message', () => {
+  // 28 December 2026 is a Monday.
+  const at = (prompt: string) => parseTripPrompt(prompt, Date.parse('2026-12-28T03:00:00Z'));
+  it.each([
+    ['Bandung for 2 next weekend', '2027-01-09', '2027-01-10'],
+    ['Bandung this weekend', '2027-01-02', '2027-01-03'],
+    ['long weekend in Bali next weekend', '2027-01-08', '2027-01-10'],
+    ['3 hari di Bali besok', '2026-12-29', '2026-12-31'],
+  ])('knows the days of "%s"', (prompt, startDate, endDate) =>
+    expect(at(prompt).dates).toEqual({ startDate, endDate }),
+  );
+  it.each([
+    ['5 days in Bali in March', '2027-03-10'],
+    ['a weekend in Singapore in March', '2027-03-06'],
+    ['a weekend in Bandung', '2027-02-13'],
+    ['5 days in Bali', null],
+  ])('only assumes where "%s" starts', (prompt, around) =>
+    expect(at(prompt)).toMatchObject({ dates: null, around }),
+  );
 });
 
 describe('a request about one stop or day', () => {

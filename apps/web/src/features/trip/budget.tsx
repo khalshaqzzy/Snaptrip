@@ -1,4 +1,5 @@
 import {
+  countedBookings,
   isBooked,
   itemsInDay,
   type Booking,
@@ -24,7 +25,7 @@ import { isStaleFare, PriceButton, sourceText, STATUS_LABELS } from './price.js'
 
 export function moneyOf({ doc, live, ledger }: Pick<Trip, 'doc' | 'live' | 'ledger'>): Money {
   const sum = (status: Booking['paymentStatus']) =>
-    Object.values(doc.bookings)
+    countedBookings(doc)
       .filter((b) => b.paymentStatus === status)
       .reduce((total, b) => total + (b.amountIdr ?? 0), 0);
   return {
@@ -63,10 +64,12 @@ export function BudgetView() {
   const trip = useTrip();
   const { doc, ledger } = trip;
   const [filter, setFilter] = useState<Filter>('all');
-  const all = owners(doc);
+  const counted = new Set(countedBookings(doc));
+  const all = owners(doc).filter((o) => counted.has(o.booking));
+  const ideas = owners(doc).filter((o) => !counted.has(o.booking));
   const shown = all.filter((o) => MATCH[filter](o.booking));
-  const bare = [...doc.days.map((d) => d.id), null]
-    .flatMap((id) => itemsInDay(doc, id))
+  const bare = doc.days
+    .flatMap((d) => itemsInDay(doc, d.id))
     .filter((i) => i.bookingId === null && i.type !== 'note');
   const count = (f: Filter) => all.filter((o) => MATCH[f](o.booking)).length;
   const money = moneyOf(trip);
@@ -125,7 +128,7 @@ export function BudgetView() {
             ]}
           />
         </div>
-        {all.length === 0 && bare.length === 0 ? (
+        {all.length + bare.length + ideas.length === 0 ? (
           <EmptyState
             art={<Obj name="wallet" className="size-16" />}
             title="No costs yet"
@@ -172,6 +175,19 @@ export function BudgetView() {
               </section>
             );
           })
+        )}
+        {filter === 'all' && ideas.length > 0 && (
+          <section aria-label="In Ideas" className="mt-3 rounded-2xl bg-paper shadow-card">
+            <header className="px-3 pt-3 pb-1 sm:px-4">
+              <h3 className="font-semibold">In Ideas, not counted</h3>
+              <p className="text-sm text-slate">They count once they have a day.</p>
+            </header>
+            <ul className="divide-y divide-rule px-3 sm:px-4">
+              {ideas.map((o) => (
+                <CostRow key={o.booking.id} owner={o} now={trip.live.now} />
+              ))}
+            </ul>
+          </section>
         )}
         {filter === 'all' && bare.length > 0 && (
           <section aria-label="Without a price" className="mt-3 rounded-2xl bg-paper shadow-card">

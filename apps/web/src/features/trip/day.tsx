@@ -18,14 +18,20 @@ import {
   type ModePreference,
   type TripDocument,
 } from '@snaptrip/shared';
-import { CaretRightIcon, CheckIcon, DotsThreeIcon, PlusIcon } from '@phosphor-icons/react';
+import {
+  CaretRightIcon,
+  CheckIcon,
+  CircleNotchIcon,
+  DotsThreeIcon,
+  PlusIcon,
+} from '@phosphor-icons/react';
 import { useMemo, useRef, useState } from 'react';
 import { dayMonthLong, formatIdr, minutes, weekdayLong } from '../../lib/format.js';
 import { Button, IconButton } from '../../ui/button.js';
 import { cx, dayClass } from '../../ui/cx.js';
 import { DayStrip, Facts, type Fact } from '../../ui/day.js';
 import { Koper } from '../../ui/koper.js';
-import { Obj, objectFor, objectForDay } from '../../ui/objects.js';
+import { Obj, objectFor, objectsForDays } from '../../ui/objects.js';
 import { Menu, MenuItem, MenuLabel, MenuRule } from '../../ui/overlay.js';
 import { askKoper } from './ask.js';
 import { numbered, openDialog, stripDays, setDesk, useDesk, useTrip } from './context.js';
@@ -70,7 +76,7 @@ function pointer(event: Pick<DragMoveEvent | DragEndEvent, 'activatorEvent' | 'd
 
 export function DayPanel() {
   const trip = useTrip();
-  const { live, findings, checking, planning } = trip;
+  const { live, findings, checking, planning, settling } = trip;
   const chosen = useDesk((s) => s.day);
   const [dragged, setDragged] = useState<{ id: string; doc: TripDocument } | null>(null);
   const [dropDay, setDropDay] = useState<number | null>(null);
@@ -153,7 +159,7 @@ export function DayPanel() {
       </div>
     );
 
-  const object = number ? objectForDay(stops.map((s) => s.item)) : 'bag';
+  const object = number ? dayObject(doc, number) : 'bag';
   return (
     <DndContext
       sensors={sensors}
@@ -212,6 +218,12 @@ export function DayPanel() {
           onChange={(day) => setDesk({ day, open: null })}
           days={stripDays(doc, planning, findings)}
         />
+        {settling && !planning.has(number) && (
+          <p role="status" className="mt-1.5 flex items-center gap-1.5 px-1 text-sm font-medium">
+            <CircleNotchIcon className="size-3.5 animate-spin" aria-hidden />
+            Checking travel times
+          </p>
+        )}
         {day &&
           dayFindings(findings, day.id)
             .filter((d) => d.severity !== 'info')
@@ -316,6 +328,9 @@ export function DayPanel() {
   );
 }
 
+const dayObject = (doc: TripDocument, number: number) =>
+  objectsForDays(doc.days.slice(0, number).map((d) => ({ stops: itemsInDay(doc, d.id) }))).at(-1);
+
 /** A later day in short, so reading on is one press. */
 function NextDay({ number, className }: { number: number; className: string }) {
   const { doc, findings, planning } = useTrip();
@@ -323,7 +338,7 @@ function NextDay({ number, className }: { number: number; className: string }) {
   if (!day) return null;
   const check = findings.find((f) => f.dayId === day.id && f.severity !== 'info');
   const stops = itemsInDay(doc, day.id).filter((i) => i.type !== 'note' && i.type !== 'stay');
-  const object = objectForDay(itemsInDay(doc, day.id));
+  const object = dayObject(doc, number + 1);
   return (
     <button
       type="button"
@@ -334,7 +349,11 @@ function NextDay({ number, className }: { number: number; className: string }) {
       className={cx(
         dayClass(number + 1),
         className,
-        'tinted flex w-full items-center gap-2.5 rounded-xl py-2 pr-3 pl-3.5 text-left text-deep',
+        'flex w-full items-center gap-2.5 rounded-xl py-2 pr-3 pl-3.5 text-left text-deep',
+        // A free day is a gap in the plan, so it looks like one.
+        stops.length || planning.has(number + 1)
+          ? 'tinted'
+          : 'border-[1.5px] border-dashed border-tint bg-paper',
       )}
     >
       <span className="min-w-0 flex-1">

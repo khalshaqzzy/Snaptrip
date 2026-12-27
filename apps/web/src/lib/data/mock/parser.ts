@@ -8,6 +8,8 @@ export interface ParsedPrompt {
   origin: string | null;
   days: number | null;
   dates: DateRange | null;
+  /** Where to start when the message names a month or a weekend, but no day. */
+  around: string | null;
   travelers: number | null;
   budgetIdr: number | null;
 }
@@ -210,6 +212,47 @@ function parseDays(prompt: string): number | null {
   return null;
 }
 
+/** The first Saturday on or after a date. */
+const saturday = (date: string) =>
+  addDays(date, (6 - new Date(`${date}T00:00:00Z`).getUTCDay() + 7) % 7);
+
+/** "Next weekend" names its days. "In March" and "a weekend" only say where to look. */
+function parseLoosely(
+  prompt: string,
+  today: string,
+  days: number | null,
+): Pick<ParsedPrompt, 'dates' | 'around'> {
+  const from = (startDate: string, length: number) => ({
+    dates: { startDate, endDate: addDays(startDate, length - 1) },
+    around: null,
+  });
+  if (/\b(?:tomorrow|besok)\b/i.test(prompt)) return from(addDays(today, 1), days ?? 3);
+  const said = Object.keys(MONTHS).filter((m) => m.length > 3 || m === 'may' || m === 'mei');
+  const [, name] =
+    new RegExp(`\\b(?:in|early|mid|late|during|di|bulan)\\s+(${said.join('|')})\\b`, 'i').exec(
+      prompt,
+    ) ?? [];
+  const inMonth = (day: number) => {
+    const month = MONTHS[name!.toLowerCase()]!;
+    const year = Number(today.slice(0, 4));
+    const start = isoDate(year, month, day)!;
+    return start > today ? start : isoDate(year + 1, month, day)!;
+  };
+  if (/\b(?:weekend|akhir pekan)\b/i.test(prompt)) {
+    const long = /\blong weekend\b/i.test(prompt);
+    const start = (date: string) => (long ? addDays(date, -1) : date);
+    const coming = saturday(addDays(today, 1));
+    if (/\bnext (?:long )?weekend\b|\bakhir pekan (?:depan|berikutnya)\b/i.test(prompt)) {
+      return from(start(addDays(coming, 7)), days ?? (long ? 3 : 2));
+    }
+    if (/\bthis (?:coming )?(?:long )?weekend\b|\bakhir pekan ini\b/i.test(prompt)) {
+      return from(start(coming), days ?? (long ? 3 : 2));
+    }
+    return { dates: null, around: start(saturday(name ? inMonth(5) : addDays(today, 45))) };
+  }
+  return { dates: null, around: name ? inMonth(10) : null };
+}
+
 function parseTravelers(prompt: string): number | null {
   const num =
     /\b(?:for\s+|untuk\s+)?(\d)\s*(?:people|persons?|pax|adults?|travelers?|travellers?|orang|dewasa)\b/i.exec(
@@ -258,9 +301,10 @@ export function parseTripPrompt(prompt: string, nowMs = Date.now()): ParsedPromp
   const others = [
     ...new Set(DESTINATION_ALIASES.flatMap(([re, city]) => (re.test(stripped) ? [city] : []))),
   ].filter((city) => destination !== null && city !== destination);
-  const dates = parseDates(prompt, nowMs);
+  const loose = parseLoosely(prompt, new Date(nowMs).toISOString().slice(0, 10), parseDays(prompt));
+  const dates = parseDates(prompt, nowMs) ?? loose.dates;
   const days = dates ? daysBetween(dates.startDate, dates.endDate) + 1 : parseDays(prompt);
   const travelers = parseTravelers(prompt);
   const budgetIdr = parseBudgetIdr(prompt);
-  return { destination, others, origin, days, dates, travelers, budgetIdr };
+  return { destination, others, origin, days, dates, around: loose.around, travelers, budgetIdr };
 }

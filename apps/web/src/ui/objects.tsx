@@ -753,17 +753,30 @@ const COMMON: readonly ObjectName[] = [
 export function objectForDay(
   stops: readonly { label: string; type?: string }[],
   title?: string | null,
+  /** The object of the day before, which only returns when this day has no other. */
+  before?: ObjectName,
 ): ObjectName | undefined {
   const all = stops.map((s) => objectFor(s.label, s.type));
   const named = title ? objectFor(title) : undefined;
-  const telling = all.filter((o) => !COMMON.includes(o));
+  const special = all.filter((o) => !COMMON.includes(o));
+  const fresh = special.filter((o) => o !== before);
+  const telling = fresh.length ? fresh : special;
   const times = (o: ObjectName) => telling.filter((t) => t === o).length;
   const most = Math.max(0, ...telling.map(times));
   const best = telling.filter((o) => times(o) === most);
-  if (named && (telling.includes(named) || (!best.length && named !== 'camera'))) return named;
+  if (named && (special.includes(named) || (!best.length && named !== 'camera'))) return named;
   // A meal says more about a day than the bed at its end.
   const plain = all.filter((o) => o !== 'camera');
   return best[0] ?? plain.find((o) => o !== 'bed' && o !== 'plane') ?? plain[0] ?? all[0];
+}
+
+/** One object per day, so days that follow each other can be told apart. */
+export function objectsForDays(
+  days: readonly { stops: Parameters<typeof objectForDay>[0]; title?: string | null }[],
+): (ObjectName | undefined)[] {
+  const out: (ObjectName | undefined)[] = [];
+  for (const day of days) out.push(objectForDay(day.stops, day.title, out.at(-1)));
+  return out;
 }
 
 /** An object on its own soft tile. */

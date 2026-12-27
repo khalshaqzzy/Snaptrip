@@ -40,7 +40,7 @@ describe('moving a stop', () => {
   it('gives it a time after its new neighbour', () => {
     const { doc, dayId } = day();
     const ops = moveOps(doc, live, { type: 'move_item', itemId: 'a', dayId, afterItemId: 'b' });
-    expect(schedule(applied(doc, ops).doc, dayId)).toEqual(['b 11:00', 'a 12:20', 'c 14:00']);
+    expect(schedule(applied(doc, ops).doc, dayId)).toEqual(['b 11:00', 'a 12:30', 'c 14:00']);
   });
 
   it('leaves time for a ride that is not known yet, also after the stop', () => {
@@ -49,7 +49,7 @@ describe('moving a stop', () => {
       { type: 'update_item', itemId: 'c', patch: { startTime: '12:25', flexibility: 'flexible' } },
     ]).doc;
     const ops = moveOps(long, live, { type: 'move_item', itemId: 'a', dayId, afterItemId: 'b' });
-    expect(schedule(applied(long, ops).doc, dayId)).toEqual(['b 11:00', 'a 12:20', 'c 13:40']);
+    expect(schedule(applied(long, ops).doc, dayId)).toEqual(['b 11:00', 'a 12:30', 'c 14:00']);
   });
 
   it('uses the known ride and shifts flexible stops that no longer fit', () => {
@@ -71,7 +71,7 @@ describe('moving a stop', () => {
       },
     };
     const ops = moveOps(doc, slow, { type: 'move_item', itemId: 'a', dayId, afterItemId: 'b' });
-    expect(schedule(applied(doc, ops).doc, dayId)).toEqual(['b 11:00', 'a 13:40', 'c 15:00']);
+    expect(schedule(applied(doc, ops).doc, dayId)).toEqual(['b 11:00', 'a 13:50', 'c 15:20']);
   });
 
   it('counts the road past a stay between two stops', () => {
@@ -94,8 +94,8 @@ describe('moving a stop', () => {
     expect(schedule(applied(stay, ops).doc, dayId)).toEqual([
       'b 11:00',
       'hotel null',
-      'a 12:40',
-      'c 14:00',
+      'a 12:50',
+      'c 14:20',
     ]);
   });
 
@@ -103,6 +103,40 @@ describe('moving a stop', () => {
     const { doc, dayId } = day();
     const ops = moveOps(doc, live, { type: 'move_item', itemId: 'c', dayId, afterItemId: null });
     expect(schedule(applied(doc, ops).doc, dayId)).toEqual(['c 07:40', 'a 09:00', 'b 11:00']);
+  });
+
+  it('waits for a place to open', () => {
+    const { doc, other } = day();
+    const early = applied(doc, [
+      {
+        type: 'add_item',
+        itemId: 'first',
+        dayId: other,
+        item: { type: 'activity', label: 'first', startTime: '09:30', durationMin: 60 },
+      },
+      { type: 'update_item', itemId: 'c', patch: { placeId: 'temple' } },
+    ]).doc;
+    const open = {
+      ...live,
+      places: {
+        temple: {
+          displayName: 'Temple',
+          location: { lat: -8.5, lng: 115.2 },
+          openingPeriods: Array.from({ length: 7 }, (_, weekday) => ({
+            weekday,
+            open: 540,
+            close: 1080,
+          })),
+          rating: null,
+          attribution: 'Google Maps',
+        },
+      },
+    };
+    const move = { type: 'move_item' as const, itemId: 'c', dayId: other, afterItemId: null };
+    const at = (context: typeof live) =>
+      applied(early, moveOps(early, context, move)).doc.items.c!.startTime!;
+    expect(at(live) < '09:00').toBe(true);
+    expect(at(open)).toBe('09:00');
   });
 
   it('keeps a time that fits, a locked time, and everything about a parked stop', () => {

@@ -43,7 +43,6 @@ import { fixRequest, FixButton } from './findings.js';
 import { acceptTrip, rememberEdit, savedVersion } from './edits.js';
 import {
   adaptApproval,
-  canUndo,
   clearProblem,
   loadEarlier,
   markSeen,
@@ -51,6 +50,7 @@ import {
   resumeRun,
   sendMessage,
   stopRun,
+  turnToUndo,
   undoTurn,
   type Koper as KoperState,
 } from './runs.js';
@@ -93,12 +93,38 @@ export function KoperPanel({ koper }: { koper: KoperState }) {
 
   const list = useRef<HTMLDivElement>(null);
   const [atEnd, setAtEnd] = useState(true);
+  // A reminder of what is on screen anyway would only repeat it.
+  const [openInView, setOpenInView] = useState(true);
+  const openId = open && open !== last ? open.run.id : null;
+  useEffect(() => {
+    const card = openId && document.getElementById(`turn-${openId}`);
+    if (!card || !shown) return;
+    const observer = new IntersectionObserver(([e]) => setOpenInView(e!.isIntersecting), {
+      root: list.current,
+      rootMargin: '-48px 0px',
+    });
+    observer.observe(card);
+    return () => observer.disconnect();
+  }, [openId, shown]);
   const toEnd = (behavior: ScrollBehavior = 'smooth') =>
     list.current?.scrollTo({ top: list.current.scrollHeight, behavior });
   // New lines keep the end in view, unless the traveler is reading further up.
   useLayoutEffect(() => {
     if (shown && atEnd) toEnd('instant');
   }, [shown, atEnd, turns, sending]);
+  // Cards that wait for data grow after they appear, and their buttons have to stay in view.
+  const lines = useRef<HTMLOListElement>(null);
+  const stay = useRef(atEnd);
+  useEffect(() => {
+    stay.current = atEnd;
+  });
+  const talked = turns.length > 0;
+  useEffect(() => {
+    if (!lines.current || !shown || !talked) return;
+    const observer = new ResizeObserver(() => stay.current && toEnd('instant'));
+    observer.observe(lines.current);
+    return () => observer.disconnect();
+  }, [shown, talked]);
   useEffect(() => {
     if (shown && last?.end) markSeen(trip.id, last.run.id);
   }, [shown, last, trip.id]);
@@ -113,28 +139,15 @@ export function KoperPanel({ koper }: { koper: KoperState }) {
   // Closing gives the focus back to whatever opened the panel.
   const opener = useRef<HTMLElement | null>(null);
   const wasOpen = useRef(false);
-  const openedAt = useRef<string | null>(null);
   useEffect(() => {
     if (shown && !wasOpen.current) {
       opener.current = document.activeElement as HTMLElement | null;
-      openedAt.current = last?.run.id ?? null;
-    }
-    // A phone shows the changed plan only now, so the way back comes along.
-    if (!shown && wasOpen.current && last && last.run.id !== openedAt.current) {
-      const small = matchMedia('(max-width: 63.99rem)').matches;
-      if (small && last.end?.status === 'completed' && !last.undone && canUndo(last)) {
-        toast({
-          message: last.end.message ?? 'Koper changed your plan',
-          key: 'trip',
-          action: { label: 'Undo', run: () => void undoTurn(trip.id, last) },
-        });
-      }
     }
     if (!shown && wasOpen.current && opener.current?.isConnected) {
       opener.current.focus({ preventScroll: true });
     }
     wasOpen.current = shown;
-  }, [shown, last, trip.id]);
+  }, [shown]);
 
   return (
     <aside
@@ -181,7 +194,7 @@ export function KoperPanel({ koper }: { koper: KoperState }) {
                 </Button>
               )}
               {turns.length === 0 && !sending && <Start />}
-              <ol className="flex flex-col gap-5">
+              <ol ref={lines} className="flex flex-col gap-5">
                 {turns.map((t) => (
                   <TurnView key={t.run.id} turn={t} last={t === last && !sending} koper={koper} />
                 ))}
@@ -207,7 +220,7 @@ export function KoperPanel({ koper }: { koper: KoperState }) {
           </Button>
         )}
       </div>
-      {open && open !== last && !sending && (
+      {open && open !== last && !sending && !openInView && (
         <StillOpen approval={waiting(open, approvals)!} runId={open.run.id} />
       )}
       <Composer koper={koper} />
@@ -408,14 +421,18 @@ function TurnView({ turn, last, koper }: { turn: Turn; last: boolean; koper: Kop
       <div className="flex flex-col gap-2.5">
         <Headline mood={mood}>
           {working
-            ? activity(turn)
+            ? turn.steps.length
+              ? 'Planning your trip'
+              : activity(turn)
             : (turn.question?.question ??
               (pending
                 ? approvalTitle(trip.doc, pending)
                 : answered
                   ? answered.status === 'approved' && !turn.undone
                     ? approvedTitle(trip.doc, answered)
-                    : approvalTitle(trip.doc, answered).replace(/\?$/, '')
+                    : answered.status === 'rejected' || turn.undone
+                      ? 'Your plan stays as it was'
+                      : approvalTitle(trip.doc, answered).replace(/\?$/, '')
                   : (end?.message ?? 'Done')))}
         </Headline>
         <Work turn={turn} working={working} />
@@ -574,13 +591,16 @@ function Work({ turn, working }: { turn: Turn; working: boolean }) {
   if (!steps.length && !tools.length) return null;
   const lines = (
     <div className="flex flex-col gap-1.5 text-sm">
-      {steps.length > 0 && <Steps steps={steps} />}
-      {tools.map((t) => (
-        <p key={t.id} className="flex items-start gap-2 text-slate">
-          <ToolMark state={t.state} />
-          {t.text}
-        </p>
-      ))}
+      {steps.length > 0 && (
+        <Steps steps={steps} now={tools.findLast((t) => t.state === 'running')?.text ?? null} />
+      )}
+      {(!working || !steps.length) &&
+        tools.map((t) => (
+          <p key={t.id} className="flex items-start gap-2 text-slate">
+            <ToolMark state={t.state} />
+            {t.text}
+          </p>
+        ))}
     </div>
   );
   // One thing at a time is already in the headline.
@@ -618,7 +638,7 @@ function ToolMark({ state }: { state: 'running' | 'ok' | 'degraded' | 'failed' }
 }
 
 /** The plan of a run. Days are shown as days, and fill with their colour as they are planned. */
-function Steps({ steps }: { steps: Step[] }) {
+function Steps({ steps, now }: { steps: Step[]; now: string | null }) {
   const days = steps.filter((s) => DAY_STEP.test(s.label));
   const first = steps.indexOf(days[0]!);
   return (
@@ -674,8 +694,13 @@ function Steps({ steps }: { steps: Step[] }) {
             ) : (
               <CircleIcon className="mt-0.5 size-3.5 shrink-0 text-edge" aria-hidden />
             )}
-            {s.label}
-            <span className="sr-only">, {s.status}</span>
+            <span>
+              {s.label}
+              <span className="sr-only">, {s.status}</span>
+              {s.status === 'active' && now && (
+                <span className="block animate-fade text-xs font-normal text-slate">{now}</span>
+              )}
+            </span>
           </li>
         );
       })}
@@ -860,7 +885,8 @@ function DayButtons() {
             }
             className={cx(
               dayClass(i + 1),
-              'flex min-h-11 flex-col justify-center rounded-sm bg-tint px-2.5 text-left text-deep transition-[filter] hover:brightness-96',
+              'flex min-h-11 flex-col justify-center rounded-sm px-2.5 text-left text-deep transition-[filter] hover:brightness-96',
+              stops ? 'bg-tint' : 'border-[1.5px] border-dashed border-tint bg-paper',
             )}
           >
             <span className="text-sm leading-4.5 font-semibold">Day {i + 1}</span>
@@ -932,18 +958,24 @@ function Receipt({ turn }: { turn: Turn }) {
           ))}
         </ul>
       )}
-      {rows.length > SHORT && !details && (
-        <button
-          type="button"
-          aria-expanded={all}
-          onClick={() => setAll(!all)}
-          className="hit mt-0.5 rounded-sm text-sm font-semibold text-signal hover:underline"
+      <footer className="mt-2 flex min-h-8 flex-wrap items-center gap-2 border-t border-ink/8 pt-2 text-sm">
+        {rows.length > SHORT && !details && (
+          <button
+            type="button"
+            aria-expanded={all}
+            onClick={() => setAll(!all)}
+            className="hit mr-auto shrink-0 rounded-sm font-semibold text-signal hover:underline"
+          >
+            {all ? 'Show fewer' : draft ? 'Show every stop' : 'Show all changes'}
+          </button>
+        )}
+        <span
+          className={cx(
+            'flex flex-1 items-center gap-1.5 text-slate',
+            // Two texts and a button need a line more in a narrow panel.
+            kept > 0 && rows.length > SHORT && !details && 'order-first basis-full',
+          )}
         >
-          {all ? 'Show fewer' : draft ? 'Show every stop' : 'Show all changes'}
-        </button>
-      )}
-      <footer className="mt-2 flex min-h-8 items-center gap-2 border-t border-ink/8 pt-2 text-sm">
-        <span className="flex flex-1 items-center gap-1.5 text-slate">
           {kept > 0 && (
             <>
               <LockSimpleIcon weight="fill" className="size-3.5" aria-hidden />
@@ -966,6 +998,16 @@ function Receipt({ turn }: { turn: Turn }) {
 const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 const NAMES = new Intl.ListFormat('en-GB');
+
+/** What stayed because the traveler said no. True as well when another way was found since. */
+function keptText(doc: TripDocument, { ops }: Approval): string {
+  const kept = ops.flatMap((op) => ('itemId' in op ? (doc.items[op.itemId] ?? []) : []));
+  const [first] = kept;
+  if (!first || kept.some((i) => i.id !== first.id)) return 'You kept your plan as it was';
+  return first.startTime && first.dayId
+    ? `${first.label} stays at ${first.startTime}`
+    : `${first.label} stays as it is`;
+}
 
 /** A change Koper may not make alone, with everything that would follow from it. */
 function ApprovalCard({
@@ -1014,7 +1056,7 @@ function ApprovalCard({
                 ? 'Taken back. Your plan is as it was'
                 : outcomeText(doc, approval)
               : approval.status === 'rejected'
-                ? 'You kept your plan as it was'
+                ? keptText(doc, approval)
                 : approval.status === 'stale'
                   ? 'Your plan changed since, so this no longer fits'
                   : 'This proposal has expired'}
@@ -1171,6 +1213,9 @@ function Composer({ koper }: { koper: KoperState }) {
     const message = text.trim();
     if (!message || sending) return;
     useCompose.setState({ text: '', scope: null, send: false });
+    // "Undo that" is the Undo button of the last answer, said in words.
+    const back = turnToUndo(trip.id, message);
+    if (back) return undoTurn(trip.id, back, true);
     // Whatever goes wrong, the words come back.
     if (!(await sendMessage(trip.id, message, scope)) && !useCompose.getState().text) {
       useCompose.setState({ text: message, scope });

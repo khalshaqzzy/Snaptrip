@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { objectFor, objectForDay } from '../src/ui/objects.js';
+import { objectFor, objectForDay, objectsForDays } from '../src/ui/objects.js';
 
 describe('the object that stands for a stop', () => {
   it.each([
@@ -43,6 +43,17 @@ describe('the object that stands for a day', () => {
     expect(
       day('Temples above Ubud', 'Pura Tirta Empul', 'Kopi tasting', 'Pura Ulun Danu Batur'),
     ).toBe('gate');
+  });
+  it('gives days that follow each other their own object when they have one', () => {
+    const of = (...labels: string[]) => ({ stops: labels.map((label) => ({ label })) });
+    expect(
+      objectsForDays([
+        of('Pura Tirta Empul', 'Pura Ulun Danu Batur'),
+        of('Pura Goa Lawah', 'Pura Besakih', 'Tegallalang rice terraces'),
+        of('Pura Tanah Lot'),
+        of('Pura Luhur Uluwatu'),
+      ]),
+    ).toEqual(['gate', objectFor('Tegallalang rice terraces'), 'gate', 'gate']);
   });
   it('lets the title settle a tie', () => {
     expect(day('Caves and waterfalls', 'Goa Gajah temple', 'Tegenungan waterfall')).toBe(

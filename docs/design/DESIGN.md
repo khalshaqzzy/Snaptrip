@@ -155,8 +155,10 @@ The suitcase (Indonesian: *koper*) is the brand mark and the face of the assista
   days it touched work. The plan moves to the changed day and marks the new stops for a moment.
 - An approval asks one question as its title (“Move your booked flight?”), then shows old and new. When
   the change breaks something, “Work around it” is the main button and approving is second.
-- An open approval is never buried: a line above the message box names it when newer messages follow, and
+- An open approval is never buried: a line above the message box names it once its card is out of view, and
   the attention slot shows it before anything newer. Many stops with one cause are named in one warning.
+- “Undo that” in words is the Undo button of the last answer.
+- An answer to a proposal reads as a fact (“Nusa Air stays at 07:50”), never as the question again.
 - A request Koper cannot do is answered with what it can do, never with a report nobody asked for.
 - A question comes with choices and can also be answered in words. A change that needs approval shows
   what would be different and why it asks.
@@ -173,7 +175,8 @@ The suitcase (Indonesian: *koper*) is the brand mark and the face of the assista
   differs in semibold and the plan's old value struck through below. Each row links to its page, and what
   matches stays quiet. Values that are hard
   to read are open fields.
-- The stay in the plan is marked “In your plan” and chosen when the comparison opens.
+- The stay in the plan is marked “In your plan”, has the plan's own price and is chosen when the comparison
+  opens. For another place the travel times are said to be unknown, not that the day still fits.
 - A copied trip lists what Koper changed first, each with “Put back”, then what stayed the same.
 
 ## 8. Motion
@@ -245,15 +248,23 @@ button. Anything that can be taken back offers Undo instead of asking first.
 - A moved stop gets a time that fits its new neighbours. The message says the new time and offers Undo.
 - Numbers on stops are the numbers on the map. Flights and stays have none. Pointing at one marks the other and never moves the map.
 - The save state sits next to the trip's name. “Not saved” leads to the way out.
-- The trip opens with a photo of its destination, taken from the curated trips, and one line of text on it
-  that opens the details, where the photographer is credited. Only what is missing or assumed by Koper is a
-  chip. The cost strip next to it is as wide as the map below; on phones the two are one card.
+- The trip opens with a photo of its destination, taken from the curated trips. On wide screens it carries
+  the trip's name in 28 px, which moves into the header once the photo has scrolled away. One line of facts
+  under the name opens the details, where the photographer is credited. Only what is missing or assumed by
+  Koper is a chip. The cost strip next to it is as wide as the map below; on phones the two are one card.
+- The budget opens without the photo on wide screens. Money is its subject.
 - A finding next to a stop says only what is wrong (`onStop`); anywhere else it names the stop
   (`message`).
 - An open stop starts with what you can do with it, then its times, price and note.
 - The day after the one on screen waits under it in its own colour.
-- “Not booked” is said for a day’s stops, not in the budget, where only what is booked has a tag.
-- Stops without a day live under “Ideas”, the last entry of the day strip.
+- A price in the plan has a word under it only when something is settled: “Paid”, “Pay later”, “Same
+  booking”. A total with nothing booked yet is called an estimate.
+- The ticks of the cost strip always come with what their colours mean.
+- Stops without a day live under “Ideas”, the last entry of the day strip. They cost nothing until they have
+  a day, and the budget lists them apart.
+- A day without stops is a white panel with a dashed edge in its colour, so a free day never looks planned.
+- Messages about an action appear at the bottom, beside Koper and never over it.
+- A stop that is opened scrolls until all of it is in view.
 - Before a trip has a day, the page is one question or one invitation. It has no view switch, strip or
   Publish button until there is something behind them.
 - A day with something to fix has a small orange mark in the strip (`warn-mark`). A finding comes with its

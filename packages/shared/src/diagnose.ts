@@ -6,6 +6,7 @@ import {
   bookingOf,
   deriveLegs,
   isBooked,
+  isProtected,
   stayForNight,
   timedItems,
   type DerivedLeg,
@@ -53,7 +54,7 @@ export interface Diagnostic {
   quickFix: { label: string; ops: TripOp[] } | null;
 }
 
-const TIGHT_MIN = 10;
+export const TIGHT_MIN = 10;
 const CLOSES_SOON_MIN = 30;
 const OUTLIER_KM = 15;
 const COMMUTE_WARNING_MIN = 150;
@@ -117,6 +118,13 @@ export function rippleDay(
   const items = timedItems(doc, dayId);
   let previousEnd: number | null = null;
   let previous: Item | null = null;
+  /** The stop before it was moved here and now leaves this one too little room. */
+  const crowded = (needed: number, room: number, item: Item) =>
+    result.ops.length > 0 &&
+    needed + room > itemStart(item)! &&
+    item.type !== 'flight' &&
+    !isProtected(doc, item) &&
+    (item.flexibility !== 'preferred' || acceptedPreferred.has(item.id));
   for (const item of items) {
     const start = itemStart(item)!;
     let actual = start;
@@ -125,12 +133,14 @@ export function rippleDay(
       const timing = leg ? legTiming(leg, live) : null;
       const needed =
         previousEnd + ((timing?.travelMin ?? 0) + (timing?.bufferMin ?? 0)) * MINUTE_MS;
+      // What moves gets a little room for its ride, so the fix is not the next thing to fix.
+      const room = timing?.travelMin == null ? 0 : TIGHT_MIN * MINUTE_MS;
       if (needed > start && item.type === 'stay') {
         // Check-in waits. The stops after it do not.
         actual = needed;
-      } else if (needed > start) {
+      } else if (needed > start || crowded(needed, room, item)) {
         const step = SHIFT_STEP_MIN * MINUTE_MS;
-        const target = Math.ceil(needed / step) * step;
+        const target = Math.ceil((needed + room) / step) * step;
         const op: TripOp = {
           type: 'update_item',
           itemId: item.id,
@@ -350,7 +360,8 @@ function diagnose(doc: TripDocument, live: EphemeralLiveContext, fixes: boolean)
     for (const leg of legs) {
       const { travelMin, bufferMin } = legTiming(leg, live);
       if (travelMin === null) continue;
-      commute += travelMin;
+      // The way to and from an airport is not something another plan would shorten.
+      if (leg.from.type !== 'flight' && leg.to.type !== 'flight') commute += travelMin;
       const from = leg.kind === 'from_stay' ? null : (leaving.get(leg.from.id) ?? null);
       const to = leg.kind === 'to_stay' || leg.to.type === 'stay' ? null : itemStart(leg.to);
       if (from === null || to === null || overlapping.has(`${leg.from.id}>${leg.to.id}`)) continue;

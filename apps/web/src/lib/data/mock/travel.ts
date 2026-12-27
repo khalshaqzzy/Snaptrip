@@ -258,7 +258,9 @@ export function buildFlightOffers(input: {
   });
 }
 
-const STAY_OPTIONS_BY_CITY: Record<string, StayOption[]> = {
+type MockStay = Omit<StayOption, 'placeId'>;
+
+const STAY_OPTIONS_BY_CITY: Record<string, MockStay[]> = {
   bali: [
     {
       id: 'stay-bali-1',
@@ -465,12 +467,16 @@ const STAY_OPTIONS_BY_CITY: Record<string, StayOption[]> = {
   ],
 };
 
-export function compareMockStays(destination: string | null): StayOption[] {
+/** Every kind of place gets an address of its own, so its rides can be checked. */
+export const compareMockStays = (destination: string | null): StayOption[] =>
+  stayOptions(destination).map((o) => ({ ...o, placeId: `mock-${o.id}` }));
+
+function stayOptions(destination: string | null): MockStay[] {
   const key = destination?.trim().toLowerCase() ?? 'bali';
   const found =
     STAY_OPTIONS_BY_CITY[key] ??
     Object.entries(STAY_OPTIONS_BY_CITY).find(([k]) => key.includes(k) || k.includes(key))?.[1];
-  if (found) return found.map((o) => ({ ...o }));
+  if (found) return found;
   const city = destination?.trim() || 'the city';
   return [
     {
