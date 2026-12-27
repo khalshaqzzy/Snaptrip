@@ -117,6 +117,7 @@ export function Stop({
       onPointerLeave={() => setDesk({ hint: null })}
       className={cx(
         'scroll-mt-36 rounded-lg bg-paper transition-shadow duration-150',
+        'has-[[data-toggle]:focus-visible]:outline-2 has-[[data-toggle]:focus-visible]:outline-offset-2 has-[[data-toggle]:focus-visible]:outline-ink',
         (open || hinted) && !lifted && 'ring-2 ring-deep',
         lifted && 'rotate-1 shadow-lift',
         fresh && 'animate-point',
@@ -157,7 +158,7 @@ export function Stop({
           onFocus={(e) => e.target.matches(':focus-visible') && setDesk({ hint: item.id })}
           onBlur={() => setDesk({ hint: null })}
           aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown Alt+ArrowLeft Alt+ArrowRight"
-          className="min-w-0 flex-1 self-stretch rounded-sm text-left"
+          className="min-w-0 flex-1 self-stretch rounded-sm text-left focus-visible:outline-none"
         >
           <span className="line-clamp-2 leading-4.5 font-semibold">
             {item.label.replaceAll(' → ', '\u00a0→\u00a0')}

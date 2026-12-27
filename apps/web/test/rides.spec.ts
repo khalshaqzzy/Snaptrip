@@ -1,6 +1,6 @@
 import { emptyLiveContext, type LiveLeg } from '@snaptrip/shared';
 import { describe, expect, it } from 'vitest';
-import { roadTime, rideCost, ridesOfDay } from '../src/features/trip/rides.js';
+import { roadTime, rideCost, ridesCost, ridesOfDay } from '../src/features/trip/rides.js';
 import { applied, NOW, trip } from '../../../packages/shared/test/helpers.js';
 
 const base = trip({ destinations: ['Bali'], timeZone: 'Asia/Makassar' });
@@ -50,5 +50,16 @@ describe('rides of a day', () => {
     expect(rideCost(doc, 'WALK', route({ mode: 'WALK' }), 2)).toBeNull();
     const tokyo = trip({ destinations: ['Tokyo'], timeZone: 'Asia/Tokyo' });
     expect(rideCost(tokyo, 'DRIVE', route(), 2)).toBeNull();
+  });
+
+  it('knows that rides cost something, even where the fares are not known', () => {
+    const tokyo = trip({ destinations: ['Tokyo'], timeZone: 'Asia/Tokyo' });
+    const there = applied(tokyo, [
+      { ...stop('a', '09:00'), dayId: tokyo.days[0]!.id },
+      { ...stop('b', '11:00'), dayId: tokyo.days[0]!.id },
+    ]).doc;
+    expect(ridesCost(there, live, 2)).toEqual({ minIdr: 0, maxIdr: 0 });
+    expect(ridesCost(tokyo, live, 2)).toBeNull();
+    expect(ridesCost(doc, live, 2)!.minIdr).toBeGreaterThan(0);
   });
 });

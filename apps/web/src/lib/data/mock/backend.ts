@@ -555,7 +555,9 @@ export class MockBackend {
           .filter((r) => r.tripId === run.tripId && r.id !== run.id)
           .at(-1);
         const asked = before?.events.findLast((e) => e.type === 'ask_user');
-        return asked?.type === 'ask_user' ? asked.data.question : null;
+        return asked?.type === 'ask_user'
+          ? { question: asked.data.question, prompt: before!.prompt }
+          : null;
       },
       remixCosts: () => record.remix?.source.costs?.byCategory ?? null,
     };

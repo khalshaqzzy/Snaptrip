@@ -19,6 +19,9 @@ let next = 0;
 export function dismissToast(id: number): void {
   useToasts.setState((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) }));
 }
+/** Removes the message about something that has changed again since. */
+export const dropToast = (key: string) =>
+  useToasts.setState((s) => ({ toasts: s.toasts.filter((t) => t.key !== key) }));
 export function toast(input: ToastInput | string): void {
   const value: ToastInput = typeof input === 'string' ? { message: input } : input;
   const item: Toast = { ...value, id: ++next, at: Date.now() };

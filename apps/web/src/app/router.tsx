@@ -1,6 +1,7 @@
 import { createBrowserRouter, isRouteErrorResponse, Link, useRouteError } from 'react-router';
 import { Button } from '../ui/button.js';
 import { EmptyState } from '../ui/feedback.js';
+import { Koper } from '../ui/koper.js';
 import { BrowseLayout, Root } from './shell.js';
 
 const page = <T,>(load: () => Promise<{ default: React.ComponentType<T> }>) => ({
@@ -13,7 +14,7 @@ export const createRouter = () =>
     {
       element: <Root />,
       errorElement: <Broken />,
-      hydrateFallbackElement: <span />,
+      hydrateFallbackElement: <Starting />,
       children: [
         {
           element: <BrowseLayout />,
@@ -36,6 +37,15 @@ export const createRouter = () =>
       ],
     },
   ]);
+
+/** Only seen when the first page takes a moment, such as after signing in on a slow connection. */
+function Starting() {
+  return (
+    <div role="status" aria-label="Loading" className="grid min-h-dvh place-items-center">
+      <Koper mood="busy" className="size-14 animate-fade [animation-delay:350ms]" />
+    </div>
+  );
+}
 
 export function NotFound() {
   return (

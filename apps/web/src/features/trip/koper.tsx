@@ -68,6 +68,9 @@ export function useApprovals() {
 /** The proposal of a turn that still waits for the traveler. */
 export const waiting = (turn: Turn | undefined, approvals: readonly Approval[] | undefined) =>
   approvals?.find((a) => a.status === 'pending' && turn?.approvals.some((t) => t.id === a.id));
+/** The newest turn with a proposal that is still open, even when others came after it. */
+export const openTurn = (turns: readonly Turn[], approvals: readonly Approval[] | undefined) =>
+  turns.findLast((t) => waiting(t, approvals));
 
 export function moodOf(koper: KoperState, asks: boolean): KoperMood {
   const last = koper.turns.at(-1);
@@ -80,11 +83,12 @@ export function moodOf(koper: KoperState, asks: boolean): KoperMood {
 /** Koper beside the plan on wide screens, over it on smaller ones. */
 export function KoperPanel({ koper }: { koper: KoperState }) {
   const trip = useTrip();
-  const open = useDesk((s) => s.koper);
+  const shown = useDesk((s) => s.koper);
   const { turns, active, sending } = koper;
   const last = turns.at(-1);
   const approvals = useApprovals().data;
-  const asks = Boolean(last?.question || waiting(last, approvals));
+  const open = openTurn(turns, approvals);
+  const asks = Boolean(last?.question || open);
 
   const list = useRef<HTMLDivElement>(null);
   const [atEnd, setAtEnd] = useState(true);
@@ -92,23 +96,30 @@ export function KoperPanel({ koper }: { koper: KoperState }) {
     list.current?.scrollTo({ top: list.current.scrollHeight, behavior });
   // New lines keep the end in view, unless the traveler is reading further up.
   useLayoutEffect(() => {
-    if (open && atEnd) toEnd('instant');
-  }, [open, atEnd, turns, sending]);
+    if (shown && atEnd) toEnd('instant');
+  }, [shown, atEnd, turns, sending]);
   useEffect(() => {
-    if (open && last?.end) markSeen(trip.id, last.run.id);
-  }, [open, last, trip.id]);
+    if (shown && last?.end) markSeen(trip.id, last.run.id);
+  }, [shown, last, trip.id]);
+
+  // A new exchange is what matters now, wherever the traveler was reading.
+  const newest = last?.run.id;
+  useEffect(() => {
+    toEnd('instant');
+    setAtEnd(true);
+  }, [newest]);
 
   // Closing gives the focus back to whatever opened the panel.
   const opener = useRef<HTMLElement | null>(null);
   const wasOpen = useRef(false);
   const openedAt = useRef<string | null>(null);
   useEffect(() => {
-    if (open && !wasOpen.current) {
+    if (shown && !wasOpen.current) {
       opener.current = document.activeElement as HTMLElement | null;
       openedAt.current = last?.run.id ?? null;
     }
     // A phone shows the changed plan only now, so the way back comes along.
-    if (!open && wasOpen.current && last && last.run.id !== openedAt.current) {
+    if (!shown && wasOpen.current && last && last.run.id !== openedAt.current) {
       const small = matchMedia('(max-width: 63.99rem)').matches;
       if (small && last.end?.status === 'completed' && !last.undone && canUndo(last)) {
         toast({
@@ -118,11 +129,11 @@ export function KoperPanel({ koper }: { koper: KoperState }) {
         });
       }
     }
-    if (!open && wasOpen.current && opener.current?.isConnected) {
+    if (!shown && wasOpen.current && opener.current?.isConnected) {
       opener.current.focus({ preventScroll: true });
     }
-    wasOpen.current = open;
-  }, [open, last, trip.id]);
+    wasOpen.current = shown;
+  }, [shown, last, trip.id]);
 
   return (
     <aside
@@ -195,9 +206,33 @@ export function KoperPanel({ koper }: { koper: KoperState }) {
           </Button>
         )}
       </div>
+      {open && open !== last && !sending && (
+        <StillOpen approval={waiting(open, approvals)!} runId={open.run.id} />
+      )}
       <Composer koper={koper} />
       <Announcer turn={last} asks={asks} />
     </aside>
+  );
+}
+
+/** A proposal further up that still waits, so a later message cannot bury it. */
+function StillOpen({ approval, runId }: { approval: Approval; runId: string }) {
+  const { doc } = useTrip();
+  return (
+    <div className="flex shrink-0 animate-fade items-center gap-2 border-t border-rule bg-warn-wash py-1.5 pr-2 pl-3 text-sm md:pr-3 md:pl-4">
+      <p className="min-w-0 flex-1 truncate">
+        Still open: <span className="font-semibold">{approvalTitle(doc, approval)}</span>
+      </p>
+      <Button
+        size="sm"
+        variant="secondary"
+        onClick={() =>
+          document.getElementById(`turn-${runId}`)?.scrollIntoView({ behavior: 'smooth' })
+        }
+      >
+        Show
+      </Button>
+    </div>
   );
 }
 
@@ -350,7 +385,7 @@ function TurnView({ turn, last, koper }: { turn: Turn; last: boolean; koper: Kop
   const pending = waiting(turn, approvals);
   // Its card says what became of it, so the headline keeps naming what it was about.
   const answered = approvals?.find((a) => a.id === turn.approvals[0]?.id);
-  const asks = last && (turn.question !== null || pending !== undefined);
+  const asks = (last && turn.question !== null) || pending !== undefined;
   const loose = last && end?.status === 'completed' && !turn.undone ? looseEnds(trip, turn) : [];
   const mood: KoperMood = working
     ? 'busy'
@@ -367,7 +402,7 @@ function TurnView({ turn, last, koper }: { turn: Turn; last: boolean; koper: Kop
           : 'ready';
   const again = () => void sendMessage(trip.id, run.prompt, run.scope);
   return (
-    <li className="flex flex-col gap-3">
+    <li id={`turn-${run.id}`} className="flex scroll-mt-3 flex-col gap-3">
       <Said about={scopeName(trip, run.scope)}>{run.prompt}</Said>
       <div className="flex flex-col gap-2.5">
         <Headline mood={mood}>
@@ -661,7 +696,7 @@ export function FirstQuestion({ turn }: { turn: Turn }) {
         {turn.question!.question}
       </h2>
       <p className="mt-1 mb-4 text-slate">You said: {turn.run.prompt}</p>
-      <Choices turn={turn} />
+      {turn.question!.choices.length > 0 && <Choices turn={turn} />}
       <form
         className="mt-2 flex gap-1.5"
         onSubmit={(e) => {
@@ -859,8 +894,11 @@ function Receipt({ turn }: { turn: Turn }) {
     const { reverted, kept: stayed } = turn.undone;
     return (
       <p className="rounded-lg bg-mist px-3 py-2.5 text-sm font-medium">
-        {reverted ? `Undid ${plural(reverted, 'change')}` : 'Nothing left to undo'}
-        {stayed > 0 && `, kept ${stayed} you changed since`}
+        {!reverted
+          ? 'Nothing left to undo'
+          : stayed
+            ? 'Taken back, apart from what you changed since'
+            : 'Taken back. Your plan is as it was'}
       </p>
     );
   }
@@ -928,6 +966,8 @@ function Receipt({ turn }: { turn: Turn }) {
 }
 const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
+const NAMES = new Intl.ListFormat('en-GB');
+
 /** A change Koper may not make alone, with everything that would follow from it. */
 function ApprovalCard({
   turn,
@@ -949,7 +989,10 @@ function ApprovalCard({
     },
     onSuccess: ({ approval: now, trip }) => {
       acceptTrip(trip);
-      if (now.status === 'approved') rememberEdit(id, asked.id, 'Approved change');
+      if (now.status === 'approved') {
+        // The same way back as on this card, so both say the same afterwards.
+        rememberEdit(id, turn.run.turnId, outcomeText(trip, now), () => undoTurn(id, turn));
+      }
       refresh();
     },
     onError: (error) => toast({ message: errorText(error), tone: 'problem' }),
@@ -1006,6 +1049,14 @@ function ApprovalCard({
   const effects = ok?.receipt.live;
   const rows = tellingChanges(receipt);
   const clashes = effects?.introduced.filter((d) => d.severity !== 'info') ?? [];
+  // One cause can push many stops. They are named together instead of explained one by one.
+  const pushed = [
+    ...new Set(clashes.flatMap((d) => doc.items[d.itemIds.at(-1) ?? '']?.label ?? [])),
+  ];
+  const warnings =
+    pushed.length > 1
+      ? [`${pushed.length} stops would no longer fit: ${NAMES.format(pushed)}`]
+      : clashes.map((d) => d.message);
   const ticket = rows
     .map((row) => doc.items[row.id])
     .find((i) => i && i.type === 'flight' && isBooked(bookingOf(doc, i)));
@@ -1064,10 +1115,10 @@ function ApprovalCard({
           </Tag>
         )}
       </div>
-      {clashes.map((d) => (
-        <p key={d.id} className="mt-1.5 flex items-start gap-1.5 text-sm">
+      {warnings.map((text) => (
+        <p key={text} className="mt-1.5 flex items-start gap-1.5 text-sm">
           <WarningIcon weight="fill" className="mt-0.5 size-3.5 shrink-0 text-warn" aria-hidden />
-          {d.message}
+          {text}
         </p>
       ))}
       {ticket && (

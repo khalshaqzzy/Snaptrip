@@ -4,7 +4,7 @@ import { useEffect, useMemo } from 'react';
 import { create } from 'zustand';
 import { unsavedTrips } from '../../app/unsaved.js';
 import { data, errorCode, errorText, newId, queryClient } from '../../lib/data/client.js';
-import { toast } from '../../ui/toast.js';
+import { dropToast, toast } from '../../ui/toast.js';
 
 /**
  * Direct edits. The page shows the saved trip plus every edit still on its way, applied by the same
@@ -134,6 +134,8 @@ export function edit(tripId: string, ops: TripOp[], label: string): boolean {
     return false;
   }
   patch(tripId, { queue: [...queue, entry] });
+  // What was said about the change before this one no longer holds.
+  dropToast('trip');
   for (const notice of result.notices) {
     if (notice.kind === 'PARKED') {
       const names = notice.itemIds.map((id) => result.doc.items[id]?.label);

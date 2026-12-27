@@ -142,7 +142,14 @@ export function AmountField({
       <Field
         label={label}
         error={!parsed.ok && (tried || parsed.reason !== 'EMPTY') ? WHY[parsed.reason] : undefined}
-        hint={parsed.ok ? parsed.interpretation : 'For example 850rb, 1,2jt or 425rb/org'}
+        hint={
+          !parsed.ok
+            ? 'For example 850rb, 1,2jt or 425rb/org'
+            : // An amount written out in full needs no explaining.
+              read === 'total' && text.trim() === formatIdr(parsed.amountIdr)
+              ? undefined
+              : parsed.interpretation
+        }
       >
         {(props) => (
           <Input

@@ -449,11 +449,14 @@ function ByHand({ proof, itemId }: { proof: Proof; itemId: string | null }) {
   );
 }
 
-interface Row {
-  label: string;
+interface Value {
   file: string;
   /** What the plan says now, when that is something else. */
   plan: string | null;
+}
+interface Row {
+  label: string;
+  values: Value[];
   page: number;
   /** Hard to read in the file. */
   unsure: boolean;
@@ -469,20 +472,24 @@ function rowsOf(
   price: { read: number | null; plan: number | null },
 ): Row[] {
   const rows: Row[] = [];
+  const value = (file: string, plan: string | null | undefined): Value => ({
+    file,
+    plan: plan && plan !== file ? plan : null,
+  });
+  const add = (label: string, page: number, values: Value[], field?: string) =>
+    rows.push({
+      label,
+      values,
+      page,
+      unsure: field !== undefined && booking.lowConfidenceFields.includes(field),
+    });
   const row = (
     label: string,
     page: number,
     file: string,
     plan: string | null | undefined,
     field?: string,
-  ) =>
-    rows.push({
-      label,
-      file,
-      page,
-      plan: plan && plan !== file ? plan : null,
-      unsure: field !== undefined && booking.lowConfidenceFields.includes(field),
-    });
+  ) => add(label, page, [value(file, plan)], field);
   const first = booking.segments[0]?.sourcePage ?? booking.stay?.sourcePage ?? 1;
   const ref = items?.map((i) => bookingOf(doc, i)?.offerRef).find(Boolean);
   const offer = ref ? doc.offers[ref] : undefined;
@@ -495,24 +502,18 @@ function rowsOf(
   };
   booking.segments.forEach((s, i) => {
     const item = items?.[i];
-    const route = `${s.from} to ${s.to}`;
-    const many = booking.segments.length > 1 ? `${route}, ` : '';
-    const name = (text: string) =>
-      many ? `${many}${text}` : text[0]!.toUpperCase() + text.slice(1);
-    row(
-      name('date'),
+    // A flight reads as one thing: when it goes and which one it is.
+    add(
+      `${s.from} to ${s.to}`,
       s.sourcePage,
-      day(s.departDate),
-      item?.startDate && day(item.startDate),
-      'segments',
-    );
-    row(name('departs'), s.sourcePage, s.departTime, item?.startTime, 'segments');
-    row(name('arrives'), s.sourcePage, s.arriveTime, item?.endTime, 'segments');
-    row(
-      name('flight'),
-      s.sourcePage,
-      `${s.carrier} ${s.number ?? ''}`.trim(),
-      chosen(i, s.carrier),
+      [
+        value(day(s.departDate), item?.startDate && day(item.startDate)),
+        value(
+          `${s.departTime} – ${s.arriveTime}`,
+          item?.startTime && item.endTime && `${item.startTime} – ${item.endTime}`,
+        ),
+        value(`${s.carrier} ${s.number ?? ''}`.trim(), chosen(i, s.carrier)),
+      ],
       'segments',
     );
   });
@@ -590,9 +591,10 @@ function CheckBooking({
   const items = itemIds?.map((i) => doc.items[i]!).filter(Boolean) ?? null;
   const old = items?.map((i) => bookingOf(doc, i)).find(Boolean) ?? null;
   const rows = rowsOf(doc, booking, items, { read, plan: old?.amountIdr ?? null });
-  const differing = rows.filter((r) => r.plan !== null).length;
-  const look = rows.filter((r) => r.plan !== null || r.unsure);
-  const same = rows.filter((r) => r.plan === null && !r.unsure);
+  const differs = (r: Row) => r.values.some((v) => v.plan !== null);
+  const differing = rows.flatMap((r) => r.values).filter((v) => v.plan !== null).length;
+  const look = rows.filter((r) => differs(r) || r.unsure);
+  const same = rows.filter((r) => !differs(r) && !r.unsure);
   const unsure = booking.lowConfidenceFields.map((f) => UNSURE[f] ?? f);
   const unknown = booking.segments
     .flatMap((s) => [s.from, s.to])
@@ -715,7 +717,7 @@ function CheckBooking({
                 ' Your plan keeps the number in its trip details.'}
             </p>
           )}
-          <Rows rows={look} onPage={onPage} changed />
+          <Rows rows={look} onPage={onPage} />
         </section>
       )}
       {same.length > 0 && (
@@ -827,48 +829,45 @@ function CheckBooking({
   );
 }
 
-function Rows({
-  rows,
-  onPage,
-  changed = false,
-}: {
-  rows: Row[];
-  onPage: (page: number) => void;
-  changed?: boolean;
-}) {
+function Rows({ rows, onPage }: { rows: Row[]; onPage: (page: number) => void }) {
   return (
-    <dl
-      className={cx(
-        'mt-1.5 divide-y rounded-lg',
-        changed ? 'divide-warn/15 bg-warn-wash' : 'divide-rule bg-mist',
-      )}
-    >
-      {rows.map((r) => (
-        <div key={r.label} className="px-3 py-1.5 text-sm sm:flex sm:items-baseline sm:gap-2">
-          <dt className="min-w-0 flex-1 text-ink/75">
-            {r.label}
-            {r.unsure && <span className="ml-1.5 font-medium text-warn">hard to read</span>}
-          </dt>
-          <dd className="flex items-baseline gap-2 font-semibold sm:text-right">
-            <span className="min-w-0 max-sm:flex-1">
-              {r.plan !== null && (
-                <span className="font-normal text-ink/70 line-through decoration-ink/40">
-                  <span className="sr-only">Your plan says </span>
-                  {r.plan}
+    <dl className="mt-1.5 divide-y divide-rule rounded-lg bg-mist">
+      {rows.map((r) => {
+        const old = r.values.flatMap((v) => v.plan ?? []);
+        return (
+          <div key={r.label} className="px-3 py-2">
+            <dt className="flex items-baseline gap-2 text-sm text-slate">
+              <span className="min-w-0 flex-1">
+                {r.label}
+                {r.unsure && <span className="ml-1.5 font-medium text-warn">hard to read</span>}
+              </span>
+              <button
+                type="button"
+                onClick={() => onPage(r.page)}
+                className="hit shrink-0 rounded-full text-xs whitespace-nowrap underline decoration-ink/25 underline-offset-2 hover:text-ink"
+              >
+                <span className="sr-only">{r.label}: show </span>page {r.page}
+              </button>
+            </dt>
+            <dd>
+              {r.values.map((v, i) => (
+                <span key={v.file}>
+                  {i > 0 && ', '}
+                  <span className={cx('inline-block', (v.plan || !old.length) && 'font-semibold')}>
+                    {v.file}
+                  </span>
                 </span>
-              )}{' '}
-              {r.file}
-            </span>
-            <button
-              type="button"
-              onClick={() => onPage(r.page)}
-              className="hit -mr-1 shrink-0 rounded-full px-1.5 text-xs whitespace-nowrap font-medium text-slate underline decoration-ink/25 underline-offset-2 hover:text-ink"
-            >
-              <span className="sr-only">{r.label}: show </span>page {r.page}
-            </button>
-          </dd>
-        </div>
-      ))}
+              ))}
+            </dd>
+            {old.length > 0 && (
+              <dd className="text-sm text-slate">
+                <span className="sr-only">Your plan says </span>
+                <span className="line-through decoration-ink/35">{old.join(', ')}</span>
+              </dd>
+            )}
+          </div>
+        );
+      })}
     </dl>
   );
 }

@@ -284,7 +284,14 @@ export function DayPanel() {
           )}
         </div>
       </section>
-      <NextDay number={number} />
+      {number > 0 && (
+        <div className="mt-2 flex flex-col gap-1.5">
+          {doc.days.slice(number).map((d, i) => (
+            // A large screen has room for the rest of the trip. A phone shows the next day.
+            <NextDay key={d.id} number={number + i} className={cx(i > 0 && 'max-lg:hidden')} />
+          ))}
+        </div>
+      )}
       <DragOverlay dropAnimation={{ duration: 180, easing: 'cubic-bezier(0.2,0.8,0.2,1)' }}>
         {active && (
           <div className={dayClass(number)}>
@@ -309,10 +316,10 @@ export function DayPanel() {
   );
 }
 
-/** What comes after the day on screen, so reading on is one press. */
-function NextDay({ number }: { number: number }) {
-  const { doc, findings } = useTrip();
-  const day = number ? doc.days[number] : undefined;
+/** A later day in short, so reading on is one press. */
+function NextDay({ number, className }: { number: number; className: string }) {
+  const { doc, findings, planning } = useTrip();
+  const day = doc.days[number];
   if (!day) return null;
   const check = findings.find((f) => f.dayId === day.id && f.severity !== 'info');
   const stops = itemsInDay(doc, day.id).filter((i) => i.type !== 'note' && i.type !== 'stay');
@@ -326,7 +333,8 @@ function NextDay({ number }: { number: number }) {
       }}
       className={cx(
         dayClass(number + 1),
-        'tinted mt-2 flex w-full items-center gap-2.5 rounded-xl py-2 pr-3 pl-3.5 text-left text-deep',
+        className,
+        'tinted flex w-full items-center gap-2.5 rounded-xl py-2 pr-3 pl-3.5 text-left text-deep',
       )}
     >
       <span className="min-w-0 flex-1">
@@ -334,7 +342,8 @@ function NextDay({ number }: { number: number }) {
           Day {number + 1}, {weekdayLong(day.date)}
         </span>
         <span className="block truncate text-sm">
-          {stops.map((i) => i.label).join(', ') || 'Nothing planned yet'}
+          {stops.map((i) => i.label).join(', ') ||
+            (planning.has(number + 1) ? 'Koper is planning this day' : 'Nothing planned yet')}
         </span>
         {check && (
           <span className="mt-0.5 flex items-center gap-1.5 text-sm font-medium text-ink">

@@ -82,7 +82,9 @@ export function BudgetView() {
               {money.budget !== null && <p>Your budget is {formatIdr(money.budget)}</p>}
               {money.rides && (
                 <p>
-                  Rides may add {idrRange(money.rides.minIdr, money.rides.maxIdr)}, paid on the way
+                  {money.rides.maxIdr
+                    ? `Rides may add ${idrRange(money.rides.minIdr, money.rides.maxIdr)}, paid on the way`
+                    : 'Rides are not included. Their prices are not known here'}
                 </p>
               )}
               {ledger.unpricedBookingIds.length > 0 && (

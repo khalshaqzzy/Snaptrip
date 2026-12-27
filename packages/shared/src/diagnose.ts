@@ -169,7 +169,14 @@ function legsByPair(doc: TripDocument, day: Day): Map<string, DerivedLeg> {
   return new Map(deriveLegs(doc, day).map((l) => [`${l.from.id}>${l.to.id}`, l]));
 }
 
-/** Returns the fix only when it applies cleanly and leaves nothing blocked. */
+/** Problems that make a day impossible as planned, apart from opening hours. */
+const TIMING = new Set<DiagnosticCode>([
+  'TIME_OVERLAP',
+  'IMPOSSIBLE_TRANSFER',
+  'FLIGHT_BUFFER_MISSED',
+]);
+
+/** Returns the fix only when the day works afterwards. */
 function rippleFix(
   doc: TripDocument,
   live: EphemeralLiveContext,
@@ -186,6 +193,9 @@ function rippleFix(
     newId: () => `check-${n++}`,
   });
   if (check.status !== 'applied') return null;
+  // Moving one stop can put it behind the next, so the whole day is looked at again.
+  const left = diagnose(check.doc, live, false);
+  if (left.some((d) => d.dayId === dayId && TIMING.has(d.code))) return null;
   return { label: ops.length === 1 ? 'Move 1 stop later' : `Move ${ops.length} stops later`, ops };
 }
 
@@ -260,7 +270,7 @@ function openingFix(
 }
 
 /** "45 min", "1 h 20 min" */
-const span = (min: number) =>
+export const span = (min: number) =>
   min < 60 ? `${min} min` : `${Math.floor(min / 60)} h${min % 60 ? ` ${min % 60} min` : ''}`;
 
 const dateText = (date: string) =>
@@ -276,6 +286,10 @@ function endsText(item: Item): string {
 
 /** Pure schedule and budget checks. Missing live data yields "unverified", never a guess. */
 export function diagnoseTrip(doc: TripDocument, live: EphemeralLiveContext): Diagnostic[] {
+  return diagnose(doc, live, true);
+}
+
+function diagnose(doc: TripDocument, live: EphemeralLiveContext, fixes: boolean): Diagnostic[] {
   const out: Diagnostic[] = [];
   const add = (
     code: DiagnosticCode,
@@ -302,14 +316,18 @@ export function diagnoseTrip(doc: TripDocument, live: EphemeralLiveContext): Dia
     const items = timedItems(doc, day.id);
     const stops = items.filter((i) => i.type !== 'stay');
     let fix: Diagnostic['quickFix'] | undefined;
-    const quickFix = () => (fix ??= rippleFix(doc, live, day.id));
+    const quickFix = () => {
+      if (fix === undefined) fix = fixes ? rippleFix(doc, live, day.id) : null;
+      return fix;
+    };
 
     const overlapping = new Set<string>();
     stops.forEach((item, i) => {
       const start = itemStart(item)!;
       const clash = stops.slice(0, i).find((p) => (itemEnd(p) ?? itemStart(p)!) > start);
       if (!clash) return;
-      overlapping.add(`${clash.id}>${item.id}`);
+      // The ride between them runs in the order of the day, which may be the other way round.
+      overlapping.add(`${clash.id}>${item.id}`).add(`${item.id}>${clash.id}`);
       add(
         'TIME_OVERLAP',
         'error',
@@ -357,17 +375,12 @@ export function diagnoseTrip(doc: TripDocument, live: EphemeralLiveContext): Dia
           },
         );
       } else if (spare < TIGHT_MIN) {
-        add(
-          'TIGHT_CONNECTION',
-          'warning',
-          day.id,
-          ids,
-          `Only ${Math.floor(spare)} min to spare before ${leg.to.label}`,
-          {
-            onStop: `Only ${Math.floor(spare)} min to spare`,
-            quickFix: roomFix(leg.to, TIGHT_MIN - spare),
-          },
-        );
+        const left = Math.floor(spare);
+        const room = left ? `Only ${left} min to spare` : 'No time to spare';
+        add('TIGHT_CONNECTION', 'warning', day.id, ids, `${room} before ${leg.to.label}`, {
+          onStop: room,
+          quickFix: roomFix(leg.to, TIGHT_MIN - spare),
+        });
       }
     }
     const firstStart = stops[0] ? itemStart(stops[0])! : 0;
@@ -382,8 +395,8 @@ export function diagnoseTrip(doc: TripDocument, live: EphemeralLiveContext): Dia
         'warning',
         day.id,
         [],
-        `Day ${dayIndex + 1} has about ${(commute / 60).toFixed(1)} h of travel`,
-        { critical, onStop: `About ${(commute / 60).toFixed(1)} h of travel this day` },
+        `Day ${dayIndex + 1} has ${span(Math.round(commute))} of travel`,
+        { critical, onStop: `${span(Math.round(commute))} of travel this day` },
       );
     }
 
@@ -417,11 +430,13 @@ export function diagnoseTrip(doc: TripDocument, live: EphemeralLiveContext): Dia
 
   function roomFix(item: Item, missingMin: number) {
     const more = Math.ceil(missingMin / SHIFT_STEP_MIN) * SHIFT_STEP_MIN;
+    if (!fixes) return null;
     const target = itemStart(item)! + more * MINUTE_MS;
     return retimeFix(doc, live, item, target, `Start ${more} min later`);
   }
 
   function checkHours(item: Item, dayId: string) {
+    const openAgain = () => (fixes ? openingFix(doc, live, item) : null);
     // Guests of a place to stay come and go as they like.
     if (!item.placeId || item.type === 'stay') return;
     const state = hoursAt(live.places[item.placeId], itemStart(item)!, item.startZone);
@@ -437,7 +452,7 @@ export function diagnoseTrip(doc: TripDocument, live: EphemeralLiveContext): Dia
     if (state === 'closed')
       add('CLOSED_AT_VISIT', 'error', dayId, [item.id], `${item.label} is closed at that time`, {
         onStop: 'Closed at that time',
-        quickFix: openingFix(doc, live, item),
+        quickFix: openAgain(),
       });
     if (state === 'after_close')
       add(
@@ -448,7 +463,7 @@ export function diagnoseTrip(doc: TripDocument, live: EphemeralLiveContext): Dia
         `You would reach ${item.label} after it closes`,
         {
           onStop: 'You would arrive after it closes',
-          quickFix: openingFix(doc, live, item),
+          quickFix: openAgain(),
         },
       );
     if (state === 'closes_soon')
@@ -460,7 +475,7 @@ export function diagnoseTrip(doc: TripDocument, live: EphemeralLiveContext): Dia
         `${item.label} closes within 30 min of your arrival`,
         {
           onStop: 'Closes within 30 min of your arrival',
-          quickFix: openingFix(doc, live, item),
+          quickFix: openAgain(),
         },
       );
   }

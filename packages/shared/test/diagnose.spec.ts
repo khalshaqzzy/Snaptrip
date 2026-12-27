@@ -105,6 +105,29 @@ describe('schedule rules', () => {
     expect(fixed.items.b).toMatchObject({ startTime: '12:00', flexibility: 'flexible' });
   });
 
+  it('names a clash once, whichever way round the day lists its stops', () => {
+    const doc = plan(
+      (d) => stop('a', d, '10:00', 90),
+      (d) => ({ ...stop('b', d, '09:30', 60), afterItemId: 'a' }) as TripOp,
+    );
+    const legs = Object.fromEntries(deriveLegs(doc, doc.days[0]!).map((l) => [l.id, leg(20)]));
+    expect(codes(doc, live({ legs }))).toEqual(['TIME_OVERLAP']);
+  });
+
+  it('offers no fix that would leave the day clashing somewhere else', () => {
+    const doc = plan(
+      (d) => stop('a', d, '10:00', 180),
+      (d) => stop('b', d, '11:00', 60),
+      (d) => stop('c', d, '12:30', 60),
+      () => ({ type: 'set_lock', itemId: 'c', locked: true }) as TripOp,
+    );
+    for (const d of diagnoseTrip(doc, live())) {
+      if (!d.quickFix) continue;
+      const after = applied(doc, d.quickFix.ops).doc;
+      expect(diagnoseTrip(after, live()).filter((x) => x.severity === 'error')).toEqual([]);
+    }
+  });
+
   it('separates impossible, tight and comfortable transfers', () => {
     const doc = plan(
       (d) => stop('a', d, '10:00'),

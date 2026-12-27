@@ -36,6 +36,24 @@ const DESTINATION_ALIASES: [RegExp, string][] = [
   [/\b(osaka)\b/i, 'Osaka'],
 ];
 
+/** Countries, and the places in them that can be planned. */
+const COUNTRIES: [RegExp, string, string[]][] = [
+  [/\b(japan|jepang)\b/i, 'Japan', ['Tokyo', 'Kyoto', 'Osaka']],
+  [/\b(south korea|korea|korea selatan)\b/i, 'South Korea', ['Seoul', 'Busan']],
+  [/\b(malaysia)\b/i, 'Malaysia', ['Kuala Lumpur']],
+  [/\b(thailand)\b/i, 'Thailand', ['Bangkok']],
+  [/\b(turkey|türkiye|turkiye|turki)\b/i, 'Türkiye', ['Istanbul']],
+  [/\b(france|prancis)\b/i, 'France', ['Paris']],
+  [/\b(england|united kingdom|uk|inggris)\b/i, 'England', ['London']],
+  [/\b(indonesia)\b/i, 'Indonesia', ['Bali', 'Yogyakarta', 'Lombok', 'Bandung']],
+];
+
+/** The country a message names when it names no place in it. */
+export function countryIn(prompt: string): { name: string; places: string[] } | null {
+  const found = COUNTRIES.find(([re]) => re.test(parseOrigin(prompt).stripped));
+  return found ? { name: found[1], places: found[2] } : null;
+}
+
 const ORIGIN_CITIES: [RegExp, string][] = [
   [/\bjakarta\b/i, 'Jakarta'],
   [/\bsurabaya\b/i, 'Surabaya'],

@@ -27,6 +27,8 @@ export interface Turn {
   research: EventData<'research_citations'> | null;
   approvals: { id: string; reasons: ApprovalReason[]; receipt: StoredReceipt }[];
   receipt: StoredReceipt | null;
+  /** The version of the trip that has its last change. */
+  version: number;
   end: {
     status: 'completed' | 'stopped' | 'interrupted' | 'failed';
     message: string | null;
@@ -46,6 +48,7 @@ export const newTurn = (run: Run): Turn => ({
   research: null,
   approvals: [],
   receipt: null,
+  version: 0,
   end: null,
   undone: null,
 });
@@ -89,7 +92,11 @@ export function advance(turn: Turn, event: RunEvent): Turn {
       };
     }
     case 'ops.applied':
-      return { ...next, receipt: joinReceipts(turn.receipt, event.data.receipt) };
+      return {
+        ...next,
+        receipt: joinReceipts(turn.receipt, event.data.receipt),
+        version: event.data.version,
+      };
     case 'approval.requested': {
       const { approvalId: id, reasons, receipt } = event.data;
       return { ...next, approvals: [...turn.approvals, { id, reasons, receipt }] };

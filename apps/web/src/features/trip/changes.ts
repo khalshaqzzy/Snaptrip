@@ -110,7 +110,10 @@ export function approvalTitle(doc: TripDocument, approval: Approval): string {
   const reason = approval.reasons[0]!;
   if (reason === 'MAJOR_REPLACEMENT') return 'Replace a large part of your plan?';
   if (reason === 'STATED_TRIP_CHANGE') return 'Change your dates or destination?';
-  if (reason === 'USER_PRICE') return 'Change a price you entered?';
+  if (reason === 'USER_PRICE') {
+    const gone = approval.ops.some((op) => op.type === 'remove_item');
+    return gone ? 'Remove a stop you set the price of?' : 'Change a price you entered?';
+  }
   const target = targetOf(approval);
   const item = target && doc.items[target.id];
   if (!item) return 'Change stops you locked or booked?';

@@ -66,12 +66,17 @@ export function signedIdr(amount: number): string {
   return amount === 0 ? 'No change' : `${amount > 0 ? '+' : '−'}${formatIdr(Math.abs(amount))}`;
 }
 
-/** Indonesian zones have names travelers use; elsewhere the offset is clearer. */
+/** Zones with a name travelers use. Elsewhere the offset is clearer. */
 const ZONE_NAMES: Record<string, string> = {
   'Asia/Jakarta': 'WIB',
   'Asia/Pontianak': 'WIB',
   'Asia/Makassar': 'WITA',
   'Asia/Jayapura': 'WIT',
+  'Asia/Tokyo': 'JST',
+  'Asia/Seoul': 'KST',
+  'Asia/Singapore': 'SGT',
+  'Asia/Kuala_Lumpur': 'MYT',
+  'Asia/Bangkok': 'ICT',
 };
 export function zoneName(zone: string, date: string): string {
   const known = ZONE_NAMES[zone];

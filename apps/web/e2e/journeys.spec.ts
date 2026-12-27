@@ -75,7 +75,7 @@ test('plans a trip, books it from a file and undoes only the assistant', async (
   await button(koper(page), /^Undo/).click();
   await expect(
     page
-      .getByText(/^Undid \d/)
+      .getByText(/^Taken back/)
       .filter({ visible: true })
       .first(),
   ).toBeVisible();

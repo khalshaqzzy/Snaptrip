@@ -105,7 +105,7 @@ export function rideCost(
     return short ? fare : `${fare} per person`;
   }
   const fare = localFare(doc, mode, route, travelers);
-  if (fare && short) return `±${shortIdr((fare.minIdr + fare.maxIdr) / 2)}`;
+  if (fare && short) return `~${shortIdr((fare.minIdr + fare.maxIdr) / 2)}`;
   return fare && idrRange(fare.minIdr, fare.maxIdr);
 }
 
@@ -128,10 +128,11 @@ function localFare(
 
 /** What all rides of the trip cost together, as far as it is known. */
 export function ridesCost(doc: TripDocument, live: EphemeralLiveContext, travelers: number) {
-  const fares = doc.days
+  const paid = doc.days
     .flatMap((d) => ridesOfDay(doc, live, d.id, false))
-    .flatMap((r) => localFare(doc, r.mode, r.route, travelers) ?? []);
-  if (!fares.length) return null;
+    .filter((r) => r.mode === 'DRIVE' || r.mode === 'TWO_WHEELER' || r.mode === 'TRANSIT');
+  if (!paid.length) return null;
+  const fares = paid.flatMap((r) => localFare(doc, r.mode, r.route, travelers) ?? []);
   const sum = (key: 'minIdr' | 'maxIdr') => fares.reduce((all, f) => all + f[key], 0);
   return { minIdr: sum('minIdr'), maxIdr: sum('maxIdr') };
 }

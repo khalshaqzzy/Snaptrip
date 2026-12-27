@@ -47,7 +47,7 @@ import { FlightsDialog } from './flights.js';
 import { StaysDialog } from './stays.js';
 import { DayPanel, PlannedSoon } from './day.js';
 import { retrySaving, settleClash, undo, useEdits, useShownTrip, useTripQuery } from './edits.js';
-import { FirstQuestion, KoperPanel, moodOf, useApprovals, waiting } from './koper.js';
+import { FirstQuestion, KoperPanel, moodOf, openTurn, useApprovals, waiting } from './koper.js';
 import { TripMap } from './map.js';
 import { ProofDialog } from './proof.js';
 import { RemixDialog } from './remix.js';
@@ -63,6 +63,7 @@ export default function TripPage() {
     <SignedInOnly
       title="Sign in to open this trip"
       text="Trips are private. Only the person who made one can open it."
+      loading={<TripSkeleton />}
     >
       <Loaded key={tripId} tripId={tripId} />
     </SignedInOnly>
@@ -130,16 +131,29 @@ function Desk({ tripId, doc, version }: { tripId: string; doc: TripDocument; ver
   // With nothing planned, Koper's question is the page.
   const question =
     empty && !koper.active && koper.turns.at(-1)?.question ? koper.turns.at(-1) : null;
+  // What the traveler asked for stays in view until there is a day to show.
+  const said = koper.sending?.prompt ?? koper.active?.run.prompt ?? null;
+  const asking = koper.turns.findLast((t) => t.question && t !== koper.active);
+  const wish = said && (asking?.run.prompt ?? said);
+  const coming = Object.keys(doc.items).length === 0 && (koper.loading || (empty && wish !== null));
 
   return (
     <TripContext value={trip}>
       <div className={cx('min-h-dvh', talking && 'lg:pr-100')}>
-        <Bar tripId={tripId} view={view} wide={wide} koper={koper} inert={covered} />
+        <Bar
+          tripId={tripId}
+          view={view}
+          wide={wide}
+          koper={koper}
+          inert={covered}
+          bare={question != null || coming}
+        />
         <main
           id="main"
           inert={covered}
           className={cx(
-            'page pt-2.5 pb-24 md:pt-3.5 md:pb-8',
+            // Room below the last stop, so a message in the corner never lies on it for good.
+            'page pt-2.5 pb-24 md:pt-3.5 md:pb-20',
             // Beside Koper the plan keeps its width instead of pulling names and prices apart.
             talking && !wide && view === 'plan' && 'lg:max-w-184',
           )}
@@ -149,7 +163,7 @@ function Desk({ tripId, doc, version }: { tripId: string; doc: TripDocument; ver
             className={cx(
               'grid items-center gap-x-3 gap-y-2',
               wide && COLUMNS,
-              question && 'hidden',
+              (question || coming) && 'hidden',
             )}
           >
             <BriefLine className="-mx-4 min-w-0 px-4 md:-mx-7 md:px-7 lg:mx-0 lg:px-1.5" />
@@ -157,10 +171,10 @@ function Desk({ tripId, doc, version }: { tripId: string; doc: TripDocument; ver
               <Cost ticks={roomy ? 84 : 48} className={cx(view === 'map' && 'max-md:hidden')} />
             )}
           </div>
-          {!question && <Attention tripId={tripId} koper={koper} />}
-          {empty ? (
-            koper.active || koper.sending ? (
-              <PlanComing />
+          {!question && !coming && <Attention tripId={tripId} koper={koper} />}
+          {empty || coming ? (
+            coming ? (
+              <PlanComing wish={wish} />
             ) : question ? (
               <FirstQuestion turn={question} />
             ) : (
@@ -195,7 +209,7 @@ function Desk({ tripId, doc, version }: { tripId: string; doc: TripDocument; ver
             </>
           )}
         </main>
-        <Dock view={view} koper={koper} />
+        {!question && !coming && <Dock view={view} koper={koper} />}
         {talking && (
           <div
             aria-hidden
@@ -230,12 +244,20 @@ function Desk({ tripId, doc, version }: { tripId: string; doc: TripDocument; ver
 
 /** Shows what Koper changed: the day it is on, with the stops marked for a moment. */
 function useFresh({ active, turns }: KoperState, doc: TripDocument): void {
+  /** The run whose changes are still to be shown. */
   const was = useRef<string | null>(null);
   const last = turns.at(-1);
+  // The run can end before the trip with its changes has arrived.
+  const arrived = doc.version >= (last?.version ?? 0);
   useEffect(() => {
+    if (active) {
+      was.current = active.run.id;
+      return;
+    }
+    if (!was.current || !arrived) return;
     const ended = was.current;
-    was.current = active?.run.id ?? null;
-    if (!ended || active || last?.run.id !== ended) return;
+    was.current = null;
+    if (last?.run.id !== ended) return;
     const changed = (last.receipt?.changes ?? []).flatMap((c) =>
       c.entity === 'item' && c.action !== 'removed' ? (doc.items[c.id] ?? []) : [],
     );
@@ -249,7 +271,7 @@ function useFresh({ active, turns }: KoperState, doc: TripDocument): void {
     const timer = setTimeout(() => setDesk({ fresh: [] }), 2200);
     return () => clearTimeout(timer);
     // Only the end of a run counts, not later edits to the same trip.
-  }, [active, last]);
+  }, [active, last, arrived]);
 }
 
 /** Each view keeps its own place on the page. */
@@ -293,14 +315,18 @@ function Bar({
   wide,
   koper: state,
   inert,
+  bare,
 }: {
   tripId: string;
   view: View;
   wide: boolean;
   koper: KoperState;
   inert: boolean;
+  /** Koper's first question is the page, and there is nothing to act on yet. */
+  bare: boolean;
 }) {
   const { doc } = useTrip();
+  const named = doc.days.length > 0 || doc.brief.title.provenance !== 'assumed';
   const { history, queue, undoing } = useEdits(tripId);
   const koper = useDesk((s) => s.koper);
   const navigate = useNavigate();
@@ -327,7 +353,7 @@ function Bar({
             onClick={() => openDialog({ kind: 'brief' })}
             className="display -my-2 min-w-0 truncate rounded-sm py-2 text-lg hover:underline hover:decoration-ink/30 hover:underline-offset-4 md:text-xl"
           >
-            {doc.brief.title.value}
+            {named ? doc.brief.title.value : 'New trip'}
           </button>
           <SaveState tripId={tripId} quiet={koper} />
         </div>
@@ -345,6 +371,7 @@ function Bar({
         <div className="flex items-center gap-1.5 md:ml-1">
           <IconButton
             label={undoLabel}
+            className={cx(bare && 'hidden!')}
             disabled={!last || undoing}
             onClick={() => void undo(tripId)}
           >
@@ -357,7 +384,7 @@ function Bar({
           )}
           <Button
             // An open panel has its own way to close, and the title needs the room.
-            className={cx('pl-2.5 max-md:hidden', koper && 'hidden!')}
+            className={cx('pl-2.5 max-md:hidden', (koper || bare) && 'hidden!')}
             aria-expanded={koper}
             icon={<KoperFace koper={state} />}
             onClick={() => askKoper('')}
@@ -452,7 +479,10 @@ function Attention({ tripId, koper }: { tripId: string; koper: KoperState }) {
   const { doc, liveFailed } = useTrip();
   const talking = useDesk((s) => s.koper);
   const last = koper.turns.at(-1);
-  const pending = waiting(last, useApprovals().data);
+  const approvals = useApprovals().data;
+  // An open proposal comes before newer news.
+  const open = koper.active ? undefined : openTurn(koper.turns, approvals);
+  const pending = waiting(open, approvals);
   const back = useReturnCheck();
   const unread = useProofs(tripId).data?.find((p) => p.status === 'pending_confirmation');
   const { clash, failure } = useEdits(tripId);
@@ -513,7 +543,7 @@ function Attention({ tripId, koper }: { tripId: string; koper: KoperState }) {
     if (koper.active || asks || (koper.unseen && !back.check)) {
       return (
         <KoperNews
-          turn={last}
+          turn={open ?? last}
           pending={pending}
           asks={asks}
           onDismiss={asks || koper.active ? null : () => markSeen(tripId, last.run.id)}
@@ -604,14 +634,15 @@ function KoperNews({
 }
 
 /** The first days are on their way. */
-function PlanComing() {
+function PlanComing({ wish }: { wish: string | null }) {
   return (
     <section
       role="status"
       aria-label="Setting up your trip"
       className="day-1 tinted mt-3 max-w-2xl rounded-2xl p-2.5 text-deep sm:p-3"
     >
-      <p className="display px-1 pt-1 pb-3 text-xl">Setting up your days</p>
+      <h2 className="display px-1 pt-1 text-xl">Setting up your days</h2>
+      <p className="min-h-5 px-1 pb-3">{wish}</p>
       <div className="flex flex-col gap-1.5">
         {[0, 1, 2, 3].map((i) => (
           <PlannedSoon key={i} />
@@ -656,7 +687,7 @@ function KoperFace({ koper }: { koper: KoperState }) {
   const approvals = useApprovals().data;
   const last = koper.turns.at(-1);
   const open = useDesk((s) => s.koper);
-  const asks = Boolean(last?.question || waiting(last, approvals));
+  const asks = Boolean(last?.question || openTurn(koper.turns, approvals));
   const news = !open && (koper.unseen !== null || (asks && !koper.active));
   return (
     <span className="relative">

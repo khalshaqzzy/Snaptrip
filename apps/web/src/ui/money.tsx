@@ -7,9 +7,9 @@ import { Obj, type ObjectName } from './objects.js';
 import { TickBar } from './tickbar.js';
 
 export const MONEY_PARTS = {
-  paid: { label: 'Paid', fill: 'bg-[#b8e86f]' },
-  later: { label: 'Booked, pay later', fill: 'bg-[#ffd55c]' },
-  open: { label: 'Still to book', fill: 'bg-[#8fc1ff]' },
+  paid: { label: 'Paid', short: 'Paid', fill: 'bg-[#b8e86f]' },
+  later: { label: 'Booked, pay later', short: 'Pay later', fill: 'bg-[#ffd55c]' },
+  open: { label: 'Still to book', short: 'To book', fill: 'bg-[#8fc1ff]' },
 } as const;
 
 export interface Money {
@@ -18,7 +18,10 @@ export interface Money {
   open: number;
   budget: number | null;
   people: number;
-  /** What the rides may cost together. They are paid on the way, so they are never in the total. */
+  /**
+   * What the rides may cost together, 0 when no price is known. They are paid on the way, so they are
+   * never in the total.
+   */
   rides?: { minIdr: number; maxIdr: number } | null;
 }
 
@@ -45,10 +48,26 @@ const budgetTone = (total: number, budget: number | null, rides?: Money['rides']
     : total > budget
       ? 'text-[#ffa391]'
       : rides && budget - total < rides.maxIdr
-        ? 'text-[#ffd55c]'
+        ? 'text-[#ffb35c]'
         : 'text-[#b8e86f]';
 const ground =
   'bg-ink bg-[radial-gradient(120%_120%_at_0%_0%,#2b2e37,#16181d_62%)] text-white focus-within:[--color-focus:white]';
+
+/** What the colours of the strip stand for, where there is room to say it. */
+function StripKey({ money }: { money: Money }) {
+  const parts = segmentsOf(money).filter((p) => p.value > 0);
+  if (parts.length < 2) return null;
+  return (
+    <p aria-hidden className="mr-auto flex gap-3 text-xs text-white/75 @max-[34rem]:hidden">
+      {parts.map((p) => (
+        <span key={p.key} className="flex items-center gap-1.5 whitespace-nowrap">
+          <span className={cx('size-2 rounded-[3px]', p.fill)} />
+          {p.short} {shortIdr(p.value)}
+        </span>
+      ))}
+    </p>
+  );
+}
 
 /** The budget in two lines, for phones and page headers. */
 export function MoneyStrip({
@@ -65,6 +84,7 @@ export function MoneyStrip({
     >
       <div className="flex items-baseline justify-between gap-3">
         <p className="display text-xl whitespace-nowrap">{formatIdr(total)}</p>
+        <StripKey money={m} />
         <p className={cx('truncate text-xs font-medium', budgetTone(total, m.budget, m.rides))}>
           {budgetLine(total, m.budget, m.rides)
             .split(' of ')

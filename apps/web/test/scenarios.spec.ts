@@ -432,12 +432,111 @@ describe('a first draft', () => {
     expect(changed.map((i) => i.id)).toEqual([meal.id]);
   });
 
+  it('asks where in a country, and keeps what was said before', async () => {
+    const { events } = await finish('8 days in Japan for 3 from Surabaya, budget 40jt');
+    const asked = events.find((e) => e.type === 'ask_user');
+    expect(asked?.data).toMatchObject({ question: 'Where in Japan?' });
+    expect(asked?.type === 'ask_user' && asked.data.choices.map((c) => c.label)).toEqual([
+      'Tokyo',
+      'Kyoto',
+      'Osaka',
+    ]);
+    await finish('Use Tokyo');
+    const doc = await p.trips.get({ tripId: trip.id });
+    expect(doc.days).toHaveLength(8);
+    expect(doc.brief).toMatchObject({
+      destinations: { value: ['Tokyo'] },
+      origin: { value: 'Surabaya' },
+      travelers: { value: { adults: 3 } },
+      targetBudgetIdr: { value: 40_000_000 },
+    });
+  });
+
   it.each([
     ['4 days in Bali for two', 2],
     ['Weekend in Bandung for 4 from Jakarta', 4],
     ['Bali for 4 days', null],
   ])('reads the number of people in "%s"', (prompt, people) => {
     expect(parseTripPrompt(prompt).travelers).toBe(people);
+  });
+});
+
+describe('a request about one stop or day', () => {
+  const says = (events: RunEvent[]) =>
+    events.findLast((e) => e.type === 'run.finished')?.data as { message: string };
+  beforeEach(async () => {
+    await setDates();
+    await apply([
+      {
+        ...stop('a'),
+        item: { type: 'activity', label: 'Palace garden', startTime: '10:00', durationMin: 60 },
+      } as TripOp,
+      {
+        ...stop('b', '13:00'),
+        item: { type: 'food', label: 'Noodle lunch', startTime: '13:00', durationMin: 60 },
+      } as TripOp,
+      {
+        ...stop('c', '15:00'),
+        item: { type: 'activity', label: 'Harbour walk', startTime: '15:00', durationMin: 60 },
+      } as TripOp,
+      {
+        ...stop('d', '15:00', 2),
+        item: { type: 'activity', label: 'Village walk', startTime: '15:00', durationMin: 60 },
+      } as TripOp,
+    ]);
+  });
+
+  it('moves a stop to the day and time that were named', async () => {
+    const { events } = await finish('Move Harbour walk to Saturday');
+    expect(says(events).message).toBe('Harbour walk is on Day 2 at 15:00');
+    expect((await p.trips.get({ tripId: trip.id })).items.c!.dayId).toBe(trip.days[1]!.id);
+    await finish('Move the palace garden to day 2 at 4pm');
+    const doc = await p.trips.get({ tripId: trip.id });
+    expect(doc.items.a).toMatchObject({ dayId: trip.days[1]!.id, startTime: '16:00' });
+    expect(itemsInDay(doc, trip.days[1]!.id).map((i) => i.id)).toEqual(['c', 'a']);
+  });
+
+  it('asks which stop when the name fits more than one', async () => {
+    const { events } = await finish('Remove the walk');
+    expect(says(events).message).toBe('I do not know which stop you mean');
+    expect(Object.keys((await p.trips.get({ tripId: trip.id })).items)).toHaveLength(4);
+  });
+
+  it('removes a stop, but asks first when it is locked', async () => {
+    await finish('Remove Noodle lunch');
+    await apply([{ type: 'set_lock', itemId: 'c', locked: true }]);
+    const { types } = await finish('Remove Harbour walk');
+    expect(types).toContain('approval.requested');
+    expect(Object.keys((await p.trips.get({ tripId: trip.id })).items).sort()).toEqual([
+      'a',
+      'c',
+      'd',
+    ]);
+  });
+
+  it('takes one visit out of a full day and keeps the meal', async () => {
+    await finish('Make day 1 more relaxed');
+    const doc = await p.trips.get({ tripId: trip.id });
+    expect(doc.items.c!.dayId).toBeNull();
+    expect(doc.items.b!.dayId).toBe(trip.days[0]!.id);
+  });
+
+  it('says when it cannot do something, and what it can do', async () => {
+    const { events } = await finish('Sing me a song');
+    expect(says(events)).toMatchObject({ message: 'I cannot do that yet' });
+    expect(events.some((e) => e.type === 'ops.applied')).toBe(false);
+  });
+
+  it('works around a declined move by starting the rest of that day later', async () => {
+    await apply([{ type: 'set_lock', itemId: 'a', locked: true }]);
+    await finish('[approval]');
+    const [approval] = await p.approvals.list({ tripId: trip.id });
+    await p.approvals.adapt({ approvalId: approval!.id });
+    await h.advance(60_000);
+    const doc = await p.trips.get({ tripId: trip.id });
+    expect(doc.items.a!.startTime).toBe('10:00');
+    expect(doc.items.b!.startTime).toBe('14:00');
+    expect(doc.items.d!.startTime).toBe('15:00');
   });
 });
 

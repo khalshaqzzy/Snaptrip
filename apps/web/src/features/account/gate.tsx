@@ -9,14 +9,17 @@ export function SignedInOnly({
   title,
   text,
   children,
+  loading = <RowsSkeleton />,
 }: {
   title: string;
   text: string;
   children: ReactNode;
+  /** The outline of the page behind it. */
+  loading?: ReactNode;
 }) {
   const { data: session, isPending } = useSession();
   const { signIn, busy } = useSignIn({ title, next: text });
-  if (isPending) return <RowsSkeleton />;
+  if (isPending) return loading;
   if (!session) {
     return (
       <EmptyState

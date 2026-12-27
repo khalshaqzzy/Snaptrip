@@ -33,12 +33,12 @@ export function moveStop(
   );
   if (!edit(ops, `Moved ${item.label}`)) return;
   // Said at once, because the stop may now be on a day that is not on screen.
-  const clash =
+  const before = new Set(diagnoseTrip(doc, live).map((d) => d.id));
+  const clashes =
     after.status === 'ok'
-      ? diagnoseTrip(after.doc, live).find(
-          (d) => d.severity === 'error' && d.itemIds.includes(item.id),
-        )
-      : undefined;
+      ? diagnoseTrip(after.doc, live).filter((d) => d.severity === 'error' && !before.has(d.id))
+      : [];
+  const clash = clashes[0];
   const day = dayNumber(doc, dayId);
   const where = day ? `is on Day ${day}` : 'is in Ideas now';
   const retimed = ops.find((op) => op.type === 'update_item' && op.itemId === item.id);
@@ -60,7 +60,7 @@ export function moveStop(
     toast({
       ...(clash && { tone: 'info' as const }),
       message: clash
-        ? `Moved, but it does not fit yet. ${clash.message}`
+        ? `Moved. ${clash.message}${clashes.length > 1 ? `, and ${clashes.length - 1} more to fix` : ''}`
         : dayId === item.dayId
           ? `${item.label} ${time ? `now starts at ${time}` : 'is moved'}${also}`
           : `${item.label} ${where}${day && at ? ` at ${at}` : ''}${also}`,

@@ -153,6 +153,9 @@ The suitcase (Indonesian: *koper*) is the brand mark and the face of the assista
   days it touched work. The plan moves to the changed day and marks the new stops for a moment.
 - An approval asks one question as its title (“Move your booked flight?”), then shows old and new. When
   the change breaks something, “Work around it” is the main button and approving is second.
+- An open approval is never buried: a line above the message box names it when newer messages follow, and
+  the attention slot shows it before anything newer. Many stops with one cause are named in one warning.
+- A request Koper cannot do is answered with what it can do, never with a report nobody asked for.
 - A question comes with choices and can also be answered in words. A change that needs approval shows
   what would be different and why it asks.
 - Stop is always in reach. Writing during a run turns the button into “Stop and send”.
@@ -164,8 +167,9 @@ The suitcase (Indonesian: *koper*) is the brand mark and the face of the assista
 - “Search on” names a booking site that opens with the trip filled in; “Open” one that does not, with
   a button to copy the details. The dialog closes, so the question is there on the way back. Coming back asks once whether it was booked; nothing is
   marked paid without an answer.
-- A booking file is checked next to its pages. What differs from the plan is on `warn-wash` with the old
-  value struck through, each value links to its page, and what matches stays quiet. Values that are hard
+- A booking file is checked next to its pages. A flight is one row: date, times and number, with only what
+  differs in semibold and the plan's old value struck through below. Each row links to its page, and what
+  matches stays quiet. Values that are hard
   to read are open fields.
 - A copied trip lists what Koper changed first, each with “Put back”, then what stayed the same.
 
@@ -179,6 +183,8 @@ The suitcase (Indonesian: *koper*) is the brand mark and the face of the assista
   Nothing animates on scroll.
 - Opening a trip grows its photo from the card into the cover with a view transition. The card also
   hands over the title, and pointing at it fetches the story, so the page never opens empty.
+- A new trip shows the outline of its page, then the traveler's own sentence over the days being set up.
+  Nothing says “Nothing planned yet” while planning is on its way.
 - With reduced motion, everything appears at its end state.
 
 ## 9. Words
