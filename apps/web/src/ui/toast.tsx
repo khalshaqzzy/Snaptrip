@@ -1,0 +1,84 @@
+import { CheckCircleIcon, InfoIcon, WarningCircleIcon, XIcon } from '@phosphor-icons/react';
+import { useEffect } from 'react';
+import { create } from 'zustand';
+import { cx } from './cx.js';
+
+export interface ToastInput {
+  message: string;
+  tone?: 'done' | 'info' | 'problem';
+  action?: { label: string; run: () => void };
+  /** Keeps one toast per key, so repeated edits replace the last message. */
+  key?: string;
+}
+type Toast = ToastInput & { id: number };
+
+const useToasts = create<{ toasts: Toast[] }>(() => ({ toasts: [] }));
+let next = 0;
+
+export function dismissToast(id: number): void {
+  useToasts.setState((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) }));
+}
+export function toast(input: ToastInput | string): void {
+  const value: ToastInput = typeof input === 'string' ? { message: input } : input;
+  const item: Toast = { ...value, id: ++next };
+  useToasts.setState((s) => ({
+    toasts: [...s.toasts.filter((t) => !value.key || t.key !== value.key), item].slice(-2),
+  }));
+}
+
+function ToastRow({ toast: t }: { toast: Toast }) {
+  useEffect(() => {
+    const timer = setTimeout(() => dismissToast(t.id), t.action ? 8000 : 4500);
+    return () => clearTimeout(timer);
+  }, [t]);
+  const Icon =
+    t.tone === 'problem' ? WarningCircleIcon : t.tone === 'info' ? InfoIcon : CheckCircleIcon;
+  return (
+    <div className="pointer-events-auto flex min-h-13 max-w-full animate-pop items-center gap-2.5 rounded-full bg-ink py-1.5 pr-2 pl-4 text-white shadow-float">
+      <Icon
+        weight="fill"
+        aria-hidden
+        className={cx(
+          'size-5 shrink-0',
+          t.tone === 'problem' ? 'text-[#ffb3a8]' : 'text-[#b9ec6b]',
+        )}
+      />
+      <span className="min-w-0 py-1 leading-snug">{t.message}</span>
+      {t.action && (
+        <button
+          type="button"
+          className="hit ml-1 h-8 shrink-0 rounded-full bg-white/14 px-3 text-sm font-semibold hover:bg-white/22 focus-visible:outline-white"
+          onClick={() => {
+            t.action!.run();
+            dismissToast(t.id);
+          }}
+        >
+          {t.action.label}
+        </button>
+      )}
+      <button
+        type="button"
+        aria-label="Dismiss"
+        className="hit grid size-8 shrink-0 place-items-center rounded-full text-white/80 hover:bg-white/14 focus-visible:outline-white"
+        onClick={() => dismissToast(t.id)}
+      >
+        <XIcon />
+      </button>
+    </div>
+  );
+}
+
+export function Toaster() {
+  const toasts = useToasts((s) => s.toasts);
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className="pointer-events-none fixed inset-x-3 bottom-[calc(var(--dock,0px)+1rem)] z-60 flex flex-col items-center gap-2"
+    >
+      {toasts.map((t) => (
+        <ToastRow key={t.id} toast={t} />
+      ))}
+    </div>
+  );
+}

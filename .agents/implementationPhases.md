@@ -18,7 +18,7 @@
 | Phase | Phase Name | Target Dates | Gate | Status | Dependencies |
 | --- | --- | --- | --- | --- | --- |
 | **Phase 0** | Monorepo Scaffold, Shared Domain Engine (`packages/shared`), Contract Harness & Day-1 Spikes | Dec 27 – Dec 28 AM | `G-SCAFFOLD` | `done` except 0.5 owner actions | — |
-| **Phase 1** | Frontend Foundation, Design System, Auth/Guest Shell, Explore Feed, Stories & Remix UI | Dec 28 PM – Dec 29 AM | — | `not_started` | Phase 0 |
+| **Phase 1** | Frontend Foundation, Design System, Auth/Guest Shell, Explore Feed, Stories & Remix UI | Dec 28 PM – Dec 29 AM | — | `in_progress` | Phase 0 |
 | **Phase 2** | Frontend Living Trip Workspace — Schedule, Direct Manipulation, Two-Axis Ledger, Map & Transport | Dec 29 PM – Dec 30 AM | — | `not_started` | Phase 1 |
 | **Phase 3** | Frontend ReAct Stream UI, Approvals, Undo, Flights/OTA Handoff & Multimodal Proof Reconciliation | Dec 30 PM *(hard stop 22:00)* | `G-FE` | `not_started` | Phase 2 |
 | **Phase 4** | Backend Core — PostgreSQL 17 Migrations, Google OAuth, Guest Intents, Trips, `applyOps`, Approvals & Undo | Dec 31 | — | `not_started` | Phase 0 |
@@ -113,10 +113,10 @@ Because the entire frontend is built before the backend, these six safeguards pr
 ---
 
 ### Phase 1 — Frontend Foundation, Design System, Auth/Guest Shell & Social Discovery UI
-**Status:** `not_started` | **Target:** Dec 28 PM – Dec 29 AM | **Dependencies:** Phase 0
+**Status:** `in_progress` | **Target:** Dec 28 PM – Dec 29 AM | **Dependencies:** Phase 0
 
 #### 1.1 Dedicated Snaptrip Visual Design Spec & App Shell
-**Status:** `not_started`
+**Status:** `done`
 - **Deliverables:**
   - Author a concise bespoke visual design spec (`docs/design/DESIGN.md`) tailored to Snaptrip (travel-native editorial aesthetic, tokens, responsive desktop & `360px`–`390px` mobile breakpoints, accessible contrast, and motion restraint) and align with user before building screens.
   - Scaffold `apps/web` with Vite, React 19, TypeScript, Tailwind v4, Radix UI, TanStack Query, Zustand, React Router, `@dnd-kit`, and dynamic-import `SnaptripDataProvider` selector.
@@ -124,7 +124,7 @@ Because the entire frontend is built before the backend, these six safeguards pr
 - **Acceptance Checks:** Desktop (`1440px`) and mobile (`390px`) shell renders cleanly with zero console errors or horizontal overflow (`NFR-03`).
 
 #### 1.2 Guest Capability Boundary, Auth Flows, My Trips & Saved Trips
-**Status:** `not_started`
+**Status:** `in_progress`
 - **Deliverables:**
   - Guest-first entry allowing full Explore and `/t/:slug` browsing without login.
   - Auth gate on cold-start prompt submission, Plan Similar Trip, Save, Upload, and Publish using full-page redirect mock OAuth preserving `pending_intents` (`plan_prompt`, `remix`, `save`) across reload/callback and handling sign-in cancellation without losing user inputs.

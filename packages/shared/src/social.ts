@@ -80,6 +80,10 @@ export const FeedEntrySchema = z.strictObject({
   cover: StoryPhotoSchema.nullable(),
   remixCount: z.int().min(0),
   saved: z.boolean(),
+  /** Stop labels per day, so a card can show the shape of the trip. */
+  outline: z.array(z.array(Label).max(12)).min(1).max(60),
+  /** Day of the story that a day spotlight is about. */
+  dayNumber: z.int().min(1).nullable(),
   publishedAt: IsoInstantSchema,
 });
 export type FeedEntry = z.infer<typeof FeedEntrySchema>;
@@ -115,6 +119,49 @@ export const PendingIntentSchema = z.strictObject({
   expiresAt: IsoInstantSchema,
 });
 export type PendingIntent = z.infer<typeof PendingIntentSchema>;
+
+/** A photo waiting to be published. Only its owner can load `previewUrl`. */
+export const DraftPhotoSchema = z.strictObject({
+  id: IdSchema,
+  tripId: IdSchema,
+  fileName: z.string().max(255),
+  previewUrl: z.string(),
+  /** Stop the photo belongs to; null shows it with the trip as a whole. */
+  itemId: IdSchema.nullable(),
+  caption: z.string().max(300),
+  isCover: z.boolean(),
+  /** True when the original file carried location or camera data, which is removed on publish. */
+  hadMetadata: z.boolean(),
+});
+export type DraftPhoto = z.infer<typeof DraftPhotoSchema>;
+
+export const PublicationSchema = z.strictObject({
+  state: z.enum([
+    'private',
+    'checking',
+    'published_public',
+    'rejected',
+    'unpublished',
+    'hidden_by_operator',
+  ]),
+  slug: SlugSchema.nullable(),
+  /** Why the safety check refused the story, in traveler wording. */
+  reason: z.string().nullable(),
+  /** The draft photo the reason is about, if there is one. */
+  photoId: IdSchema.nullable(),
+});
+export type Publication = z.infer<typeof PublicationSchema>;
+
+/** An estimated range written by the assistant's model; never a live price. */
+export const StayOptionSchema = z.strictObject({
+  id: IdSchema,
+  label: Label,
+  area: Label,
+  summary: z.string().max(300),
+  nightlyMinIdr: IdrSchema,
+  nightlyMaxIdr: IdrSchema,
+});
+export type StayOption = z.infer<typeof StayOptionSchema>;
 
 /** Strict output of the zero-tool extraction call. Identity and card numbers have no field here. */
 export const ExtractedBookingSchema = z.strictObject({

@@ -34,6 +34,7 @@
     "pdfkit": "^0.21.0",
     "pg": "^8.23.1",
     "prettier": "^3.10.3",
+    "sharp": "^0.35.6",
     "typescript": "~6.0.3",
     "typescript-eslint": "^8.77.0",
     "vitest": "^5.1.2"

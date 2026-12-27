@@ -1,0 +1,66 @@
+import { createBrowserRouter, isRouteErrorResponse, Link, useRouteError } from 'react-router';
+import { Button } from '../ui/button.js';
+import { EmptyState } from '../ui/feedback.js';
+import { BrowseLayout, Root } from './shell.js';
+
+const page = <T,>(load: () => Promise<{ default: React.ComponentType<T> }>) => ({
+  lazy: async () => ({ Component: (await load()).default as React.ComponentType }),
+});
+
+export const router = createBrowserRouter([
+  {
+    element: <Root />,
+    errorElement: <Broken />,
+    hydrateFallbackElement: <span />,
+    children: [
+      {
+        element: <BrowseLayout />,
+        children: [
+          { index: true, ...page(() => import('../features/home/home.js')) },
+          { path: 'explore', ...page(() => import('../features/explore/explore.js')) },
+          { path: 't/:slug', ...page(() => import('../features/story/story.js')) },
+          { path: 'trips', ...page(() => import('../features/account/trips.js')) },
+          { path: 'saved', ...page(() => import('../features/account/saved.js')) },
+          { path: '*', element: <NotFound /> },
+        ],
+      },
+      { path: 'trip/:tripId', ...page(() => import('../features/trip/trip.js')) },
+      { path: 'trip/:tripId/publish', ...page(() => import('../features/publish/publish.js')) },
+    ],
+  },
+]);
+
+export function NotFound() {
+  return (
+    <EmptyState
+      title="This page does not exist"
+      action={
+        <>
+          <Button asChild>
+            <Link to="/explore">Explore trips</Link>
+          </Button>
+          <Button asChild variant="secondary">
+            <Link to="/">Plan a trip</Link>
+          </Button>
+        </>
+      }
+    >
+      The link may be old or mistyped.
+    </EmptyState>
+  );
+}
+
+function Broken() {
+  const error = useRouteError();
+  if (isRouteErrorResponse(error) && error.status === 404) return <NotFound />;
+  return (
+    <main className="px-4">
+      <EmptyState
+        title="Snaptrip hit a problem"
+        action={<Button onClick={() => location.reload()}>Reload the page</Button>}
+      >
+        Your saved trips are safe. Reloading usually fixes this.
+      </EmptyState>
+    </main>
+  );
+}

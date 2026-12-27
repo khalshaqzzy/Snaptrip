@@ -1,0 +1,158 @@
+{
+  "slug": "lombok-beaches-and-gili",
+  "title": "Lombok surf bays and Gili islands",
+  "region": "indonesia",
+  "destinations": ["Lombok", "Gili Trawangan"],
+  "timeZone": "Asia/Makassar",
+  "tags": ["beach", "islands", "nature", "slow travel"],
+  "perPersonIdr": 4050000,
+  "byCategory": {
+    "stay": 1500000,
+    "food": 950000,
+    "activity": 750000,
+    "transport": 850000
+  },
+  "cover": {
+    "file": "gili-trawangan",
+    "caption": "Clear turquoise shallows and moored outrigger boats line the sandy coast of Gili Trawangan."
+  },
+  "days": [
+    {
+      "stops": [
+        {
+          "key": "kuta-lombok-checkin",
+          "type": "stay",
+          "label": "Check in near Kuta Lombok",
+          "startTime": "11:30",
+          "durationMin": 45,
+          "photo": null
+        },
+        {
+          "key": "kuta-lunch",
+          "type": "food",
+          "label": "Ayam taliwang lunch in Kuta",
+          "startTime": "13:00",
+          "durationMin": 60,
+          "photo": null
+        },
+        {
+          "key": "tanjung-aan",
+          "type": "activity",
+          "label": "Tanjung Aan bay swim",
+          "startTime": "14:45",
+          "durationMin": 120,
+          "photo": {
+            "file": "tanjung-aan",
+            "caption": "Wide sandy crescents curve around clear shallow water at Tanjung Aan in southern Lombok."
+          }
+        },
+        {
+          "key": "merese-hill",
+          "type": "activity",
+          "label": "Merese Hill sunset headland walk",
+          "startTime": "17:15",
+          "durationMin": 60,
+          "photo": {
+            "file": "merese-hill",
+            "caption": "The bay at Tanjung Aan seen from the headlands above it."
+          }
+        }
+      ]
+    },
+    {
+      "stops": [
+        {
+          "key": "selong-belanak",
+          "type": "activity",
+          "label": "Selong Belanak beach morning surf",
+          "startTime": "08:30",
+          "durationMin": 150,
+          "photo": null
+        },
+        {
+          "key": "selong-lunch",
+          "type": "food",
+          "label": "Grilled fish lunch by the sand",
+          "startTime": "11:30",
+          "durationMin": 60,
+          "photo": null
+        },
+        {
+          "key": "sade-village",
+          "type": "activity",
+          "label": "Sade Sasak weaving village walk",
+          "startTime": "14:00",
+          "durationMin": 90,
+          "photo": null
+        }
+      ]
+    },
+    {
+      "stops": [
+        {
+          "key": "drive-bangsal",
+          "type": "transfer",
+          "label": "Drive north to Bangsal harbor",
+          "startTime": "08:00",
+          "durationMin": 120,
+          "photo": null
+        },
+        {
+          "key": "bangsal-gili-boat",
+          "type": "transfer",
+          "label": "Public boat to Gili Trawangan",
+          "startTime": "10:30",
+          "durationMin": 30,
+          "photo": null
+        },
+        {
+          "key": "gili-lunch",
+          "type": "food",
+          "label": "Grilled seafood lunch on the shore",
+          "startTime": "12:00",
+          "durationMin": 60,
+          "photo": null
+        },
+        {
+          "key": "gili-cycle",
+          "type": "activity",
+          "label": "Bicycle loop around Gili Trawangan",
+          "startTime": "14:30",
+          "durationMin": 150,
+          "photo": {
+            "file": "gili-trawangan",
+            "caption": "Clear turquoise shallows and moored outrigger boats line the sandy coast of Gili Trawangan."
+          }
+        }
+      ]
+    },
+    {
+      "stops": [
+        {
+          "key": "gili-meno-snorkel",
+          "type": "activity",
+          "label": "Snorkel boat to Gili Meno",
+          "startTime": "08:30",
+          "durationMin": 150,
+          "photo": null
+        },
+        {
+          "key": "gili-final-lunch",
+          "type": "food",
+          "label": "Sasak rice and greens lunch",
+          "startTime": "12:00",
+          "durationMin": 60,
+          "photo": null
+        },
+        {
+          "key": "gili-bangsal-boat",
+          "type": "transfer",
+          "label": "Boat back to Bangsal harbor",
+          "startTime": "14:00",
+          "durationMin": 30,
+          "photo": null
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,130 @@
+{
+  "slug": "lake-toba-slow-days",
+  "title": "Lake Toba and Samosir slow days",
+  "region": "indonesia",
+  "destinations": ["Lake Toba", "Samosir"],
+  "timeZone": "Asia/Jakarta",
+  "tags": ["nature", "culture", "slow travel", "coffee"],
+  "perPersonIdr": 2500000,
+  "byCategory": {
+    "stay": 850000,
+    "food": 550000,
+    "activity": 350000,
+    "transport": 750000
+  },
+  "cover": {
+    "file": "lake-toba",
+    "caption": "Green volcanic hills slope down into the wide caldera waters of Lake Toba."
+  },
+  "days": [
+    {
+      "stops": [
+        {
+          "key": "parapat-tuktuk-ferry",
+          "type": "transfer",
+          "label": "Lake ferry from Parapat to Tuk-Tuk",
+          "startTime": "11:00",
+          "durationMin": 45,
+          "photo": null
+        },
+        {
+          "key": "tuktuk-checkin",
+          "type": "stay",
+          "label": "Check in along Tuk-Tuk peninsula",
+          "startTime": "12:15",
+          "durationMin": 45,
+          "photo": null
+        },
+        {
+          "key": "tuktuk-lunch",
+          "type": "food",
+          "label": "Spiced lake carp lunch lakeside",
+          "startTime": "13:30",
+          "durationMin": 60,
+          "photo": null
+        },
+        {
+          "key": "tuktuk-walk",
+          "type": "activity",
+          "label": "Lakeside walk and swim in Tuk-Tuk",
+          "startTime": "16:00",
+          "durationMin": 90,
+          "photo": null
+        }
+      ]
+    },
+    {
+      "stops": [
+        {
+          "key": "huta-siallagan",
+          "type": "activity",
+          "label": "Huta Siallagan stone chairs in Ambarita",
+          "startTime": "08:30",
+          "durationMin": 90,
+          "photo": {
+            "file": "huta-siallagan",
+            "caption": "The steep front of a Toba Batak house on Samosir Island."
+          }
+        },
+        {
+          "key": "simanindo-museum",
+          "type": "activity",
+          "label": "Simanindo Batak house museum",
+          "startTime": "10:30",
+          "durationMin": 90,
+          "photo": null
+        },
+        {
+          "key": "samosir-lunch",
+          "type": "food",
+          "label": "Grilled tilapia with andaliman sambal",
+          "startTime": "12:30",
+          "durationMin": 60,
+          "photo": null
+        },
+        {
+          "key": "bukit-holbung",
+          "type": "activity",
+          "label": "Bukit Holbung lakeside ridge walk",
+          "startTime": "15:30",
+          "durationMin": 90,
+          "photo": {
+            "file": "lake-toba",
+            "caption": "Green volcanic hills slope down into the wide caldera waters of Lake Toba."
+          }
+        }
+      ]
+    },
+    {
+      "stops": [
+        {
+          "key": "toba-coffee",
+          "type": "food",
+          "label": "Sumatra highland coffee by the dock",
+          "startTime": "08:30",
+          "durationMin": 60,
+          "photo": null
+        },
+        {
+          "key": "tomok-tombs",
+          "type": "activity",
+          "label": "Tomok royal stone tombs and market",
+          "startTime": "10:00",
+          "durationMin": 90,
+          "photo": {
+            "file": "batak-houses",
+            "caption": "A carved Toba Batak house at Lumban Lontung on Samosir Island."
+          }
+        },
+        {
+          "key": "tuktuk-parapat-ferry",
+          "type": "transfer",
+          "label": "Afternoon ferry back to Parapat",
+          "startTime": "13:00",
+          "durationMin": 45,
+          "photo": null
+        }
+      ]
+    }
+  ]
+}

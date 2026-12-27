@@ -1,0 +1,130 @@
+{
+  "slug": "labuan-bajo-by-boat",
+  "title": "Labuan Bajo and Komodo by boat",
+  "region": "indonesia",
+  "destinations": ["Labuan Bajo", "Komodo"],
+  "timeZone": "Asia/Makassar",
+  "tags": ["islands", "nature", "beach", "hiking"],
+  "perPersonIdr": 4700000,
+  "byCategory": {
+    "stay": 1100000,
+    "food": 750000,
+    "activity": 2400000,
+    "transport": 450000
+  },
+  "cover": {
+    "file": "padar-island",
+    "caption": "Three crescent bays meet below the steep grassland ridge of Padar Island."
+  },
+  "days": [
+    {
+      "stops": [
+        {
+          "key": "bajo-checkin",
+          "type": "stay",
+          "label": "Check in near Labuan Bajo harbor",
+          "startTime": "12:00",
+          "durationMin": 45,
+          "photo": null
+        },
+        {
+          "key": "harbor-lunch",
+          "type": "food",
+          "label": "Grilled fish lunch by the pier",
+          "startTime": "13:15",
+          "durationMin": 60,
+          "photo": null
+        },
+        {
+          "key": "amelia-hill",
+          "type": "activity",
+          "label": "Amelia Sea View sunset walk",
+          "startTime": "16:30",
+          "durationMin": 90,
+          "photo": null
+        },
+        {
+          "key": "kampung-ujung",
+          "type": "food",
+          "label": "Seafood stalls at Kampung Ujung",
+          "startTime": "19:00",
+          "durationMin": 75,
+          "photo": null
+        }
+      ]
+    },
+    {
+      "stops": [
+        {
+          "key": "komodo-boat",
+          "type": "transfer",
+          "label": "Fast boat from Labuan Bajo harbor",
+          "startTime": "06:00",
+          "durationMin": 75,
+          "photo": null
+        },
+        {
+          "key": "padar-island",
+          "type": "activity",
+          "label": "Padar Island ridge hike",
+          "startTime": "07:30",
+          "durationMin": 105,
+          "photo": {
+            "file": "padar-island",
+            "caption": "Three crescent bays meet below the steep grassland ridge of Padar Island."
+          }
+        },
+        {
+          "key": "komodo-walk",
+          "type": "activity",
+          "label": "Komodo Island ranger trail",
+          "startTime": "10:15",
+          "durationMin": 90,
+          "photo": {
+            "file": "komodo-dragon",
+            "caption": "A Komodo dragon in the wild."
+          }
+        },
+        {
+          "key": "pink-beach-snorkel",
+          "type": "activity",
+          "label": "Pink Beach and Taka Makassar swim",
+          "startTime": "13:00",
+          "durationMin": 150,
+          "photo": {
+            "file": "pink-beach-komodo",
+            "caption": "Pink sand and moored boats on Padar Island in Komodo National Park."
+          }
+        }
+      ]
+    },
+    {
+      "stops": [
+        {
+          "key": "rangko-cave",
+          "type": "activity",
+          "label": "Rangko Cave saltwater pool",
+          "startTime": "08:30",
+          "durationMin": 105,
+          "photo": null
+        },
+        {
+          "key": "flores-coffee",
+          "type": "food",
+          "label": "Flores Arabica coffee and lunch",
+          "startTime": "11:30",
+          "durationMin": 60,
+          "photo": null
+        },
+        {
+          "key": "batu-cermin",
+          "type": "activity",
+          "label": "Batu Cermin limestone cave walk",
+          "startTime": "13:30",
+          "durationMin": 75,
+          "photo": null
+        }
+      ]
+    }
+  ]
+}

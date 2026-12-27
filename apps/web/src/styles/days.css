@@ -1,0 +1,46 @@
+/*
+ * The seven day colours. `tint` fills a whole panel, `line` draws routes and markers, `deep` is text
+ * and pills on the tint. Day 8 starts again at the first colour; the day number is always shown too.
+ */
+:root,
+.day-1 {
+  --day-tint: #a9d0ff;
+  --day-line: #2b78e4;
+  --day-deep: #0b2f63;
+}
+.day-2 {
+  --day-tint: #b9ec6b;
+  --day-line: #5b980d;
+  --day-deep: #233f05;
+}
+.day-3 {
+  --day-tint: #ffc4e2;
+  --day-line: #dd3f8a;
+  --day-deep: #6a1040;
+}
+.day-4 {
+  --day-tint: #ffd95a;
+  --day-line: #a97a00;
+  --day-deep: #4a3500;
+}
+.day-5 {
+  --day-tint: #9fe6d0;
+  --day-line: #0c8f78;
+  --day-deep: #064237;
+}
+.day-6 {
+  --day-tint: #ffc09f;
+  --day-line: #d9591a;
+  --day-deep: #632405;
+}
+.day-7 {
+  --day-tint: #d0c0ff;
+  --day-line: #7e57d6;
+  --day-deep: #35186f;
+}
+/* Neutral, for parked stops and anything that belongs to no day. */
+.day-0 {
+  --day-tint: #eceef2;
+  --day-line: #6d727e;
+  --day-deep: #17181c;
+}

@@ -1,0 +1,48 @@
+import type { FeedEntry } from '@snaptrip/shared';
+import { useState } from 'react';
+import { mediaUrl } from '../lib/data/media.js';
+import { cx } from './cx.js';
+
+type StoryPhoto = NonNullable<FeedEntry['cover']>;
+
+/** A story photo that fades in over its placeholder and never leaves a broken image. */
+export function Photo({
+  photo,
+  alt,
+  className,
+  sizes = '100vw',
+  eager = false,
+  style,
+}: {
+  photo: StoryPhoto | null;
+  alt?: string;
+  className?: string;
+  sizes?: string;
+  eager?: boolean;
+  style?: React.CSSProperties;
+}) {
+  const [state, setState] = useState<'loading' | 'ready' | 'failed'>('loading');
+  return (
+    <span className={cx('relative block overflow-hidden bg-well', className)} style={style}>
+      {photo && state !== 'failed' && (
+        <img
+          src={mediaUrl(photo.url)}
+          alt={alt ?? photo.caption}
+          sizes={sizes}
+          loading={eager ? 'eager' : 'lazy'}
+          decoding="async"
+          draggable={false}
+          ref={(img) => {
+            if (img?.complete && img.naturalWidth && state === 'loading') setState('ready');
+          }}
+          onLoad={() => setState('ready')}
+          onError={() => setState('failed')}
+          className={cx(
+            'absolute inset-0 size-full object-cover transition-opacity duration-300',
+            state === 'ready' ? 'opacity-100' : 'opacity-0',
+          )}
+        />
+      )}
+    </span>
+  );
+}

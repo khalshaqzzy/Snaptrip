@@ -1,0 +1,231 @@
+import { addDays, daysBetween, type DateRange } from '@snaptrip/shared';
+import { BLUEPRINTS } from './blueprints.js';
+
+export interface ParsedPrompt {
+  destination: string | null;
+  origin: string | null;
+  days: number | null;
+  dates: DateRange | null;
+  travelers: number | null;
+  budgetIdr: number | null;
+}
+
+const DESTINATION_ALIASES: [RegExp, string][] = [
+  [/\b(bali|ubud|seminyak|canggu|sanur|uluwatu)\b/i, 'Bali'],
+  [/\b(yogyakarta|jogja|yogya|jogjakarta)\b/i, 'Yogyakarta'],
+  [/\b(singapore|singapura|sgp)\b/i, 'Singapore'],
+  [/\b(bandung|lembang)\b/i, 'Bandung'],
+  [/\b(lombok|gili)\b/i, 'Lombok'],
+  [/\b(labuan bajo|komodo)\b/i, 'Labuan Bajo'],
+  [/\b(malang|bromo|tumpak sewu)\b/i, 'Malang'],
+  [/\b(lake toba|danau toba|toba|samosir)\b/i, 'Lake Toba'],
+  [/\b(raja ampat|waisai)\b/i, 'Raja Ampat'],
+  [/\b(istanbul)\b/i, 'Istanbul'],
+  [/\b(tokyo|shibuya|asakusa)\b/i, 'Tokyo'],
+  [/\b(kyoto)\b/i, 'Kyoto'],
+  [/\b(seoul)\b/i, 'Seoul'],
+  [/\b(paris)\b/i, 'Paris'],
+  [/\b(bangkok)\b/i, 'Bangkok'],
+  [/\b(kuala lumpur)\b/i, 'Kuala Lumpur'],
+  [/\b(jakarta)\b/i, 'Jakarta'],
+  [/\b(surabaya)\b/i, 'Surabaya'],
+  [/\b(london)\b/i, 'London'],
+];
+
+const ORIGIN_CITIES: [RegExp, string][] = [
+  [/\bjakarta\b/i, 'Jakarta'],
+  [/\bsurabaya\b/i, 'Surabaya'],
+  [/\bbandung\b/i, 'Bandung'],
+  [/\byogyakarta|jogja|yogya\b/i, 'Yogyakarta'],
+  [/\bbali|denpasar\b/i, 'Bali'],
+  [/\bsingapore|singapura\b/i, 'Singapore'],
+  [/\bmedan\b/i, 'Medan'],
+  [/\bsemarang\b/i, 'Semarang'],
+  [/\bmakassar\b/i, 'Makassar'],
+  [/\bkuala lumpur\b/i, 'Kuala Lumpur'],
+];
+
+const MONTHS: Record<string, number> = {
+  jan: 1,
+  january: 1,
+  januari: 1,
+  feb: 2,
+  february: 2,
+  februari: 2,
+  mar: 3,
+  march: 3,
+  maret: 3,
+  apr: 4,
+  april: 4,
+  may: 5,
+  mei: 5,
+  jun: 6,
+  june: 6,
+  juni: 6,
+  jul: 7,
+  july: 7,
+  juli: 7,
+  aug: 8,
+  august: 8,
+  agustus: 8,
+  sep: 9,
+  sept: 9,
+  september: 9,
+  oct: 10,
+  october: 10,
+  oktober: 10,
+  nov: 11,
+  november: 11,
+  dec: 12,
+  december: 12,
+  desember: 12,
+};
+
+function isoDate(year: number, month: number, day: number): string | null {
+  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+  const d = new Date(Date.UTC(year, month - 1, day));
+  if (d.getUTCMonth() + 1 !== month || d.getUTCDate() !== day) return null;
+  return d.toISOString().slice(0, 10);
+}
+
+function parseOrigin(prompt: string): { origin: string | null; stripped: string } {
+  const match = /\b(?:from|dari)\s+([a-z]+(?:\s+[a-z]+)?)/i.exec(prompt);
+  if (!match) return { origin: null, stripped: prompt };
+  const candidate = match[1]!;
+  for (const [re, city] of ORIGIN_CITIES) {
+    if (re.test(candidate)) {
+      const stripped =
+        prompt.slice(0, match.index) + ' ' + prompt.slice(match.index + match[0].length);
+      return { origin: city, stripped };
+    }
+  }
+  return { origin: null, stripped: prompt };
+}
+
+function parseDestination(text: string): string | null {
+  for (const bp of BLUEPRINTS) {
+    for (const dest of bp.destinations) {
+      if (new RegExp(`\\b${dest.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(text)) {
+        return dest;
+      }
+    }
+  }
+  for (const [re, dest] of DESTINATION_ALIASES) {
+    if (re.test(text)) return dest;
+  }
+  return null;
+}
+
+function parseDates(prompt: string, nowMs: number): DateRange | null {
+  // ISO range: 2027-02-12 to 2027-02-15 or 2027-02-12 - 2027-02-15
+  const isoRange = /(\d{4}-\d{2}-\d{2})\s*(?:to|-|–|sampai|s\/d)\s*(\d{4}-\d{2}-\d{2})/i.exec(
+    prompt,
+  );
+  if (isoRange) {
+    const startDate = isoRange[1]!;
+    const endDate = isoRange[2]!;
+    if (startDate <= endDate && daysBetween(startDate, endDate) < 60) {
+      return { startDate, endDate };
+    }
+  }
+
+  const nowDate = new Date(nowMs);
+  const currentYear = nowDate.getUTCFullYear();
+  const pickYear = (month: number, day: number): number => {
+    const thisYear = isoDate(currentYear, month, day);
+    if (!thisYear) return currentYear + 1;
+    return thisYear < nowDate.toISOString().slice(0, 10) ? currentYear + 1 : currentYear;
+  };
+
+  // "Feb 12-15" or "Feb 12 to 15"
+  const monthFirst =
+    /\b([a-z]{3,9})\s+(\d{1,2})\s*(?:-|–|to|sampai)\s*(\d{1,2})(?:,?\s*(\d{4}))?\b/i.exec(prompt);
+  if (monthFirst) {
+    const m = MONTHS[monthFirst[1]!.toLowerCase()];
+    const d1 = Number(monthFirst[2]);
+    const d2 = Number(monthFirst[3]);
+    if (m && d2 >= d1) {
+      const year = monthFirst[4] ? Number(monthFirst[4]) : pickYear(m, d1);
+      const startDate = isoDate(year, m, d1);
+      const endDate = isoDate(year, m, d2);
+      if (startDate && endDate) return { startDate, endDate };
+    }
+  }
+
+  // "12-15 Feb" or "12 - 15 February"
+  const dayFirst =
+    /\b(\d{1,2})\s*(?:-|–|to|sampai)\s*(\d{1,2})\s+([a-z]{3,9})(?:\s+(\d{4}))?\b/i.exec(prompt);
+  if (dayFirst) {
+    const d1 = Number(dayFirst[1]);
+    const d2 = Number(dayFirst[2]);
+    const m = MONTHS[dayFirst[3]!.toLowerCase()];
+    if (m && d2 >= d1) {
+      const year = dayFirst[4] ? Number(dayFirst[4]) : pickYear(m, d1);
+      const startDate = isoDate(year, m, d1);
+      const endDate = isoDate(year, m, d2);
+      if (startDate && endDate) return { startDate, endDate };
+    }
+  }
+
+  // Single ISO start date with no end
+  const singleIso = /\b(\d{4}-\d{2}-\d{2})\b/.exec(prompt);
+  if (singleIso) {
+    const startDate = singleIso[1]!;
+    return { startDate, endDate: addDays(startDate, 2) };
+  }
+
+  return null;
+}
+
+function parseDays(prompt: string): number | null {
+  const explicit = /\b(\d{1,2})\s*(?:-|\s)?(?:days?|hari)\b/i.exec(prompt);
+  if (explicit) {
+    const n = Number(explicit[1]);
+    if (n >= 1 && n <= 14) return n;
+  }
+  if (/\b(long weekend)\b/i.test(prompt)) return 3;
+  if (/\b(weekend|akhir pekan)\b/i.test(prompt)) return 2;
+  return null;
+}
+
+function parseTravelers(prompt: string): number | null {
+  const num =
+    /\b(?:for\s+|untuk\s+)?(\d)\s*(?:people|persons?|pax|adults?|travelers?|travellers?|orang|dewasa)\b/i.exec(
+      prompt,
+    );
+  if (num) return Math.max(1, Math.min(9, Number(num[1])));
+  const family = /\b(?:family|keluarga)\s+(?:of\s+)?(\d)\b/i.exec(prompt);
+  if (family) return Math.max(1, Math.min(9, Number(family[1])));
+  if (/\b(couple|berdua)\b/i.test(prompt)) return 2;
+  if (/\b(solo|sendiri|alone)\b/i.test(prompt)) return 1;
+  return null;
+}
+
+function parseBudgetIdr(prompt: string): number | null {
+  // e.g. "max Rp 8.5 million", "8,5 juta", "8.5jt", "10 jt"
+  const mil =
+    /\b(?:max|budget|maks|anggaran|rp\.?)?\s*(?:rp\.?\s*)?(\d+(?:[.,]\d+)?)\s*(?:million|mil|juta|jt|m)\b/i.exec(
+      prompt,
+    );
+  if (mil) {
+    const n = Number(mil[1]!.replace(',', '.'));
+    if (Number.isFinite(n) && n > 0) return Math.round(n * 1_000_000);
+  }
+  // e.g. "Rp 8.500.000" or "8500000"
+  const raw = /\b(?:rp\.?\s*|budget\s+|max\s+)?(\d{1,3}(?:[.,]\d{3}){2,}|\d{6,9})\b/i.exec(prompt);
+  if (raw) {
+    const cleaned = Number(raw[1]!.replace(/[.,]/g, ''));
+    if (Number.isFinite(cleaned) && cleaned >= 500_000) return Math.round(cleaned);
+  }
+  return null;
+}
+
+export function parseTripPrompt(prompt: string, nowMs = Date.now()): ParsedPrompt {
+  const { origin, stripped } = parseOrigin(prompt);
+  const destination = parseDestination(stripped);
+  const dates = parseDates(prompt, nowMs);
+  const days = dates ? daysBetween(dates.startDate, dates.endDate) + 1 : parseDays(prompt);
+  const travelers = parseTravelers(prompt);
+  const budgetIdr = parseBudgetIdr(prompt);
+  return { destination, origin, days, dates, travelers, budgetIdr };
+}

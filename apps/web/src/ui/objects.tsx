@@ -1,0 +1,447 @@
+import type { ReactNode } from 'react';
+import { cx } from './cx.js';
+
+/**
+ * The illustrated objects. Every stop, ride and booking type has one, drawn on a 96 unit grid with
+ * flat shapes, round corners and three tones, so any of them can sit next to any other.
+ */
+const OBJECTS = {
+  plane: (
+    <>
+      <path d="M40 50 22 78a4 4 0 0 0 3 6h7a6 6 0 0 0 5-2l25-30z" fill="#2f6fd6" />
+      <path d="M44 40 30 18a4 4 0 0 1 4-6h6a6 6 0 0 1 5 2l22 25z" fill="#5b9bf5" />
+      <path
+        d="M10 34h6a5 5 0 0 1 4 2l6 8h50c8 0 13 3 13 6s-5 6-13 6H26c-7 0-12-3-13-8L8 38c-1-2 0-4 2-4z"
+        fill="#fff"
+      />
+      <path d="M13 48c1 5 6 8 13 8h50c8 0 13-3 13-6H14z" fill="#d3e0f5" />
+      <path d="M75 44h1c5 0 9 2 11 4H77a2 2 0 0 1-2-2z" fill="#17181c" />
+      <g fill="#5b9bf5">
+        <circle cx="38" cy="49" r="2" />
+        <circle cx="46" cy="49" r="2" />
+        <circle cx="54" cy="49" r="2" />
+        <circle cx="62" cy="49" r="2" />
+      </g>
+    </>
+  ),
+  car: (
+    <>
+      <path d="M26 40 33 25a8 8 0 0 1 7-5h20a8 8 0 0 1 7 4l9 16z" fill="#e2483d" />
+      <path d="M33 40l5-11a4 4 0 0 1 4-3h5v14zM52 26h7a4 4 0 0 1 4 2l7 12H52z" fill="#cfe6ff" />
+      <rect x="9" y="38" width="78" height="30" rx="12" fill="#ff6a55" />
+      <path d="M9 56h78a12 12 0 0 1-12 12H21A12 12 0 0 1 9 56z" fill="#e2483d" />
+      <rect x="78" y="45" width="9" height="7" rx="3.5" fill="#ffe27a" />
+      <rect x="9" y="45" width="6" height="7" rx="3" fill="#b32a23" />
+      <circle cx="28" cy="68" r="10" fill="#17181c" />
+      <circle cx="68" cy="68" r="10" fill="#17181c" />
+      <circle cx="28" cy="68" r="4" fill="#dfe3ea" />
+      <circle cx="68" cy="68" r="4" fill="#dfe3ea" />
+    </>
+  ),
+  scooter: (
+    <>
+      <circle cx="23" cy="70" r="12" fill="#17181c" />
+      <circle cx="75" cy="70" r="12" fill="#17181c" />
+      <circle cx="23" cy="70" r="5" fill="#dfe3ea" />
+      <circle cx="75" cy="70" r="5" fill="#dfe3ea" />
+      <path d="M61 22h9a4 4 0 0 1 4 3l9 40-8 2z" fill="#1c9c80" />
+      <path d="M56 19h12a4 4 0 0 1 0 8H56z" fill="#17181c" />
+      <circle cx="75" cy="33" r="5" fill="#ffe27a" />
+      <path
+        d="M10 62c0-13 9-19 20-19h16c5 0 6 4 7 8l2 7h9l3-17c1-5 9-4 9 1l1 12c-7 1-12 6-14 13a4 4 0 0 1-4 3H37c0-8-6-14-14-14-5 0-10 2-13 6z"
+        fill="#3cc9a5"
+      />
+      <path d="M37 70h22a4 4 0 0 0 4-3l1-5H34c2 2 3 5 3 8z" fill="#1c9c80" />
+      <rect x="15" y="35" width="35" height="10" rx="5" fill="#8a4b2a" />
+    </>
+  ),
+  train: (
+    <>
+      <path
+        d="M28 80 18 90M68 80l10 10M26 88h44"
+        stroke="#17181c"
+        strokeWidth="5"
+        strokeLinecap="round"
+      />
+      <rect x="17" y="8" width="62" height="72" rx="18" fill="#4f8df0" />
+      <path d="M17 54h62v8a18 18 0 0 1-18 18H35a18 18 0 0 1-18-18z" fill="#2c64c4" />
+      <rect x="25" y="22" width="46" height="25" rx="8" fill="#dcebff" />
+      <path d="M46 22h4v25h-4z" fill="#4f8df0" />
+      <rect x="36" y="12" width="24" height="6" rx="3" fill="#ffd452" />
+      <circle cx="31" cy="66" r="5" fill="#ffe27a" />
+      <circle cx="65" cy="66" r="5" fill="#ffe27a" />
+    </>
+  ),
+  boat: (
+    <>
+      <path d="M46 8h4v54h-4z" fill="#8a4b2a" />
+      <path d="M44 12v42H18c14-9 22-24 26-42z" fill="#ff8a66" />
+      <path d="M52 16v38h28C72 38 62 24 52 16z" fill="#fff" />
+      <path d="M52 38v16h28c-2-6-5-11-9-16z" fill="#ffd9cc" />
+      <path
+        d="M8 58h80a3 3 0 0 1 3 4c-3 11-10 18-21 18H27C16 80 9 73 6 62a3 3 0 0 1 2-4z"
+        fill="#a85e35"
+      />
+      <path d="M8 69h80c-4 7-10 11-18 11H27c-9 0-15-4-19-11z" fill="#8a4b2a" />
+      <path
+        d="M4 82c6 0 6 5 12 5s6-5 12-5 6 5 12 5 6-5 12-5 6 5 12 5 6-5 12-5 6 5 12 5"
+        stroke="#4fa8f5"
+        strokeWidth="6"
+        strokeLinecap="round"
+        fill="none"
+      />
+    </>
+  ),
+  shoe: (
+    <>
+      <path
+        d="M12 32c0-5 6-7 10-4 6 5 13 5 18-1 3-3 8-3 10 1 5 11 13 18 26 21 9 2 13 7 13 14v3H12z"
+        fill="#ffb02e"
+      />
+      <path d="M12 32c0-5 6-7 10-4l3 2v36H12z" fill="#e58f0a" />
+      <path d="M12 60h77v6a9 9 0 0 1-9 9H21a9 9 0 0 1-9-9z" fill="#fff" />
+      <path d="M12 68h77c-1 4-5 7-9 7H21c-4 0-8-3-9-7z" fill="#d9dde5" />
+      <path
+        d="m45 39 9-5M52 46l9-5M60 52l8-5"
+        stroke="#fff"
+        strokeWidth="4"
+        strokeLinecap="round"
+      />
+    </>
+  ),
+  bike: (
+    <>
+      <g fill="none" stroke="#17181c" strokeWidth="6">
+        <circle cx="23" cy="62" r="16" />
+        <circle cx="73" cy="62" r="16" />
+      </g>
+      <path
+        d="M23 62 37 34h24L48 62H23m25 0L37 34m24 0 12 28"
+        fill="none"
+        stroke="#ff6a55"
+        strokeWidth="6"
+        strokeLinejoin="round"
+        strokeLinecap="round"
+      />
+      <path
+        d="M57 22h9a5 5 0 0 1 0 10"
+        fill="none"
+        stroke="#17181c"
+        strokeWidth="5"
+        strokeLinecap="round"
+      />
+      <rect x="27" y="25" width="20" height="8" rx="4" fill="#8a4b2a" />
+      <circle cx="48" cy="62" r="5" fill="#ffd452" />
+    </>
+  ),
+  bed: (
+    <>
+      <rect x="8" y="18" width="80" height="50" rx="14" fill="#8f6bdc" />
+      <rect x="16" y="30" width="29" height="22" rx="8" fill="#fff" />
+      <rect x="51" y="30" width="29" height="22" rx="8" fill="#fff" />
+      <path d="M8 56a10 10 0 0 1 10-10h60a10 10 0 0 1 10 10v16H8z" fill="#c4a9ff" />
+      <path d="M8 60h80v12H8z" fill="#a886f0" />
+      <path
+        d="M14 72h9v10a3 3 0 0 1-3 3h-3a3 3 0 0 1-3-3zM73 72h9v10a3 3 0 0 1-3 3h-3a3 3 0 0 1-3-3z"
+        fill="#5b3d9e"
+      />
+    </>
+  ),
+  tumpeng: (
+    <>
+      <path d="M43 13c2-5 8-5 10 0l23 50H20z" fill="#ffd036" />
+      <path d="M50 10c1 1 2 2 3 3l23 50H56z" fill="#f2b01e" />
+      <path d="M48 4 60 14c-4 5-20 5-24 0z" fill="#3f9b4b" />
+      <ellipse cx="48" cy="68" rx="42" ry="15" fill="#2f7d3b" />
+      <ellipse cx="48" cy="64" rx="42" ry="14" fill="#53b45f" />
+      <path d="M22 60c4-7 48-7 52 0 1 7-10 10-26 10s-27-3-26-10z" fill="#ffd036" />
+      <path d="M56 70c12-1 19-4 18-10-1-2-5-4-10-5z" fill="#f2b01e" />
+      <circle cx="20" cy="66" r="7" fill="#fff" />
+      <circle cx="20" cy="66" r="3.5" fill="#ffab2e" />
+      <circle cx="77" cy="66" r="6" fill="#e2483d" />
+      <path
+        d="M36 74c5-4 13-4 17 0"
+        stroke="#a85e35"
+        strokeWidth="7"
+        strokeLinecap="round"
+        fill="none"
+      />
+    </>
+  ),
+  bowl: (
+    <>
+      <path d="m58 34 24-26M66 36l22-20" stroke="#a85e35" strokeWidth="5" strokeLinecap="round" />
+      <ellipse cx="46" cy="42" rx="38" ry="13" fill="#ffcf5c" />
+      <path
+        d="M18 42c4-6 8 6 13 0s9 6 14 0 9 6 14 0 8 4 13 0"
+        stroke="#fff0bf"
+        strokeWidth="5"
+        strokeLinecap="round"
+        fill="none"
+      />
+      <circle cx="35" cy="36" r="8" fill="#fff" />
+      <circle cx="35" cy="36" r="4" fill="#ff9f2e" />
+      <path d="M54 32h12v8H54z" fill="#53b45f" />
+      <path d="M6 44h80c0 20-12 34-29 36H35C18 78 6 64 6 44z" fill="#ff6a55" />
+      <path d="M6 44h80c0 4 0 7-1 10H7c-1-3-1-6-1-10z" fill="#ff8a76" />
+      <path d="M32 80h28v4a4 4 0 0 1-4 4H36a4 4 0 0 1-4-4z" fill="#b32a23" />
+    </>
+  ),
+  cup: (
+    <>
+      <path
+        d="M36 18c-5-5 4-8 0-13M52 18c-5-5 4-8 0-13"
+        stroke="#fff"
+        strokeWidth="5"
+        strokeLinecap="round"
+        fill="none"
+      />
+      <path d="M68 38h6a13 13 0 0 1 0 26h-8" fill="none" stroke="#e8743b" strokeWidth="8" />
+      <path d="M14 28h58v30a20 20 0 0 1-20 20H34a20 20 0 0 1-20-20z" fill="#ff9156" />
+      <path d="M56 28h16v30a20 20 0 0 1-20 20h-6c8-6 10-14 10-24z" fill="#e8743b" />
+      <ellipse cx="43" cy="28" rx="29" ry="8" fill="#ffc19c" />
+      <ellipse cx="43" cy="29" rx="23" ry="5.5" fill="#5b2f1a" />
+      <ellipse cx="43" cy="84" rx="38" ry="6" fill="#fff" />
+      <path d="M6 85c4 6 70 6 74 0 0 4-14 7-37 7S6 89 6 85z" fill="#d9dde5" />
+    </>
+  ),
+  gate: (
+    <>
+      <path d="M8 86V66h5V54h5V42h5V30h5V18l6-9 6 9v68z" fill="#d9633b" />
+      <path d="M88 86V66h-5V54h-5V42h-5V30h-5V18l-6-9-6 9v68z" fill="#d9633b" />
+      <path d="M34 9v77h6V18zM62 9v77h-6V18z" fill="#a94424" />
+      <g fill="#ffd9a8">
+        <rect x="13" y="54" width="21" height="4" />
+        <rect x="18" y="42" width="16" height="4" />
+        <rect x="23" y="30" width="11" height="4" />
+        <rect x="8" y="66" width="26" height="4" />
+        <rect x="62" y="54" width="21" height="4" />
+        <rect x="62" y="42" width="16" height="4" />
+        <rect x="62" y="30" width="11" height="4" />
+        <rect x="62" y="66" width="26" height="4" />
+      </g>
+      <path d="M40 78h16v8H40z" fill="#cfd4dd" />
+      <rect x="4" y="82" width="88" height="8" rx="4" fill="#6b7280" />
+    </>
+  ),
+  mountain: (
+    <>
+      <circle cx="70" cy="24" r="13" fill="#ffd036" />
+      <path d="M52 44c4-7 11-7 15 0l22 37H34z" fill="#3a9d87" />
+      <path d="M31 22c4-7 11-7 15 0l31 55a4 4 0 0 1-4 6H8a4 4 0 0 1-3-6z" fill="#4fc3a8" />
+      <path d="M46 22 73 83H46L34 60z" fill="#3a9d87" opacity=".55" />
+      <path d="M31 22c4-7 11-7 15 0l9 16-8 5-8-6-8 6-8-6z" fill="#fff" />
+    </>
+  ),
+  beach: (
+    <>
+      <path d="M50 26 58 80" stroke="#8a4b2a" strokeWidth="5" strokeLinecap="round" />
+      <path
+        d="M12 46C10 22 30 6 52 8s36 20 34 40c-6-5-13-5-18 0-6-6-13-6-19-1-6-6-13-6-19 0-5-5-12-5-18-1z"
+        fill="#ff6a55"
+      />
+      <path d="M30 47c0-18 8-34 20-39 12 6 19 22 18 40-6-6-13-6-19-1-6-6-13-6-19 0z" fill="#fff" />
+      <path d="M49 47c-3-16-2-30 2-39h1c-2 0 3 16 1 37-2 0-3 1-4 2z" fill="#ff6a55" />
+      <path d="M8 88c4-14 20-19 40-19s36 5 40 19z" fill="#ffd88a" />
+      <path d="M48 69c20 0 36 5 40 19H64c0-9-6-15-16-19z" fill="#f2bd5c" />
+    </>
+  ),
+  camera: (
+    <>
+      <path d="M32 26l5-10a5 5 0 0 1 4-3h14a5 5 0 0 1 4 3l5 10z" fill="#3d4250" />
+      <rect x="7" y="24" width="82" height="56" rx="14" fill="#565d6e" />
+      <path d="M7 40h82v26H7z" fill="#3d4250" />
+      <circle cx="48" cy="53" r="22" fill="#fff" />
+      <circle cx="48" cy="53" r="17" fill="#17181c" />
+      <circle cx="48" cy="53" r="10" fill="#4f8df0" />
+      <circle cx="43" cy="48" r="4" fill="#fff" />
+      <rect x="70" y="30" width="12" height="6" rx="3" fill="#ffd452" />
+    </>
+  ),
+  ticket: (
+    <>
+      <path
+        d="M8 34a8 8 0 0 1 8-8h64a8 8 0 0 1 8 8v6a8 8 0 0 0 0 16v6a8 8 0 0 1-8 8H16a8 8 0 0 1-8-8v-6a8 8 0 0 0 0-16z"
+        fill="#ff7fb4"
+      />
+      <path d="M62 26h18a8 8 0 0 1 8 8v6a8 8 0 0 0 0 16v6a8 8 0 0 1-8 8H62z" fill="#e2528f" />
+      <path
+        d="M62 31v36"
+        stroke="#fff"
+        strokeWidth="3"
+        strokeDasharray="4 5"
+        strokeLinecap="round"
+      />
+      <rect x="20" y="37" width="30" height="6" rx="3" fill="#fff" />
+      <rect x="20" y="50" width="20" height="6" rx="3" fill="#ffd1e4" />
+    </>
+  ),
+  wallet: (
+    <>
+      <rect
+        x="22"
+        y="10"
+        width="46"
+        height="34"
+        rx="6"
+        transform="rotate(-9 45 27)"
+        fill="#5b9bf5"
+      />
+      <rect
+        x="28"
+        y="16"
+        width="46"
+        height="32"
+        rx="6"
+        transform="rotate(5 51 32)"
+        fill="#ffd452"
+      />
+      <rect x="8" y="30" width="78" height="54" rx="14" fill="#1f8a52" />
+      <path d="M8 66h78v4a14 14 0 0 1-14 14H22A14 14 0 0 1 8 70z" fill="#166b3e" />
+      <path
+        d="M14 40h66"
+        stroke="#7fd6a4"
+        strokeWidth="3"
+        strokeDasharray="5 5"
+        strokeLinecap="round"
+      />
+      <path d="M66 48h24a4 4 0 0 1 4 4v12a4 4 0 0 1-4 4H66a10 10 0 0 1 0-20z" fill="#3cb878" />
+      <circle cx="68" cy="58" r="4" fill="#ffe27a" />
+    </>
+  ),
+  bag: (
+    <>
+      <path
+        d="M33 36V24a15 15 0 0 1 30 0v12"
+        fill="none"
+        stroke="#b03470"
+        strokeWidth="6"
+        strokeLinecap="round"
+      />
+      <path d="M17 32h62l6 48a8 8 0 0 1-8 9H19a8 8 0 0 1-8-9z" fill="#ff8fbd" />
+      <path d="M58 32h21l6 48a8 8 0 0 1-8 9H60z" fill="#e8639c" />
+      <circle cx="33" cy="42" r="4" fill="#7e1f4d" />
+      <circle cx="63" cy="42" r="4" fill="#7e1f4d" />
+    </>
+  ),
+  palm: (
+    <>
+      <path d="M46 40c5 14 6 28 3 46h11c2-18 0-34-7-47z" fill="#a85e35" />
+      <path d="M50 38C40 20 22 18 10 30c14-3 26 0 40 8z" fill="#3f9b4b" />
+      <path d="M50 38C36 32 18 36 14 54c10-10 22-14 36-16z" fill="#53b45f" />
+      <path d="M50 38c8-19 26-22 38-11-14-2-26 2-38 11z" fill="#53b45f" />
+      <path d="M50 38c14-7 32-2 36 16-10-10-22-13-36-16z" fill="#3f9b4b" />
+      <path d="M50 38C46 24 50 12 62 6c-3 12-5 21-12 32z" fill="#6fcb78" />
+      <circle cx="46" cy="42" r="6" fill="#8a4b2a" />
+      <circle cx="57" cy="43" r="6" fill="#6b3618" />
+      <path d="M26 88c4-7 14-9 27-9s24 2 28 9z" fill="#ffd88a" />
+    </>
+  ),
+  building: (
+    <>
+      <path d="M44 6a4 4 0 0 1 8 0l34 20a4 4 0 0 1-2 7H12a4 4 0 0 1-2-7z" fill="#f2b84b" />
+      <path d="M16 38h12v36H16zM42 38h12v36H42zM68 38h12v36H68z" fill="#ffe3a8" />
+      <path d="M28 38h14v36H28zM54 38h14v36H54z" fill="#d9942a" />
+      <path d="M10 32h76v8H10z" fill="#d9942a" />
+      <rect x="6" y="74" width="84" height="12" rx="5" fill="#f2b84b" />
+      <circle cx="48" cy="22" r="5" fill="#fff" />
+    </>
+  ),
+  map: (
+    <>
+      <path d="M8 22a5 5 0 0 1 7-4l19 8v60l-21-9a8 8 0 0 1-5-7z" fill="#9be28a" />
+      <path d="M34 26l28-9v60l-28 9z" fill="#fff" />
+      <path d="M62 17l21 8a8 8 0 0 1 5 7v47a5 5 0 0 1-7 5l-19-7z" fill="#8cc6ff" />
+      <path
+        d="M18 62c10-14 18 4 28-8s14-18 30-12"
+        stroke="#ff6a55"
+        strokeWidth="5"
+        strokeDasharray="1 9"
+        strokeLinecap="round"
+        fill="none"
+      />
+      <path d="M72 6c9 0 15 6 15 14 0 9-15 24-15 24S57 29 57 20C57 12 63 6 72 6z" fill="#ff6a55" />
+      <circle cx="72" cy="20" r="6" fill="#fff" />
+    </>
+  ),
+} satisfies Record<string, ReactNode>;
+
+export type ObjectName = keyof typeof OBJECTS;
+export const OBJECT_NAMES = Object.keys(OBJECTS) as ObjectName[];
+
+export function Obj({ name, className }: { name: ObjectName; className?: string }) {
+  return (
+    <svg viewBox="0 0 96 96" className={className} aria-hidden focusable="false">
+      {OBJECTS[name]}
+    </svg>
+  );
+}
+
+/** First match wins, so the specific words come before the general ones. */
+const WORDS: [RegExp, ObjectName][] = [
+  [/airport|flight|fly |bandara|landing|depart/i, 'plane'],
+  [
+    /check[- ]?in|check[- ]?out|hotel|homestay|villas?\b|hostel|guesthouse|resort|penginapan/i,
+    'bed',
+  ],
+  [/coffee|kopi|pour-over|roaster|espresso|caf[eé]|tea\b|matcha|breakfast|sarapan/i, 'cup'],
+  [/ramen|noodle|mie |bakso|soto|pho|laksa|udon|soba|guksu|soup/i, 'bowl'],
+  [
+    /lunch|dinner|nasi|warung|gudeg|food|hawker|eat|bbq|seafood|makan|kebab|meze|sushi|snack|tasting|grill|fish|tilapia|sate\b|satay|tempeh|batagor|roast/i,
+    'tumpeng',
+  ],
+  [
+    /temple|pura|candi|prambanan|borobudur|gate|shrine|torii|palace|kraton|gyeongbok|hanok|senso|meiji/i,
+    'gate',
+  ],
+  [
+    /museum|gedung|mosque|masjid|hagia|gallery|tower|monument|cistern|cathedral|palazzo|basilica|house/i,
+    'building',
+  ],
+  [
+    /mount|volcano|crater|kawah|hill|bukit|ridge|summit|viewpoint|bromo|rinjani|sunrise|piaynemo|padar/i,
+    'mountain',
+  ],
+  [/snorkel|beach|pantai|sunset|swim|sand|gili|bay|lagoon/i, 'beach'],
+  [/boat|ferry|sail|cruise|harbou?r|island hop|jetty|phinisi|bosphorus|lake|river/i, 'boat'],
+  [/market|shopping|pasar|mall|souvenir|malioboro|bazaar|store|myeongdong/i, 'bag'],
+  [
+    /garden|forest|park|waterfall|terrace|rice|sawah|plantation|savanna|jungle|air terjun|sewu/i,
+    'palm',
+  ],
+  [
+    /walk|stroll|hike|trail|trek|street|kampung|village|old town|neighbou?rhood|crossing|alley/i,
+    'shoe',
+  ],
+  [/show|concert|ticket|dance|theme|studio|ghibli|universal/i, 'ticket'],
+  [/train|mrt|subway|metro|station/i, 'train'],
+  [/drive|road trip|jeep|transfer/i, 'car'],
+  [/map|tour|route/i, 'map'],
+];
+
+/** Picks the object that stands for a stop, from what the traveler or assistant called it. */
+export function objectFor(label: string, type?: string): ObjectName {
+  if (type === 'flight') return 'plane';
+  if (type === 'stay') return 'bed';
+  const word = WORDS.find(([pattern]) => pattern.test(label))?.[1];
+  return word ?? (type === 'food' ? 'tumpeng' : 'camera');
+}
+
+/** An object on its own soft tile. */
+export function ObjTile({
+  name,
+  className,
+  tone = 'bg-tint',
+}: {
+  name: ObjectName;
+  className?: string;
+  tone?: string;
+}) {
+  return (
+    <span
+      className={cx('grid shrink-0 place-items-center', tone, className ?? 'size-12 rounded-md')}
+    >
+      <Obj name={name} className="size-[72%]" />
+    </span>
+  );
+}

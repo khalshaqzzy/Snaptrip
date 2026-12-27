@@ -6,12 +6,18 @@ import { computeLedger } from './money.js';
 import type { TripOp } from './ops.js';
 import { itemsInDay } from './schedule.js';
 import { addDays } from './time.js';
-import type { ExtractedBookingSchema, PublicStorySnapshot, RemixSetupSchema } from './social.js';
+import type {
+  ExtractedBookingSchema,
+  PublicStorySnapshot,
+  RemixSetupSchema,
+  StoryPhotoSchema,
+} from './social.js';
 import type { Item, PaymentStatus, TripDocument } from './trip.js';
 
 // Multi-step rules shared by the mock provider and the API, so both build identical ops.
 
 export type ExtractedBooking = z.infer<typeof ExtractedBookingSchema>;
+export type StoryPhoto = z.infer<typeof StoryPhotoSchema>;
 export type RemixSetup = z.infer<typeof RemixSetupSchema>;
 
 const AIRPORT_ZONES: Record<string, string> = {
@@ -232,14 +238,25 @@ export function buildStorySnapshot(
     includeCosts: boolean;
     includeDates: boolean;
     publishedAt: string;
+    /** Photos already cleaned and stored in the public folder. */
+    photos?: { itemId: string | null; isCover: boolean; photo: StoryPhoto }[];
   },
 ): PublicStorySnapshot {
+  const photos = input.photos ?? [];
+  const cover = photos.find((p) => p.isCover) ?? photos[0];
   const days = doc.days.map((day, i) => ({
     number: i + 1,
     stops: itemsInDay(doc, day.id).flatMap((item) =>
       item.type === 'note'
         ? []
-        : [{ type: item.type, label: item.label, startTime: item.startTime, photos: [] }],
+        : [
+            {
+              type: item.type,
+              label: item.label,
+              startTime: item.startTime,
+              photos: photos.filter((p) => p.itemId === item.id).map((p) => p.photo),
+            },
+          ],
     ),
   }));
   if (!days.some((d) => d.stops.length)) {
@@ -259,7 +276,7 @@ export function buildStorySnapshot(
     durationDays: doc.days.length,
     dates: input.includeDates ? doc.brief.dates.value : null,
     tags: [...doc.brief.interests.value],
-    cover: null,
+    cover: cover?.photo ?? null,
     costSummary: input.includeCosts
       ? {
           perPersonIdr: ledger.perPersonIdr,

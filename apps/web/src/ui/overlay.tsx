@@ -1,0 +1,192 @@
+import { XIcon } from '@phosphor-icons/react';
+import { Dialog as RDialog, DropdownMenu, Popover as RPopover } from 'radix-ui';
+import type { ComponentProps, ReactNode } from 'react';
+import { IconButton } from './button.js';
+import { cx } from './cx.js';
+
+/** A centred dialog on wide screens and a bottom sheet on phones. */
+export function Dialog({
+  open,
+  onOpenChange,
+  title,
+  description,
+  children,
+  footer,
+  size = 'md',
+  onOpenAutoFocus,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  title: ReactNode;
+  description?: ReactNode;
+  children?: ReactNode;
+  footer?: ReactNode;
+  size?: 'sm' | 'md' | 'lg' | 'xl';
+  onOpenAutoFocus?: (event: Event) => void;
+}) {
+  return (
+    <RDialog.Root open={open} onOpenChange={onOpenChange}>
+      <RDialog.Portal>
+        <RDialog.Overlay className="fixed inset-0 z-50 animate-fade bg-ink/50" />
+        <RDialog.Content
+          {...(description === undefined && { 'aria-describedby': undefined })}
+          {...(onOpenAutoFocus && { onOpenAutoFocus })}
+          className={cx(
+            'fixed z-50 flex flex-col bg-paper shadow-lift focus:outline-none',
+            'inset-x-0 bottom-0 max-h-[92dvh] animate-sheet rounded-t-2xl',
+            'md:inset-auto md:top-1/2 md:left-1/2 md:max-h-[88dvh] md:w-[calc(100vw-3rem)] md:-translate-x-1/2 md:-translate-y-1/2 md:animate-pop-center md:rounded-2xl',
+            size === 'sm' && 'md:max-w-md',
+            size === 'md' && 'md:max-w-xl',
+            size === 'lg' && 'md:max-w-3xl',
+            size === 'xl' && 'md:max-w-6xl',
+          )}
+        >
+          <header className="flex items-start gap-4 px-5 pt-6 pb-4 md:px-7 md:pt-7">
+            <div className="min-w-0 flex-1">
+              <RDialog.Title className="display text-2xl">{title}</RDialog.Title>
+              {description !== undefined && (
+                <RDialog.Description className="mt-1 text-slate">{description}</RDialog.Description>
+              )}
+            </div>
+            <RDialog.Close asChild>
+              <IconButton label="Close" className="-mt-1 -mr-2">
+                <XIcon />
+              </IconButton>
+            </RDialog.Close>
+          </header>
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-6 md:px-7 md:pb-7">
+            {children}
+          </div>
+          {footer && (
+            <footer className="pb-safe flex flex-wrap items-center justify-end gap-2 px-5 pt-3 md:px-7 md:pb-6">
+              {footer}
+            </footer>
+          )}
+        </RDialog.Content>
+      </RDialog.Portal>
+    </RDialog.Root>
+  );
+}
+export const DialogClose = RDialog.Close;
+
+const surface = 'z-50 animate-pop rounded-lg bg-paper p-2 shadow-float focus:outline-none';
+
+export function Menu({
+  trigger,
+  children,
+  align = 'end',
+}: {
+  trigger: ReactNode;
+  children: ReactNode;
+  align?: 'start' | 'end';
+}) {
+  return (
+    <DropdownMenu.Root>
+      <DropdownMenu.Trigger asChild>{trigger}</DropdownMenu.Trigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.Content
+          align={align}
+          sideOffset={6}
+          collisionPadding={12}
+          className={cx(surface, 'max-h-[min(26rem,80dvh)] min-w-52 overflow-y-auto')}
+        >
+          {children}
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
+  );
+}
+const menuItem =
+  'flex min-h-9 w-full cursor-pointer items-center gap-2.5 rounded-md px-3 py-2 text-base font-medium outline-none select-none ' +
+  'data-highlighted:bg-mist data-disabled:pointer-events-none data-disabled:opacity-45 pointer-coarse:min-h-11 [&_svg]:size-4.5 [&_svg]:shrink-0';
+
+export function MenuItem({
+  icon,
+  danger = false,
+  children,
+  className,
+  ...rest
+}: ComponentProps<typeof DropdownMenu.Item> & { icon?: ReactNode; danger?: boolean }) {
+  return (
+    <DropdownMenu.Item className={cx(menuItem, danger && 'text-stop', className)} {...rest}>
+      {icon}
+      {children}
+    </DropdownMenu.Item>
+  );
+}
+export function MenuSub({
+  icon,
+  label,
+  children,
+}: {
+  icon?: ReactNode;
+  label: string;
+  children: ReactNode;
+}) {
+  return (
+    <DropdownMenu.Sub>
+      <DropdownMenu.SubTrigger className={cx(menuItem, 'data-[state=open]:bg-mist')}>
+        {icon}
+        {label}
+        <span aria-hidden className="ml-auto pl-3 text-slate">
+          ›
+        </span>
+      </DropdownMenu.SubTrigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.SubContent
+          sideOffset={4}
+          collisionPadding={12}
+          className={cx(surface, 'max-h-80 min-w-44 overflow-y-auto')}
+        >
+          {children}
+        </DropdownMenu.SubContent>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Sub>
+  );
+}
+export function MenuLabel({ children }: { children: ReactNode }) {
+  return (
+    <DropdownMenu.Label className="px-2.5 pt-2 pb-1 text-sm text-slate">
+      {children}
+    </DropdownMenu.Label>
+  );
+}
+export function MenuRule() {
+  return <DropdownMenu.Separator className="mx-2.5 my-1.5 h-px bg-rule" />;
+}
+
+export function Popover({
+  open,
+  onOpenChange,
+  trigger,
+  children,
+  label,
+  align = 'start',
+  className,
+}: {
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  trigger: ReactNode;
+  children: ReactNode;
+  label: string;
+  align?: 'start' | 'center' | 'end';
+  className?: string;
+}) {
+  return (
+    <RPopover.Root {...(open !== undefined && { open })} {...(onOpenChange && { onOpenChange })}>
+      <RPopover.Trigger asChild>{trigger}</RPopover.Trigger>
+      <RPopover.Portal>
+        <RPopover.Content
+          aria-label={label}
+          align={align}
+          sideOffset={8}
+          collisionPadding={12}
+          className={cx(surface, 'w-80 max-w-[calc(100vw-1.5rem)] p-4', className)}
+        >
+          {children}
+        </RPopover.Content>
+      </RPopover.Portal>
+    </RPopover.Root>
+  );
+}
+export const PopoverClose = RPopover.Close;

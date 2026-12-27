@@ -1,0 +1,102 @@
+{
+  "slug": "bandung-highlands-weekend",
+  "title": "Bandung tea hills and coffee",
+  "region": "indonesia",
+  "destinations": ["Bandung"],
+  "timeZone": "Asia/Jakarta",
+  "tags": ["coffee", "nature", "food", "slow travel"],
+  "perPersonIdr": 1750000,
+  "byCategory": {
+    "stay": 550000,
+    "food": 450000,
+    "activity": 300000,
+    "transport": 450000
+  },
+  "cover": {
+    "file": "kawah-putih",
+    "caption": "Pale turquoise sulfur water fills the crater of Kawah Putih."
+  },
+  "days": [
+    {
+      "stops": [
+        {
+          "key": "kawah-putih",
+          "type": "activity",
+          "label": "Kawah Putih volcanic crater lake",
+          "startTime": "08:30",
+          "durationMin": 105,
+          "photo": {
+            "file": "kawah-putih",
+            "caption": "Pale turquoise sulfur water fills the crater of Kawah Putih."
+          }
+        },
+        {
+          "key": "rancabali-tea",
+          "type": "activity",
+          "label": "Rancabali tea plantation ridge walk",
+          "startTime": "11:00",
+          "durationMin": 90,
+          "photo": {
+            "file": "rancabali-tea",
+            "caption": "Trimmed tea bushes cover rolling volcanic slopes across Rancabali in West Java."
+          }
+        },
+        {
+          "key": "ciwidey-lunch",
+          "type": "food",
+          "label": "Sundanese nasi liwet lunch in Ciwidey",
+          "startTime": "13:00",
+          "durationMin": 75,
+          "photo": null
+        },
+        {
+          "key": "dago-checkin",
+          "type": "stay",
+          "label": "Check in near Dago highlands",
+          "startTime": "16:30",
+          "durationMin": 45,
+          "photo": null
+        }
+      ]
+    },
+    {
+      "stops": [
+        {
+          "key": "cihapit-coffee",
+          "type": "food",
+          "label": "West Java pour-over in Cihapit",
+          "startTime": "08:30",
+          "durationMin": 60,
+          "photo": null
+        },
+        {
+          "key": "gedung-sate",
+          "type": "activity",
+          "label": "Gedung Sate and Asia-Africa walk",
+          "startTime": "10:00",
+          "durationMin": 90,
+          "photo": {
+            "file": "gedung-sate",
+            "caption": "A tiered spire crowns Gedung Sate, Bandung's 1920s Art Deco civic building."
+          }
+        },
+        {
+          "key": "braga-lunch",
+          "type": "food",
+          "label": "Batagor and Sundanese lunch off Braga",
+          "startTime": "12:30",
+          "durationMin": 60,
+          "photo": null
+        },
+        {
+          "key": "braga-street",
+          "type": "activity",
+          "label": "Jalan Braga heritage shops walk",
+          "startTime": "14:15",
+          "durationMin": 90,
+          "photo": null
+        }
+      ]
+    }
+  ]
+}
