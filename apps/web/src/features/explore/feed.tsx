@@ -292,7 +292,7 @@ function Interests({
     <div
       role="group"
       aria-label="Interests"
-      className={cx('scroll-none -my-1 flex min-w-0 gap-1.5 overflow-x-auto py-1.5', className)}
+      className={cx('rail -my-1 flex min-w-0 gap-1.5 overflow-x-auto py-1.5', className)}
     >
       {INTERESTS.map((i) => (
         <button

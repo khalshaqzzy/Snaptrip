@@ -65,6 +65,31 @@ describe('moving a stop', () => {
     expect(schedule(applied(doc, ops).doc, dayId)).toEqual(['b 11:00', 'a 13:40', 'c 14:40']);
   });
 
+  it('counts the road past a stay between two stops', () => {
+    const { doc, dayId } = day();
+    const stay = applied(doc, [
+      {
+        type: 'add_item',
+        itemId: 'hotel',
+        dayId,
+        afterItemId: 'b',
+        item: { type: 'stay', label: 'hotel', startTime: null },
+      },
+    ]).doc;
+    const ops = moveOps(stay, live, {
+      type: 'move_item',
+      itemId: 'a',
+      dayId,
+      afterItemId: 'hotel',
+    });
+    expect(schedule(applied(stay, ops).doc, dayId)).toEqual([
+      'b 11:00',
+      'hotel null',
+      'a 12:40',
+      'c 14:00',
+    ]);
+  });
+
   it('places a stop before the first one', () => {
     const { doc, dayId } = day();
     const ops = moveOps(doc, live, { type: 'move_item', itemId: 'c', dayId, afterItemId: null });

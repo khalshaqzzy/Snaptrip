@@ -1,0 +1,292 @@
+import { applyOps, type MutationResult, type TripDocument, type TripOp } from '@snaptrip/shared';
+import { useQuery } from '@tanstack/react-query';
+import { useEffect, useMemo } from 'react';
+import { create } from 'zustand';
+import { unsavedTrips } from '../../app/unsaved.js';
+import { data, errorCode, errorText, newId, queryClient } from '../../lib/data/client.js';
+import { toast } from '../../ui/toast.js';
+
+/**
+ * Direct edits. The page shows the saved trip plus every edit still on its way, applied by the same
+ * engine as the server, so an edit is visible at once and cannot be lost by a slow connection.
+ */
+export interface Edit {
+  id: string;
+  ops: TripOp[];
+  /** What it did, for the undo message: "Moved Lunch". */
+  label: string;
+}
+type Clash = Extract<MutationResult, { status: 'conflict' }>['conflicts'];
+
+interface TripEdits {
+  queue: Edit[];
+  sending: boolean;
+  /** Why the last attempt failed. The edits stay in the queue. */
+  failure: { reason: string; signIn: boolean } | null;
+  clash: { edit: Edit; conflicts: Clash } | null;
+  /** Saved edits of this tab, newest last. */
+  history: { id: string; label: string }[];
+  undoing: boolean;
+}
+const EMPTY: TripEdits = {
+  queue: [],
+  sending: false,
+  failure: null,
+  clash: null,
+  history: [],
+  undoing: false,
+};
+const storageKey = (tripId: string) => `unsaved:${tripId}`;
+
+const useEditStore = create<Record<string, TripEdits>>(() => ({}));
+
+function stateOf(tripId: string): TripEdits {
+  const known = useEditStore.getState()[tripId];
+  if (known) return known;
+  let queue: Edit[] = [];
+  try {
+    queue = JSON.parse(sessionStorage.getItem(storageKey(tripId)) ?? '[]') as Edit[];
+  } catch {
+    // An unreadable entry cannot be recovered.
+  }
+  const fresh = { ...EMPTY, queue };
+  if (queue.length) unsavedTrips.add(tripId);
+  useEditStore.setState({ [tripId]: fresh });
+  return fresh;
+}
+function patch(tripId: string, change: Partial<TripEdits>): void {
+  const next = { ...stateOf(tripId), ...change };
+  useEditStore.setState({ [tripId]: next });
+  if (!change.queue) return;
+  if (next.queue.length) {
+    unsavedTrips.add(tripId);
+    sessionStorage.setItem(storageKey(tripId), JSON.stringify(next.queue));
+  } else {
+    unsavedTrips.delete(tripId);
+    sessionStorage.removeItem(storageKey(tripId));
+  }
+}
+
+export const tripKey = (tripId: string) => ['trip', tripId] as const;
+const savedDoc = (tripId: string) => queryClient.getQueryData<TripDocument>(tripKey(tripId));
+
+/** Takes a trip from any response, unless a newer one is already here. */
+export function acceptTrip(trip: TripDocument): void {
+  queryClient.setQueryData<TripDocument>(tripKey(trip.id), (old) =>
+    old && old.version > trip.version ? old : trip,
+  );
+}
+
+function withEdit(doc: TripDocument, edit: Edit) {
+  let day = 0;
+  return applyOps(doc, edit.ops, {
+    actor: 'user',
+    mutationId: edit.id,
+    baseVersion: doc.version,
+    now: new Date().toISOString(),
+    newId: () => `new-${edit.id}-${day++}`,
+  });
+}
+function replay(doc: TripDocument, queue: readonly Edit[]): TripDocument {
+  return queue.reduce((current, edit) => {
+    const result = withEdit(current, edit);
+    return result.status === 'applied' ? result.doc : current;
+  }, doc);
+}
+
+export function useTripQuery(tripId: string) {
+  return useQuery({
+    queryKey: tripKey(tripId),
+    queryFn: () => data().trips.get({ tripId }),
+    refetchOnMount: 'always',
+  });
+}
+
+export function useEdits(tripId: string): TripEdits {
+  return useEditStore((s) => s[tripId]) ?? stateOf(tripId);
+}
+
+/** The trip as the traveler left it, saved or not. */
+export function useShownTrip(tripId: string, saved: TripDocument | undefined) {
+  const { queue } = useEdits(tripId);
+  const loaded = saved !== undefined;
+  // Edits kept from before a reload or a sign-in go out as soon as the trip is back.
+  useEffect(() => {
+    if (loaded) void send(tripId);
+  }, [tripId, loaded]);
+  return useMemo(() => (saved ? replay(saved, queue) : undefined), [saved, queue]);
+}
+
+/** Applies an edit now and saves it. Returns false when the trip does not allow it. */
+export function edit(tripId: string, ops: TripOp[], label: string): boolean {
+  const saved = savedDoc(tripId);
+  if (!saved || !ops.length) return false;
+  const { queue } = stateOf(tripId);
+  const entry: Edit = { id: newId('edit'), ops, label };
+  const result = withEdit(replay(saved, queue), entry);
+  if (result.status !== 'applied') {
+    if (result.status === 'error') toast({ message: result.error.message, tone: 'problem' });
+    return false;
+  }
+  patch(tripId, { queue: [...queue, entry] });
+  for (const notice of result.notices) {
+    if (notice.kind === 'PARKED') {
+      const names = notice.itemIds.map((id) => result.doc.items[id]?.label);
+      toast({
+        message:
+          names.length === 1
+            ? `${names[0]} moved to Not scheduled`
+            : `${names.length} stops moved to Not scheduled`,
+        tone: 'info',
+        key: 'trip',
+        action: { label: 'Undo', run: () => void undo(tripId) },
+      });
+    }
+    if (notice.kind === 'LEG_RESET') {
+      toast({
+        message: 'A ride you chose was reset, because its stops are no longer next to each other',
+        tone: 'info',
+        key: 'notice',
+      });
+    }
+  }
+  void send(tripId);
+  return true;
+}
+
+/** Days added by an unsaved edit get their final ids from the server. */
+function renameDays(queue: Edit[], shown: TripDocument, saved: TripDocument): Edit[] {
+  let text = JSON.stringify(queue);
+  for (const day of shown.days) {
+    const real = saved.days.find((d) => d.date === day.date);
+    if (real && real.id !== day.id) text = text.replaceAll(day.id, real.id);
+  }
+  return JSON.parse(text) as Edit[];
+}
+
+async function send(tripId: string): Promise<void> {
+  const start = stateOf(tripId);
+  if (start.sending || start.clash || !start.queue.length) return;
+  patch(tripId, { sending: true });
+  try {
+    for (;;) {
+      const saved = savedDoc(tripId);
+      const entry = stateOf(tripId).queue[0];
+      if (!saved || !entry) break;
+      const result = await data().trips.applyOps({
+        tripId,
+        clientMutationId: entry.id,
+        baseVersion: saved.version,
+        ops: entry.ops,
+      });
+      if (result.status === 'conflict') {
+        acceptTrip(result.trip);
+        const rest = stateOf(tripId).queue.slice(1);
+        patch(tripId, { queue: rest, clash: { edit: entry, conflicts: result.conflicts } });
+        break;
+      }
+      if (result.status === 'error') {
+        toast({
+          message: `${entry.label} was not saved. ${result.error.message}`,
+          tone: 'problem',
+        });
+        patch(tripId, { queue: stateOf(tripId).queue.slice(1) });
+        void queryClient.invalidateQueries({ queryKey: tripKey(tripId) });
+        continue;
+      }
+      const shown = withEdit(saved, entry);
+      acceptTrip(result.trip);
+      const { queue, history } = stateOf(tripId);
+      const rest = queue.slice(1);
+      patch(tripId, {
+        queue: shown.status === 'applied' ? renameDays(rest, shown.doc, result.trip) : rest,
+        history: [...history, { id: entry.id, label: entry.label }].slice(-50),
+        failure: null,
+      });
+    }
+    patch(tripId, { sending: false });
+    void queryClient.invalidateQueries({ queryKey: ['trips'] });
+  } catch (error) {
+    patch(tripId, {
+      sending: false,
+      failure: {
+        signIn: errorCode(error) === 'UNAUTHORIZED',
+        reason: errorCode(error) ? errorText(error) : 'Snaptrip could not be reached.',
+      },
+    });
+  }
+}
+export const retrySaving = (tripId: string) => {
+  patch(tripId, { failure: null });
+  void send(tripId);
+};
+addEventListener('online', () => {
+  for (const [id, s] of Object.entries(useEditStore.getState())) if (s.queue.length) void send(id);
+});
+
+/** Another tab of the same traveler changed the same thing first. */
+export function settleClash(tripId: string, keep: 'mine' | 'theirs'): void {
+  const { clash, queue } = stateOf(tripId);
+  if (!clash) return;
+  patch(tripId, {
+    clash: null,
+    queue: keep === 'mine' ? [{ ...clash.edit, id: newId('edit') }, ...queue] : queue,
+  });
+  void send(tripId);
+}
+
+const idle = (tripId: string) =>
+  new Promise<void>((resolve) => {
+    const done = (s: TripEdits) => !s.sending;
+    if (done(stateOf(tripId))) return resolve();
+    const stop = useEditStore.subscribe((all) => {
+      if (!all[tripId] || done(all[tripId])) {
+        stop();
+        resolve();
+      }
+    });
+  });
+
+/** Takes back the traveler's own last edit. Changes by Koper are undone from its message. */
+export async function undo(tripId: string): Promise<void> {
+  if (stateOf(tripId).undoing) return;
+  patch(tripId, { undoing: true });
+  try {
+    await idle(tripId);
+    const { queue, history } = stateOf(tripId);
+    const unsent = queue.at(-1);
+    if (unsent) {
+      patch(tripId, { queue: queue.slice(0, -1), failure: null });
+      toast({ message: `Undid: ${unsent.label}`, key: 'trip' });
+      return;
+    }
+    const last = history.at(-1);
+    if (!last) return;
+    const result = await data().trips.undoMutation({
+      tripId,
+      mutationId: last.id,
+      clientMutationId: newId('undo'),
+    });
+    acceptTrip(result.trip);
+    patch(tripId, { history: stateOf(tripId).history.filter((h) => h.id !== last.id) });
+    toast(
+      result.revertedCount
+        ? { message: `Undid: ${last.label}`, key: 'trip' }
+        : { message: 'Nothing to undo. It was changed again since', tone: 'info', key: 'trip' },
+    );
+  } catch (error) {
+    toast({ message: errorText(error), tone: 'problem' });
+  } finally {
+    patch(tripId, { undoing: false });
+  }
+}
+
+/** Lets the traveler undo something another endpoint saved, such as a confirmed booking. */
+export function rememberEdit(tripId: string, id: string, label: string): void {
+  patch(tripId, { history: [...stateOf(tripId).history, { id, label }] });
+}
+/** Resolves once nothing is on its way, so a request can rely on the saved version. */
+export async function savedVersion(tripId: string): Promise<number> {
+  await idle(tripId);
+  return savedDoc(tripId)?.version ?? 0;
+}

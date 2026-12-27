@@ -19,7 +19,7 @@
 | --- | --- | --- | --- | --- | --- |
 | **Phase 0** | Monorepo Scaffold, Shared Domain Engine (`packages/shared`), Contract Harness & Day-1 Spikes | Dec 27 – Dec 28 AM | `G-SCAFFOLD` | `done` except 0.5 owner actions | — |
 | **Phase 1** | Frontend Foundation, Design System, Auth/Guest Shell, Explore Feed, Stories & Remix UI | Dec 28 PM – Dec 29 AM | — | `in_progress` | Phase 0 |
-| **Phase 2** | Frontend Living Trip Workspace — Schedule, Direct Manipulation, Two-Axis Ledger, Map & Transport | Dec 29 PM – Dec 30 AM | — | `not_started` | Phase 1 |
+| **Phase 2** | Frontend Living Trip Workspace — Schedule, Direct Manipulation, Two-Axis Ledger, Map & Transport | Dec 29 PM – Dec 30 AM | — | `done` | Phase 1 |
 | **Phase 3** | Frontend ReAct Stream UI, Approvals, Undo, Flights/OTA Handoff & Multimodal Proof Reconciliation | Dec 30 PM *(hard stop 22:00)* | `G-FE` | `not_started` | Phase 2 |
 | **Phase 4** | Backend Core — PostgreSQL 17 Migrations, Google OAuth, Guest Intents, Trips, `applyOps`, Approvals & Undo | Dec 31 | — | `not_started` | Phase 0 |
 | **Phase 5** | Backend External Adapters & ReAct Harness — Kiwi MCP, Google Maps Platform, Vertex AI SSE Loop & PDF Proof Extraction | Jan 1 – Jan 2 AM | — | `not_started` | Phase 4 |
@@ -144,10 +144,10 @@ Because the entire frontend is built before the backend, these six safeguards pr
 ---
 
 ### Phase 2 — Frontend Living Trip Workspace, Two-Axis Ledger, Schedule-Aware Transport & Interactive Map
-**Status:** `not_started` | **Target:** Dec 29 PM – Dec 30 AM | **Dependencies:** Phase 1
+**Status:** `done` | **Target:** Dec 29 PM – Dec 30 AM | **Dependencies:** Phase 1
 
 #### 2.1 Editable Trip Brief, Day-by-Day Schedule & Direct Manipulation
-**Status:** `not_started`
+**Status:** `done` (on the mock; checked in Chromium at 1440, 820, 390 and 360 px)
 - **Deliverables:**
   - Directly editable Trip Brief (origin, destination, dates, adults/children/infants, IDR budget, interests, "Getting around" including `Bicycle`) with stale-offer flagging on date/origin/traveler changes.
   - Chronological Day-by-Day schedule supporting add, edit, duplicate, delete, `locked` toggle, `@dnd-kit` drag-to-reorder AND accessible non-drag move actions (pointer, touch, keyboard), plus scoped item/day selection for AI follow-up.
@@ -155,14 +155,14 @@ Because the entire frontend is built before the backend, these six safeguards pr
 - **Acceptance Checks:** Keyboard-only move across days works; optimistic edits reflect <100 ms; local diagnostics settle ≤300 ms (`FR-03`, `FR-04`, `FR-07`, `NFR-02`, `NFR-03`).
 
 #### 2.2 Living Two-Axis Budget Ledger & Inline IDR Editing
-**Status:** `not_started`
+**Status:** `done`
 - **Deliverables:**
   - Unified Budget Ledger backed strictly by unique `Booking`s inside `TripDocument`, clearly separating `priceSource` (`AI Estimate`, `Live Kiwi Quote` + age, `User Edited`, `Proof Extracted`) and `paymentStatus` (`Unbooked`, `Booked / Pay Later`, `Paid`).
   - Inline price editing parsing natural IDR shorthand (`850rb`, `1,2jt`, `1.250.000`), immediate recalculation of `Projected`, `Paid`, `Remaining`, and `Per-Person` totals, unpriced foreign-currency flagging (`amountIdr: null` excluded from sums), and `Unbooked / Pay Later` action filter.
 - **Acceptance Checks:** Round-trip flight shares 1 Booking total; editing price updates totals immediately and locks against silent AI overwrites; unpriced foreign currency is flagged and excluded from sums (`FR-05`).
 
 #### 2.3 Real Google Maps Sync & Free-Choice Schedule-Aware Transport UI
-**Status:** `not_started`
+**Status:** `done`
 - **Deliverables:**
   - Persistent `@vis.gl/react-google-maps` view (using localhost-restricted browser key + `mapId`) synced bidirectionally with the schedule: day-scoped framing, hover/focus emphasis without changing map viewport, leg path focus, manual pan pausing auto-recenter with `Recenter` action, and >15 km outlier flags.
   - First-class `TransitLeg` flow between consecutive stops supporting all 6 modes (`Car`, `Public Transit`, `Motorbike`, `Walk`, `Bicycle`, `Custom`), `Leg > Day > Trip > Auto` preference cascade, optional "apply to rest of day" non-blocking action, schedule-impact preview when switching modes, airport arrival/departure buffers, IANA time-zone display (WIB/WITA/WIT & global), day commute load warnings (>2.5h / >3.5h), `TRANSIT` ordered step breakdown (line/stops/headsign/fare), required Google attribution + beta notices on `WALK`/`BICYCLE`/`TWO_WHEELER`, 1-tap `Open in Google Maps` URL, and regional fallbacks (Japan transit, Seoul drive/walk, rural/ferry `Custom` leg).

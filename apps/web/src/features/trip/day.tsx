@@ -1,0 +1,301 @@
+import {
+  closestCenter,
+  DndContext,
+  DragOverlay,
+  MouseSensor,
+  TouchSensor,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+  type DragMoveEvent,
+} from '@dnd-kit/core';
+import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
+import {
+  bookingOf,
+  itemsInDay,
+  slotInDay,
+  type Item,
+  type ModePreference,
+  type TripDocument,
+} from '@snaptrip/shared';
+import { CheckIcon, DotsThreeIcon, PlusIcon } from '@phosphor-icons/react';
+import { useMemo, useState } from 'react';
+import { dayMonthLong, formatIdr, minutes, weekdayLong } from '../../lib/format.js';
+import { Button, IconButton } from '../../ui/button.js';
+import { cx, dayClass } from '../../ui/cx.js';
+import { DayStrip, Facts, type Fact } from '../../ui/day.js';
+import { Koper } from '../../ui/koper.js';
+import { Obj, objectForDay } from '../../ui/objects.js';
+import { Menu, MenuItem, MenuLabel, MenuRule } from '../../ui/overlay.js';
+import { askKoper } from './ask.js';
+import { numbered, openDialog, stripDays, setDesk, useDesk, useTrip } from './context.js';
+import { dayFindings, FindingLine, rideFinding } from './findings.js';
+import { moveStop } from './move.js';
+import { RideLine } from './ride.js';
+import { MODES } from '../../lib/modes.js';
+import { ridesOfDay, roadTime } from './rides.js';
+import { Stop } from './stop.js';
+
+function DragStop({ item, number }: { item: Item; number: number | undefined }) {
+  const { setNodeRef, listeners, transform, transition, isDragging } = useSortable({ id: item.id });
+  return (
+    <div
+      ref={setNodeRef}
+      className={cx('relative', isDragging && 'opacity-0')}
+      style={{
+        transform: transform ? `translate3d(0, ${Math.round(transform.y)}px, 0)` : undefined,
+        transition,
+      }}
+    >
+      <Stop item={item} number={number} handle={listeners} />
+    </div>
+  );
+}
+
+const dayAt = (x: number, y: number): number | null => {
+  const target = document
+    .elementsFromPoint(x, y)
+    .map((el) => el.closest<HTMLElement>('[data-day]'))
+    .find(Boolean);
+  return target ? Number(target.dataset.day) : null;
+};
+function pointer(event: DragMoveEvent | DragEndEvent): { x: number; y: number } {
+  const start = event.activatorEvent;
+  const at = 'touches' in start ? (start as TouchEvent).touches[0]! : (start as MouseEvent);
+  return { x: at.clientX + event.delta.x, y: at.clientY + event.delta.y };
+}
+
+export function DayPanel() {
+  const trip = useTrip();
+  const { live, findings, checking } = trip;
+  const chosen = useDesk((s) => s.day);
+  const [dragged, setDragged] = useState<{ id: string; doc: TripDocument } | null>(null);
+  const [dropDay, setDropDay] = useState<number | null>(null);
+  // The list holds still under the finger, even while Koper is changing the trip.
+  const doc = dragged?.doc ?? trip.doc;
+  const parked = itemsInDay(doc, null);
+  const number = chosen === 0 && parked.length === 0 ? 1 : Math.min(chosen, doc.days.length);
+  const day = number ? doc.days[number - 1] : undefined;
+  const dayId = day?.id ?? null;
+  const stops = useMemo(() => numbered(doc, dayId), [doc, dayId]);
+  const rides = useMemo(
+    () => (dayId ? ridesOfDay(doc, live, dayId, checking) : []),
+    [doc, live, dayId, checking],
+  );
+  const sensors = useSensors(
+    useSensor(MouseSensor, { activationConstraint: { distance: 5 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 180, tolerance: 8 } }),
+  );
+  const road = roadTime(rides);
+  const spend = stops.reduce((sum, { item }) => {
+    const booking = item.type === 'flight' || item.type === 'stay' ? null : bookingOf(doc, item);
+    return sum + (booking?.amountIdr ?? 0);
+  }, 0);
+  const visits = stops.filter(({ item }) => item.type !== 'note' && item.type !== 'stay').length;
+  const facts: Fact[] = [
+    ...(rides.length
+      ? [
+          {
+            label: 'on the road',
+            value: road.complete
+              ? minutes(road.minutes)
+              : road.minutes
+                ? `${minutes(road.minutes)}+`
+                : 'Not known',
+          },
+        ]
+      : []),
+    ...(spend ? [{ label: 'food, tickets, rides', value: formatIdr(spend) }] : []),
+  ];
+
+  const finish = (event: DragEndEvent) => {
+    const { x, y } = pointer(event);
+    const target = dayAt(x, y);
+    setDragged(null);
+    setDropDay(null);
+    const item = trip.doc.items[String(event.active.id)];
+    if (!item) return;
+    if (target !== null && target !== number) {
+      const to = target ? trip.doc.days[target - 1]?.id : null;
+      if (to !== undefined) {
+        moveStop(trip, item, to, to === null ? undefined : slotInDay(trip.doc, item.id, to));
+      }
+      return;
+    }
+    if (!event.over || event.over.id === item.id) return;
+    const order = itemsInDay(trip.doc, dayId).map((i) => i.id);
+    const from = order.indexOf(item.id);
+    const over = order.indexOf(String(event.over.id));
+    const rest = order.filter((id) => id !== item.id);
+    const after =
+      over > from ? String(event.over.id) : (rest[rest.indexOf(String(event.over.id)) - 1] ?? null);
+    moveStop(trip, item, dayId, after);
+  };
+  const active = dragged ? doc.items[dragged.id] : undefined;
+  const from = rides.find((r) => r.leg.kind === 'from_stay');
+  const back = rides.find((r) => r.leg.kind === 'to_stay');
+  const line = (ride: (typeof rides)[number] | undefined) =>
+    ride && (
+      <div className={cx('transition-opacity duration-150', dragged && 'opacity-0')}>
+        <RideLine ride={ride} finding={rideFinding(findings, ride.leg.from.id, ride.leg.to.id)} />
+      </div>
+    );
+
+  return (
+    <DndContext
+      sensors={sensors}
+      collisionDetection={closestCenter}
+      onDragStart={(e) => {
+        setDragged({ id: String(e.active.id), doc: trip.doc });
+        setDesk({ open: null });
+      }}
+      onDragMove={(e) => {
+        const { x, y } = pointer(e);
+        const target = dayAt(x, y);
+        setDropDay(target === number ? null : target);
+      }}
+      onDragEnd={finish}
+      onDragCancel={() => {
+        setDragged(null);
+        setDropDay(null);
+      }}
+    >
+      <section
+        aria-label={number ? `Day ${number}` : 'Not scheduled'}
+        className={cx(dayClass(number), 'tinted relative rounded-2xl p-2.5 text-deep sm:p-3')}
+      >
+        <div className="flex items-start gap-2 pb-2.5 pl-1">
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-medium">
+              {number ? `Day ${number}` : 'Ideas without a day'}
+            </p>
+            <h2 className="display text-xl sm:text-2xl">
+              {day ? `${weekdayLong(day.date)}, ${dayMonthLong(day.date)}` : 'Not scheduled'}
+            </h2>
+          </div>
+          <Obj
+            key={number}
+            name={(number && objectForDay(stops.map((s) => s.item))) || 'bag'}
+            className="-my-1 size-13 shrink-0 animate-land"
+          />
+          {day && <DayMenu dayId={day.id} number={number} />}
+        </div>
+        <DayStrip
+          className="sticky top-14 z-20 rounded-lg bg-tint max-lg:top-13"
+          value={number}
+          target={dropDay}
+          onChange={(day) => setDesk({ day, open: null })}
+          days={stripDays(doc)}
+        />
+        {day &&
+          dayFindings(findings, day.id)
+            .filter((d) => d.severity !== 'info')
+            .map((d) => <FindingLine key={d.id} finding={d} className="mt-1.5 text-ink" />)}
+        <div className="mt-1.5 text-ink">
+          {line(from)}
+          <SortableContext
+            items={stops.map((s) => s.item.id)}
+            strategy={verticalListSortingStrategy}
+          >
+            <ol className={cx('flex flex-col', !number && 'gap-1')}>
+              {stops.map(({ item, number: n }) => {
+                const next = rides.find((r) => r.leg.kind === 'stop' && r.leg.from.id === item.id);
+                return (
+                  <li key={item.id}>
+                    <DragStop item={item} number={n} />
+                    {line(next) ?? (number ? <span className="block h-1" /> : null)}
+                  </li>
+                );
+              })}
+            </ol>
+          </SortableContext>
+          {line(back)}
+          {visits === 0 && number > 0 && (
+            <p className="px-1 pt-1 pb-2.5 font-medium text-deep">
+              Nothing planned yet. Add a stop, or ask Koper to fill the day.
+            </p>
+          )}
+        </div>
+        <div className="mt-1.5 flex items-center gap-2 pl-0.5">
+          <Button
+            variant="day"
+            size="sm"
+            icon={<PlusIcon weight="bold" />}
+            onClick={() => openDialog({ kind: 'add', dayId })}
+          >
+            Add a stop
+          </Button>
+          {number > 0 && visits < 2 && (
+            <Button
+              size="sm"
+              variant="secondary"
+              icon={<Koper className="-ml-1 size-5" />}
+              onClick={() =>
+                askKoper(`Fill Day ${number} with stops that fit the trip`, { dayId, send: true })
+              }
+            >
+              Fill this day
+            </Button>
+          )}
+          {facts.length > 0 && visits >= 2 && (
+            <Facts facts={facts} className="ml-auto pr-1 text-right" />
+          )}
+        </div>
+      </section>
+      <DragOverlay dropAnimation={{ duration: 180, easing: 'cubic-bezier(0.2,0.8,0.2,1)' }}>
+        {active && (
+          <div
+            className={cx(
+              dayClass(number),
+              // Over the day strip the card steps down, so the day it would land on stays in view.
+              'origin-top transition-[translate,scale,opacity] duration-200 ease-out',
+              dropDay !== null && 'translate-y-9 scale-90 opacity-90',
+            )}
+          >
+            <Stop item={active} lifted />
+          </div>
+        )}
+      </DragOverlay>
+    </DndContext>
+  );
+}
+
+function DayMenu({ dayId, number }: { dayId: string; number: number }) {
+  const { doc, edit } = useTrip();
+  const day = doc.days.find((d) => d.id === dayId)!;
+  const options = ['AUTO', 'DRIVE', 'TRANSIT', 'TWO_WHEELER', 'WALK', 'BICYCLE'] as const;
+  const current: ModePreference | null = day.transportMode;
+  return (
+    <Menu
+      trigger={
+        <IconButton label={`More for Day ${number}`} size="sm" className="hover:bg-white/50">
+          <DotsThreeIcon weight="bold" />
+        </IconButton>
+      }
+    >
+      <MenuItem icon={<Koper className="size-5!" />} onSelect={() => askKoper('', { dayId })}>
+        Ask about this day
+      </MenuItem>
+      <MenuRule />
+      <MenuLabel>Getting around on Day {number}</MenuLabel>
+      {[null, ...options].map((mode) => (
+        <MenuItem
+          key={mode ?? 'trip'}
+          onSelect={() =>
+            edit(
+              [{ type: 'set_mode', target: { scope: 'day', dayId, mode } }],
+              `Getting around on Day ${number}`,
+            )
+          }
+        >
+          {mode === null
+            ? 'Same as the trip'
+            : mode === 'AUTO'
+              ? 'Best for each ride'
+              : MODES[mode].label}
+          {current === mode && <CheckIcon weight="bold" className="ml-auto" />}
+        </MenuItem>
+      ))}
+    </Menu>
+  );
+}

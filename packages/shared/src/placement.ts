@@ -26,12 +26,15 @@ function applied(doc: TripDocument, ops: TripOp[], now: string): TripDocument | 
 
 const timed = (item: Item) => item.type !== 'note' && item.type !== 'stay' && itemStart(item);
 
-/** Milliseconds between two neighbours: a known ride, or a cautious default. */
-function gap(doc: TripDocument, live: EphemeralLiveContext, from: Item, to: Item): number {
-  const day = doc.days.find((d) => d.id === to.dayId);
-  const leg = day && deriveLegs(doc, day).find((l) => l.from.id === from.id && l.to.id === to.id);
-  const timing = leg ? legTiming(leg, live) : { travelMin: null, bufferMin: 0 };
-  return ((timing.travelMin ?? DEFAULT_TRAVEL_MIN) + timing.bufferMin) * MINUTE_MS;
+/** Milliseconds on the road along these stops: known rides, or a cautious default for each. */
+function road(doc: TripDocument, live: EphemeralLiveContext, stops: Item[]): number {
+  const day = doc.days.find((d) => d.id === stops[0]!.dayId);
+  const legs = day ? deriveLegs(doc, day) : [];
+  return stops.slice(1).reduce((sum, to, i) => {
+    const leg = legs.find((l) => l.from.id === stops[i]!.id && l.to.id === to.id);
+    const timing = leg ? legTiming(leg, live) : { travelMin: null, bufferMin: 0 };
+    return sum + ((timing.travelMin ?? DEFAULT_TRAVEL_MIN) + timing.bufferMin) * MINUTE_MS;
+  }, 0);
 }
 
 /**
@@ -50,15 +53,19 @@ export function moveOps(
   // Times that were booked or locked belong to the traveler's real plans.
   if (item.type === 'flight' || isProtected(moved, item)) return [move];
 
-  const around = itemsInDay(moved, day.id);
+  // A stay between two stops has no time of its own, but the road still leads past it.
+  const around = itemsInDay(moved, day.id).filter((i) => i.type !== 'note');
   const at = around.findIndex((i) => i.id === item.id);
   const before = around.slice(0, at).filter(timed).at(-1);
   const after = around.slice(at + 1).find(timed);
   const earliest = before
-    ? (itemEnd(before) ?? itemStart(before)!) + gap(moved, live, before, item)
+    ? (itemEnd(before) ?? itemStart(before)!) +
+      road(moved, live, around.slice(around.indexOf(before), at + 1))
     : null;
   const length = (itemDurationMin(item) ?? 60) * MINUTE_MS;
-  const latest = after ? itemStart(after)! - gap(moved, live, item, after) - length : null;
+  const latest = after
+    ? itemStart(after)! - road(moved, live, around.slice(at, around.indexOf(after) + 1)) - length
+    : null;
 
   const own = itemStart(item);
   const fits =

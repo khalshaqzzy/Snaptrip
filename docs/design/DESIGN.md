@@ -186,6 +186,22 @@ pinned, and carry any filter that scrolled out of sight.
 A dialog opens with focus on itself, or on its first field with a keyboard at hand. Closing it returns
 focus to what opened it. A form that is refused moves to the first field to fix.
 
+### The trip page
+
+- One attention slot under the trip details shows the single thing that needs the traveler now: unsaved
+  edits, a clash with another tab, travel times that could not be checked. Never two at once.
+- A stop opens in place: time, price, place, lock, notes and every way to move it. Details that need a
+  comparison (a ride, a price that counts for several nights) open in a dialog.
+- A whole stop can be dragged, at once with a mouse and after a short hold with a finger. It can be
+  dropped on another day in the strip; the card steps down there so the day stays in view. `Alt` with the
+  arrow keys and the stop's menu do the same.
+- A moved stop gets a time that fits its new neighbours. The message says the new time and offers Undo.
+- Numbers on stops are the numbers on the map. Pointing at one marks the other and never moves the map.
+- The save state sits next to the trip's name. “Not saved” leads to the way out.
+- Stops without a day live under “Ideas”, the last entry of the day strip.
+
+A row of chips that scrolls sideways fades at the side where more is waiting (`rail`).
+
 ## 11. Google Maps
 
 - Google content is shown only with a Google map or with the Google Maps credit.

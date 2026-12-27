@@ -1,0 +1,80 @@
+import { itemsInDay, moveOps, slotInDay, type Item } from '@snaptrip/shared';
+import { toast } from '../../ui/toast.js';
+import { dayNumber, setDesk, useTrip, type Trip } from './context.js';
+import { undo } from './edits.js';
+
+/** Moves a stop, gives it a time that fits, and says so. */
+export function moveStop(
+  trip: Trip,
+  item: Item,
+  dayId: string | null,
+  afterItemId: string | null | undefined,
+): void {
+  const { doc, live, edit } = trip;
+  const ops = moveOps(doc, live, {
+    type: 'move_item',
+    itemId: item.id,
+    dayId,
+    ...(afterItemId !== undefined && { afterItemId }),
+  });
+  if (!edit(ops, `Moved ${item.label}`)) return;
+  const day = dayNumber(doc, dayId);
+  const where = day ? `is on Day ${day}` : 'has no day now';
+  const retimed = ops.find((op) => op.type === 'update_item' && op.itemId === item.id);
+  const time = retimed?.type === 'update_item' ? retimed.patch.startTime : null;
+  if (dayId !== item.dayId || time) {
+    toast({
+      message:
+        dayId === item.dayId
+          ? `${item.label} now starts at ${time}`
+          : `${item.label} ${where}${time ? ` at ${time}` : ''}`,
+      key: 'trip',
+      action: { label: 'Undo', run: () => void undo(trip.id) },
+    });
+  }
+}
+
+/** Every way to move a stop without dragging. */
+export function useMove(item: Item) {
+  const trip = useTrip();
+  const { doc } = trip;
+  const siblings = itemsInDay(doc, item.dayId);
+  const at = siblings.findIndex((i) => i.id === item.id);
+  const day = doc.days.findIndex((d) => d.id === item.dayId);
+  const keepFocus = () =>
+    requestAnimationFrame(() =>
+      document
+        .querySelector<HTMLElement>(`#stop-${CSS.escape(item.id)} [data-toggle]`)
+        ?.focus({ preventScroll: false }),
+    );
+  const toDay = (dayId: string | null) =>
+    moveStop(trip, item, dayId, dayId === null ? undefined : slotInDay(doc, item.id, dayId));
+  const across = (delta: number) => {
+    const target = doc.days[day + delta];
+    if (day < 0 || !target) return undefined;
+    return () => {
+      toDay(target.id);
+      setDesk({ day: day + delta + 1 });
+      keepFocus();
+    };
+  };
+  return {
+    up:
+      at > 0
+        ? () => {
+            moveStop(trip, item, item.dayId, siblings[at - 2]?.id ?? null);
+            keepFocus();
+          }
+        : undefined,
+    down:
+      at >= 0 && at < siblings.length - 1
+        ? () => {
+            moveStop(trip, item, item.dayId, siblings[at + 1]!.id);
+            keepFocus();
+          }
+        : undefined,
+    previousDay: across(-1),
+    nextDay: across(1),
+    toDay,
+  };
+}

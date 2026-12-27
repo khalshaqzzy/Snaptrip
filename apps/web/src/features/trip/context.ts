@@ -1,0 +1,146 @@
+import {
+  computeLedger,
+  diagnoseTrip,
+  emptyLiveContext,
+  itemsInDay,
+  type Diagnostic,
+  type EphemeralLiveContext,
+  type Item,
+  type Ledger,
+  type TripDocument,
+  type TripOp,
+} from '@snaptrip/shared';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { createContext, use, useMemo } from 'react';
+import { create } from 'zustand';
+import { data } from '../../lib/data/client.js';
+import { dayOfMonth, weekday } from '../../lib/format.js';
+import { useDebounced, useNow } from '../../lib/hooks.js';
+import type { StripDay } from '../../ui/day.js';
+import { edit } from './edits.js';
+
+export type View = 'plan' | 'map' | 'budget';
+
+interface Desk {
+  view: View;
+  /** Day on screen, counted from 1. 0 shows stops without a day. */
+  day: number;
+  /** Stop with its details open; the map marks it too. */
+  open: string | null;
+  /** Stop under the pointer or focus, in the list or on the map. */
+  hint: string | null;
+  /** Koper's panel: beside the plan on wide screens, over it on phones. */
+  koper: boolean;
+  dialog: Dialogs | null;
+}
+export type Dialogs =
+  | { kind: 'brief' }
+  | { kind: 'add'; dayId: string | null }
+  | { kind: 'ride'; legId: string }
+  | { kind: 'flights' }
+  | { kind: 'stays'; itemId: string }
+  | { kind: 'proof'; proofId?: string; itemId?: string };
+
+/** What is on screen. Nothing here is saved. */
+export const useDesk = create<Desk>(() => ({
+  view: 'plan',
+  day: 1,
+  open: null,
+  hint: null,
+  koper: false,
+  dialog: null,
+}));
+export const setDesk = useDesk.setState;
+export const openDialog = (dialog: Dialogs) => setDesk({ dialog });
+export const closeDialog = () => setDesk({ dialog: null });
+
+export interface Trip {
+  id: string;
+  doc: TripDocument;
+  live: EphemeralLiveContext;
+  /** Routes and hours are being fetched for the latest change. */
+  checking: boolean;
+  liveFailed: boolean;
+  findings: Diagnostic[];
+  ledger: Ledger;
+  edit: (ops: TripOp[], label: string) => boolean;
+}
+export const TripContext = createContext<Trip | null>(null);
+export function useTrip(): Trip {
+  const trip = use(TripContext);
+  if (!trip) throw new Error('useTrip needs a TripContext');
+  return trip;
+}
+
+const EMPTY_LIVE = emptyLiveContext('2000-01-01T00:00:00Z');
+
+/** Adds live routes, opening hours and findings to a trip document. */
+export function useTripModel(id: string, doc: TripDocument, savedVersion: number): Trip {
+  // Routes are asked for once the edits have settled.
+  const version = useDebounced(savedVersion, 700);
+  const query = useQuery({
+    queryKey: ['live', id, version],
+    queryFn: () => data().trips.getLiveContext({ tripId: id }),
+    placeholderData: keepPreviousData,
+    staleTime: 10 * 60_000,
+    gcTime: 60_000,
+  });
+  const now = useNow();
+  const fetched = query.data;
+  const live = useMemo(
+    () => ({ ...(fetched ?? EMPTY_LIVE), now: new Date(now).toISOString() }),
+    [fetched, now],
+  );
+  return useMemo(
+    () => ({
+      id,
+      doc,
+      live,
+      checking: query.isFetching || version !== savedVersion || doc.version !== savedVersion,
+      liveFailed: query.isError,
+      findings: diagnoseTrip(doc, live),
+      ledger: computeLedger(doc),
+      edit: (ops, label) => edit(id, ops, label),
+    }),
+    [id, doc, live, query.isFetching, query.isError, version, savedVersion],
+  );
+}
+
+/** Stops of a day as the traveler counts them: notes and the stay carry no number. */
+export function numbered(
+  doc: TripDocument,
+  dayId: string | null,
+): { item: Item; number?: number }[] {
+  let n = 0;
+  return itemsInDay(doc, dayId).map((item) =>
+    item.type === 'note' || item.type === 'stay' || dayId === null
+      ? { item }
+      : { item, number: ++n },
+  );
+}
+
+/** Every day for the day strip, and the stops without one at the end. */
+export function stripDays(doc: TripDocument): StripDay[] {
+  const parked = itemsInDay(doc, null).length;
+  return [
+    ...doc.days.map((d, i) => ({
+      number: i + 1,
+      weekday: weekday(d.date),
+      date: dayOfMonth(d.date),
+      stops: itemsInDay(doc, d.id).filter((s) => s.type !== 'note').length,
+    })),
+    ...(parked ? [{ number: 0, weekday: 'Ideas', date: String(parked), stops: 0 }] : []),
+  ];
+}
+
+export const dayNumber = (doc: TripDocument, dayId: string | null) =>
+  doc.days.findIndex((d) => d.id === dayId) + 1;
+/** Shows a stop wherever it is and opens its details. */
+export function showItem(doc: TripDocument, itemId: string): void {
+  const item = doc.items[itemId];
+  if (!item) return;
+  setDesk({ view: 'plan', koper: false, day: dayNumber(doc, item.dayId), open: itemId });
+  requestAnimationFrame(() =>
+    document.getElementById(`stop-${itemId}`)?.scrollIntoView({ block: 'center' }),
+  );
+}

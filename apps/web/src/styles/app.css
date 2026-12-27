@@ -90,6 +90,16 @@
 }
 
 /* Registered so that a panel can glide from one day's colour to the next. */
+@property --fade-start {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+@property --fade-end {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
 @property --day-tint {
   syntax: '<color>';
   inherits: true;
@@ -294,6 +304,23 @@
     display: none;
   }
 }
+/* A row that scrolls sideways fades at the side where more is waiting. */
+@utility rail {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+  @supports (animation-timeline: scroll(self inline)) {
+    mask-image: linear-gradient(
+      to right,
+      transparent,
+      #000 var(--fade-start) calc(100% - var(--fade-end)),
+      transparent
+    );
+    animation: rail 1ms linear both;
+    animation-timeline: scroll(self inline);
+  }
+}
 @utility pb-safe {
   padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
 }
@@ -330,6 +357,22 @@
 ::view-transition-old(root),
 ::view-transition-new(root) {
   animation-duration: 180ms;
+}
+@keyframes rail {
+  0% {
+    --fade-start: 0px;
+    --fade-end: 2.25rem;
+  }
+  12% {
+    --fade-start: 2.25rem;
+  }
+  88% {
+    --fade-end: 2.25rem;
+  }
+  100% {
+    --fade-start: 2.25rem;
+    --fade-end: 0px;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   ::view-transition-group(*),

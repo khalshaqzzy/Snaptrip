@@ -130,7 +130,7 @@ export function TripPrompt({
         <div
           role="group"
           aria-label="Examples that fill in the box"
-          className="scroll-none -mx-4 mt-1.5 flex gap-1.5 overflow-x-auto px-4 py-1.5 sm:-mx-1.5 sm:px-1.5"
+          className="rail -mx-4 mt-1.5 flex gap-1.5 overflow-x-auto px-4 py-1.5 sm:-mx-1.5 sm:px-1.5"
         >
           {scenes.map((scene) => (
             <button
