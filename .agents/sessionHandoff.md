@@ -1,7 +1,7 @@
 # Session Handoff — Snaptrip
 
-**Updated:** 28 December 2026 · **Branch:** `feat/web-frontend` (not pushed) · **Scope of session:**
-Phases 1–3, frontend on the mock provider
+**Updated:** 28 December 2026 · **Branch:** `feat/web-frontend`, pull request to `main` ·
+**Scope of session:** Phases 1–3, frontend on the mock provider
 
 ## State
 
@@ -66,5 +66,10 @@ They were checked by eye in headless Chromium at 1440, 1024, 768, 390 and 360 px
 
 ## Next step
 
-Eight design reviews of phases 1–3 in total, each followed by a round of fixes, as the user asked. Then a
-full documentation update and a pull request to `main`. Phase 4 comes after that.
+1. Review and merge the pull request. The product screens were reviewed in eight passes, each followed by fixes, so
+   the design is settled; `docs/design/reviews.md` lists what not to reopen.
+2. Start Phase 4 with 4.1 (migrations) and 4.3 (trips, `applyOps`, undo). 4.2 waits for the OAuth client above.
+3. Fourteen of the 26 curated trips are still to be written (content ledger in `implementationPhases.md`).
+
+Known limits of the mock, to expect when the real providers replace it: prices, places and travel times are made up,
+the agent understands a fixed set of requests, and data lives in one browser tab and is gone when it closes.

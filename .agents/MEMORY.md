@@ -74,7 +74,7 @@ Do not reopen these without a reason from the user.
 | `packages/shared/src/placement.ts` | Ops for moving and retiming a stop within and between days |
 | `packages/shared/src/blueprint.ts`, `content/blueprints` | Curated trips, 12 of 26 written |
 | `apps/web/src/ui`, `src/styles` | Design system; the kit page is `/kit.html` |
-| `apps/web/src/features` | One folder per page. In `trip/`: `turns.ts` is Koper's conversation as pure functions, `runs.ts` its state, `edits.ts` the save queue |
+| `apps/web/src/features` | One folder per page. In `trip/`: `turns.ts` is Koper's conversation as pure functions, `runs.ts` its state, `reply.ts` answers to a proposal in words, `edits.ts` the save queue |
 | `apps/web/src/lib/data` | Provider loader, `bindEndpoints`, run events; the mock is in `mock/` |
 | `apps/web/test` | Provider contract suite and the 15 scenarios |
 | `apps/web/e2e` | The four journeys (with axe) and recovery from failures, in Playwright; `pnpm test:e2e`, not part of `pnpm verify` |
@@ -106,6 +106,8 @@ Do not reopen these without a reason from the user.
   (`mock/requests.ts` reads the message, `mock/scenarios.ts` acts on it).
 - `ask_user.choices` takes 2 to 4 entries and `run.finished.suggestions` at most 2. Anything else fails the
   event schema and leaves the conversation hanging.
+- A typed answer to an open proposal (`reply.ts`) calls the approval endpoints; it never starts a new run.
+- A fare belongs to its dates and people. After either changes it is outdated until it is priced again.
 - Receipts are stored as they were. Never compute an old answer from the plan of today.
 - To add an endpoint: change `EndpointRegistry`, the mock handler and the contract suite together. The
   provider methods are generated from the registry.
