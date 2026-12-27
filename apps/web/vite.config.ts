@@ -37,6 +37,10 @@ export default defineConfig(({ command, mode }) => {
     envDir,
     plugins: [react(), tailwindcss(), seedMedia()],
     define: { 'import.meta.env.VITE_DATA_PROVIDER': JSON.stringify(provider) },
-    server: { port: 5173, strictPort: true, fs: { allow: ['../..'] } },
+    server: {
+      port: Number(process.env.WEB_PORT ?? 5173),
+      strictPort: true,
+      fs: { allow: ['../..'] },
+    },
   };
 });

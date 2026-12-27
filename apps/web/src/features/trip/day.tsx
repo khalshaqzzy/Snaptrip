@@ -148,6 +148,7 @@ export function DayPanel() {
       </div>
     );
 
+  const object = number ? objectForDay(stops.map((s) => s.item)) : 'bag';
   return (
     <DndContext
       sensors={sensors}
@@ -180,11 +181,9 @@ export function DayPanel() {
               {day ? `${weekdayLong(day.date)}, ${dayMonthLong(day.date)}` : 'Not scheduled'}
             </h2>
           </div>
-          <Obj
-            key={number}
-            name={(number && objectForDay(stops.map((s) => s.item))) || 'bag'}
-            className="-my-1 size-13 shrink-0 animate-land"
-          />
+          {object && (
+            <Obj key={number} name={object} className="-my-1 size-13 shrink-0 animate-land" />
+          )}
           {day && <DayMenu dayId={day.id} number={number} />}
         </div>
         <DayStrip

@@ -11,7 +11,16 @@ import { useState } from 'react';
 import { Button, IconButton } from '../../ui/button.js';
 import { cx, dayClass } from '../../ui/cx.js';
 import { EmptyState, LoadFailed, Notice, Skeleton } from '../../ui/feedback.js';
-import { Checkbox, Field, Input, Select, Stepper, Switch, Textarea } from '../../ui/fields.js';
+import {
+  Checkbox,
+  ChoiceCard,
+  Field,
+  Input,
+  Select,
+  Stepper,
+  Switch,
+  Textarea,
+} from '../../ui/fields.js';
 import { formatIdr } from '../../lib/format.js';
 import { DayBlocks, DayHeader, RideRow, StopNumber, StopRow } from '../../ui/day.js';
 import { Koper } from '../../ui/koper.js';
@@ -229,6 +238,18 @@ export default function KitPage() {
               onChange={setOn}
             />
             <Checkbox label="Only what still needs booking" checked={on} onChange={setOn} />
+          </div>
+          <div className="flex flex-col gap-1.5 md:col-span-2">
+            {(['Paid', 'Booked, pay later'] as const).map((label, i) => (
+              <ChoiceCard
+                key={label}
+                name="kit-choice"
+                checked={on === !i}
+                onChange={() => setOn(!i)}
+              >
+                <span className="font-medium">{label}</span>
+              </ChoiceCard>
+            ))}
           </div>
         </div>
       </Block>

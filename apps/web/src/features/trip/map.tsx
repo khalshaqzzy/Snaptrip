@@ -86,10 +86,14 @@ function Loaded({ full, mapId, onFail }: { full: boolean; mapId: string; onFail:
   const chosen = open ? doc.items[open] : undefined;
   const mine = pins.filter((p) => p.day === day);
   const center = (mine[0] ?? pins[0])?.at ?? { lat: -2.5, lng: 117.5 };
-  const failed = status === 'FAILED' || status === 'AUTH_FAILURE';
   useEffect(() => {
-    if (failed) onFail();
-  }, [failed]);
+    if (status === 'FAILED') onFail();
+  }, [status]);
+  // Google calls this for a refused key or a used up quota, after the map itself has loaded.
+  useEffect(() => {
+    Object.assign(window, { gm_authFailure: onFail });
+    return () => void Reflect.deleteProperty(window, 'gm_authFailure');
+  }, []);
   return (
     <>
       <GoogleMap

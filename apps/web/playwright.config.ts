@@ -1,5 +1,8 @@
 import { defineConfig, devices } from '@playwright/test';
 
+/** The browser key for Google Maps only works on 5173; tests need no map, so any port will do. */
+const url = `http://localhost:${process.env.WEB_PORT ?? 5173}`;
+
 /** The four user journeys on the mock provider, at a laptop and a phone size. */
 export default defineConfig({
   testDir: './e2e',
@@ -9,7 +12,7 @@ export default defineConfig({
   expect: { timeout: 10_000 },
   reporter: 'list',
   use: {
-    baseURL: 'http://localhost:5173',
+    baseURL: url,
     locale: 'en-GB',
     trace: 'retain-on-failure',
     actionTimeout: 8000,
@@ -27,7 +30,7 @@ export default defineConfig({
   ],
   webServer: {
     command: 'pnpm dev',
-    url: 'http://localhost:5173',
+    url,
     reuseExistingServer: true,
   },
 });
