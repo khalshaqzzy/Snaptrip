@@ -13,7 +13,7 @@ import {
   MinusIcon,
   PlusIcon,
 } from '@phosphor-icons/react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Component, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { minutes, plural } from '../../lib/format.js';
 import { Button, IconButton } from '../../ui/button.js';
 import { cx, dayClass } from '../../ui/cx.js';
@@ -53,17 +53,34 @@ function usePins(): { pins: Pin[]; missing: Item[]; day: number } {
   }, [doc, live, day]);
 }
 
-/** The day on Google's map. Falls back to a plain list of rides when the map cannot load. */
-export function TripMap({
-  full = false,
-  size,
-  className,
-}: {
+interface MapProps {
   full?: boolean;
   /** Height of the map. The list that replaces it is as high as its rows. */
   size: string;
   className?: string;
-}) {
+}
+
+/** Google's markers can throw while a refused map is taken down. The plan must not go with it. */
+class MapGuard extends Component<{ instead: ReactNode; children: ReactNode }, { broken: boolean }> {
+  override state = { broken: false };
+  static getDerivedStateFromError() {
+    return { broken: true };
+  }
+  override render() {
+    return this.state.broken ? this.props.instead : this.props.children;
+  }
+}
+
+/** The day on Google's map. Falls back to a plain list of rides when the map cannot load. */
+export function TripMap(props: MapProps) {
+  return (
+    <MapGuard instead={<MapFallback className={props.className} />}>
+      <LiveMap {...props} />
+    </MapGuard>
+  );
+}
+
+function LiveMap({ full = false, size, className }: MapProps) {
   const [failed, setFailed] = useState(!KEY || !MAP_ID);
   if (failed || !KEY || !MAP_ID) return <MapFallback className={className} />;
   return (
