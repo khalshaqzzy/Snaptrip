@@ -3,6 +3,7 @@ import { Dialog } from 'radix-ui';
 import { useRef, useState } from 'react';
 import { mediaUrl } from '../../lib/data/media.js';
 import { IconButton } from '../../ui/button.js';
+import { cx } from '../../ui/cx.js';
 import type { GalleryPhoto } from './parts.js';
 
 /** One photo at a time on ink. Arrow keys, a swipe or the buttons move between photos. */
@@ -17,7 +18,12 @@ export function Lightbox({
 }) {
   // Keeps the last photo in place while the viewer closes.
   const [last, setLast] = useState(0);
-  if (index !== null && index !== last) setLast(index);
+  // A panorama on a tall screen is shown large and slides sideways.
+  const [panorama, setPanorama] = useState(false);
+  if (index !== null && index !== last) {
+    setLast(index);
+    setPanorama(false);
+  }
   const from = useRef<number | null>(null);
   const at = index ?? last;
   const photo = photos[at];
@@ -52,12 +58,15 @@ export function Lightbox({
             </Dialog.Close>
           </header>
           <div
-            className="relative min-h-0 flex-1 touch-pan-y select-none md:px-18"
+            className={cx(
+              'relative min-h-0 flex-1 select-none md:px-18',
+              panorama ? 'scroll-none flex items-center overflow-x-auto' : 'touch-pan-y',
+            )}
             onPointerDown={(e) => (from.current = e.pointerType === 'mouse' ? null : e.clientX)}
             onPointerUp={(e) => {
               const moved = from.current === null ? 0 : e.clientX - from.current;
               from.current = null;
-              if (Math.abs(moved) > 48) go(moved < 0 ? 1 : -1);
+              if (!panorama && Math.abs(moved) > 48) go(moved < 0 ? 1 : -1);
             }}
           >
             <img
@@ -65,7 +74,19 @@ export function Lightbox({
               src={mediaUrl(photo.url)}
               alt={photo.caption}
               draggable={false}
-              className="size-full animate-fade object-contain"
+              onLoad={({ currentTarget: img }) => {
+                const wide = img.naturalWidth / img.naturalHeight > 1.9;
+                if (!wide || innerWidth > innerHeight) return;
+                setPanorama(true);
+                const pane = img.parentElement!;
+                requestAnimationFrame(() => {
+                  pane.scrollLeft = (pane.scrollWidth - pane.clientWidth) / 2;
+                });
+              }}
+              className={cx(
+                'animate-fade',
+                panorama ? 'h-3/5 w-auto max-w-none' : 'size-full object-contain',
+              )}
             />
             {many && (
               <div className="pointer-events-none absolute inset-x-4 top-1/2 flex -translate-y-1/2 justify-between max-md:hidden [&>*]:pointer-events-auto">

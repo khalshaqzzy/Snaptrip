@@ -169,10 +169,12 @@ function NextTrip({
               </span>
             </p>
           </div>
-          <span className="max-sm:hidden">
-            <Status trip={trip} />
+          <span className="flex h-8 items-center gap-2">
+            <span className="max-sm:hidden">
+              <Status trip={trip} />
+            </span>
+            <TripMenu trip={trip} onDelete={onDelete} />
           </span>
-          <TripMenu trip={trip} onDelete={onDelete} />
         </div>
         <DayBlocks stops={trip.stopsPerDay} className="mt-3 max-w-xl" />
         <div className="mt-auto flex flex-wrap items-center justify-between gap-2 pt-3 text-sm">
@@ -254,6 +256,7 @@ function TripRow({ trip, onDelete }: { trip: TripSummary; onDelete: (trip: TripS
             ? dateSpan(trip.startDate, trip.endDate)
             : trip.destinations.join(', ') || 'No destination yet'}
         </p>
+        {stops === 0 && <p className="text-sm text-slate sm:hidden">No stops yet</p>}
         {stops > 0 && (
           <p className="mt-1 flex items-center gap-2.5 text-sm sm:hidden">
             <TripBar stops={trip.stopsPerDay} className="w-14 shrink-0" />

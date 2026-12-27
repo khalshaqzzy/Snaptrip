@@ -8,17 +8,17 @@ import { cx, dayClass } from '../../ui/cx.js';
 import { COST_BASIS } from '../../ui/money.js';
 import { Obj, objectFor, ObjTile } from '../../ui/objects.js';
 import { Photo } from '../../ui/photo.js';
-import { useSave } from './queries.js';
+import { queryClient } from '../../lib/data/client.js';
+import { storyQuery, useSave } from './queries.js';
 
-function SaveButton({ entry, tone }: { entry: FeedEntry; tone: 'photo' | 'plain' }) {
+function SaveButton({ entry, className }: { entry: FeedEntry; className: string }) {
   const save = useSave();
   return (
     <IconButton
       size="sm"
       label={entry.saved ? `Remove ${entry.title} from saved` : `Save ${entry.title}`}
       aria-pressed={entry.saved}
-      tone={tone}
-      className="relative z-10"
+      className={cx('relative z-10', className)}
       onClick={() => save(entry.slug, !entry.saved)}
     >
       <BookmarkSimpleIcon weight={entry.saved ? 'fill' : 'bold'} />
@@ -49,7 +49,7 @@ export function TripCard({
   const to = `/t/${entry.slug}`;
   const opening = useViewTransitionState(to);
   return (
-    <article className={cx(shell, 'bg-paper shadow-card hover:shadow-raised')}>
+    <article {...warm(entry)} className={cx(shell, 'bg-paper shadow-card hover:shadow-raised')}>
       <div
         className="relative overflow-hidden rounded-lg"
         style={opening ? { viewTransitionName: 'cover' } : undefined}
@@ -80,7 +80,7 @@ export function TripCard({
         {action}
       </div>
       <div className="absolute top-3 right-3">
-        <SaveButton entry={entry} tone="photo" />
+        <SaveButton entry={entry} className="bg-paper/90 backdrop-blur-md hover:bg-paper" />
       </div>
     </article>
   );
@@ -88,13 +88,31 @@ export function TripCard({
 
 const peekOf = (entry: FeedEntry) => ({ title: entry.title, cover: entry.cover });
 
-function Price({ entry, className }: { entry: FeedEntry; className?: string }) {
+/** Pointing at a card fetches its story, so the page opens without a placeholder. */
+const warm = ({ slug }: FeedEntry) => ({
+  onPointerEnter: () => void queryClient.prefetchQuery({ ...storyQuery(slug), staleTime: 60_000 }),
+});
+
+function Price({
+  entry,
+  whole = false,
+  className,
+}: {
+  entry: FeedEntry;
+  /** The card is about one day, so it says the price is for all of them. */
+  whole?: boolean;
+  className?: string;
+}) {
   return (
     <p className={cx('text-sm whitespace-nowrap text-slate', className)}>
       {entry.perPersonIdr !== null ? (
         <>
-          {COST_BASIS[entry.costBasis ?? 'estimate'].short}{' '}
-          <span className="text-base font-semibold text-ink">{shortIdr(entry.perPersonIdr)}</span>
+          {whole
+            ? `Whole trip ${COST_BASIS[entry.costBasis ?? 'estimate'].short.toLowerCase()} `
+            : `${COST_BASIS[entry.costBasis ?? 'estimate'].short} `}
+          <span className={cx('text-base font-semibold', !whole && 'text-ink')}>
+            {shortIdr(entry.perPersonIdr)}
+          </span>
           <span className="max-[22.5rem]:hidden"> / person</span>
         </>
       ) : (
@@ -122,13 +140,16 @@ function FirstDay({ stops }: { stops: readonly string[] }) {
     <div className="day-1 tinted flex aspect-[4/3] flex-col p-1.5 text-deep">
       <p className="flex h-6 items-center pl-1.5 text-sm font-semibold sm:h-8">Day 1</p>
       <ol className="mt-0.5 flex min-h-0 flex-1 flex-col gap-1 text-ink sm:mt-1">
-        {stops.slice(0, 3).map((label) => (
+        {stops.slice(0, 3).map((label, i) => (
           <li
             key={label}
-            className="flex min-h-0 flex-1 items-center gap-1.5 rounded-sm bg-paper px-1.5 text-xs font-medium sm:gap-2 sm:px-2 sm:text-sm"
+            className={cx(
+              i > 1 && 'max-sm:hidden',
+              'flex min-h-0 flex-1 items-center gap-1.5 rounded-sm bg-paper px-1.5 text-xs font-medium sm:gap-2 sm:px-2 sm:text-sm',
+            )}
           >
             <Obj name={objectFor(label)} className="size-4.5 shrink-0 sm:size-5.5" />
-            <span className="truncate">{label}</span>
+            <span className="line-clamp-2 leading-4 sm:line-clamp-1">{label}</span>
           </li>
         ))}
       </ol>
@@ -141,36 +162,46 @@ function DayCard({ entry }: { entry: FeedEntry }) {
   const number = entry.dayNumber ?? 1;
   return (
     <article
+      {...warm(entry)}
       className={cx(
         shell,
         dayClass(number),
         'tinted text-deep hover:shadow-raised max-sm:col-span-2',
       )}
     >
-      <div className="flex items-start gap-2 pt-1.5 pr-0.5 pb-2 pl-2">
+      <div className="flex items-start gap-2 pt-1.5 pr-1.5 pb-2 pl-2">
         <div className="min-w-0 flex-1">
-          <h3 className="display text-xl">
-            <Link to={`/t/${entry.slug}?day=${number}`} className={cover}>
+          <h3 className="display text-lg">
+            <Link
+              to={`/t/${entry.slug}?day=${number}`}
+              state={peekOf(entry)}
+              className={cover}
+              viewTransition
+            >
               One day in {entry.destinations[0]}
             </Link>
           </h3>
-          <p className="truncate text-sm font-medium">
+          <p className="line-clamp-2 text-sm font-medium">
             Day {number} of {entry.title}
           </p>
         </div>
-        <SaveButton entry={entry} tone="plain" />
+        <SaveButton entry={entry} className="bg-white/55 hover:bg-white/85" />
       </div>
       <ol className="flex flex-1 flex-col gap-1 text-ink">
         {stops.slice(0, 4).map((label) => (
           <li
             key={label}
-            className="flex min-h-9 flex-1 items-center gap-2.5 rounded-lg bg-paper px-1.5 pr-3 sm:min-h-11"
+            className="flex min-h-9 items-center gap-2.5 rounded-lg bg-paper px-1.5 pr-3 sm:min-h-11"
           >
             <ObjTile name={objectFor(label)} className="size-7 rounded-sm sm:size-8" />
             <span className="line-clamp-2 min-w-0 text-sm leading-4.5 font-medium">{label}</span>
           </li>
         ))}
       </ol>
+      <div className="px-2 pt-2 pb-1.5">
+        <Price entry={entry} whole className="text-deep!" />
+        <p className="mt-0.5 text-xs">{origin(entry)}</p>
+      </div>
     </article>
   );
 }
@@ -180,24 +211,29 @@ const ARRIVAL = /check[- ]?in|lunch|breakfast|dinner|drive|ferry from|boat from|
 /** The whole trip as its days: where each one goes and how full it is. */
 function RouteCard({ entry }: { entry: FeedEntry }) {
   return (
-    <article className={cx(shell, 'bg-paper shadow-card hover:shadow-raised max-sm:col-span-2')}>
-      <div className="flex items-start gap-2 pt-1.5 pr-0.5 pb-2 pl-2">
+    <article
+      {...warm(entry)}
+      className={cx(shell, 'bg-paper shadow-card hover:shadow-raised max-sm:col-span-2')}
+    >
+      <div className="flex items-start gap-2 pt-1.5 pr-1.5 pb-2 pl-2">
         <div className="min-w-0 flex-1">
-          <h3 className="display text-xl">
-            <Link to={`/t/${entry.slug}`} className={cover}>
+          <h3 className="display text-lg">
+            <Link to={`/t/${entry.slug}`} state={peekOf(entry)} className={cover} viewTransition>
               {entry.destinations[0]}, day by day
             </Link>
           </h3>
           <p className="truncate text-sm text-slate">{entry.title}</p>
-          <Price entry={entry} className="mt-0.5" />
         </div>
-        <SaveButton entry={entry} tone="plain" />
+        <SaveButton entry={entry} className="bg-well hover:bg-rule" />
       </div>
       <ol className="flex flex-1 flex-col divide-y divide-rule px-2 pb-1">
         {entry.outline.slice(0, 5).map((stops, i) => (
           <li
             key={i}
-            className={cx(dayClass(i + 1), 'flex min-h-10 flex-1 items-center gap-2.5 py-1')}
+            className={cx(
+              dayClass(i + 1),
+              'flex min-h-10 max-h-13 flex-1 items-center gap-2.5 py-1',
+            )}
           >
             <span className="grid size-6.5 shrink-0 place-items-center rounded-sm bg-tint text-xs font-semibold text-deep">
               {i + 1}
@@ -208,6 +244,10 @@ function RouteCard({ entry }: { entry: FeedEntry }) {
           </li>
         ))}
       </ol>
+      <div className="px-2 pt-1.5 pb-1.5">
+        <Price entry={entry} />
+        <p className="mt-0.5 text-xs text-slate">{origin(entry)}</p>
+      </div>
     </article>
   );
 }

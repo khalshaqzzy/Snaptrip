@@ -18,12 +18,17 @@ export const createRouter = () =>
         {
           element: <BrowseLayout />,
           children: [
-            { index: true, ...page(() => import('../features/home/home.js')) },
-            { path: 'explore', ...page(() => import('../features/explore/explore.js')) },
-            { path: 't/:slug', ...page(() => import('../features/story/story.js')) },
-            { path: 'trips', ...page(() => import('../features/account/trips.js')) },
-            { path: 'saved', ...page(() => import('../features/account/saved.js')) },
-            { path: '*', element: <NotFound /> },
+            {
+              errorElement: <Broken />,
+              children: [
+                { index: true, ...page(() => import('../features/home/home.js')) },
+                { path: 'explore', ...page(() => import('../features/explore/explore.js')) },
+                { path: 't/:slug', ...page(() => import('../features/story/story.js')) },
+                { path: 'trips', ...page(() => import('../features/account/trips.js')) },
+                { path: 'saved', ...page(() => import('../features/account/saved.js')) },
+                { path: '*', element: <NotFound /> },
+              ],
+            },
           ],
         },
         { path: 'trip/:tripId', ...page(() => import('../features/trip/trip.js')) },
@@ -56,13 +61,13 @@ function Broken() {
   const error = useRouteError();
   if (isRouteErrorResponse(error) && error.status === 404) return <NotFound />;
   return (
-    <main className="px-4">
+    <div className="px-4">
       <EmptyState
-        title="Snaptrip hit a problem"
+        title="This page hit a problem"
         action={<Button onClick={() => location.reload()}>Reload the page</Button>}
       >
         Your saved trips are safe. Reloading usually fixes this.
       </EmptyState>
-    </main>
+    </div>
   );
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { objectFor } from '../src/ui/objects.js';
+import { objectFor, objectForDay } from '../src/ui/objects.js';
 
 describe('the object that stands for a stop', () => {
   it.each([
@@ -9,9 +9,11 @@ describe('the object that stands for a stop', () => {
     ['Pura Tirta Empul in Tampaksiring', 'gate'],
     ['Senso-ji temple and Nakamise lane', 'pagoda'],
     ['Meiji Jingu forested shrine walk', 'torii'],
-    ['Walk across Galata Bridge', 'building'],
+    ['Walk across Galata Bridge', 'bridge'],
+    ['Tumpak Sewu viewpoint and gorge', 'waterfall'],
+    ['Grand Bazaar vaulted lanes walk', 'stall'],
     ['Metropolitan Government Building observatory', 'building'],
-    ['Gardens by the Bay Supertree Grove', 'palm'],
+    ['Gardens by the Bay Supertree Grove', 'tree'],
     ['House reef snorkeling off the jetty', 'beach'],
     ['Drive north to Bangsal harbor', 'car'],
     ['Soto breakfast near Tugu', 'bowl'],
@@ -27,5 +29,27 @@ describe('the object that stands for a stop', () => {
     expect(objectFor('Something new', 'food')).toBe('bowl');
     expect(objectFor('Something new', 'activity')).toBe('camera');
     expect(objectFor('Nusa Air CGK → DPS', 'flight')).toBe('plane');
+  });
+});
+
+describe('the object that stands for a day', () => {
+  const day = (title: string | null, ...labels: string[]) =>
+    objectForDay(
+      labels.map((label) => ({ label })),
+      title,
+    );
+  it('follows the stops, not a word in the title', () => {
+    expect(
+      day('Temples above Ubud', 'Pura Tirta Empul', 'Kopi tasting', 'Pura Ulun Danu Batur'),
+    ).toBe('gate');
+  });
+  it('lets the title settle a tie', () => {
+    expect(day('Caves and waterfalls', 'Goa Gajah temple', 'Tegenungan waterfall')).toBe(
+      'waterfall',
+    );
+  });
+  it('says something about a day of meals only', () => {
+    expect(day(null, 'Check in', 'Soto lunch')).toBe('bed');
+    expect(day(null)).toBeUndefined();
   });
 });

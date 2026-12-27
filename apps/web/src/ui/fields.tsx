@@ -202,7 +202,7 @@ export function CountField({
   onChange: (value: number) => void;
 }) {
   const step =
-    'grid h-full min-w-8 flex-1 place-items-center text-ink disabled:pointer-events-none disabled:text-edge/60';
+    'grid h-full min-w-8 flex-1 place-items-center rounded-md text-ink transition-colors hover:bg-well active:bg-rule focus-visible:-outline-offset-2 disabled:pointer-events-none disabled:text-edge/60';
   return (
     <div role="group" aria-label={label} className="flex min-w-0 flex-col gap-1.5">
       <span className="text-sm font-semibold">{label}</span>

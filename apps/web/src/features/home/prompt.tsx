@@ -24,13 +24,17 @@ export function TripPrompt({
   const box = useRef<HTMLTextAreaElement>(null);
   const gate = useGate();
   const navigate = useNavigate();
+  // One id per message, so a second try after an error cannot leave a second trip.
+  const attempt = useRef({ text: '', id: '' });
   const start = useMutation({
     mutationFn: async (text: string) => {
-      const trip = await data().trips.create({ clientMutationId: newId('trip') });
+      if (attempt.current.text !== text) attempt.current = { text, id: newId('trip') };
+      const trip = await data().trips.create({ clientMutationId: attempt.current.id });
       await data().runs.start({ tripId: trip.id, prompt: text, scope: null });
       return trip.id;
     },
     onSuccess: (tripId) => {
+      attempt.current = { text: '', id: '' };
       setPrompt('');
       void queryClient.invalidateQueries({ queryKey: ['trips'] });
       void navigate(`/trip/${tripId}`);
@@ -55,6 +59,7 @@ export function TripPrompt({
     if (matchMedia('(pointer: fine)').matches) box.current?.focus();
   };
   const submit = () => {
+    if (start.isPending) return;
     if (!text) {
       setHint(true);
       box.current?.focus();
@@ -86,6 +91,7 @@ export function TripPrompt({
           id="trip-prompt"
           ref={box}
           value={prompt}
+          readOnly={start.isPending}
           maxLength={4000}
           rows={1}
           placeholder="e.g. 4 days in Bali for two, Rp 8,5 juta"

@@ -88,7 +88,7 @@ export function Toaster() {
     <div
       role="status"
       aria-live="polite"
-      className="pointer-events-none fixed inset-x-3 bottom-[calc(var(--dock,0px)+1rem)] z-60 flex flex-col items-center gap-2 lg:right-auto lg:left-6 lg:items-start"
+      className="pointer-events-none fixed inset-x-3 bottom-[calc(var(--dock,0px)+1rem)] z-60 flex flex-col items-center gap-2 lg:right-auto lg:bottom-6 lg:left-6 lg:items-start"
     >
       {toasts.map((t) => (
         <ToastRow key={t.id} toast={t} />

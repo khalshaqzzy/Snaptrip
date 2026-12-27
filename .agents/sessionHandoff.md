@@ -18,7 +18,7 @@ They were checked by eye in headless Chromium at 1440, 1024, 768, 390 and 360 px
 
 ## Verification (27 December 2026)
 
-`pnpm verify`: all 10 checks pass, 193 unit tests.
+`pnpm verify`: all 10 checks pass, 198 unit tests.
 
 ## Found while building the screens
 
@@ -73,5 +73,5 @@ They were checked by eye in headless Chromium at 1440, 1024, 768, 390 and 360 px
 
 ## Next step
 
-Two more design reviews of the Phase 1 screens, asked for by the user with a focus on UI and UX detail,
-then Phase 2.1.
+The fourth and last design review of the Phase 1 screens, asked for by the user with a focus on UI and UX
+detail. Phase 2 (`apps/web/src/features/trip`) is being built alongside.

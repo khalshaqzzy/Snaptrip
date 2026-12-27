@@ -1,8 +1,15 @@
-import { XIcon } from '@phosphor-icons/react';
+import { CheckIcon, XIcon } from '@phosphor-icons/react';
 import { Dialog as RDialog, DropdownMenu, Popover as RPopover } from 'radix-ui';
-import type { ComponentProps, ReactNode } from 'react';
+import { useRef, type ComponentProps, type ReactNode } from 'react';
 import { IconButton } from './button.js';
 import { cx } from './cx.js';
+
+/** What opened a dialog. A menu item is gone by the time it closes, so its menu button stands in. */
+function openedBy(): HTMLElement | null {
+  const active = document.activeElement as HTMLElement | null;
+  const menu = active?.closest('[role=menu]')?.getAttribute('aria-labelledby');
+  return menu ? document.getElementById(menu) : active;
+}
 
 /** A centred dialog on wide screens and a bottom sheet on phones. */
 export function Dialog({
@@ -24,13 +31,25 @@ export function Dialog({
   size?: 'sm' | 'md' | 'lg' | 'xl';
   onOpenAutoFocus?: (event: Event) => void;
 }) {
+  const opener = useRef<HTMLElement | null>(null);
   return (
     <RDialog.Root open={open} onOpenChange={onOpenChange}>
       <RDialog.Portal>
         <RDialog.Overlay className="fixed inset-0 z-50 animate-fade bg-ink/40" />
         <RDialog.Content
           {...(description === undefined && { 'aria-describedby': undefined })}
-          {...(onOpenAutoFocus && { onOpenAutoFocus })}
+          onOpenAutoFocus={(e) => {
+            opener.current = openedBy();
+            onOpenAutoFocus?.(e);
+            if (e.defaultPrevented) return;
+            // The dialog itself, not its Close button, so the title is read and nothing is armed.
+            e.preventDefault();
+            (e.currentTarget as HTMLElement).focus();
+          }}
+          onCloseAutoFocus={(e) => {
+            e.preventDefault();
+            if (opener.current?.isConnected) opener.current.focus({ preventScroll: true });
+          }}
           className={cx(
             'fixed z-50 flex flex-col bg-paper shadow-lift focus:outline-none',
             'inset-x-0 bottom-0 max-h-[92dvh] animate-sheet rounded-t-2xl',
@@ -84,20 +103,55 @@ export function Menu({
   children: ReactNode;
   align?: 'start' | 'end';
 }) {
+  const button = useRef<HTMLButtonElement>(null);
+  const pressed = useRef(false);
   return (
     <DropdownMenu.Root modal={false}>
-      <DropdownMenu.Trigger asChild>{trigger}</DropdownMenu.Trigger>
+      <DropdownMenu.Trigger ref={button} asChild>
+        {trigger}
+      </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <DropdownMenu.Content
           align={align}
           sideOffset={6}
           collisionPadding={12}
+          onPointerDown={() => (pressed.current = true)}
+          onKeyDown={() => (pressed.current = false)}
+          onCloseAutoFocus={(e) => {
+            // After a click the ring would look like a state of the button.
+            if (!pressed.current) return;
+            e.preventDefault();
+            const quiet = { preventScroll: true, focusVisible: false };
+            button.current?.focus(quiet);
+          }}
           className={cx(surface, 'max-h-[min(26rem,80dvh)] min-w-48 overflow-y-auto')}
         >
           {children}
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>
+  );
+}
+
+/** One of several values, with a check on the current one. */
+export function MenuChoices<T extends string>({
+  value,
+  options,
+  onChange,
+}: {
+  value: T;
+  options: readonly { value: T; label: string }[];
+  onChange: (value: T) => void;
+}) {
+  return (
+    <DropdownMenu.RadioGroup value={value} onValueChange={(next) => onChange(next as T)}>
+      {options.map((o) => (
+        <DropdownMenu.RadioItem key={o.value} value={o.value} className={menuItem}>
+          <CheckIcon weight="bold" className={cx(o.value !== value && 'invisible')} aria-hidden />
+          {o.label}
+        </DropdownMenu.RadioItem>
+      ))}
+    </DropdownMenu.RadioGroup>
   );
 }
 const menuItem =

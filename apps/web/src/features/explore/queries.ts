@@ -1,10 +1,22 @@
 import type { FeedEntry, FeedFilters } from '@snaptrip/shared';
-import { useInfiniteQuery, useMutation, type InfiniteData } from '@tanstack/react-query';
+import {
+  keepPreviousData,
+  useInfiniteQuery,
+  useMutation,
+  useMutationState,
+  type InfiniteData,
+} from '@tanstack/react-query';
 import { intentText, useGate } from '../../app/session.js';
 import { data, errorText, queryClient } from '../../lib/data/client.js';
 import { toast } from '../../ui/toast.js';
+import { useSaved } from '../account/queries.js';
 
 type Page = { entries: FeedEntry[]; nextCursor: string | null };
+
+export const storyQuery = (slug: string) => ({
+  queryKey: ['story', slug],
+  queryFn: () => data().stories.get({ slug }),
+});
 
 export function useFeed(filters: FeedFilters) {
   return useInfiniteQuery({
@@ -12,6 +24,7 @@ export function useFeed(filters: FeedFilters) {
     queryFn: ({ pageParam }) => data().feed.list({ filters, cursor: pageParam }),
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.nextCursor,
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -29,20 +42,31 @@ function markSaved(slug: string, saved: boolean) {
   );
 }
 
+/** Whether a story is saved, counting a change that is still on its way. */
+export function useIsSaved(slug: string): boolean {
+  const known = useSaved().data?.some((s) => s.slug === slug) ?? false;
+  const going = useMutationState({
+    filters: { mutationKey: ['save'], status: 'pending' },
+    select: (m) => m.state.variables as { slug: string; saved: boolean },
+  }).findLast((v) => v.slug === slug);
+  return going?.saved ?? known;
+}
+
 /** Saves or unsaves a story. The change shows at once and rolls back if it fails. */
 export function useSave() {
   const gate = useGate();
   const change = useMutation({
+    mutationKey: ['save'],
     mutationFn: ({ slug, saved }: { slug: string; saved: boolean }) =>
       saved ? data().feed.save({ slug }) : data().feed.unsave({ slug }),
     onMutate: ({ slug, saved }) => markSaved(slug, saved),
     onSuccess: (_, { slug, saved }) => {
-      void queryClient.invalidateQueries({ queryKey: ['saves'] });
       toast({
         key: 'save',
         message: saved ? 'Saved' : 'Removed from saved',
         action: { label: 'Undo', run: () => change.mutate({ slug, saved: !saved }) },
       });
+      return queryClient.invalidateQueries({ queryKey: ['saves'] });
     },
     onError: (error, { slug, saved }) => {
       markSaved(slug, !saved);

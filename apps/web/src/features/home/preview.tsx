@@ -17,7 +17,8 @@ export function PlanPreview({ scene }: { scene: Scene }) {
     setShown(scene.key);
     setNumber(2);
   }
-  const day = scene.days[number - 1]!;
+  // Every example has two days at least, and the new one may be shorter than the last.
+  const day = scene.days[number - 1] ?? scene.days[1]!;
   const estimate = { people: scene.people, budget: scene.budget, costs: scene.costs };
   const cost = day.stops.reduce((sum, s) => sum + (s.cost ?? 0), 0);
   const travel = day.rides.reduce((sum, r) => sum + r.minutes, 0);
@@ -104,7 +105,7 @@ export function PlanPreview({ scene }: { scene: Scene }) {
         className="order-1 sm:max-lg:hidden xl:hidden"
       />
       <div className="flex flex-col gap-2.5 max-sm:hidden lg:max-xl:hidden">
-        <div className="relative min-h-36 flex-1 overflow-hidden rounded-2xl bg-well">
+        <div className="relative min-h-28 flex-1 overflow-hidden rounded-2xl bg-well">
           <img
             key={scene.key}
             src={mediaUrl(scene.photo)}

@@ -18,7 +18,7 @@ import { dateSpan, dayMonthLong, plural } from '../../lib/format.js';
 import { useDebounced, useDraft, useTitle } from '../../lib/hooks.js';
 import { Button } from '../../ui/button.js';
 import { cx } from '../../ui/cx.js';
-import { EmptyState, LoadFailed, Notice, Skeleton } from '../../ui/feedback.js';
+import { Notice, Skeleton } from '../../ui/feedback.js';
 import { Field, Input, Switch } from '../../ui/fields.js';
 import { Koper } from '../../ui/koper.js';
 import { CostPanel } from '../../ui/money.js';
@@ -29,6 +29,7 @@ import { SignedInOnly } from '../account/gate.js';
 import { today } from '../remix/setup.js';
 import { StoryDays, StoryHead } from '../story/parts.js';
 import { TakeDownDialog } from '../story/story.js';
+import { TripUnavailable } from '../trip/unavailable.js';
 import { PhotoEditor, photosQuery } from './photos.js';
 
 export default function PublishPage() {
@@ -51,29 +52,7 @@ function Loaded({ tripId }: { tripId: string }) {
   });
   if (trip.isPending) return <PublishSkeleton />;
   if (trip.isError) {
-    return (
-      <main id="main" className="page pt-6">
-        {errorCode(trip.error) === 'NOT_FOUND' ? (
-          <EmptyState
-            art={<Koper mood="worried" className="size-16" />}
-            title="This trip is not in your account"
-            action={
-              <Button asChild>
-                <Link to="/trips">Open my trips</Link>
-              </Button>
-            }
-          >
-            It may have been deleted, or it belongs to another account.
-          </EmptyState>
-        ) : (
-          <LoadFailed
-            what="This trip"
-            message={errorText(trip.error)}
-            onRetry={() => void trip.refetch()}
-          />
-        )}
-      </main>
-    );
+    return <TripUnavailable error={trip.error} onRetry={() => void trip.refetch()} />;
   }
   return <Editor key={tripId} doc={trip.data} />;
 }
@@ -165,7 +144,6 @@ function Editor({ doc }: { doc: TripDocument }) {
   const before = useRef(state);
   useEffect(() => {
     if (before.current === 'checking' && state === 'published_public') {
-      toast('Published');
       void queryClient.invalidateQueries({ queryKey: ['feed'] });
       void queryClient.invalidateQueries({ queryKey: ['trips'] });
     }
@@ -192,7 +170,7 @@ function Editor({ doc }: { doc: TripDocument }) {
       <Button
         className={className}
         busy={publish.isPending || checking}
-        disabled={cannot || noTitle || state === 'hidden_by_operator' || !preview.data}
+        disabled={cannot || noTitle || badTitle || state === 'hidden_by_operator' || !preview.data}
         onClick={() => publish.mutate()}
       >
         {checking ? 'Checking' : 'Publish'}
@@ -245,6 +223,7 @@ function Editor({ doc }: { doc: TripDocument }) {
             state={state === 'rejected' && !refused ? 'private' : state}
             slug={slug}
             reason={publication.data?.reason ?? null}
+            title={badTitle}
             onTakeDown={() => setTakeDown(true)}
           />
           {publish.isError && (
@@ -360,7 +339,6 @@ function Editor({ doc }: { doc: TripDocument }) {
           className={cx(
             'min-w-0 lg:sticky lg:top-20 lg:max-h-[calc(100dvh-6rem)] lg:overflow-y-auto lg:overscroll-contain lg:rounded-2xl lg:bg-paper lg:p-2.5 lg:shadow-card',
             !live && side === 'edit' && 'max-lg:hidden',
-            !live && preview.isPlaceholderData && 'opacity-70',
           )}
         >
           <p className="px-1.5 pb-2 text-sm font-medium text-slate">
@@ -371,6 +349,10 @@ function Editor({ doc }: { doc: TripDocument }) {
               <StoryHead story={shown} as="h3" small />
               {shown.costSummary && <CostPanel {...shown.costSummary} className="mt-2" />}
               <StoryDays story={shown} className="mt-2" />
+              <div
+                aria-hidden
+                className="pointer-events-none sticky -bottom-2.5 -mb-2.5 h-10 bg-linear-to-t from-paper to-transparent max-lg:hidden"
+              />
             </>
           ) : (live ? page : preview).isError ? (
             <p className="p-6 text-center text-slate">
@@ -404,11 +386,14 @@ function Standing({
   state,
   slug,
   reason,
+  title,
   onTakeDown,
 }: {
   state: string;
   slug: string | null;
   reason: string | null;
+  /** The refusal is about the title, which says so itself. */
+  title: boolean;
   onTakeDown: () => void;
 }) {
   if (state === 'checking') {
@@ -471,7 +456,9 @@ function Standing({
   if (state === 'rejected') {
     return (
       <Notice tone="stop" role="alert" title="Not published yet">
-        {reason ?? 'Something in this story cannot be public.'} Change it and publish again.
+        {title
+          ? 'The title below needs another wording.'
+          : (reason ?? 'Something in this story cannot be public.')}{' '}
         Everything is still private.
       </Notice>
     );

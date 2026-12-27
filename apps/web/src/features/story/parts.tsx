@@ -6,7 +6,7 @@ import { byMode, MODES } from '../../lib/modes.js';
 import { cx, dayClass } from '../../ui/cx.js';
 import { DayBlocks } from '../../ui/day.js';
 import { Koper } from '../../ui/koper.js';
-import { Obj, objectFor, ObjTile, type ObjectName } from '../../ui/objects.js';
+import { Obj, objectFor, objectForDay, ObjTile } from '../../ui/objects.js';
 import { Photo } from '../../ui/photo.js';
 import { Tag, type Tone } from '../../ui/tag.js';
 
@@ -51,15 +51,6 @@ export function Provenance({ story, tone = 'paper' }: { story: Story; tone?: Ton
   );
 }
 
-/** Things that say little about a place, because most days have them. */
-const COMMON: readonly ObjectName[] = ['camera', 'bowl', 'bed', 'plane', 'car', 'bag', 'shoe'];
-const objectsOf = (day: Day) => day.stops.map((s) => objectFor(s.label, s.type));
-const objectOf = (day: Day): ObjectName | undefined => {
-  const named = day.title ? [objectFor(day.title)] : [];
-  const all = [...named, ...objectsOf(day)];
-  return all.find((o) => !COMMON.includes(o)) ?? all.find((o) => o !== 'camera') ?? all[0];
-};
-
 /** Title, facts and photos. The cover carries the title; two more photos stand beside it. */
 export function StoryHead({
   story,
@@ -81,10 +72,16 @@ export function StoryHead({
     </>
   );
   if (!photos.length) {
-    const objects = [
-      ...new Set(story.days.flatMap((d) => objectOf(d) ?? [])),
-      ...new Set(story.days.flatMap(objectsOf)),
+    const days = story.days.map((d) => ({ day: d.number, name: objectForDay(d.stops, d.title) }));
+    const every = [
+      ...days,
+      ...story.days.flatMap((d) =>
+        d.stops.map((s) => ({ day: d.number, name: objectFor(s.label, s.type) })),
+      ),
     ];
+    const objects = every.filter(
+      (o, i) => o.name && every.findIndex((e) => e.name === o.name) === i,
+    );
     return (
       <div className="flex items-center gap-4 rounded-2xl bg-paper p-4 shadow-card md:p-5">
         <div className="min-w-0 flex-1">
@@ -99,8 +96,10 @@ export function StoryHead({
         </div>
         {!small && (
           <div className="grid grid-cols-2 gap-1.5 max-sm:hidden" aria-hidden>
-            {[...new Set(objects)].slice(0, 4).map((name) => (
-              <ObjTile key={name} name={name} className="size-15 rounded-lg" />
+            {objects.slice(0, 4).map(({ day, name }) => (
+              <span key={name} className={dayClass(day)}>
+                <ObjTile name={name!} className="size-15 rounded-lg" />
+              </span>
             ))}
           </div>
         )}
@@ -208,10 +207,11 @@ export function StoryDays({
   columns?: boolean;
   className?: string;
 }) {
-  const wide = useMediaQuery('(min-width: 77.5rem)');
-  const panel = (day: Day) => (
+  const wide = useMediaQuery('(min-width: 68rem)');
+  const panel = (day: Day, broad = false) => (
     <DayPanel
       key={day.number}
+      broad={broad}
       day={day}
       date={story.dates && addDays(story.dates.startDate, day.number - 1)}
       highlight={highlight === day.number}
@@ -219,15 +219,20 @@ export function StoryDays({
     />
   );
   if (!columns || !wide || story.days.length < 2) {
-    return <div className={cx('grid gap-2.5', className)}>{story.days.map(panel)}</div>;
+    return <div className={cx('grid gap-2.5', className)}>{story.days.map((d) => panel(d))}</div>;
   }
+  // The last of an odd number of days takes the full width, so no column ends in a hole.
+  const odd = story.days.length % 2 === 1;
   return (
-    <div className={cx('grid grid-cols-2 items-start gap-2.5', className)}>
-      {split(story.days).map((part, i) => (
-        <div key={i} className="grid min-w-0 gap-2.5">
-          {part.map(panel)}
-        </div>
-      ))}
+    <div className={cx('grid gap-2.5', className)}>
+      <div className="grid grid-cols-2 items-start gap-2.5">
+        {split(odd ? story.days.slice(0, -1) : story.days).map((part, i) => (
+          <div key={i} className="grid min-w-0 gap-2.5">
+            {part.map((d) => panel(d))}
+          </div>
+        ))}
+      </div>
+      {odd && panel(story.days.at(-1)!, true)}
     </div>
   );
 }
@@ -236,15 +241,26 @@ function DayPanel({
   day,
   date,
   highlight,
+  broad,
   onPhoto,
 }: {
   day: Day;
   date: string | null;
   highlight: boolean;
+  /** Stops run in two columns. */
+  broad: boolean;
   onPhoto: ((url: string) => void) | undefined;
 }) {
-  const object = objectOf(day);
+  const object = objectForDay(day.stops, day.title);
+  const name = `Day ${day.number}`;
   const when = date ? `${weekday(date)} ${dayMonth(date)}` : plural(day.stops.length, 'stop');
+  // A day without a title is named by its date, or by its number when that is private too.
+  const [title, detail] = day.title
+    ? [day.title, `${name}, ${when}`]
+    : date
+      ? [when, name]
+      : [name, when];
+  const half = broad ? Math.ceil(day.stops.length / 2) : day.stops.length;
   return (
     <section
       id={`day-${day.number}`}
@@ -258,22 +274,29 @@ function DayPanel({
     >
       <div className="flex items-center gap-2 px-2 pt-1 pb-2">
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-medium">{day.title ? `Day ${day.number}, ${when}` : when}</p>
-          <h2 className="display text-xl">{day.title ?? `Day ${day.number}`}</h2>
+          <p className="text-sm font-medium">{detail}</p>
+          <h2 className="display text-xl">{title}</h2>
         </div>
         {object && <Obj name={object} className="size-11 shrink-0" />}
       </div>
       {day.stops.length === 0 && <p className="px-2 pb-2 text-sm font-medium">Nothing planned</p>}
-      <ol className="flex flex-col text-ink">
-        {day.stops.map((stop, i) => (
-          <Stop
-            key={`${i}-${stop.label}`}
-            stop={stop}
-            last={i === day.stops.length - 1}
-            onPhoto={onPhoto}
-          />
-        ))}
-      </ol>
+      <div className={cx(broad && 'grid grid-cols-2 items-start gap-1.5')}>
+        {[day.stops.slice(0, half), day.stops.slice(half)].map(
+          (stops, part) =>
+            stops.length > 0 && (
+              <ol key={part} start={part * half + 1} className="flex flex-col text-ink">
+                {stops.map((stop, i) => (
+                  <Stop
+                    key={`${i}-${stop.label}`}
+                    stop={stop}
+                    last={part * half + i === day.stops.length - 1}
+                    onPhoto={onPhoto}
+                  />
+                ))}
+              </ol>
+            ),
+        )}
+      </div>
     </section>
   );
 }

@@ -49,7 +49,13 @@ export function MoneyStrip({ className, ...m }: Money & { className?: string }) 
         <p
           className={cx('truncate text-xs font-medium', over ? 'text-[#ffa391]' : 'text-[#b8e86f]')}
         >
-          {budgetLine(total, m.budget)}
+          {budgetLine(total, m.budget)
+            .split(' of ')
+            .map((part, i) => (
+              <span key={part} className={cx(i > 0 && 'max-[23.5rem]:sr-only')}>
+                {i > 0 ? ` of ${part}` : part}
+              </span>
+            ))}
         </p>
       </div>
       <TickBar
@@ -223,7 +229,6 @@ function EstimateTicks({
       rest="bg-white/14"
       label={`${formatIdr(total)} of ${formatIdr(budget)} used`}
       segments={rowsOf(costs)}
-      arrive
     />
   );
 }
@@ -279,7 +284,7 @@ export function EstimateStrip({
         </p>
       </div>
       <EstimateTicks {...e} ticks={48} height="h-2.5" className="mt-1.5 pl-0.5" />
-      <dl className="mt-2 grid grid-cols-2 gap-x-5 gap-y-1 pl-0.5 text-xs">
+      <dl className="mt-2 grid grid-cols-2 gap-x-3.5 gap-y-1 pl-0.5 text-xs">
         {rowsOf(e.costs).map((row) => (
           <div key={row.key} className="flex items-center gap-1.5">
             <span aria-hidden className={cx('size-1.5 rounded-[2px]', row.fill)} />

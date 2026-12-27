@@ -1,7 +1,6 @@
 import { FeedFiltersSchema, type FeedFilters } from '@snaptrip/shared';
 import {
   CaretDownIcon,
-  CheckIcon,
   MagnifyingGlassIcon,
   SlidersHorizontalIcon,
   XIcon,
@@ -16,7 +15,7 @@ import { cx } from '../../ui/cx.js';
 import { EmptyState, LoadFailed } from '../../ui/feedback.js';
 import { Koper } from '../../ui/koper.js';
 import { Obj, type ObjectName } from '../../ui/objects.js';
-import { Dialog, Menu, MenuItem } from '../../ui/overlay.js';
+import { Dialog, Menu, MenuChoices } from '../../ui/overlay.js';
 import { CardSkeleton, FeedCard } from './cards.js';
 import { useFeed } from './queries.js';
 
@@ -100,23 +99,17 @@ function Choice({
         </button>
       }
     >
-      {clearable && (
-        <MenuItem icon={<Check on={!value} />} onSelect={() => onChange(null)}>
-          Any
-        </MenuItem>
-      )}
-      {Object.entries(options).map(([key, text]) => (
-        <MenuItem key={key} icon={<Check on={value === key} />} onSelect={() => onChange(key)}>
-          {text}
-        </MenuItem>
-      ))}
+      <MenuChoices
+        value={value ?? ''}
+        options={[
+          ...(clearable ? [{ value: '', label: 'Any' }] : []),
+          ...Object.entries(options).map(([key, label]) => ({ value: key, label })),
+        ]}
+        onChange={(next) => onChange(next || null)}
+      />
     </Menu>
   );
 }
-const Check = ({ on }: { on: boolean }) => (
-  <CheckIcon weight="bold" className={on ? '' : 'invisible'} aria-hidden />
-);
-
 export function FeedFilterBar({ state }: { state: ReturnType<typeof useFeedFilters> }) {
   const { filters, set } = state;
   const [place, setPlace] = useState(filters.destination ?? '');
@@ -142,11 +135,32 @@ export function FeedFilterBar({ state }: { state: ReturnType<typeof useFeedFilte
     feed.data && !feed.hasNextPage && !feed.isPlaceholderData
       ? feed.data.pages.reduce((sum, p) => sum + p.entries.length, 0)
       : null;
-  const narrowed = [filters.duration, filters.budget].filter(Boolean).length;
+  const narrowed = [filters.duration, filters.budget, filters.tag].filter(Boolean).length;
+  const interest = INTERESTS.find((i) => i.tag === filters.tag);
+
+  // Once the bar is pinned the interests are out of sight, so the chosen one moves into it.
+  const top = useRef<HTMLSpanElement>(null);
+  const [pinned, setPinned] = useState(false);
+  useEffect(() => {
+    const bar = top.current!.nextElementSibling!;
+    const offset = parseFloat(getComputedStyle(bar).top) || 0;
+    const watch = new IntersectionObserver(([e]) => setPinned(!e!.isIntersecting), {
+      rootMargin: `-${offset + 1}px 0px 1000000px 0px`,
+    });
+    watch.observe(top.current!);
+    return () => watch.disconnect();
+  }, []);
 
   return (
     <>
-      <div className="sticky top-0 z-20 -mx-4 flex items-center gap-2 bg-mist/90 px-4 pt-2.5 pb-2 backdrop-blur-lg md:top-15 md:mx-0 md:mt-1 md:px-0">
+      <span ref={top} aria-hidden className="block h-px" />
+      <div
+        className={cx(
+          'sticky top-0 z-20 -mx-4 flex items-center gap-2 px-4 pt-2.5 pb-2 md:top-15 md:mx-0 md:mt-1 md:px-0',
+          'before:absolute before:inset-y-0 before:left-1/2 before:-z-10 before:w-screen before:-translate-x-1/2 before:border-b before:bg-mist/90 before:backdrop-blur-lg before:transition-colors',
+          pinned ? 'before:border-ink/8' : 'before:border-transparent',
+        )}
+      >
         <label className="flex h-9.5 min-w-0 flex-1 items-center gap-2 rounded-full bg-paper px-3 shadow-card focus-within:ring-2 focus-within:ring-ink md:max-w-80">
           <MagnifyingGlassIcon weight="bold" className="size-4 shrink-0 text-slate" aria-hidden />
           <span className="sr-only">Search by destination</span>
@@ -169,6 +183,18 @@ export function FeedFilterBar({ state }: { state: ReturnType<typeof useFeedFilte
             </button>
           )}
         </label>
+        {pinned && interest && (
+          <button
+            type="button"
+            aria-label={`Remove ${interest.label}`}
+            onClick={() => set('tag', null)}
+            className="hit flex h-9.5 shrink-0 animate-pop items-center gap-1.5 rounded-full bg-ink pr-3 pl-2.5 text-sm font-medium text-white max-md:hidden"
+          >
+            <Obj name={interest.icon} className="size-4.5" />
+            {interest.label}
+            <XIcon weight="bold" className="size-3" aria-hidden />
+          </button>
+        )}
         <div className="ml-auto flex gap-1.5 max-md:hidden">
           <Choice
             label="Length"
@@ -238,6 +264,12 @@ export function FeedFilterBar({ state }: { state: ReturnType<typeof useFeedFilte
             onChange={(v) => set('budget', v)}
           />
           <ChipGroup
+            label="Interest"
+            options={Object.fromEntries(INTERESTS.map((i) => [i.tag, i.label]))}
+            value={filters.tag}
+            onChange={(v) => set('tag', v)}
+          />
+          <ChipGroup
             label="Sort by"
             options={SORTS}
             value={filters.sort}
@@ -299,7 +331,7 @@ function ChipGroup({
             type="button"
             aria-pressed={value === key}
             onClick={() => onChange(value === key ? null : key)}
-            className="hit h-9 rounded-md bg-well text-sm font-medium transition-colors aria-pressed:bg-ink aria-pressed:text-white"
+            className="hit h-9 rounded-md bg-well text-sm font-medium transition-colors hover:bg-rule active:bg-rule aria-pressed:bg-ink aria-pressed:text-white"
           >
             {text}
           </button>
@@ -330,9 +362,21 @@ export function Feed({ state }: { state: ReturnType<typeof useFeedFilters> }) {
     return () => observer.disconnect();
   }, [fetchNextPage, hasNextPage, isFetchingNextPage, isFetchNextPageError]);
 
+  const { destination: place, duration, budget, tag } = state.filters;
+  const onlyPlace = Boolean(place) && !duration && !budget && !tag;
+  const only = [place, duration, budget, tag].filter(Boolean).length === 1;
+  const none = !only
+    ? 'No trips match these filters'
+    : place
+      ? `No trips to ${place} yet`
+      : duration
+        ? `No trips of ${LENGTHS[duration]} yet`
+        : budget
+          ? `No trips at ${BUDGETS[budget].toLowerCase().replaceAll('rp', 'Rp')} yet`
+          : 'No trips for this interest yet';
   const entries = feed.data?.pages.flatMap((p) => p.entries) ?? [];
   const grid =
-    'grid grid-flow-dense grid-cols-2 gap-2 pt-2 sm:grid-cols-3 sm:gap-3 lg:grid-cols-4 lg:gap-3.5';
+    'grid grid-flow-dense grid-cols-2 gap-2 pt-3 transition-opacity duration-150 sm:grid-cols-3 md:pt-4.5 sm:gap-3 lg:grid-cols-4 lg:gap-3.5';
 
   if (feed.isPending) {
     return (
@@ -356,27 +400,39 @@ export function Feed({ state }: { state: ReturnType<typeof useFeedFilters> }) {
     return (
       <EmptyState
         art={<Koper mood="asking" className="size-16" />}
-        title="No trips match yet"
+        title={none}
         action={
           <>
-            <Button icon={<XIcon weight="bold" />} onClick={state.clear}>
-              Clear filters
+            {onlyPlace && <Button onClick={planPlace}>Plan a trip to {place}</Button>}
+            <Button
+              variant={onlyPlace ? 'secondary' : 'primary'}
+              icon={<XIcon weight="bold" />}
+              onClick={state.clear}
+            >
+              {only ? 'Show all trips' : 'Clear filters'}
             </Button>
-            {state.filters.destination && (
+            {place && !onlyPlace && (
               <Button variant="secondary" onClick={planPlace}>
-                Plan a trip to {state.filters.destination}
+                Plan a trip to {place}
               </Button>
             )}
           </>
         }
       >
-        Try a wider budget or another place.
+        {onlyPlace
+          ? 'Describe one and Snaptrip plans it from the start.'
+          : only
+            ? 'More are added over time.'
+            : 'Remove one of them to see more.'}
       </EmptyState>
     );
   }
   return (
     <div>
-      <div className={cx(grid, feed.isPlaceholderData && 'opacity-60')}>
+      <div
+        className={cx(grid, feed.isPlaceholderData && 'opacity-50')}
+        aria-busy={feed.isPlaceholderData || undefined}
+      >
         {entries.map((entry, i) => (
           <FeedCard key={entry.id} entry={entry} index={i} />
         ))}

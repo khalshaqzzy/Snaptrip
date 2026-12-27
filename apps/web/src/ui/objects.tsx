@@ -324,6 +324,82 @@ const OBJECTS = {
       <circle cx="63" cy="42" r="4" fill="#7e1f4d" />
     </>
   ),
+  tree: (
+    <>
+      <path d="M43 56h10l2 28a3 3 0 0 1-3 3h-8a3 3 0 0 1-3-3z" fill="#a85e35" />
+      <circle cx="29" cy="46" r="20" fill="#3f9b4b" />
+      <circle cx="67" cy="46" r="20" fill="#3f9b4b" />
+      <circle cx="48" cy="31" r="24" fill="#53b45f" />
+      <path
+        d="M34 26c3-8 9-12 17-12"
+        stroke="#8fdb96"
+        strokeWidth="6"
+        strokeLinecap="round"
+        fill="none"
+      />
+      <path d="M12 86c8-6 22-7 36-7s28 1 36 7a3 3 0 0 1-2 5H14a3 3 0 0 1-2-5z" fill="#8fd16f" />
+    </>
+  ),
+  waterfall: (
+    <>
+      <path d="M8 30c0-9 6-16 15-16h50c9 0 15 7 15 16v44H8z" fill="#6b7a8f" />
+      <path d="M8 30c0-9 6-16 15-16h9v60H8z" fill="#8695ab" />
+      <path
+        d="M8 26c2-10 9-15 18-14 8-5 36-5 44 0 9-1 16 4 18 14-9 5-17 2-22-3H30c-5 5-13 8-22 3z"
+        fill="#53b45f"
+      />
+      <path d="M31 22h34v54H31z" fill="#5cc3f5" />
+      <path
+        d="M38 24v44M48 24v50M58 24v40"
+        stroke="#d3f2ff"
+        strokeWidth="4.5"
+        strokeLinecap="round"
+      />
+      <path
+        d="M6 80c0-7 9-9 14-7 4-6 13-6 17-1 5-4 17-4 22 1 4-5 13-5 17 1 5-2 14 0 14 7 0 6-5 9-11 9H17c-6 0-11-3-11-9z"
+        fill="#e9f8ff"
+      />
+    </>
+  ),
+  bridge: (
+    <>
+      <path
+        d="M6 58C16 52 22 40 26 18c10 26 34 26 44 0 4 22 10 34 20 40"
+        stroke="#ff9d6b"
+        strokeWidth="5"
+        strokeLinecap="round"
+        fill="none"
+      />
+      <path d="M37 37v22M48 39v20M59 37v22M16 50v9M80 50v9" stroke="#ff9d6b" strokeWidth="4" />
+      <rect x="21" y="10" width="10" height="70" rx="4" fill="#e2483d" />
+      <rect x="65" y="10" width="10" height="70" rx="4" fill="#e2483d" />
+      <rect x="4" y="56" width="88" height="10" rx="4" fill="#b32a23" />
+      <path
+        d="M4 80c7-5 15-5 22 0s15 5 22 0 15-5 22 0 15 5 22 0v8a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3z"
+        fill="#4fa8f5"
+      />
+    </>
+  ),
+  stall: (
+    <>
+      <path d="M16 38h7v48h-7zM73 38h7v48h-7z" fill="#8a4b2a" />
+      <circle cx="35" cy="55" r="8" fill="#ff9f2e" />
+      <circle cx="48" cy="53" r="8" fill="#e2483d" />
+      <circle cx="61" cy="55" r="8" fill="#8fd16f" />
+      <rect x="10" y="59" width="76" height="26" rx="5" fill="#d08a4e" />
+      <rect x="10" y="59" width="76" height="8" rx="4" fill="#eab27a" />
+      <path d="M18 10h60a5 5 0 0 1 5 4l7 24H6l7-24a5 5 0 0 1 5-4z" fill="#fff" />
+      <path
+        d="M18 10h9l-4 28H6l7-24a5 5 0 0 1 5-4zM41 10h14l1 28H40zM69 10h9a5 5 0 0 1 5 4l7 24H73z"
+        fill="#ff6a55"
+      />
+      <path
+        d="M6 37h17a8.5 8.5 0 0 1-17 0zM40 37h16a8 8 0 0 1-16 0zM73 37h17a8.5 8.5 0 0 1-17 0z"
+        fill="#e2483d"
+      />
+      <path d="M23 37h17a8.5 8.5 0 0 1-17 0zM56 37h17a8.5 8.5 0 0 1-17 0z" fill="#dfe3ea" />
+    </>
+  ),
   palm: (
     <>
       <path d="M46 40c5 14 6 28 3 46h11c2-18 0-34-7-47z" fill="#a85e35" />
@@ -604,13 +680,13 @@ const WORDS: [RegExp, ObjectName][] = [
     ),
     'vase',
   ],
-  [
-    word('market|shopping|pasar|mall|souvenirs?|malioboro|bazaar|shops?|myeongdong|bookshops?'),
-    'bag',
-  ],
+  [word('markets?|pasar|bazaar'), 'stall'],
+  [word('shopping|mall|souvenirs?|malioboro|shops?|myeongdong|bookshops?'), 'bag'],
+  [word('bridge|jembatan'), 'bridge'],
+  [word('waterfalls?|air terjun|curug|tumpak sewu'), 'waterfall'],
   [
     word(
-      'palace|kraton|keraton|gate|gedung|tower|monument|cathedral|palazzo|basilica|building|old town|bridge',
+      'palace|kraton|keraton|gate|gedung|tower|monument|cathedral|palazzo|basilica|building|old town',
     ),
     'building',
   ],
@@ -623,9 +699,9 @@ const WORDS: [RegExp, ObjectName][] = [
   [word('sunset|(?<!by the )bay|lagoon|gili|sand|island'), 'beach'],
   [
     word(
-      'gardens?|forest(?:ed)?|park|waterfall|terraces?|rice|sawah|plantation|savanna|jungle|air terjun|sewu|dome|birds?|trail',
+      'gardens?|forest(?:ed)?|park|terraces?|rice|sawah|plantation|savanna|jungle|dome|birds?|trail',
     ),
-    'palm',
+    'tree',
   ],
   [word('train|mrt|subway|metro|station|line'), 'train'],
   [word('lake|river|danau|sungai'), 'boat'],
@@ -652,6 +728,27 @@ export function objectFor(label: string, type?: string): ObjectName {
     return food?.[1] ?? 'bowl';
   }
   return WORDS.find(([p]) => p.test(label))?.[1] ?? 'camera';
+}
+
+/** Things that say little about a place, because most days have them. */
+const COMMON: readonly ObjectName[] = [
+  ...(['camera', 'bed', 'plane', 'car', 'bag', 'shoe'] as const),
+  ...(['bowl', 'cup', 'skewer', 'tumpeng'] as const),
+];
+
+/** The object of a day: what its stops have most of. Its title only settles a tie. */
+export function objectForDay(
+  stops: readonly { label: string; type?: string }[],
+  title?: string | null,
+): ObjectName | undefined {
+  const all = stops.map((s) => objectFor(s.label, s.type));
+  const named = title ? objectFor(title) : undefined;
+  const telling = all.filter((o) => !COMMON.includes(o));
+  const times = (o: ObjectName) => telling.filter((t) => t === o).length;
+  const most = Math.max(0, ...telling.map(times));
+  const best = telling.filter((o) => times(o) === most);
+  if (named && (best.includes(named) || (!best.length && named !== 'camera'))) return named;
+  return best[0] ?? all.find((o) => o !== 'camera') ?? all[0];
 }
 
 /** An object on its own soft tile. */

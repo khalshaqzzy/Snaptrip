@@ -1,10 +1,10 @@
 import { parseIdr, type ModePreference, type PublicStorySnapshot } from '@snaptrip/shared';
 import { useMutation } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { intentText, useGate } from '../../app/session.js';
 import { data, errorCode, errorText, queryClient } from '../../lib/data/client.js';
-import { addDays, dateSpan, formatIdr, plural } from '../../lib/format.js';
+import { addDays, dateSpan, formatIdr, plural, shortIdr } from '../../lib/format.js';
 import { useDraft } from '../../lib/hooks.js';
 import { Button } from '../../ui/button.js';
 import { TripBar } from '../../ui/day.js';
@@ -32,7 +32,7 @@ export const ORIGINS = [
   'Bogor',
 ];
 
-const COST_WAS = { actual: 'cost', estimate: 'is estimated at', partial: 'costs at least' };
+const COST_WAS = { actual: 'It cost', estimate: 'Estimated at', partial: 'At least' };
 
 interface Draft {
   origin: string;
@@ -103,9 +103,18 @@ export function RemixSetup({
       void navigate(`/trip/${trip.id}`);
     },
   });
+  const form = useRef<HTMLFormElement>(null);
   const submit = () => {
+    if (start.isPending) return;
     setTried(true);
-    if (errors.origin || errors.startDate || errors.budget) return;
+    if (errors.origin || errors.startDate || errors.budget) {
+      requestAnimationFrame(() => {
+        const first = form.current?.querySelector<HTMLElement>('[aria-invalid="true"]');
+        first?.focus({ preventScroll: true });
+        first?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      });
+      return;
+    }
     const setup = {
       origin: draft.origin.trim(),
       startDate: draft.startDate,
@@ -141,6 +150,12 @@ export function RemixSetup({
       open={open}
       onOpenChange={onOpenChange}
       title="Plan a similar trip"
+      onOpenAutoFocus={(e) => {
+        // A finger gets the whole form first, not a keyboard over half of it.
+        if (matchMedia('(pointer: coarse)').matches) return;
+        e.preventDefault();
+        form.current?.querySelector<HTMLInputElement>('input')?.focus();
+      }}
       footer={
         <>
           <p className="mr-auto text-sm text-slate max-md:hidden">
@@ -150,12 +165,13 @@ export function RemixSetup({
             Cancel
           </Button>
           <Button busy={start.isPending} onClick={submit} className="max-md:flex-1">
-            Adapt this trip
+            Create my trip
           </Button>
         </>
       }
     >
       <form
+        ref={form}
         noValidate
         onSubmit={(e) => {
           e.preventDefault();
@@ -241,7 +257,7 @@ export function RemixSetup({
               budget.ok
                 ? budget.interpretation
                 : cost
-                  ? `This trip ${COST_WAS[cost.basis]} ${formatIdr(cost.perPersonIdr * people)} for ${people}`
+                  ? `${COST_WAS[cost.basis]} ${shortIdr(cost.perPersonIdr * people)} for ${people}`
                   : undefined
             }
           >
@@ -303,7 +319,7 @@ export function RemixSetup({
             </Notice>
           ))}
         <button type="submit" className="sr-only" tabIndex={-1} aria-hidden>
-          Adapt this trip
+          Create my trip
         </button>
       </form>
     </Dialog>

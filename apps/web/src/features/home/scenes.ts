@@ -95,7 +95,7 @@ export const SCENES: readonly Scene[] = [
         object: 'gate',
         stops: [
           stop('08:30', 'Tirta Empul holy spring', 'gate', 150_000),
-          stop('11:00', 'Tegallalang rice terraces', 'palm', 50_000),
+          stop('11:00', 'Tegallalang rice terraces', 'tree', 50_000),
           stop('13:00', 'Lunch at a warung in Ubud', 'tumpeng', 180_000),
         ],
         rides: [ride('scooter', 14, 'by scooter'), ride('scooter', 22, 'by scooter')],
@@ -118,7 +118,7 @@ export const SCENES: readonly Scene[] = [
         title: 'One last sunset',
         object: 'beach',
         stops: [
-          stop('10:00', 'Ubud market', 'bag', 0),
+          stop('10:00', 'Ubud market', 'stall', 0),
           stop('16:30', 'Jimbaran beach sunset', 'beach', 0),
           stop('20:40', 'Fly home to Jakarta', 'plane', null),
         ],
@@ -151,7 +151,7 @@ export const SCENES: readonly Scene[] = [
         stops: [
           stop('09:30', 'Kawah Putih crater lake', 'mountain', 170_000),
           stop('12:15', 'Nasi liwet lunch in Ciwidey', 'tumpeng', 160_000),
-          stop('14:00', 'Rancabali tea plantation', 'palm', 50_000),
+          stop('14:00', 'Rancabali tea plantation', 'tree', 50_000),
         ],
         rides: [ride('car', 25, 'by car'), ride('car', 20, 'by car')],
       },
@@ -194,7 +194,7 @@ export const SCENES: readonly Scene[] = [
         object: 'train',
         stops: [
           stop('15:00', 'Check in near Shinjuku station', 'bed', null),
-          stop('16:00', 'Shinjuku Gyoen garden', 'palm', 110_000),
+          stop('16:00', 'Shinjuku Gyoen garden', 'tree', 110_000),
           stop('18:30', 'Yakitori in Omoide Yokocho', 'skewer', 640_000),
         ],
         rides: [ride('shoe', 12, 'on foot'), ride('shoe', 18, 'on foot')],
@@ -285,7 +285,7 @@ export const SCENES: readonly Scene[] = [
         object: 'mountain',
         stops: [
           stop('05:30', 'Padar Island ridge hike', 'mountain', 600_000),
-          stop('09:30', 'Komodo ranger trail', 'palm', 1_000_000),
+          stop('09:30', 'Komodo ranger trail', 'tree', 1_000_000),
           stop('13:00', 'Swim at Pink Beach', 'beach', 0),
         ],
         rides: [ride('boat', 50, 'by boat'), ride('boat', 20, 'by boat')],

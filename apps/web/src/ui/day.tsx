@@ -53,7 +53,7 @@ export function DayBlocks({ stops, className }: { stops: readonly number[]; clas
           key={i}
           className={cx(
             dayClass(i + 1),
-            'flex h-7 min-w-5 flex-1 flex-col items-center justify-center rounded-xs bg-tint text-xs leading-3.5 font-semibold text-deep',
+            'flex h-7 max-w-14 min-w-5 flex-1 flex-col items-center justify-center rounded-xs bg-tint text-xs leading-3.5 font-semibold text-deep',
           )}
         >
           {i + 1}
@@ -70,8 +70,8 @@ export function DayBlocks({ stops, className }: { stops: readonly number[]; clas
 
 export interface StripDay {
   number: number;
-  /** Short weekday, or "Day" when the trip has no dates. */
-  weekday: string;
+  /** Short weekday. Without dates it is null and `date` says "Day 2". */
+  weekday: string | null;
   date: string;
   stops: number;
 }
@@ -134,7 +134,7 @@ export function DayStrip({
             aria-pressed={on}
             aria-label={
               d.number
-                ? `Day ${d.number}, ${d.weekday} ${d.date}, ${d.stops} ${d.stops === 1 ? 'stop' : 'stops'}`
+                ? `Day ${d.number}, ${d.weekday ? `${d.weekday} ${d.date}, ` : ''}${d.stops} ${d.stops === 1 ? 'stop' : 'stops'}`
                 : `Not scheduled, ${d.date}`
             }
             onClick={() => onChange(d.number)}
@@ -144,8 +144,17 @@ export function DayStrip({
               target === d.number && 'bg-white! ring-2 ring-deep',
             )}
           >
-            <span className={cx('text-2xs font-medium', !on && 'opacity-80')}>{d.weekday}</span>
-            <span className="text-base leading-4.5 font-semibold">{d.date}</span>
+            {d.weekday && (
+              <span className={cx('text-2xs font-medium', !on && 'opacity-80')}>{d.weekday}</span>
+            )}
+            <span
+              className={cx(
+                'leading-4.5 font-semibold whitespace-nowrap',
+                d.weekday ? 'text-base' : 'text-sm',
+              )}
+            >
+              {d.date}
+            </span>
             {uneven && (
               <span aria-hidden className="mt-1 flex h-1 gap-0.75">
                 {Array.from({ length: Math.min(5, d.stops) }, (_, i) => (

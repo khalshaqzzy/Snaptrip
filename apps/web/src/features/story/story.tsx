@@ -8,7 +8,7 @@ import {
   ShareFatIcon,
 } from '@phosphor-icons/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useSession } from '../../app/session.js';
 import { data, errorCode, errorText, queryClient } from '../../lib/data/client.js';
@@ -23,8 +23,7 @@ import { Koper } from '../../ui/koper.js';
 import { CostPanel, COST_BASIS } from '../../ui/money.js';
 import { Dialog, Menu, MenuItem } from '../../ui/overlay.js';
 import { toast } from '../../ui/toast.js';
-import { useSave } from '../explore/queries.js';
-import { useSaved } from '../account/queries.js';
+import { storyQuery, useIsSaved, useSave } from '../explore/queries.js';
 import { RemixSetup } from '../remix/setup.js';
 import { Photo } from '../../ui/photo.js';
 import { Lightbox } from './lightbox.js';
@@ -32,10 +31,7 @@ import { galleryOf, StoryDays, StoryHead } from './parts.js';
 
 export default function StoryPage() {
   const { slug = '' } = useParams();
-  const query = useQuery({
-    queryKey: ['story', slug],
-    queryFn: () => data().stories.get({ slug }),
-  });
+  const query = useQuery(storyQuery(slug));
   useTitle(query.data?.story.title ?? 'Trip');
 
   if (query.isPending) return <StorySkeleton />;
@@ -79,7 +75,7 @@ function StoryView({ story, isOwner }: { story: PublicStorySnapshot; isOwner: bo
   const day = Number(params.get('day')) || null;
   const photos = galleryOf(story);
   const save = useSave();
-  const saved = useSaved().data?.some((s) => s.slug === story.slug) ?? false;
+  const saved = useIsSaved(story.slug);
 
   useEffect(() => {
     if (day) document.getElementById(`day-${day}`)?.scrollIntoView({ block: 'start' });
@@ -106,6 +102,7 @@ function StoryView({ story, isOwner }: { story: PublicStorySnapshot; isOwner: bo
           size="sm"
           variant="secondary"
           aria-pressed={saved}
+          className="min-w-20.5"
           icon={<BookmarkSimpleIcon weight={saved ? 'fill' : 'bold'} />}
           onClick={() => save(story.slug, !saved)}
         >
@@ -125,7 +122,7 @@ function StoryView({ story, isOwner }: { story: PublicStorySnapshot; isOwner: bo
       <StoryHead story={story} onPhoto={setShot} />
 
       {story.days.length > 2 && <DayBar story={story} />}
-      <div className="mt-2.5 grid items-start gap-2.5 md:grid-cols-[minmax(0,1fr)_17rem] lg:grid-cols-[minmax(0,1fr)_20rem]">
+      <div className="mt-2.5 grid items-start gap-2.5 md:grid-cols-[minmax(0,1fr)_17rem] lg:grid-cols-[minmax(0,1fr)_18rem] xl:grid-cols-[minmax(0,1fr)_20rem]">
         <StoryDays
           story={story}
           highlight={day}
@@ -197,39 +194,51 @@ function StoryView({ story, isOwner }: { story: PublicStorySnapshot; isOwner: bo
 /** On phones: which day is on screen, and a way to any other. */
 function DayBar({ story }: { story: PublicStorySnapshot }) {
   const [day, setDay] = useState(1);
+  // A pressed day stays chosen while the page scrolls to it.
+  const going = useRef(false);
   useEffect(() => {
-    const seen = new IntersectionObserver(
-      (entries) => {
-        const on = entries.find((e) => e.isIntersecting);
-        if (on) setDay(Number((on.target as HTMLElement).dataset.dayPanel));
-      },
-      { rootMargin: '-25% 0px -74% 0px' },
-    );
-    document.querySelectorAll('[data-day-panel]').forEach((el) => seen.observe(el));
-    return () => seen.disconnect();
+    const panels = [...document.querySelectorAll<HTMLElement>('[data-day-panel]')];
+    const follow = () => {
+      if (going.current) return;
+      const line = innerHeight * 0.35;
+      const atEnd = innerHeight + scrollY >= document.documentElement.scrollHeight - 4;
+      const on = atEnd
+        ? panels.findLast((p) => p.getBoundingClientRect().top < innerHeight * 0.7)
+        : panels.findLast((p) => p.getBoundingClientRect().top < line);
+      setDay(Number(on?.dataset.dayPanel ?? 1));
+    };
+    addEventListener('scroll', follow, { passive: true });
+    return () => removeEventListener('scroll', follow);
   }, [story]);
+  const go = (number: number) => {
+    setDay(number);
+    going.current = true;
+    const done = () => {
+      going.current = false;
+      removeEventListener('scrollend', done);
+      clearTimeout(late);
+    };
+    const late = setTimeout(done, 1200);
+    addEventListener('scrollend', done);
+    document.getElementById(`day-${number}`)?.scrollIntoView({ behavior: 'smooth' });
+  };
   return (
-    <div
-      className={cx(
-        dayClass(day),
-        'tinted sticky top-1.5 z-20 mt-2.5 rounded-lg px-1.5 shadow-card md:hidden',
-      )}
-    >
-      <DayStrip
-        value={day}
-        days={story.days.map((d) => {
-          const date = story.dates && addDays(story.dates.startDate, d.number - 1);
-          return {
-            number: d.number,
-            weekday: date ? weekday(date) : 'Day',
-            date: date ? dayMonth(date).split(' ')[0]! : String(d.number),
-            stops: d.stops.length,
-          };
-        })}
-        onChange={(number) =>
-          document.getElementById(`day-${number}`)?.scrollIntoView({ behavior: 'smooth' })
-        }
-      />
+    <div className="sticky top-0 z-20 -mx-1 mt-1 bg-mist px-1 py-1.5 md:hidden">
+      <div className={cx(dayClass(day), 'tinted rounded-lg px-1.5 shadow-card')}>
+        <DayStrip
+          value={day}
+          days={story.days.map((d) => {
+            const date = story.dates && addDays(story.dates.startDate, d.number - 1);
+            return {
+              number: d.number,
+              weekday: date ? weekday(date) : null,
+              date: date ? dayMonth(date).split(' ')[0]! : `Day ${d.number}`,
+              stops: d.stops.length,
+            };
+          })}
+          onChange={go}
+        />
+      </div>
     </div>
   );
 }
@@ -433,6 +442,12 @@ function StorySkeleton() {
           <Photo photo={peek.cover} alt="" eager className="absolute! inset-0" />
           <span className="scrim absolute inset-0" />
           <p className="display relative pb-6 text-3xl md:pb-7 md:text-4xl">{peek.title}</p>
+        </div>
+      ) : peek ? (
+        <div className="rounded-2xl bg-paper p-4 shadow-card md:p-5">
+          <Skeleton className="h-5.5 w-36" />
+          <p className="display mt-2 text-3xl md:text-4xl">{peek.title}</p>
+          <Skeleton className="mt-2 mb-10 h-4 w-56" />
         </div>
       ) : (
         <Skeleton className="h-60 rounded-2xl md:h-84" />

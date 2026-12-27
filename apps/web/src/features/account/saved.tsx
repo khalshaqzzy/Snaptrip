@@ -102,7 +102,7 @@ function Saved() {
                   className="relative z-10 mt-2 w-full"
                   onClick={() => void plan(slug)}
                 >
-                  Plan similar
+                  Plan a similar trip
                 </Button>
               }
             />

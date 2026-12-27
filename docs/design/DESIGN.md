@@ -119,6 +119,8 @@ the top left, so they read as one set.
   to a camera, or a bowl for food. Objects are true to the place: a Balinese gate only for Balinese
   temples, a stone candi for Javanese ones, a torii for shrines, a pagoda, a mosque or a tumpeng where
   they belong. `apps/web/test/objects.spec.ts` keeps the wording rules honest.
+- `objectForDay(stops, title)` picks the one in a day's corner: what its stops have most of. Meals, rides
+  and beds only count when there is nothing else, and the title only settles a tie.
 - They sit on a tile in the day's colour, or directly on a tinted panel.
 - They are decoration for screen readers. The text next to them always says the same.
 - Interface actions use Phosphor icons, never objects.
@@ -139,11 +141,13 @@ The suitcase (Indonesian: *koper*) is the brand mark and the face of the assista
 ## 8. Motion
 
 - Answers to an action take 150–280 ms on `ease-settle`.
+- Every press shows its result at once and is corrected if the server refuses. Results that are being
+  replaced stay in place, dimmed, until the new ones are here.
 - The one staged moment is a plan arriving: its object lands, stops follow 80 ms apart, budget ticks
-  fill and the total counts to its new value. It plays on the home page when an example is chosen.
+  change colour in a row and the total counts to its new value. It plays on the home page when an example is chosen.
   Nothing animates on scroll.
 - Opening a trip grows its photo from the card into the cover with a view transition. The card also
-  hands over the title, so the page never opens empty.
+  hands over the title, and pointing at it fetches the story, so the page never opens empty.
 - With reduced motion, everything appears at its end state.
 
 ## 9. Words
@@ -170,9 +174,17 @@ The suitcase (Indonesian: *koper*) is the brand mark and the face of the assista
 
 Everything works at 360 px, with a keyboard and without dragging.
 
-A story shows its days in two columns from 1240 px, each day under the shorter column. On phones a strip
+A story shows its days in two columns from 1088 px, each day under the shorter column. The last of an
+odd number takes both. On phones a strip
 with the days stays at the top while reading. Without photos the title sits on a white panel with the
 shape of the trip, and nothing stands in for the missing cover. Photos open full screen on ink.
+
+Feed cards of all kinds share one build: rows of a fixed height, then the price and who made it on the
+last two lines. Controls that stay on screen while scrolling get a hairline across the page once they are
+pinned, and carry any filter that scrolled out of sight.
+
+A dialog opens with focus on itself, or on its first field with a keyboard at hand. Closing it returns
+focus to what opened it. A form that is refused moves to the first field to fix.
 
 ## 11. Google Maps
 

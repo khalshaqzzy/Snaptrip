@@ -7,8 +7,8 @@ import { SCENES, type Scene } from './scenes.js';
 export function Hero() {
   const [scene, setScene] = useState<Scene>(SCENES[0]!);
   return (
-    <section className="page grid grid-cols-1 items-center gap-x-9 gap-y-4 pt-4 md:pt-8 lg:grid-cols-2 lg:pt-10 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.18fr)] xl:gap-x-14">
-      <div className="min-w-0">
+    <section className="page grid grid-cols-1 items-center lg:max-xl:items-start gap-x-9 gap-y-4 pt-4 md:pt-8 lg:grid-cols-2 lg:pt-10 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.18fr)] xl:gap-x-14">
+      <div className="min-w-0 lg:max-xl:pt-3">
         <h1 className="display text-[1.75rem]/[1.9375rem] tracking-[-0.036em] sm:text-4xl xl:text-5xl">
           Describe a trip. Get the days, the rides and the budget.
         </h1>

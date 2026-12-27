@@ -114,6 +114,7 @@ export function PhotoEditor({
   const input = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
   const count = photos.data?.length ?? 0;
+  const uploading = uploads.filter((u) => !u.error).length;
   const pick = () => input.current?.click();
 
   if (photos.isPending) return <Skeleton className="h-24 rounded-xl" />;
@@ -235,6 +236,7 @@ export function PhotoEditor({
             </Button>
             <span className="text-sm text-slate">
               {count} of {MAX_PHOTOS}
+              {uploading > 0 && `, uploading ${uploading}`}
             </span>
           </div>
         </>
