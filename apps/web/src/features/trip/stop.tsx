@@ -19,6 +19,7 @@ import {
   LockSimpleIcon,
   LockSimpleOpenIcon,
   PaperclipIcon,
+  PencilSimpleIcon,
   PlusIcon,
   TrashIcon,
 } from '@phosphor-icons/react';
@@ -178,7 +179,7 @@ export function Stop({
             )}
           </span>
         </button>
-        {!open && (price !== null || isBooked(booking)) && (
+        {(price !== null || isBooked(booking)) && (
           <span className="shrink-0 text-right text-xs">
             {price !== null && !shared && (
               <span className="block font-semibold text-ink">{formatIdr(price)}</span>
@@ -206,14 +207,21 @@ export function Stop({
       ))}
       {open && (
         <Details item={item} hours={hours}>
-          <div className="flex min-h-8 items-center gap-2">
+          <div className="flex items-center gap-2">
             <span className="flex-1">
               <span className="font-semibold">Price</span>
               {booking && (
                 <span className="block text-xs text-slate">{sourceText(booking, live.now)}</span>
               )}
             </span>
-            <PriceButton target={{ kind: 'item', item }} booking={booking} />
+            <PriceButton
+              target={{ kind: 'item', item }}
+              booking={booking}
+              className="flex h-9.5 items-center gap-2 rounded-md px-3 ring-1 ring-edge/45 ring-inset"
+            >
+              {price === null ? <span className="text-signal">Add price</span> : formatIdr(price)}
+              <PencilSimpleIcon className="size-4 text-slate" aria-hidden />
+            </PriceButton>
           </div>
         </Details>
       )}

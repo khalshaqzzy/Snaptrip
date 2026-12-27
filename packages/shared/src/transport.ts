@@ -1,6 +1,6 @@
 import type { LatLng, ModePreference, TravelMode } from './common.js';
 import type { EphemeralLiveContext } from './live.js';
-import type { DerivedLeg } from './schedule.js';
+import { leaveFrom, type DerivedLeg } from './schedule.js';
 import { itemStart, MINUTE_MS } from './time.js';
 import type { Item, TripDocument } from './trip.js';
 
@@ -105,6 +105,34 @@ export function legTiming(leg: DerivedLeg, live: EphemeralLiveContext): LegTimin
   if (leg.from.type === 'flight') bufferMin += airportBuffer(leg.from, 'arrival');
   if (leg.to.type === 'flight') bufferMin += airportBuffer(leg.to, 'departure');
   return { travelMin, bufferMin };
+}
+
+/**
+ * When you can really leave each stop. A stay waits for whoever arrives late, so a late landing
+ * reaches the stop after check-in; every other stop counts from its own plan.
+ */
+export function departures(
+  legs: readonly DerivedLeg[],
+  live: EphemeralLiveContext,
+): Map<string, number | null> {
+  const out = new Map<string, number | null>();
+  for (const leg of legs) {
+    if (leg.kind === 'from_stay') continue;
+    if (!out.has(leg.from.id)) out.set(leg.from.id, leaveFrom(leg.from));
+    if (leg.kind !== 'stop' || leg.to.type !== 'stay') continue;
+    const [left, planned] = [out.get(leg.from.id) ?? null, leaveFrom(leg.to)];
+    const { travelMin } = legTiming(leg, live);
+    const arrival =
+      left === null || travelMin === null
+        ? null
+        : left + (travelMin + legTiming(leg, live).bufferMin) * MINUTE_MS;
+    const checkedIn = arrival === null ? null : arrival + (leg.to.durationMin ?? 0) * MINUTE_MS;
+    out.set(
+      leg.to.id,
+      planned === null || checkedIn === null ? planned : Math.max(planned, checkedIn),
+    );
+  }
+  return out;
 }
 
 /** Latest instant to leave for a leg's destination, or null when it cannot be known. */

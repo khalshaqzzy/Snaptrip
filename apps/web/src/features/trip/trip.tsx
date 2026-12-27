@@ -47,7 +47,7 @@ import { FlightsDialog } from './flights.js';
 import { StaysDialog } from './stays.js';
 import { DayPanel, PlannedSoon } from './day.js';
 import { retrySaving, settleClash, undo, useEdits, useShownTrip, useTripQuery } from './edits.js';
-import { KoperPanel, moodOf, useApprovals, waiting } from './koper.js';
+import { FirstQuestion, KoperPanel, moodOf, useApprovals, waiting } from './koper.js';
 import { TripMap } from './map.js';
 import { ProofDialog } from './proof.js';
 import { RemixDialog } from './remix.js';
@@ -127,6 +127,9 @@ function Desk({ tripId, doc, version }: { tripId: string; doc: TripDocument; ver
   }, [greet]);
   useFresh(koper, doc);
   const empty = doc.days.length === 0 && Object.keys(doc.items).length === 0;
+  // With nothing planned, Koper's question is the page.
+  const question =
+    empty && !koper.active && koper.turns.at(-1)?.question ? koper.turns.at(-1) : null;
 
   return (
     <TripContext value={trip}>
@@ -134,16 +137,24 @@ function Desk({ tripId, doc, version }: { tripId: string; doc: TripDocument; ver
         <Bar tripId={tripId} view={view} wide={wide} koper={koper} inert={covered} />
         <main id="main" inert={covered} className="page pt-2.5 pb-24 md:pt-3.5 md:pb-8">
           <h1 className="sr-only">{doc.brief.title.value}</h1>
-          <div className={cx('grid items-center gap-x-3 gap-y-2', wide && COLUMNS)}>
+          <div
+            className={cx(
+              'grid items-center gap-x-3 gap-y-2',
+              wide && COLUMNS,
+              question && 'hidden',
+            )}
+          >
             <BriefLine className="-mx-4 min-w-0 px-4 md:-mx-7 md:px-7 lg:mx-0 lg:px-1.5" />
             {view !== 'budget' && !empty && (
               <Cost ticks={roomy ? 84 : 48} className={cx(view === 'map' && 'max-md:hidden')} />
             )}
           </div>
-          <Attention tripId={tripId} koper={koper} />
+          {!question && <Attention tripId={tripId} koper={koper} />}
           {empty ? (
             koper.active || koper.sending ? (
               <PlanComing />
+            ) : question ? (
+              <FirstQuestion turn={question} />
             ) : (
               <NewTrip />
             )
@@ -306,15 +317,15 @@ function Bar({
             type="button"
             title="Trip details"
             onClick={() => openDialog({ kind: 'brief' })}
-            className="display min-w-0 truncate rounded-sm text-lg hover:underline hover:decoration-ink/30 hover:underline-offset-4 md:text-xl"
+            className="display -my-2 min-w-0 truncate rounded-sm py-2 text-lg hover:underline hover:decoration-ink/30 hover:underline-offset-4 md:text-xl"
           >
             {doc.brief.title.value}
           </button>
-          <SaveState tripId={tripId} />
+          <SaveState tripId={tripId} quiet={koper} />
         </div>
         <Segmented<View>
           label="View"
-          className="max-md:hidden"
+          className={cx('max-md:hidden', !doc.days.length && 'hidden')}
           value={view}
           onChange={(next) => setDesk({ view: next })}
           options={[
@@ -331,16 +342,17 @@ function Bar({
           >
             <ArrowCounterClockwiseIcon weight="bold" />
           </IconButton>
-          <Button asChild variant="secondary" className="max-md:hidden">
-            <Link to={`/trip/${tripId}/publish`}>Publish</Link>
-          </Button>
+          {doc.days.length > 0 && (
+            <Button asChild variant="secondary" className="max-md:hidden">
+              <Link to={`/trip/${tripId}/publish`}>Publish</Link>
+            </Button>
+          )}
           <Button
-            // An open panel has its own way to close, and a laptop needs the room for the title.
-            className={cx('pl-2.5 max-md:hidden', koper && 'max-[90rem]:hidden')}
-            variant={koper ? 'secondary' : 'primary'}
+            // An open panel has its own way to close, and the title needs the room.
+            className={cx('pl-2.5 max-md:hidden', koper && 'hidden!')}
             aria-expanded={koper}
             icon={<KoperFace koper={state} />}
-            onClick={() => (koper ? setDesk({ koper: false }) : askKoper(''))}
+            onClick={() => askKoper('')}
           >
             Ask Koper
           </Button>
@@ -358,15 +370,17 @@ function Bar({
               >
                 Trip details
               </MenuItem>
-              <MenuItem
-                icon={<ShareNetworkIcon />}
-                onSelect={() => void navigate(`/trip/${tripId}/publish`)}
-              >
-                Publish
-              </MenuItem>
+              {doc.days.length > 0 && (
+                <MenuItem
+                  icon={<ShareNetworkIcon />}
+                  onSelect={() => void navigate(`/trip/${tripId}/publish`)}
+                >
+                  Publish
+                </MenuItem>
+              )}
             </Menu>
           </span>
-          <span className="max-lg:hidden">
+          <span className="max-md:hidden">
             <AccountMenu />
           </span>
         </div>
@@ -376,7 +390,7 @@ function Bar({
 }
 
 /** Whether what you see is also what is saved. */
-function SaveState({ tripId }: { tripId: string }) {
+function SaveState({ tripId, quiet }: { tripId: string; quiet: boolean }) {
   const { queue, failure } = useEdits(tripId);
   const waiting = queue.length > 0;
   return (
@@ -401,7 +415,7 @@ function SaveState({ tripId }: { tripId: string }) {
       ) : (
         <>
           <CheckIcon weight="bold" className="size-3 text-ok" aria-hidden />
-          <span className="max-sm:sr-only">Saved</span>
+          <span className={cx('max-sm:sr-only', quiet && 'max-[90rem]:sr-only')}>Saved</span>
         </>
       )}
     </span>
@@ -415,7 +429,7 @@ function Cost({ className, ticks }: { className?: string; ticks: number }) {
       type="button"
       onClick={() => setDesk({ view: 'budget' })}
       className={cx(
-        'w-full rounded-xl text-left transition-transform duration-150 ease-settle active:scale-[0.99]',
+        'group w-full rounded-xl text-left transition-transform duration-150 ease-settle active:scale-[0.99]',
         className,
       )}
     >
@@ -547,6 +561,7 @@ function KoperNews({
         (pending ? approvalTitle(doc, pending) : 'Koper has a question'))
       : (turn.end?.message ?? 'Koper is done');
   const done = turn.steps.filter((s) => s.status === 'done').length;
+  const changed = turn.receipt !== null && turn.receipt.changes.length > 0;
   return (
     <div className="relative mt-2.5 flex items-center gap-2.5 overflow-hidden rounded-xl bg-paper py-2 pr-2 pl-3 shadow-card">
       <Koper
@@ -561,7 +576,7 @@ function KoperNews({
         variant={asks ? 'primary' : 'soft'}
         onClick={() => setDesk({ koper: true })}
       >
-        {asks ? 'Answer' : working ? 'Follow' : turn.receipt ? 'See changes' : 'Open'}
+        {asks ? 'Answer' : working ? 'Follow' : changed ? 'See changes' : 'Open'}
       </Button>
       {onDismiss && (
         <IconButton label="Dismiss" size="sm" onClick={onDismiss}>

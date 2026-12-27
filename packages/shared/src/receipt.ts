@@ -1,9 +1,10 @@
 import { z } from 'zod';
 import { applyOps, type ApplyContext, type ApplyResult, type Notice } from './apply.js';
 import { IdSchema } from './common.js';
-import { getEntity } from './changes.js';
+import { getEntity, groupsOf, pick, type Entity } from './changes.js';
 import { diagnoseTrip, type Diagnostic } from './diagnose.js';
 import type { EphemeralLiveContext } from './live.js';
+import { deepEqual } from './hash.js';
 import { computeLedger } from './money.js';
 import { EntityKindSchema, type Change, type EntityKind, type TripOp } from './ops.js';
 import { bookingOf, deriveLegs, isProtected } from './schedule.js';
@@ -17,7 +18,7 @@ export const StoredReceiptSchema = z.strictObject({
       entity: EntityKindSchema,
       id: IdSchema,
       label: z.string(),
-      action: z.enum(['added', 'removed', 'moved', 'parked', 'changed']),
+      action: z.enum(['added', 'removed', 'moved', 'parked', 'changed', 'priced']),
     }),
   ),
   protectedIds: z.array(IdSchema),
@@ -75,6 +76,12 @@ function travelMinutes(doc: TripDocument, live: EphemeralLiveContext): number | 
   return total;
 }
 
+/** The stop itself is as it was; only what it costs is new. */
+const onlyMoney = (was: Entity, is: Entity) =>
+  groupsOf('item').every(
+    ([group, fields]) => group === 'money' || deepEqual(pick(was, fields), pick(is, fields)),
+  );
+
 export function buildReceipt(
   before: TripDocument,
   after: TripDocument,
@@ -96,9 +103,10 @@ export function buildReceipt(
     else if (entity === 'item' && change.group === 'position') {
       action = change.after.dayId === null && change.before.dayId !== null ? 'parked' : 'moved';
     } else action = 'changed';
+    if (action === 'changed' && entity === 'item' && onlyMoney(was!, is!)) action = 'priced';
     const key = `${entity}:${id}`;
     const row = rows.get(key);
-    if (row && (row.action !== 'changed' || action === 'changed')) continue;
+    if (row && (!['changed', 'priced'].includes(row.action) || action === 'changed')) continue;
     rows.set(key, { entity, id, label: label(before, after, entity, id), action });
   }
   const touched = new Set(changes.map((c) => `${c.entity}:${c.id}`));

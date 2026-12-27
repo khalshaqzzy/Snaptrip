@@ -194,6 +194,22 @@ describe('buildStorySnapshot', () => {
   });
 });
 
+it('publishes the ride the plan shows, or none', () => {
+  const doc = applied(withStops(), [{ type: 'remove_item', itemId: 'idea' }]).doc;
+  const onward = (suggestedMode?: () => 'WALK') =>
+    buildStorySnapshot(doc, {
+      slug: 'bali',
+      title: 'Bali',
+      tripState: 'planned',
+      includeCosts: false,
+      includeDates: false,
+      publishedAt: NOW,
+      ...(suggestedMode && { suggestedMode }),
+    }).days[0]!.stops[0]!.onward;
+  expect(onward()).toBeNull();
+  expect(onward(() => 'WALK')).toBe('WALK');
+});
+
 describe('forkStory', () => {
   const story = buildStorySnapshot(
     applied(withStops(), [

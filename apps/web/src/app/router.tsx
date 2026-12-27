@@ -64,9 +64,16 @@ function Broken() {
     <div className="px-4">
       <EmptyState
         title="This page hit a problem"
-        action={<Button onClick={() => location.reload()}>Reload the page</Button>}
+        action={
+          <>
+            <Button onClick={() => location.reload()}>Reload the page</Button>
+            <Button asChild variant="secondary">
+              <a href="/trips">My trips</a>
+            </Button>
+          </>
+        }
       >
-        Your saved trips are safe. Reloading usually fixes this.
+        Your saved trips are safe. Reload the page, or open another trip.
       </EmptyState>
     </div>
   );

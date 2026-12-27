@@ -3,17 +3,18 @@ import {
   directionsUrl,
   estimateRideFare,
   itemsInDay,
+  departures,
   leaveBy,
-  leaveFrom,
   legTiming,
   resolveMode,
   type DerivedLeg,
   type EphemeralLiveContext,
+  type Item,
   type LiveLeg,
   type TravelMode,
   type TripDocument,
 } from '@snaptrip/shared';
-import { clock, idrRange } from '../../lib/format.js';
+import { clock, idrRange, shortIdr } from '../../lib/format.js';
 
 export interface Ride {
   leg: DerivedLeg;
@@ -31,11 +32,18 @@ export interface Ride {
   lateAt: string | null;
 }
 
+const legsOf = (doc: TripDocument, dayId: string): DerivedLeg[] => {
+  const day = doc.days.find((d) => d.id === dayId);
+  return day ? deriveLegs(doc, day) : [];
+};
+
 export function rideOf(
   doc: TripDocument,
   live: EphemeralLiveContext,
   leg: DerivedLeg,
   checking: boolean,
+  /** When you can leave its first stop, knowing how the day went so far. */
+  free: number | null = departures(legsOf(doc, leg.dayId), live).get(leg.from.id) ?? null,
 ): Ride {
   const route = live.legs[leg.id];
   const wanted = resolveMode(doc, leg);
@@ -45,7 +53,7 @@ export function rideOf(
   const updating = checking && (outdated || !route || route.status === 'updating');
   const leave = outdated ? null : leaveBy(leg, live);
   const from = leg.from;
-  const over = leg.kind === 'stop' ? leaveFrom(from) : null;
+  const over = leg.kind === 'stop' ? free : null;
   const late = leave !== null && over !== null && leave < over && known !== null;
   return {
     leg,
@@ -74,8 +82,9 @@ export const ridesOfDay = (
   dayId: string,
   checking: boolean,
 ): Ride[] => {
-  const day = doc.days.find((d) => d.id === dayId);
-  return day ? deriveLegs(doc, day).map((leg) => rideOf(doc, live, leg, checking)) : [];
+  const legs = legsOf(doc, dayId);
+  const free = departures(legs, live);
+  return legs.map((leg) => rideOf(doc, live, leg, checking, free.get(leg.from.id) ?? null));
 };
 
 /** What the ride costs the whole group. Never part of the trip total. */
@@ -84,6 +93,8 @@ export function rideCost(
   mode: TravelMode,
   route: LiveLeg | undefined,
   travelers: number,
+  /** The middle of the range, for a line without room for both ends. */
+  short = false,
 ): string | null {
   if (route?.fare) {
     const fare = new Intl.NumberFormat('en-GB', {
@@ -91,9 +102,10 @@ export function rideCost(
       currency: route.fare.currency,
       maximumFractionDigits: route.fare.amount % 1 ? 2 : 0,
     }).format(route.fare.amount);
-    return `${fare} per person`;
+    return short ? fare : `${fare} per person`;
   }
   const fare = localFare(doc, mode, route, travelers);
+  if (fare && short) return `±${shortIdr((fare.minIdr + fare.maxIdr) / 2)}`;
   return fare && idrRange(fare.minIdr, fare.maxIdr);
 }
 
@@ -124,11 +136,17 @@ export function ridesCost(doc: TripDocument, rides: readonly Ride[], travelers: 
 
 export function mapsLink(doc: TripDocument, leg: DerivedLeg, mode: TravelMode): string {
   const place = doc.brief.destinations.value[0];
-  const name = (label: string) => (place ? `${label}, ${place}` : label);
+  // A flight is not a place. Its airport is.
+  const name = (item: Item, side: 'from' | 'to') =>
+    item.type === 'flight' && item.flight
+      ? `${item.flight[side]} airport`
+      : place
+        ? `${item.label}, ${place}`
+        : item.label;
   const real = (id: string | null) => (id?.startsWith('mock-') ? null : id);
   return directionsUrl({
-    origin: name(leg.from.label),
-    destination: name(leg.to.label),
+    origin: name(leg.from, 'to'),
+    destination: name(leg.to, 'from'),
     originPlaceId: real(leg.from.placeId),
     destinationPlaceId: real(leg.to.placeId),
     mode,

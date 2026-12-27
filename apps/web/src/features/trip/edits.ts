@@ -24,8 +24,8 @@ interface TripEdits {
   /** Why the last attempt failed. The edits stay in the queue. */
   failure: { reason: string; signIn: boolean } | null;
   clash: { edit: Edit; conflicts: Clash } | null;
-  /** Saved edits of this tab, newest last. */
-  history: { id: string; label: string }[];
+  /** Saved changes of this tab, newest last. Koper's bring their own way back. */
+  history: { id: string; label: string; undo?: () => Promise<void> }[];
   undoing: boolean;
 }
 const EMPTY: TripEdits = {
@@ -252,7 +252,7 @@ const idle = (tripId: string) =>
     });
   });
 
-/** Takes back the traveler's own last edit. Changes by Koper are undone from its message. */
+/** Takes back the last change, whoever made it. */
 export async function undo(tripId: string): Promise<void> {
   if (stateOf(tripId).undoing) return;
   patch(tripId, { undoing: true });
@@ -267,6 +267,7 @@ export async function undo(tripId: string): Promise<void> {
     }
     const last = history.at(-1);
     if (!last) return;
+    if (last.undo) return await last.undo();
     const result = await data().trips.undoMutation({
       tripId,
       mutationId: last.id,
@@ -287,9 +288,16 @@ export async function undo(tripId: string): Promise<void> {
 }
 
 /** Lets the traveler undo something another endpoint saved, such as a confirmed booking. */
-export function rememberEdit(tripId: string, id: string, label: string): void {
-  patch(tripId, { history: [...stateOf(tripId).history, { id, label }] });
+export function rememberEdit(
+  tripId: string,
+  id: string,
+  label: string,
+  undo?: () => Promise<void>,
+): void {
+  patch(tripId, { history: [...stateOf(tripId).history, { id, label, ...(undo && { undo }) }] });
 }
+export const forgetEdit = (tripId: string, id: string) =>
+  patch(tripId, { history: stateOf(tripId).history.filter((h) => h.id !== id) });
 /** Resolves once nothing is on its way, so a request can rely on the saved version. */
 export async function savedVersion(tripId: string): Promise<number> {
   await idle(tripId);

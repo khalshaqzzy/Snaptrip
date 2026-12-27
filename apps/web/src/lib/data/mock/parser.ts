@@ -3,6 +3,8 @@ import { BLUEPRINTS } from './blueprints.js';
 
 export interface ParsedPrompt {
   destination: string | null;
+  /** Further places in the same sentence, which the draft does not cover. */
+  others: string[];
   origin: string | null;
   days: number | null;
   dates: DateRange | null;
@@ -30,6 +32,8 @@ const DESTINATION_ALIASES: [RegExp, string][] = [
   [/\b(jakarta)\b/i, 'Jakarta'],
   [/\b(surabaya)\b/i, 'Surabaya'],
   [/\b(london)\b/i, 'London'],
+  [/\b(busan)\b/i, 'Busan'],
+  [/\b(osaka)\b/i, 'Osaka'],
 ];
 
 const ORIGIN_CITIES: [RegExp, string][] = [
@@ -233,9 +237,12 @@ function parseBudgetIdr(prompt: string): number | null {
 export function parseTripPrompt(prompt: string, nowMs = Date.now()): ParsedPrompt {
   const { origin, stripped } = parseOrigin(prompt);
   const destination = parseDestination(stripped);
+  const others = [
+    ...new Set(DESTINATION_ALIASES.flatMap(([re, city]) => (re.test(stripped) ? [city] : []))),
+  ].filter((city) => destination !== null && city !== destination);
   const dates = parseDates(prompt, nowMs);
   const days = dates ? daysBetween(dates.startDate, dates.endDate) + 1 : parseDays(prompt);
   const travelers = parseTravelers(prompt);
   const budgetIdr = parseBudgetIdr(prompt);
-  return { destination, origin, days, dates, travelers, budgetIdr };
+  return { destination, others, origin, days, dates, travelers, budgetIdr };
 }

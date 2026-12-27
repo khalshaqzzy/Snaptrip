@@ -6,6 +6,7 @@ import { formatIdr, plural, signedIdr } from '../../lib/format.js';
 import { Button } from '../../ui/button.js';
 import { LoadFailed, Skeleton } from '../../ui/feedback.js';
 import { Koper } from '../../ui/koper.js';
+import { cx } from '../../ui/cx.js';
 import { CATEGORIES } from '../../ui/money.js';
 import { Obj, ObjTile, objectFor } from '../../ui/objects.js';
 import { Dialog } from '../../ui/overlay.js';
@@ -130,6 +131,8 @@ function CostThen({ costs }: { costs: CostSummary }) {
     .filter((p) => Math.abs(p.delta) >= 50_000)
     .sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta))
     .slice(0, 3);
+  // The lines add up to the difference between the totals.
+  const rest = mine - then - parts.reduce((sum, p) => sum + p.delta, 0);
   return (
     <section aria-label="Cost compared" className="rounded-lg bg-mist p-3">
       <dl className="grid grid-cols-2 gap-3">
@@ -156,6 +159,7 @@ function CostThen({ costs }: { costs: CostSummary }) {
                 : `${CATEGORIES[p.key].label}${p.missing ? ' not counted' : ''}, ${signedIdr(p.delta)}`}
             </li>
           ))}
+          {rest !== 0 && <li className="text-slate">Other prices, {signedIdr(rest)}</li>}
         </ul>
       )}
     </section>
@@ -182,11 +186,11 @@ function EntryRow({ entry }: { entry: Entry }) {
     onError: (error) => toast({ tone: 'problem', message: errorText(error) }),
   });
   return (
-    <li className="flex items-center gap-2.5 py-2 pr-2 pl-2.5">
+    <li className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 py-2 pr-2 pl-2.5">
       <ObjTile
         name={objectFor(entry.label, item?.type)}
         tone="bg-well"
-        className="size-9 rounded-sm"
+        className={cx('size-9 rounded-sm', entry.originalLabel && 'max-sm:self-start')}
       />
       <div className="min-w-0 flex-1">
         <button
@@ -210,36 +214,43 @@ function EntryRow({ entry }: { entry: Entry }) {
             (entry.state === 'needs_attention' ? 'Not checked for your dates' : '')}
         </p>
       </div>
-      {item && <DayDot doc={doc} item={item} />}
-      {entry.originalLabel ? (
-        <Button
-          size="sm"
-          variant="soft"
-          busy={restore.isPending}
-          icon={<ArrowCounterClockwiseIcon weight="bold" />}
-          onClick={() => restore.mutate()}
-        >
-          Put back
-        </Button>
-      ) : (
-        entry.state === 'needs_attention' &&
-        item && (
+      {item && (
+        <span className={cx(entry.originalLabel && 'max-sm:self-start')}>
+          <DayDot doc={doc} dayId={item.dayId} />
+        </span>
+      )}
+      {/* On a phone the action gets its own line, so the names keep theirs. */}
+      <span className="empty:hidden max-sm:basis-full max-sm:pl-11.5">
+        {entry.originalLabel ? (
           <Button
             size="sm"
             variant="soft"
-            onClick={() => {
-              closeDialog();
-              askKoper(`Check if ${item.label} works for my dates`, {
-                dayId: item.dayId,
-                itemId: item.id,
-                send: true,
-              });
-            }}
+            busy={restore.isPending}
+            icon={<ArrowCounterClockwiseIcon weight="bold" />}
+            onClick={() => restore.mutate()}
           >
-            Check
+            Put back
           </Button>
-        )
-      )}
+        ) : (
+          entry.state === 'needs_attention' &&
+          item && (
+            <Button
+              size="sm"
+              variant="soft"
+              onClick={() => {
+                closeDialog();
+                askKoper(`Check if ${item.label} works for my dates`, {
+                  dayId: item.dayId,
+                  itemId: item.id,
+                  send: true,
+                });
+              }}
+            >
+              Check
+            </Button>
+          )
+        )}
+      </span>
     </li>
   );
 }

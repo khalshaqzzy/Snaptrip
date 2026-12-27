@@ -244,8 +244,16 @@ button. Anything that can be taken back offers Undo instead of asking first.
 - The day after the one on screen waits under it in its own colour.
 - “Not booked” is said for a day’s stops, not in the budget, where only what is booked has a tag.
 - Stops without a day live under “Ideas”, the last entry of the day strip.
+- Before a trip has a day, the page is one question or one invitation. It has no view switch, strip or
+  Publish button until there is something behind them.
+- A day with something to fix has a small orange mark in the strip (`warn-mark`). A finding comes with its
+  fix: a ready change when code can make it, otherwise “Ask Koper to fix it”.
+- While a stop is dragged over the days it shrinks to a tag and the list holds still, so there is one
+  place it can land.
+- Undo in the header covers every change, Koper's turns included, and its label names the change.
+- “Ask Koper” leaves the header while the panel is open. The panel has its own Close button.
 
-A row of chips that scrolls sideways fades at the side where more is waiting (`rail`).
+A row of chips or days that scrolls sideways fades at the side where more is waiting (`rail`).
 
 ## 11. Google Maps
 

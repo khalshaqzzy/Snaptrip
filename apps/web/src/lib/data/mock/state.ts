@@ -14,6 +14,7 @@ import type {
   RunEvent,
   Session,
   TripDocument,
+  TripOp,
 } from '@snaptrip/shared';
 
 type PendingCheck = EndpointOutput<(typeof EndpointRegistry)['handoff']['opened']>;
@@ -35,6 +36,7 @@ export interface StoredRun extends Run {
   events: RunEvent[];
   scenario: ScenarioKey;
   disconnect?: boolean;
+  declined?: TripOp[];
 }
 
 export interface StoredProof extends Proof {

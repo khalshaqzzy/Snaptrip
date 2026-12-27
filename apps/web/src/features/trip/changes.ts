@@ -29,12 +29,17 @@ export function tellingChanges(receipt: StoredReceipt): Row[] {
   return [...items, ...others, ...(about[0] ? [{ ...about[0], label }] : [])];
 }
 
+/** How many stops are new or different. */
+export const changedStops = (receipt: StoredReceipt) =>
+  receipt.changes.filter((c) => c.entity === 'item').length;
+
 export const ACTION: Record<Row['action'], string> = {
   added: 'Added',
   removed: 'Removed',
   moved: 'Moved',
   parked: 'Moved to Ideas',
   changed: 'Changed',
+  priced: 'New price',
 };
 
 /** "8 added, 2 moved" */
@@ -42,7 +47,7 @@ export function countText(all: readonly Row[]): string {
   const stops = all.filter((r) => r.entity === 'item');
   const rows = stops.length ? stops : all;
   const count = (action: Row['action']) => rows.filter((r) => r.action === action).length;
-  const said = (['added', 'moved', 'changed', 'removed', 'parked'] as const)
+  const said = (['added', 'moved', 'changed', 'removed', 'parked', 'priced'] as const)
     .filter((a) => count(a) > 0)
     .map((a) => `${count(a)} ${a === 'parked' ? 'moved to Ideas' : a}`);
   return said.join(', ') || plural(rows.length, 'change');

@@ -14,6 +14,7 @@ import {
   StoredReceiptSchema,
   TripDocumentSchema,
   type RunEvent,
+  type StoredReceipt,
   type TripOp,
 } from '../src/index.js';
 import { agent, applied, booking, NOW, stop, trip } from './helpers.js';
@@ -175,6 +176,23 @@ describe('change receipt', () => {
     const changes = [...first.changes, ...second.changes];
     const { stored } = buildReceipt(doc, second.doc, changes, emptyLiveContext(NOW));
     expect(stored.changes.map((c) => [c.id, c.action])).toEqual([['a', 'added']]);
+  });
+
+  it('tells a new price from a changed stop', () => {
+    const before = applied(trip(), [stop('a', null)]).doc;
+    const priced = applied(before, [
+      { type: 'upsert_booking', bookingId: 'x', patch: { title: 'Entry', category: 'activity' } },
+      { type: 'link_booking', target: { kind: 'item', itemId: 'a' }, bookingId: 'x' },
+    ]);
+    const live = emptyLiveContext(NOW);
+    const actionOf = (r: { stored: StoredReceipt }) =>
+      r.stored.changes.find((c) => c.entity === 'item')?.action;
+    expect(actionOf(buildReceipt(before, priced.doc, priced.changes, live))).toBe('priced');
+    const renamed = applied(priced.doc, [
+      { type: 'update_item', itemId: 'a', patch: { label: 'Another stop' } },
+    ]);
+    const both = [...priced.changes, ...renamed.changes];
+    expect(actionOf(buildReceipt(before, renamed.doc, both, live))).toBe('changed');
   });
 
   it('stores no live values', () => {

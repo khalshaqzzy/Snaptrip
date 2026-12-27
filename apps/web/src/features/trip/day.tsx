@@ -25,11 +25,11 @@ import { Button, IconButton } from '../../ui/button.js';
 import { cx, dayClass } from '../../ui/cx.js';
 import { DayStrip, Facts, type Fact } from '../../ui/day.js';
 import { Koper } from '../../ui/koper.js';
-import { Obj, objectForDay } from '../../ui/objects.js';
+import { Obj, objectFor, objectForDay } from '../../ui/objects.js';
 import { Menu, MenuItem, MenuLabel, MenuRule } from '../../ui/overlay.js';
 import { askKoper } from './ask.js';
 import { numbered, openDialog, stripDays, setDesk, useDesk, useTrip } from './context.js';
-import { dayFindings, FindingLine, rideFinding } from './findings.js';
+import { dayFindings, FindingIcon, FindingLine, rideFinding } from './findings.js';
 import { moveStop } from './move.js';
 import { RideLine } from './ride.js';
 import { MODES } from '../../lib/modes.js';
@@ -59,7 +59,10 @@ const dayAt = (x: number, y: number): number | null => {
     .find(Boolean);
   return target ? Number(target.dataset.day) : null;
 };
-function pointer(event: DragMoveEvent | DragEndEvent): { x: number; y: number } {
+function pointer(event: Pick<DragMoveEvent | DragEndEvent, 'activatorEvent' | 'delta'>): {
+  x: number;
+  y: number;
+} {
   const start = event.activatorEvent;
   const at = 'touches' in start ? (start as TouchEvent).touches[0]! : (start as MouseEvent);
   return { x: at.clientX + event.delta.x, y: at.clientY + event.delta.y };
@@ -71,6 +74,8 @@ export function DayPanel() {
   const chosen = useDesk((s) => s.day);
   const [dragged, setDragged] = useState<{ id: string; doc: TripDocument } | null>(null);
   const [dropDay, setDropDay] = useState<number | null>(null);
+  /** Where on the row it was picked up. */
+  const grab = useRef({ x: 0, y: 0 });
   // The list holds still under the finger, even while Koper is changing the trip.
   const doc = dragged?.doc ?? trip.doc;
   const parked = itemsInDay(doc, null);
@@ -152,8 +157,22 @@ export function DayPanel() {
   return (
     <DndContext
       sensors={sensors}
+      accessibility={{
+        announcements: {
+          onDragStart: ({ active }) => `Picked up ${doc.items[String(active.id)]?.label}`,
+          onDragOver: ({ over }) =>
+            over && dropDay === null ? `At ${doc.items[String(over.id)]?.label}` : undefined,
+          // The page says where it went.
+          onDragEnd: () => undefined,
+          onDragCancel: ({ active }) => `${doc.items[String(active.id)]?.label} stays where it was`,
+        },
+      }}
       collisionDetection={closestCenter}
       onDragStart={(e) => {
+        const box = e.active.rect.current.initial;
+        const row = document.getElementById(`stop-${String(e.active.id)}`)?.getBoundingClientRect();
+        const { x, y } = pointer({ ...e, delta: { x: 0, y: 0 } });
+        grab.current = { x: x - (row?.left ?? box?.left ?? 0), y: y - (row?.top ?? box?.top ?? 0) };
         setDragged({ id: String(e.active.id), doc: trip.doc });
         setDesk({ open: null });
       }}
@@ -191,7 +210,7 @@ export function DayPanel() {
           value={number}
           target={dropDay}
           onChange={(day) => setDesk({ day, open: null })}
-          days={stripDays(doc, planning)}
+          days={stripDays(doc, planning, findings)}
         />
         {day &&
           dayFindings(findings, day.id)
@@ -201,7 +220,8 @@ export function DayPanel() {
           {line(from)}
           <SortableContext
             items={stops.map((s) => s.item.id)}
-            strategy={verticalListSortingStrategy}
+            // Over another day the list holds still, so there is one place it can land.
+            strategy={dropDay === null ? verticalListSortingStrategy : () => null}
           >
             <ol className={cx('flex flex-col', !number && 'gap-1')}>
               {stops.map(({ item, number: n }) => {
@@ -267,15 +287,21 @@ export function DayPanel() {
       <NextDay number={number} />
       <DragOverlay dropAnimation={{ duration: 180, easing: 'cubic-bezier(0.2,0.8,0.2,1)' }}>
         {active && (
-          <div
-            className={cx(
-              dayClass(number),
-              // Over the day strip the card steps down, so the day it would land on stays in view.
-              'origin-top transition-[translate,scale,opacity] duration-200 ease-out',
-              dropDay !== null && 'translate-y-9 scale-90 opacity-90',
+          <div className={dayClass(number)}>
+            {dropDay === null ? (
+              <Stop item={active} lifted />
+            ) : (
+              // Over the days it shrinks to a tag next to the pointer, so every day stays in view.
+              <span
+                className="flex w-max max-w-60 animate-fade items-center gap-2 rounded-lg bg-paper py-1.5 pr-3 pl-1.5 text-sm font-semibold shadow-lift"
+                style={{
+                  transform: `translate(${grab.current.x + 10}px, ${grab.current.y + 14}px)`,
+                }}
+              >
+                <Obj name={objectFor(active.label, active.type)} className="size-6 shrink-0" />
+                <span className="truncate">{active.label}</span>
+              </span>
             )}
-          >
-            <Stop item={active} lifted />
           </div>
         )}
       </DragOverlay>
@@ -285,9 +311,10 @@ export function DayPanel() {
 
 /** What comes after the day on screen, so reading on is one press. */
 function NextDay({ number }: { number: number }) {
-  const { doc } = useTrip();
+  const { doc, findings } = useTrip();
   const day = number ? doc.days[number] : undefined;
   if (!day) return null;
+  const check = findings.find((f) => f.dayId === day.id && f.severity !== 'info');
   const stops = itemsInDay(doc, day.id).filter((i) => i.type !== 'note' && i.type !== 'stay');
   const object = objectForDay(itemsInDay(doc, day.id));
   return (
@@ -309,6 +336,12 @@ function NextDay({ number }: { number: number }) {
         <span className="block truncate text-sm">
           {stops.map((i) => i.label).join(', ') || 'Nothing planned yet'}
         </span>
+        {check && (
+          <span className="mt-0.5 flex items-center gap-1.5 text-sm font-medium text-ink">
+            <FindingIcon finding={check} />
+            <span className="truncate">{check.message}</span>
+          </span>
+        )}
       </span>
       {object && <Obj name={object} className="size-9 shrink-0" />}
       <CaretRightIcon weight="bold" className="size-4 shrink-0" aria-hidden />

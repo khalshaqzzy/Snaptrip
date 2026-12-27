@@ -147,7 +147,7 @@ test('publishes a trip with a photo and takes it down again', async ({ page }) =
 
 for (const [city, expected] of [
   ['Singapore', /MRT|line|stops/i],
-  ['Tokyo', /not available|no live|does not/i],
+  ['Tokyo', /No travel time for this here/],
 ] as const) {
   test(`explains how to get around in ${city}`, async ({ page }) => {
     await signIn(page);

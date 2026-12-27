@@ -36,7 +36,7 @@ import { Tag } from '../../ui/tag.js';
 import { toast } from '../../ui/toast.js';
 import { BookedForm } from './book.js';
 import { closeDialog, openDialog, useDesk, useTrip } from './context.js';
-import { acceptTrip, rememberEdit, savedVersion } from './edits.js';
+import { acceptTrip, rememberEdit, savedVersion, undo } from './edits.js';
 import {
   checkFile,
   keepProof,
@@ -637,7 +637,11 @@ function CheckBooking({
     onSuccess: async (mutation) => {
       rememberEdit(id, mutation, `Booking of ${booking.provider}`);
       const more = index + 1 < bookings.length;
-      toast({ key: 'trip', message: `${booking.provider} is in your plan and locked` });
+      toast({
+        key: 'trip',
+        message: `${booking.provider} is in your plan and locked`,
+        action: { label: 'Undo', run: () => void undo(id) },
+      });
       // The next booking of the file takes this one's place by itself.
       if (!more) closeDialog();
       await reloadProofs(id);
@@ -707,6 +711,8 @@ function CheckBooking({
           {unsure.length > 0 && (
             <p className="mt-0.5 text-sm text-slate">
               Compare {list.format(unsure)} with your file. That part was hard to read.
+              {booking.lowConfidenceFields.includes('passengers') &&
+                ' Your plan keeps the number in its trip details.'}
             </p>
           )}
           <Rows rows={look} onPage={onPage} changed />

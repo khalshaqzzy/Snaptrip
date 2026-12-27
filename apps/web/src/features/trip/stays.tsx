@@ -111,7 +111,7 @@ function Stays({ itemId }: { itemId: string }) {
                     }}
                   />
                 </span>
-                <span className="w-44 text-right whitespace-nowrap">
+                <span className="shrink-0 text-right whitespace-nowrap">
                   {idrRange(stay.nightlyMinIdr, stay.nightlyMaxIdr)} a night
                 </span>
               </span>

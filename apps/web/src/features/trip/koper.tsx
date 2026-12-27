@@ -4,6 +4,7 @@ import {
   ArrowDownIcon,
   ArrowUpIcon,
   CaretDownIcon,
+  CaretRightIcon,
   CheckCircleIcon,
   CheckIcon,
   CircleIcon,
@@ -21,6 +22,7 @@ import { formatIdr, minutes, plural, shortIdr, signedIdr } from '../../lib/forma
 import { Button, IconButton } from '../../ui/button.js';
 import { cx, dayClass } from '../../ui/cx.js';
 import { LoadFailed, Skeleton } from '../../ui/feedback.js';
+import { Input } from '../../ui/fields.js';
 import { Koper, type KoperMood } from '../../ui/koper.js';
 import { Obj, objectFor, type ObjectName } from '../../ui/objects.js';
 import { Tag } from '../../ui/tag.js';
@@ -36,10 +38,11 @@ import {
 } from './changes.js';
 import { openDialog, setDesk, showItem, useDesk, useTrip, type Trip } from './context.js';
 import { DayDot } from './daydot.js';
-import { FixButton } from './findings.js';
+import { fixRequest, FixButton } from './findings.js';
 import { acceptTrip, rememberEdit, savedVersion } from './edits.js';
 import {
   adaptApproval,
+  canUndo,
   clearProblem,
   loadEarlier,
   markSeen,
@@ -98,13 +101,28 @@ export function KoperPanel({ koper }: { koper: KoperState }) {
   // Closing gives the focus back to whatever opened the panel.
   const opener = useRef<HTMLElement | null>(null);
   const wasOpen = useRef(false);
+  const openedAt = useRef<string | null>(null);
   useEffect(() => {
-    if (open && !wasOpen.current) opener.current = document.activeElement as HTMLElement | null;
+    if (open && !wasOpen.current) {
+      opener.current = document.activeElement as HTMLElement | null;
+      openedAt.current = last?.run.id ?? null;
+    }
+    // A phone shows the changed plan only now, so the way back comes along.
+    if (!open && wasOpen.current && last && last.run.id !== openedAt.current) {
+      const small = matchMedia('(max-width: 63.99rem)').matches;
+      if (small && last.end?.status === 'completed' && !last.undone && canUndo(last)) {
+        toast({
+          message: last.end.message ?? 'Koper changed your plan',
+          key: 'trip',
+          action: { label: 'Undo', run: () => void undoTurn(trip.id, last) },
+        });
+      }
+    }
     if (!open && wasOpen.current && opener.current?.isConnected) {
       opener.current.focus({ preventScroll: true });
     }
     wasOpen.current = open;
-  }, [open]);
+  }, [open, last, trip.id]);
 
   return (
     <aside
@@ -220,7 +238,7 @@ function ideas({ doc, findings, ledger }: Trip): { icon: ObjectName; text: strin
       ? [
           {
             icon: 'map' as const,
-            text: `Fix the timing on Day ${dayNumber(doc, late.dayId)}`,
+            text: fixRequest(doc, late),
           },
         ]
       : []),
@@ -257,7 +275,7 @@ function Start() {
             <button
               type="button"
               onClick={() => followUp(trip, idea.text)}
-              className="flex w-full items-center gap-2.5 rounded-lg bg-mist py-2 pr-3 pl-2.5 text-left font-medium transition-colors hover:bg-well"
+              className="flex w-full items-center gap-2.5 rounded-lg bg-mist py-2 pr-3 pl-2.5 text-left font-medium transition-colors hover:bg-well pointer-coarse:min-h-11"
             >
               <Obj name={idea.icon} className="size-6 shrink-0" />
               {idea.text}
@@ -288,6 +306,12 @@ function Headline({ mood, children }: { mood: KoperMood; children: ReactNode }) 
   );
 }
 
+/** More than a tenth over the budget is not something to smile about. */
+const wayOver = ({ doc, ledger }: Trip) => {
+  const budget = doc.brief.targetBudgetIdr.value;
+  return budget !== null && ledger.projectedIdr > budget * 1.1;
+};
+
 function scopeName({ doc }: Trip, scope: RunScope | null): string | null {
   if (!scope) return null;
   if (scope.itemId) return doc.items[scope.itemId]?.label ?? 'a deleted stop';
@@ -301,6 +325,8 @@ function TurnView({ turn, last, koper }: { turn: Turn; last: boolean; koper: Kop
   const working = isWorking(turn);
   const approvals = useApprovals().data;
   const pending = waiting(turn, approvals);
+  // Its card says what became of it, so the headline keeps naming what it was about.
+  const answered = approvals?.find((a) => a.id === turn.approvals[0]?.id);
   const asks = last && (turn.question !== null || pending !== undefined);
   const loose = last && end?.status === 'completed' && !turn.undone ? looseEnds(trip, turn) : [];
   const mood: KoperMood = working
@@ -310,7 +336,11 @@ function TurnView({ turn, last, koper }: { turn: Turn; last: boolean; koper: Kop
       : end?.status === 'failed'
         ? 'worried'
         : last && end?.status === 'completed' && !loose.some((d) => d.severity === 'error')
-          ? 'happy'
+          ? wayOver(trip)
+            ? 'worried'
+            : turn.receipt?.changes.length
+              ? 'happy'
+              : 'ready'
           : 'ready';
   const again = () => void sendMessage(trip.id, run.prompt, run.scope);
   return (
@@ -323,8 +353,8 @@ function TurnView({ turn, last, koper }: { turn: Turn; last: boolean; koper: Kop
             : (turn.question?.question ??
               (pending
                 ? approvalTitle(trip.doc, pending)
-                : turn.approvals.length
-                  ? 'Here is what I suggested'
+                : answered
+                  ? approvalTitle(trip.doc, answered).replace(/\?$/, '')
                   : (end?.message ?? 'Done')))}
         </Headline>
         <Work turn={turn} working={working} />
@@ -368,7 +398,7 @@ function TurnView({ turn, last, koper }: { turn: Turn; last: boolean; koper: Kop
         {last && end && end.suggestions.length > 0 && (
           <div className="flex flex-wrap gap-1.5">
             {end.suggestions
-              .filter((s) => possible(trip, s))
+              .filter((s) => possible(trip, s) && !(turn.offers && /^compare flights/i.test(s)))
               .map((s) => (
                 <Button
                   key={s}
@@ -412,7 +442,7 @@ function LooseEnds({ findings }: { findings: Diagnostic[] }) {
                 d.severity === 'error' ? 'bg-stop-wash' : 'bg-warn-wash',
               )}
             >
-              {item && <DayDot doc={doc} item={item} />}
+              <DayDot doc={doc} dayId={item?.dayId ?? d.dayId} />
               <button
                 type="button"
                 disabled={!item}
@@ -588,6 +618,41 @@ function Steps({ steps }: { steps: Step[] }) {
   );
 }
 
+/** Before there is a plan, the page itself asks what is missing. */
+export function FirstQuestion({ turn }: { turn: Turn }) {
+  const { id } = useTrip();
+  const [text, setText] = useState('');
+  useEffect(() => markSeen(id, turn.run.id), [id, turn.run.id]);
+  return (
+    <section aria-labelledby="first-question" className="mx-auto mt-4 max-w-md md:mt-10">
+      <Koper mood="asking" className="size-14" />
+      <h2 id="first-question" className="display mt-3 text-2xl">
+        {turn.question!.question}
+      </h2>
+      <p className="mt-1 mb-4 text-slate">You said: {turn.run.prompt}</p>
+      <Choices turn={turn} />
+      <form
+        className="mt-2 flex gap-1.5"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (text.trim()) void sendMessage(id, text.trim());
+        }}
+      >
+        <Input
+          aria-label="Your answer"
+          placeholder="Another city or island"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          className="min-w-0 flex-1"
+        />
+        <Button type="submit" disabled={!text.trim()}>
+          Plan it
+        </Button>
+      </form>
+    </section>
+  );
+}
+
 function Choices({ turn }: { turn: Turn }) {
   const { id } = useTrip();
   return (
@@ -602,10 +667,11 @@ function Choices({ turn }: { turn: Turn }) {
           {objectFor(c.label) !== 'camera' && (
             <Obj name={objectFor(c.label)} className="size-7 shrink-0" />
           )}
-          <span className="min-w-0">
+          <span className="min-w-0 flex-1">
             <span className="block font-semibold">{c.label}</span>
             {c.detail && <span className="block text-sm text-slate">{c.detail}</span>}
           </span>
+          <CaretRightIcon weight="bold" className="size-3.5 shrink-0 text-slate" aria-hidden />
         </button>
       ))}
       <p className="px-1 text-sm text-slate">Or write something else below.</p>
@@ -662,7 +728,7 @@ function Research({ research }: { research: NonNullable<Turn['research']> }) {
           title="Google Search suggestions"
           sandbox="allow-popups allow-popups-to-escape-sandbox"
           srcDoc={research.searchSuggestionsHtml}
-          className="mt-2 h-14 w-full rounded-sm bg-paper"
+          className="mt-2 h-14 w-full rounded-sm bg-paper ring-1 ring-rule"
         />
       )}
     </div>
@@ -674,7 +740,7 @@ const SHORT = 4;
 function Receipt({ turn }: { turn: Turn }) {
   const { id, doc, ledger } = useTrip();
   const [all, setAll] = useState(false);
-  const undoing = useMutation({ mutationFn: () => undoTurn(id, turn) });
+  const undoing = useMutation({ mutationFn: () => undoTurn(id, turn, true) });
   const receipt = turn.receipt!;
   const rows = tellingChanges(receipt);
   const kept = receipt.protectedIds.length;
@@ -707,7 +773,7 @@ function Receipt({ turn }: { turn: Turn }) {
           <li key={`${row.entity}-${row.id}`} className="flex items-center gap-2 py-0.75">
             {row.entity === 'item' && doc.items[row.id] ? (
               <>
-                <DayDot doc={doc} item={doc.items[row.id]!} />
+                <DayDot doc={doc} dayId={doc.items[row.id]!.dayId} />
                 <button
                   type="button"
                   className="min-w-0 flex-1 truncate rounded-xs text-left hover:underline"
@@ -784,7 +850,7 @@ function ApprovalCard({
     },
     onError: (error) => toast({ message: errorText(error), tone: 'problem' }),
   });
-  const undoing = useMutation({ mutationFn: () => undoTurn(id, turn) });
+  const undoing = useMutation({ mutationFn: () => undoTurn(id, turn, true) });
   if (!approval) return <Skeleton className="h-28 rounded-lg" />;
   if (approval.status !== 'pending') {
     const outdated = approval.status === 'stale' || approval.status === 'expired';
@@ -803,7 +869,7 @@ function ApprovalCard({
                   ? 'Your plan changed since, so this no longer fits'
                   : 'This proposal has expired'}
           </span>
-          {!approved && (
+          {!approved && turn.approvals[0]?.id !== asked.id && (
             <span className="text-slate">{approvalTitle(doc, approval).replace(/\?$/, '')}</span>
           )}
         </span>

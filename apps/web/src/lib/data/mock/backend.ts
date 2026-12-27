@@ -236,7 +236,7 @@ export class MockBackend {
   }
 
   private publicRun(run: StoredRun): Run {
-    const { events: _events, scenario: _scenario, disconnect: _d, ...rest } = run;
+    const { events: _events, scenario: _s, disconnect: _d, declined: _o, ...rest } = run;
     return rest;
   }
 
@@ -402,6 +402,7 @@ export class MockBackend {
       scenario?: ScenarioKey;
       scope?: RunScope | null;
       initialRemix?: boolean;
+      declined?: TripOp[];
     } = {},
   ): Run {
     const record = this.trip(tripId);
@@ -424,6 +425,7 @@ export class MockBackend {
       scenario,
       scope: opts.scope ?? null,
       ...(disconnect && { disconnect: true }),
+      ...(opts.declined && { declined: opts.declined }),
     };
     this.state.runs[run.id] = run;
     const controller = new AbortController();
@@ -547,6 +549,7 @@ export class MockBackend {
         else this.checkingDays.delete(record.doc.id);
       },
       remixOriginalIds: () => Object.keys(record.remix?.originals ?? {}),
+      declined: () => run.declined ?? [],
       remixCosts: () => record.remix?.source.costs?.byCategory ?? null,
     };
 
@@ -833,8 +836,10 @@ export class MockBackend {
 
   private snapshot(record: TripRecord, input: PublishRequest, slug: string, persistMedia: boolean) {
     const photos = this.buildPublicPhotos(record.doc.id, slug, persistMedia);
+    const { legs } = this.liveContext(record.doc);
     return buildStorySnapshot(record.doc, {
       ...input,
+      suggestedMode: (legId) => legs[legId]?.mode ?? null,
       slug,
       publishedAt: this.now(),
       photos,
@@ -1099,8 +1104,9 @@ export class MockBackend {
       },
       adapt: ({ approvalId }) => {
         const approval = this.refreshApproval(this.owned(this.state.approvals[approvalId]));
-        const run = this.startRun(approval.tripId, 'Keep protected items and adapt around them', {
+        const run = this.startRun(approval.tripId, 'Work around it', {
           scenario: 'adapt',
+          declined: approval.ops,
         });
         if (approval.status === 'pending') approval.status = 'rejected';
         return run;

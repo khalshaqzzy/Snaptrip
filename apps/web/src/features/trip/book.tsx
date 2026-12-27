@@ -186,7 +186,10 @@ export function ReturnCheck({ check, onLater }: { check: Check; onLater: () => v
   const item = doc.items[check.itemId];
   // Someone coming back may be anywhere on the page.
   const box = useRef<HTMLElement>(null);
-  useEffect(() => box.current?.scrollIntoView({ block: 'nearest' }), []);
+  useEffect(() => {
+    // Newer browsers return a promise here, which React would take for a cleanup.
+    void box.current?.scrollIntoView({ block: 'nearest' });
+  }, []);
   if (!item) return null;
   return (
     <section

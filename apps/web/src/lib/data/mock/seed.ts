@@ -103,7 +103,7 @@ export function seedDemoAccount(
         dayId: d1!.id,
         item: {
           type: 'activity',
-          label: 'Ubud morning market and palace walk',
+          label: 'Ubud market and palace walk',
           startTime: '15:30',
           durationMin: 60,
           placeId: 'mock-bali-temples-and-coffee-ubud-market',

@@ -117,6 +117,58 @@ describe('schedule rules', () => {
     expect(codes(doc, live({ legs: { 'a--b': leg(null, 'unavailable') } }))).toEqual([]);
   });
 
+  it('carries a late landing past the stay to the stop after it', () => {
+    const doc = plan(
+      flight('f', '13:00', '17:00'),
+      (d) =>
+        stop('s', d, '14:00', 60, {
+          type: 'stay',
+          startDate: '2027-02-12',
+          endDate: '2027-02-15',
+        }),
+      (d) => stop('a', d, '17:45', 60),
+      (d) => stop('b', d, '19:00', 60),
+    );
+    const day = doc.days[0]!;
+    const legs = Object.fromEntries(deriveLegs(doc, day).map((l) => [l.id, leg(20)]));
+    const found = diagnoseTrip(doc, live({ legs })).find((d) => d.itemIds.at(-1) === 'a');
+    // Lands 17:00, 45 min to get out, 20 min on the road, an hour to check in, 20 min to the stop.
+    expect(found).toMatchObject({
+      code: 'IMPOSSIBLE_TRANSFER',
+      onStop: 'You would arrive 1 h 40 min late',
+      quickFix: { label: 'Move 2 stops later' },
+    });
+    const fixed = applied(doc, found!.quickFix!.ops).doc;
+    expect(diagnoseTrip(fixed, live({ legs })).filter((d) => d.severity === 'error')).toEqual([]);
+  });
+
+  it('offers a time inside the opening hours, or a little more room', () => {
+    const ctx = live({ places: { p: place({ openingPeriods: daily(9, 17) }) } });
+    const late = plan((d) => stop('a', d, '18:00', 60, { placeId: 'p' }));
+    expect(diagnoseTrip(late, ctx)[0]).toMatchObject({
+      code: 'ARRIVES_AFTER_CLOSE',
+      quickFix: { label: 'Move to 16:00' },
+    });
+    const early = plan((d) => stop('a', d, '07:00', 60, { placeId: 'p' }));
+    expect(diagnoseTrip(early, ctx)[0]!.quickFix).toMatchObject({ label: 'Move to 09:00' });
+    // Another stop is in the way, so there is no fix in one press.
+    const taken = plan(
+      (d) => stop('x', d, '10:00', 420),
+      (d) => stop('a', d, '18:00', 60, { placeId: 'p' }),
+    );
+    expect(diagnoseTrip(taken, ctx)[0]!.quickFix).toBeNull();
+
+    const tight = plan(
+      (d) => stop('a', d, '10:00', 60),
+      (d) => stop('b', d, '11:25', 60),
+    );
+    const legs = Object.fromEntries(deriveLegs(tight, tight.days[0]!).map((l) => [l.id, leg(20)]));
+    expect(diagnoseTrip(tight, live({ legs }))[0]).toMatchObject({
+      code: 'TIGHT_CONNECTION',
+      quickFix: { label: 'Start 5 min later' },
+    });
+  });
+
   it('uses custom leg durations when live routing is unavailable', () => {
     let doc = plan(
       (d) => stop('a', d, '10:00'),

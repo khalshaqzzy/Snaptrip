@@ -74,6 +74,8 @@ export interface StripDay {
   weekday: string | null;
   date: string;
   stops: number;
+  /** Something on this day needs a look. */
+  alert?: 'warn' | 'stop' | null;
   /** Being filled right now. */
   busy?: boolean;
 }
@@ -115,65 +117,80 @@ export function DayStrip({
   // Dots only help when some days are fuller than others.
   const uneven = days.some((d) => d.number > 0 && d.stops !== days[0]!.stops);
   return (
-    <div
-      ref={root}
-      role="group"
-      aria-label="Days"
-      className={cx('scroll-none relative isolate -mx-1 flex gap-1 overflow-x-auto p-1', className)}
-    >
-      <span
-        ref={thumb}
-        aria-hidden
-        className="absolute inset-y-1 left-0 -z-10 rounded-md bg-deep transition-[transform,width] duration-260 ease-settle"
-      />
-      {days.map((d) => {
-        const on = d.number === value;
-        return (
-          <button
-            key={d.number}
-            type="button"
-            data-day={d.number}
-            aria-pressed={on}
-            onClick={() => onChange(d.number)}
-            className={cx(
-              'flex min-h-9.5 min-w-11 flex-1 flex-col items-center justify-center rounded-md py-1.5 transition-colors pointer-coarse:min-h-11 duration-200 ease-settle',
-              on ? 'text-white' : 'bg-white/45 text-deep hover:bg-white/75',
-              target === d.number && 'bg-white! ring-2 ring-deep',
-              d.busy && !on && 'animate-breathe',
-            )}
-          >
-            {(!d.number || d.weekday) && (
-              <span className="sr-only">{d.number ? `Day ${d.number}, ` : 'Not scheduled, '}</span>
-            )}
-            {d.weekday && (
-              <span className={cx('text-2xs font-medium', !on && 'opacity-80')}>{d.weekday} </span>
-            )}
-            <span
+    <div className={cx('-mx-1', className)}>
+      <div
+        ref={root}
+        role="group"
+        aria-label="Days"
+        className="rail relative isolate flex gap-1 overflow-x-auto p-1"
+      >
+        <span
+          ref={thumb}
+          aria-hidden
+          className="absolute inset-y-1 left-0 -z-10 rounded-md bg-deep transition-[transform,width] duration-260 ease-settle"
+        />
+        {days.map((d) => {
+          const on = d.number === value;
+          return (
+            <button
+              key={d.number}
+              type="button"
+              data-day={d.number}
+              aria-pressed={on}
+              onClick={() => onChange(d.number)}
               className={cx(
-                'leading-4.5 font-semibold whitespace-nowrap',
-                d.weekday ? 'text-base' : 'text-sm',
+                'relative flex min-h-9.5 min-w-11 flex-1 flex-col items-center justify-center rounded-md py-1.5 transition-colors pointer-coarse:min-h-11 duration-200 ease-settle',
+                on ? 'text-white' : 'bg-white/45 text-deep hover:bg-white/75',
+                target === d.number && 'bg-white! ring-2 ring-deep',
+                d.busy && !on && 'animate-breathe',
               )}
             >
-              {d.date}
-            </span>
-            {d.number > 0 && (
-              <span className="sr-only">
-                , {d.stops} {d.stops === 1 ? 'stop' : 'stops'}
+              {(!d.number || d.weekday) && (
+                <span className="sr-only">{d.number ? `Day ${d.number}, ` : 'Ideas, '}</span>
+              )}
+              {d.weekday && (
+                <span className={cx('text-2xs font-medium', !on && 'opacity-80')}>
+                  {d.weekday}{' '}
+                </span>
+              )}
+              <span
+                className={cx(
+                  'leading-4.5 font-semibold whitespace-nowrap',
+                  d.weekday ? 'text-base' : 'text-sm',
+                )}
+              >
+                {d.date}
               </span>
-            )}
-            {uneven && (
-              <span aria-hidden className="mt-1 flex h-1 gap-0.75">
-                {Array.from({ length: Math.min(5, d.stops) }, (_, i) => (
-                  <span
-                    key={i}
-                    className={cx('size-1 rounded-full bg-current', !on && 'opacity-80')}
-                  />
-                ))}
-              </span>
-            )}
-          </button>
-        );
-      })}
+              {d.number > 0 && (
+                <span className="sr-only">
+                  , {d.stops} {d.stops === 1 ? 'stop' : 'stops'}
+                  {d.alert && ', something to check'}
+                </span>
+              )}
+              {d.alert && (
+                <span
+                  aria-hidden
+                  className={cx(
+                    'absolute top-1 right-1 size-2 rounded-full ring-2',
+                    on ? 'ring-deep' : 'ring-tint',
+                    d.alert === 'stop' ? 'bg-stop' : 'bg-warn-mark',
+                  )}
+                />
+              )}
+              {uneven && (
+                <span aria-hidden className="mt-1 flex h-1 gap-0.75">
+                  {Array.from({ length: Math.min(5, d.stops) }, (_, i) => (
+                    <span
+                      key={i}
+                      className={cx('size-1 rounded-full bg-current', !on && 'opacity-80')}
+                    />
+                  ))}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
 }

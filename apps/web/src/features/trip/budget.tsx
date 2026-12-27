@@ -176,7 +176,7 @@ export function BudgetView() {
             <ul className="divide-y divide-rule px-3 sm:px-4">
               {bare.map((item) => (
                 <li key={item.id} className="flex min-h-11 items-center gap-2.5 py-1">
-                  <DayDot doc={doc} item={item} />
+                  <DayDot doc={doc} dayId={item.dayId} />
                   <button
                     type="button"
                     className="min-w-0 flex-1 truncate text-left hover:underline"
@@ -224,7 +224,7 @@ function CostRow({ owner: { booking, items, leg }, now }: { owner: Owner; now: s
                 aria-label={`Show ${i.label} in the plan`}
                 onClick={() => showItem(doc, i.id)}
               >
-                <DayDot doc={doc} item={i} />
+                <DayDot doc={doc} dayId={i.dayId} />
                 {items.length > 1 && i.startDate && dayMonth(i.startDate)}
               </button>
             ))}

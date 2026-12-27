@@ -257,7 +257,7 @@ export function computeLiveLeg(
       steps: [],
       fare: null,
       betaNotice,
-      message: 'Live routing for this mode is not available in Snaptrip here',
+      message: 'No travel time for this here. Check it in Google Maps.',
     };
   }
 

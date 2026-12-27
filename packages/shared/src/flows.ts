@@ -1,10 +1,17 @@
 import type { z } from 'zod';
-import { SnaptripError } from './common.js';
+import { SnaptripError, type TravelMode } from './common.js';
 import { createTrip } from './document.js';
 import { applyOps } from './apply.js';
 import { computeLedger, countTravelers } from './money.js';
 import type { TripOp } from './ops.js';
-import { bookingOf, deriveLegs, isBooked, itemsInDay, timedItems } from './schedule.js';
+import {
+  bookingOf,
+  deriveLegs,
+  isBooked,
+  itemsInDay,
+  timedItems,
+  type DerivedLeg,
+} from './schedule.js';
 import { addDays, itemStart } from './time.js';
 import { resolveMode } from './transport.js';
 import type {
@@ -328,13 +335,29 @@ export function forkStory(
       'destinations',
     ],
   });
+  // Each stay lasts until the day of the next one, the last until the trip ends.
+  const stayDays = story.days.filter((d) => d.stops.some((s) => s.type === 'stay'));
+  const checkOut = (number: number) =>
+    addDays(
+      setup.startDate,
+      (stayDays.find((d) => d.number > number)?.number ?? story.durationDays) - 1,
+    );
   const ops = story.days.flatMap((day) => {
     const stops = day.stops.map((s) => ({ ...s, itemId: ids.newId() }));
     const added = stops.map((s): TripOp => ({
       type: 'add_item',
       itemId: s.itemId,
       dayId: doc.days[day.number - 1]?.id ?? null,
-      item: { type: s.type, label: s.label, ...(s.startTime && { startTime: s.startTime }) },
+      item: {
+        type: s.type,
+        label: s.label,
+        ...(s.startTime && { startTime: s.startTime }),
+        ...(s.type === 'stay' &&
+          day.number < story.durationDays && {
+            startDate: addDays(setup.startDate, day.number - 1),
+            endDate: checkOut(day.number),
+          }),
+      },
     }));
     // Without a wish of their own, the traveler gets around the way the original did.
     const ways = setup.transportPreference === 'AUTO' ? stops.slice(1) : [];
@@ -393,6 +416,17 @@ function mostlyUnpriced(doc: TripDocument, scheduled: readonly Item[]): boolean 
   );
 }
 
+/** A ride nobody chose and nothing suggests is left out, instead of calling every one a car ride. */
+function publicMode(
+  doc: TripDocument,
+  leg: DerivedLeg,
+  suggested?: (legId: string) => TravelMode | null,
+): TravelMode | null {
+  const { mode, source } = resolveMode(doc, leg);
+  const airport = leg.from.type === 'flight' || leg.to.type === 'flight';
+  return source === 'auto' && !airport ? (suggested?.(leg.id) ?? null) : mode;
+}
+
 /** Builds the public snapshot field by field; anything not named here stays private. */
 export function buildStorySnapshot(
   doc: TripDocument,
@@ -405,6 +439,8 @@ export function buildStorySnapshot(
     publishedAt: string;
     /** Photos already cleaned and stored in the public folder. */
     photos?: { itemId: string | null; isCover: boolean; photo: StoryPhoto }[];
+    /** How the plan suggests to travel where the traveler left it open. Only the mode is public. */
+    suggestedMode?: (legId: string) => TravelMode | null;
   },
 ): PublicStorySnapshot {
   const photos = input.photos ?? [];
@@ -427,7 +463,7 @@ export function buildStorySnapshot(
           label: item.type === 'flight' ? flightLabel(doc, flights, item) : item.label,
           startTime: item.startTime,
           photos: photos.filter((p) => p.itemId === item.id).map((p) => p.photo),
-          onward: leg ? resolveMode(doc, leg).mode : null,
+          onward: leg ? publicMode(doc, leg, input.suggestedMode) : null,
         };
       }),
     };

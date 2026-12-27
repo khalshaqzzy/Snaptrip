@@ -8,12 +8,7 @@ import {
   type TravelMode,
   type TripOp,
 } from '@snaptrip/shared';
-import {
-  ArrowSquareOutIcon,
-  CheckCircleIcon,
-  WarningCircleIcon,
-  WarningIcon,
-} from '@phosphor-icons/react';
+import { ArrowSquareOutIcon, CheckCircleIcon, WarningIcon } from '@phosphor-icons/react';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { data } from '../../lib/data/client.js';
@@ -25,7 +20,7 @@ import { Skeleton } from '../../ui/feedback.js';
 import { Obj } from '../../ui/objects.js';
 import { Dialog } from '../../ui/overlay.js';
 import { closeDialog, openDialog, useTrip } from './context.js';
-import { FixButton } from './findings.js';
+import { FindingIcon, FixButton } from './findings.js';
 import { PriceButton } from './price.js';
 import { MODES, MODE_LIST } from '../../lib/modes.js';
 import { mapsLink, rideCost, rideOf, type Ride } from './rides.js';
@@ -35,6 +30,7 @@ export function RideLine({ ride, finding }: { ride: Ride; finding?: Diagnostic |
   const { doc, ledger } = useTrip();
   const { leg, mode, route, updating, problem, leaveAt, lateAt } = ride;
   const cost = rideCost(doc, mode, route, ledger.travelers);
+  const short = rideCost(doc, mode, route, ledger.travelers, true);
   const time =
     ride.minutes === null
       ? updating
@@ -42,13 +38,11 @@ export function RideLine({ ride, finding }: { ride: Ride; finding?: Diagnostic |
         : mode === 'CUSTOM'
           ? 'Add how long it takes'
           : 'Travel time not known'
-      : `${minutes(ride.minutes)} ${MODES[mode].by}`;
+      : minutes(ride.minutes);
+  const by = ride.minutes === null ? null : MODES[mode].by;
+  const home = leg.kind === 'to_stay';
   const lead =
-    leg.kind === 'from_stay'
-      ? `From ${leg.from.label}`
-      : leg.kind === 'to_stay'
-        ? `Back to ${leg.to.label}`
-        : null;
+    leg.kind === 'from_stay' ? `From ${leg.from.label}` : home ? `Back to ${leg.to.label}` : null;
   return (
     <div className="flex gap-2.5 pl-1.5 text-xs font-medium text-deep">
       <span className="relative flex w-10 shrink-0 justify-center">
@@ -61,13 +55,22 @@ export function RideLine({ ride, finding }: { ride: Ride; finding?: Diagnostic |
         <button
           type="button"
           onClick={() => openDialog({ kind: 'ride', legId: leg.id })}
-          className="hit -mx-1.5 flex min-h-6 max-w-full flex-wrap items-center gap-x-2 rounded-sm px-1.5 text-left transition-colors hover:bg-white/50"
+          className="hit -mx-1.5 flex min-h-6 max-w-full flex-wrap max-sm:w-[calc(100%+0.75rem)] max-sm:pr-3 items-center gap-x-2 rounded-sm px-1.5 text-left transition-colors hover:bg-white/50"
         >
-          <span className={cx('font-semibold', updating && 'animate-breathe')}>{time}</span>
-          {leaveAt && leg.kind !== 'to_stay' && <span>Leave by {leaveAt}</span>}
+          <span className={cx('font-semibold', updating && 'animate-breathe')}>
+            {time}
+            {by && <span className={cx(home && 'max-sm:hidden')}> {by}</span>}
+            {home && <span className="sm:hidden">{by ? ' ' : ', '}back to your stay</span>}
+          </span>
+          {leaveAt && !home && <span>Leave by {leaveAt}</span>}
           {lateAt && <span>Arrives {lateAt}</span>}
           {cost && <span className="opacity-85 max-sm:hidden">about {cost}</span>}
           {lead && <span className="truncate opacity-85 max-sm:hidden">{lead}</span>}
+          {short && (
+            <span aria-hidden className="ml-auto pl-1 opacity-85 sm:hidden">
+              {short}
+            </span>
+          )}
           <span className="sr-only">
             , from {leg.from.label} to {leg.to.label}. Change transport
           </span>
@@ -75,11 +78,7 @@ export function RideLine({ ride, finding }: { ride: Ride; finding?: Diagnostic |
         {problem && ride.minutes === null && <p className="pr-2 pb-0.5 font-normal">{problem}</p>}
         {finding && (
           <div className="mt-0.5 mb-1 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md bg-white/75 py-1.5 pr-1.5 pl-2 text-ink">
-            {finding.severity === 'error' ? (
-              <WarningCircleIcon weight="fill" className="size-4 shrink-0 text-stop" aria-hidden />
-            ) : (
-              <WarningIcon weight="fill" className="size-4 shrink-0 text-warn" aria-hidden />
-            )}
+            <FindingIcon finding={finding} />
             <span className="min-w-40 flex-1">{finding.onStop}</span>
             <FixButton finding={finding} />
           </div>
@@ -342,15 +341,16 @@ function RideForm({ legId }: { legId: string }) {
           onChange={setRestOfDay}
         />
       )}
-      <div className="flex flex-wrap items-center gap-2">
-        <Button
-          disabled={!changed || !ready}
-          onClick={() => {
-            if (edit([...ops, ...shifts], `Ride to ${leg.to.label}`)) closeDialog();
-          }}
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        <a
+          href={mapsLink(doc, leg, mode)}
+          target="_blank"
+          rel="noreferrer"
+          className="hit mr-auto inline-flex items-center gap-1 text-sm font-semibold text-signal hover:underline"
         >
-          Save ride
-        </Button>
+          Open in Google Maps
+          <ArrowSquareOutIcon aria-hidden />
+        </a>
         {leg.override && (
           <Button
             variant="quiet"
@@ -375,15 +375,14 @@ function RideForm({ legId }: { legId: string }) {
             Use the suggestion
           </Button>
         )}
-        <a
-          href={mapsLink(doc, leg, mode)}
-          target="_blank"
-          rel="noreferrer"
-          className="hit ml-auto inline-flex items-center gap-1 text-sm font-semibold text-signal hover:underline"
+        <Button
+          disabled={!changed || !ready}
+          onClick={() => {
+            if (edit([...ops, ...shifts], `Ride to ${leg.to.label}`)) closeDialog();
+          }}
         >
-          Open in Google Maps
-          <ArrowSquareOutIcon aria-hidden />
-        </a>
+          Save ride
+        </Button>
       </div>
     </div>
   );

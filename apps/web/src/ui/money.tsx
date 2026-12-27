@@ -59,7 +59,7 @@ export function MoneyStrip({
           {budgetLine(total, m.budget)
             .split(' of ')
             .map((part, i) => (
-              <span key={part} className={cx(i > 0 && '@max-[20rem]:sr-only')}>
+              <span key={part} className={cx(i > 0 && '@max-[24rem]:sr-only')}>
                 {i > 0 ? ` of ${part}` : part}
               </span>
             ))}

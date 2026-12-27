@@ -4,7 +4,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { create } from 'zustand';
 import { data, errorCode, errorText, newId, queryClient } from '../../lib/data/client.js';
 import { toast } from '../../ui/toast.js';
-import { acceptTrip, savedVersion, tripKey } from './edits.js';
+import { acceptTrip, forgetEdit, rememberEdit, savedVersion, tripKey } from './edits.js';
+import { changedStops } from './changes.js';
 import { advance, isWorking, newTurn, type Turn } from './turns.js';
 
 /**
@@ -61,8 +62,17 @@ function react(tripId: string, event: RunEvent): void {
   if (isTerminal(event)) {
     refresh([...tripKey(tripId)], ['live', tripId], ['approvals', tripId], ['trips']);
     refresh(['remix-diff', tripId]);
+    const turn = read(tripId)?.turns.find((t) => t.run.id === event.runId);
+    if (turn && canUndo(turn)) {
+      rememberEdit(tripId, turn.run.turnId, `Koper: ${turn.end?.message ?? 'its changes'}`, () =>
+        undoTurn(tripId, turn),
+      );
+    }
   }
 }
+/** A change to the plan. A whole new plan is only taken back from its own message. */
+export const canUndo = (turn: Turn) =>
+  turn.receipt !== null && turn.receipt.changes.length > 0 && changedStops(turn.receipt) <= 6;
 
 interface Wire {
   /** Connection to a run that could not be restored. */
@@ -227,7 +237,7 @@ export async function stopRun(runId: string): Promise<void> {
 }
 
 /** Takes back what is left of a turn. Whatever the traveler changed since stays. */
-export async function undoTurn(tripId: string, turn: Turn): Promise<void> {
+export async function undoTurn(tripId: string, turn: Turn, quiet = false): Promise<void> {
   try {
     await savedVersion(tripId);
     const { trip, revertedCount, keptCount } = await data().trips.undoTurn({
@@ -240,6 +250,16 @@ export async function undoTurn(tripId: string, turn: Turn): Promise<void> {
       ...t,
       undone: { reverted: revertedCount, kept: keptCount },
     }));
+    forgetEdit(tripId, turn.run.turnId);
+    // Next to the message itself, the message says so.
+    if (quiet) return refresh(['trips']);
+    toast({
+      message: revertedCount
+        ? `Undid: ${turn.end?.message ?? 'what Koper changed'}`
+        : 'Nothing left to undo',
+      ...(!revertedCount && { tone: 'info' as const }),
+      key: 'trip',
+    });
     refresh(['trips']);
   } catch (error) {
     toast({ message: errorText(error), tone: 'problem' });

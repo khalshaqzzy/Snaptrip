@@ -136,8 +136,19 @@ export function numbered(
   );
 }
 
+const alertOf = (findings: readonly Diagnostic[]): StripDay['alert'] =>
+  findings.some((f) => f.severity === 'error')
+    ? 'stop'
+    : findings.some((f) => f.severity === 'warning')
+      ? 'warn'
+      : null;
+
 /** Every day for the day strip, and the stops without one at the end. */
-export function stripDays(doc: TripDocument, planning?: ReadonlySet<number>): StripDay[] {
+export function stripDays(
+  doc: TripDocument,
+  planning?: ReadonlySet<number>,
+  findings: readonly Diagnostic[] = [],
+): StripDay[] {
   const parked = itemsInDay(doc, null).length;
   return [
     ...doc.days.map((d, i) => ({
@@ -146,6 +157,7 @@ export function stripDays(doc: TripDocument, planning?: ReadonlySet<number>): St
       date: dayOfMonth(d.date),
       stops: itemsInDay(doc, d.id).filter((s) => s.type !== 'note').length,
       busy: planning?.has(i + 1) ?? false,
+      alert: alertOf(findings.filter((f) => f.dayId === d.id)),
     })),
     ...(parked ? [{ number: 0, weekday: 'Ideas', date: String(parked), stops: 0 }] : []),
   ];

@@ -1,10 +1,10 @@
-import type { Item, TripDocument } from '@snaptrip/shared';
+import type { TripDocument } from '@snaptrip/shared';
 import { cx, dayClass } from '../../ui/cx.js';
 import { dayNumber } from './when.js';
 
 /** The day of a stop, small enough for a list. */
-export function DayDot({ doc, item }: { doc: TripDocument; item: Item }) {
-  const n = dayNumber(doc, item.dayId);
+export function DayDot({ doc, dayId }: { doc: TripDocument; dayId: string | null }) {
+  const n = dayNumber(doc, dayId);
   return (
     <span
       title={n ? `Day ${n}` : 'Ideas, without a day'}

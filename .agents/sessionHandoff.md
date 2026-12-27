@@ -19,9 +19,9 @@ They were checked by eye in headless Chromium at 1440, 1024, 768, 390 and 360 px
 
 ## Verification (27 December 2026)
 
-- `pnpm verify`: all 10 checks pass, 228 unit tests.
-- `pnpm test:e2e`: 11 pass, 1 skipped (keyboard test on the phone size). Journeys 1–4 at 1440 and 390 px
-  with axe (WCAG 2.2 A and AA) on each main screen. Google Maps is blocked there; the map was checked by
+- `pnpm verify`: all 10 checks pass, 236 unit tests.
+- `pnpm test:e2e`: 17 pass, 1 skipped (keyboard test on the phone size). Journeys 1–4 and recovery from
+  failed saves, expired sessions and lost connections, at 1440 and 390 px, with axe (WCAG 2.2 A and AA) on each main screen. Google Maps is blocked there; the map was checked by
   eye.
 
 ## Found while building the screens
@@ -59,17 +59,31 @@ They were checked by eye in headless Chromium at 1440, 1024, 768, 390 and 360 px
 - `remix.diff` returns `original` (slug, title, costs per person) for the cost comparison.
 - `leaveFrom` in `schedule.ts`: a stay is free after check-in. Rides and `moveOps` use it.
 - `forkStory` keeps the original's way between two stops when the traveler has no preference.
-- `buildReceipt` compares the two documents, so a stop added and removed in one turn is left out.
+- `buildReceipt` compares the two documents, so a stop added and removed in one turn is left out. A change
+  of price alone is `priced`, not `changed`.
+- `departures` in `transport.ts` carries a late landing through the stay to the next stops. Diagnostics and
+  the ride lines both use it.
+- `Diagnostic.quickFix` holds ready operations for late starts, opening hours and tight gaps.
+- `buildStorySnapshot` takes `suggestedMode`, so rides nobody chose are published only when known.
 
 ## Design reviews of the finished frontend
 
 | Pass | Reviewers | Result |
 | --- | --- | --- |
 | 1 | Opus 5.6, Sonnet 5.6, Gemini 4 Neon | Fixed: the approval card, Koper's follow-up, the trip header, laptop layout with Koper, the file check, booking sites, budget rows, drafts with impossible stops |
+| 2 | the same three models, fresh | Fixed: late landings carried through the whole day, fixes that can be applied at once, Koper's undo in the header, the first question before a plan exists, unplanned days said openly, dragging over days, the account menu on tablets, cut amounts on phones |
 
 Declined in pass 1: changing the time notation inside the browser's own time field (the browser decides
 it), and preselecting “New” when a booking file names another airline (rebooking is the usual case; the
 airline is shown as a difference instead).
+
+### What the real agent must do as the mock does
+
+- Stay inside what was asked: a message about one stop or day changes only that. The contract does not
+  enforce this yet; `Run.scope` carries it.
+- Say so when it cannot do something, or when days are left without a plan, instead of reporting success.
+- Never offer the same stop twice in a trip, and give stops hours that suit them.
+- Leave a price the traveler typed alone and ask first.
 
 ## Needs the account owner
 
@@ -105,4 +119,5 @@ airline is shown as a difference instead).
 
 ## Next step
 
-Three design reviews of phases 1–3, each followed by a round of fixes, as the user asked. Then Phase 4.
+Five design reviews of phases 1–3 in total, each followed by a round of fixes, as the user asked. Then a
+full documentation update and a pull request to `main`. Phase 4 comes after that.

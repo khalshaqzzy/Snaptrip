@@ -1,6 +1,7 @@
 import {
   computeLedger,
   diagnoseTrip,
+  itemsInDay,
   type RunEvent,
   type SnaptripDataProvider,
   type TripDocument,
@@ -9,6 +10,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BLUEPRINTS } from '../src/lib/data/mock/blueprints.js';
 import { parseTripPrompt } from '../src/lib/data/mock/parser.js';
+import { sensibleStart } from '../src/lib/data/mock/scenarios.js';
 import { memoryFlags } from '../src/lib/data/mock/state.js';
 import { createMockHarness } from './mockHarness.js';
 import { PDF_BYTES, PNG_BYTES } from './contract/providerContract.js';
@@ -368,6 +370,8 @@ describe('a first draft', () => {
     '6 days in Tokyo for 2 from Jakarta, small neighbourhoods',
     '3 days in Singapore for 2 from Jakarta by train',
     '4 days in Seoul for two from Surabaya',
+    '5 days in Tokyo from Jakarta for 2 people, 10-14 Mar 2027, budget 30jt',
+    '10 days in Seoul and Busan for 2 from Jakarta',
   ])('has no stop that cannot be reached: %s', async (prompt) => {
     const draft = await p.trips.create({ clientMutationId: id() });
     await p.runs.start({ tripId: draft.id, prompt, scope: null });
@@ -381,6 +385,50 @@ describe('a first draft', () => {
         .filter((d) => d.severity === 'error')
         .map((d) => d.message),
     ).toEqual([]);
+    const visits = Object.values(doc.items).filter((i) => i.type !== 'flight' && i.type !== 'stay');
+    expect(new Set(visits.map((i) => i.label)).size).toBe(visits.length);
+    expect(
+      visits
+        .filter((i) => {
+          const [from, to] = sensibleStart(i.label);
+          return i.startTime! < from || i.startTime! > to;
+        })
+        .map((i) => `${i.label} at ${i.startTime}`),
+    ).toEqual([]);
+  });
+
+  it('says which days are still free, and fills one when asked', async () => {
+    const draft = await p.trips.create({ clientMutationId: id() });
+    const say = async (prompt: string) => {
+      await p.runs.start({ tripId: draft.id, prompt, scope: null });
+      await h.advance(60_000);
+      const run = (await p.runs.list({ tripId: draft.id })).at(-1)!;
+      const events = [];
+      for await (const e of p.runs.events({ runId: run.id, afterSeq: 0 })) events.push(e);
+      return events.flatMap((e) => (e.type === 'text.delta' ? [e.data.text] : [])).join('');
+    };
+    const text = await say('10 days in Seoul and Busan for 2 from Jakarta');
+    expect(text).toMatch(/still free\. Busan is not planned yet/);
+    await say('Fill Day 8');
+    const doc = await p.trips.get({ tripId: draft.id });
+    expect(itemsInDay(doc, doc.days[7]!.id).filter((i) => i.type !== 'stay')).toHaveLength(2);
+  });
+
+  it('makes only the stop or day that was asked about cheaper', async () => {
+    const draft = await p.trips.create({ clientMutationId: id() });
+    const start = async (prompt: string, scope: { dayId: string; itemId: string } | null) => {
+      await p.runs.start({ tripId: draft.id, prompt, scope });
+      await h.advance(60_000);
+      return p.trips.get({ tripId: draft.id });
+    };
+    const before = await start('4 days in Bali for 2 from Jakarta', null);
+    const meal = Object.values(before.items).findLast((i) => i.type === 'food' && i.bookingId)!;
+    const after = await start(`Find a cheaper alternative for ${meal.label}`, {
+      dayId: meal.dayId!,
+      itemId: meal.id,
+    });
+    const changed = Object.values(after.items).filter((i) => i.label !== before.items[i.id]!.label);
+    expect(changed.map((i) => i.id)).toEqual([meal.id]);
   });
 
   it.each([
