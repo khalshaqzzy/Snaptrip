@@ -91,6 +91,8 @@ airline is shown as a difference instead).
   - Kiwi reports failures inside a successful response and failed most calls. 5.1 needs cache, retry
     and fallback from the start, and the live demo cannot rely on a fresh fare.
 - Engine rules: `docs/adr/0001-shared-trip-engine-and-undo.md`. Send one mutation at a time per trip.
+- What the API must support for saving and for Koper's stream:
+  `docs/adr/0003-edit-queue-and-replayable-runs.md`.
 - Choices made where the documents disagreed:
   - Endpoint contracts and the provider type live in `packages/shared`; `apps/web` re-exports the type.
   - `locked` is its own field, not a `flexibility` value.

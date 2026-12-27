@@ -77,7 +77,7 @@ Do not reopen these without a reason from the user.
 | `apps/web/src/features` | One folder per page. In `trip/`: `turns.ts` is Koper's conversation as pure functions, `runs.ts` its state, `edits.ts` the save queue |
 | `apps/web/src/lib/data` | Provider loader, `bindEndpoints`, run events; the mock is in `mock/` |
 | `apps/web/test` | Provider contract suite and the 15 scenarios |
-| `apps/web/e2e` | The four journeys in Playwright, with axe; `pnpm test:e2e`, not part of `pnpm verify` |
+| `apps/web/e2e` | The four journeys (with axe) and recovery from failures, in Playwright; `pnpm test:e2e`, not part of `pnpm verify` |
 | `content/samples` | Booking files for demos, made by `scripts/samples.mjs` |
 | `apps/api` | NestJS health check only, plus `migrations/` (empty) |
 | `scripts` | `verify.mjs`, database helpers, bundle and secret checks, `spikes/` for live providers |
@@ -92,7 +92,7 @@ Do not reopen these without a reason from the user.
 - Stamps are per field group: `money`, `time`, `position`, `text`. User edits beat newer agent edits;
   only two user edits can conflict.
 - Send one mutation at a time per trip and rebase on each response. Otherwise a tab conflicts with
-  itself.
+  itself (ADR 0003 describes the edit queue and run events the API must support).
 - `Booking` alone owns prices. Totals count each booking once, as whole-party integer rupiah.
 - Undo needs the `changes` returned by `applyOps`, so the API must store them in its op log.
 - Travel legs are derived from the schedule. Only overrides are stored, under the id `from--to`.
