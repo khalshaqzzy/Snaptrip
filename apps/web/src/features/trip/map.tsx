@@ -22,7 +22,7 @@ import { Koper } from '../../ui/koper.js';
 import { Obj, objectFor, ObjTile } from '../../ui/objects.js';
 import { numbered, setDesk, showItem, stripDays, useDesk, useTrip } from './context.js';
 import { MODES } from '../../lib/modes.js';
-import { mapsLink, ridesOfDay } from './rides.js';
+import { mapsLink, ridesOfDay, unsettled } from './rides.js';
 
 const KEY = import.meta.env.VITE_GOOGLE_MAPS_BROWSER_API_KEY;
 const MAP_ID = import.meta.env.VITE_GOOGLE_MAPS_MAP_ID;
@@ -330,10 +330,11 @@ function Camera({ day, pins }: { day: number; pins: readonly Pin[] }) {
 }
 
 function MapFallback({ className }: { className?: string | undefined }) {
-  const { doc, live, checking } = useTrip();
+  const { doc, live, checking, settling } = useTrip();
   const { day } = usePins();
   const d = doc.days[day - 1];
-  const rides = d ? ridesOfDay(doc, live, d.id, checking) : [];
+  const known = d ? ridesOfDay(doc, live, d.id, checking) : [];
+  const rides = settling ? known.map(unsettled) : known;
   return (
     <section
       aria-label="Rides without a map"
@@ -360,7 +361,9 @@ function MapFallback({ className }: { className?: string | undefined }) {
               </span>
               <span className="text-slate">
                 {r.minutes === null
-                  ? 'Travel time not known'
+                  ? r.updating
+                    ? 'Finding the route'
+                    : 'Travel time not known'
                   : `${minutes(r.minutes)} ${MODES[r.mode].by}`}
               </span>
             </span>

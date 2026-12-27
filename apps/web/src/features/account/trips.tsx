@@ -300,7 +300,7 @@ function TripRow({ trip, onDelete }: { trip: TripSummary; onDelete: (trip: TripS
         {stops === 0 && <p className="text-sm text-slate sm:hidden">No stops yet</p>}
         {stops > 0 && (
           <p className="mt-1 flex items-center gap-2.5 text-sm sm:hidden">
-            <TripBar stops={trip.stopsPerDay} className="w-14 shrink-0" />
+            <TripBar stops={trip.stopsPerDay} className="w-10 shrink-0 min-[380px]:w-14" />
             <span className="min-w-0 truncate">
               <Cost trip={trip} />
             </span>

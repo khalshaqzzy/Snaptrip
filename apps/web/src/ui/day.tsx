@@ -23,14 +23,15 @@ export function TripBar({ stops, className }: { stops: readonly number[]; classN
     <span
       role="img"
       aria-label={`${stops.length} ${stops.length === 1 ? 'day' : 'days'}, ${total} ${total === 1 ? 'stop' : 'stops'}`}
-      className={cx('flex h-1.5 gap-0.5', className)}
+      className={cx('flex h-1.5', stops.length > 7 ? 'gap-px' : 'gap-0.5', className)}
     >
       {stops.map((count, i) => (
         <span
           key={i}
           className={cx(
             dayClass(i + 1),
-            'min-w-1.5 rounded-full bg-[color-mix(in_oklab,var(--day-tint),var(--day-line)_38%)]',
+            stops.length > 7 ? 'min-w-1' : 'min-w-1.5',
+            'rounded-full bg-[color-mix(in_oklab,var(--day-tint),var(--day-line)_38%)]',
           )}
           style={{ flex: `${Math.max(1, count)} 1 0` }}
         />
@@ -122,7 +123,11 @@ export function DayStrip({
         ref={root}
         role="group"
         aria-label="Days"
-        className="rail relative isolate flex gap-1 overflow-x-auto p-1"
+        className={cx(
+          'rail relative isolate flex gap-1 overflow-x-auto p-1',
+          // Ten days still fit side by side in the plan on a large screen.
+          days.length > 7 && days.length <= 11 && 'lg:gap-0.5 lg:*:min-w-0!',
+        )}
       >
         <span
           ref={thumb}
@@ -172,6 +177,7 @@ export function DayStrip({
                   aria-hidden
                   className={cx(
                     'absolute top-1 right-1 size-1.75 rounded-full ring-2',
+                    days.length > 7 && 'lg:top-0.5 lg:right-0.5',
                     on ? 'ring-deep' : 'ring-tint',
                     d.alert === 'stop' ? 'bg-stop' : 'bg-warn-mark',
                   )}

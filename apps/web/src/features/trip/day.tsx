@@ -39,7 +39,7 @@ import { dayFindings, FindingIcon, FindingLine, rideFinding } from './findings.j
 import { moveStop } from './move.js';
 import { RideLine } from './ride.js';
 import { MODES } from '../../lib/modes.js';
-import { ridesOfDay, roadTime } from './rides.js';
+import { ridesOfDay, roadTime, unsettled } from './rides.js';
 import { Stop } from './stop.js';
 
 function DragStop({ item, number }: { item: Item; number: number | undefined }) {
@@ -89,10 +89,10 @@ export function DayPanel() {
   const day = number ? doc.days[number - 1] : undefined;
   const dayId = day?.id ?? null;
   const stops = useMemo(() => numbered(doc, dayId), [doc, dayId]);
-  const rides = useMemo(
-    () => (dayId ? ridesOfDay(doc, live, dayId, checking) : []),
-    [doc, live, dayId, checking],
-  );
+  const rides = useMemo(() => {
+    const all = dayId ? ridesOfDay(doc, live, dayId, checking) : [];
+    return settling ? all.map(unsettled) : all;
+  }, [doc, live, dayId, checking, settling]);
   const sensors = useSensors(
     useSensor(MouseSensor, { activationConstraint: { distance: 5 } }),
     useSensor(TouchSensor, { activationConstraint: { delay: 180, tolerance: 8 } }),
@@ -111,7 +111,7 @@ export function DayPanel() {
   }
   const visits = stops.filter(({ item }) => item.type !== 'note' && item.type !== 'stay').length;
   const facts: Fact[] = [
-    ...(rides.length
+    ...(rides.length && !settling
       ? [
           {
             label: 'on the road',
@@ -154,7 +154,7 @@ export function DayPanel() {
   const back = rides.find((r) => r.leg.kind === 'to_stay');
   const line = (ride: (typeof rides)[number] | undefined) =>
     ride && (
-      <div className={cx('transition-opacity duration-150', dragged && 'opacity-0')}>
+      <div className={cx('transition-opacity duration-150', dragged && 'opacity-30')}>
         <RideLine ride={ride} finding={rideFinding(findings, ride.leg.from.id, ride.leg.to.id)} />
       </div>
     );
@@ -212,7 +212,8 @@ export function DayPanel() {
           {day && <DayMenu dayId={day.id} number={number} />}
         </div>
         <DayStrip
-          className="sticky top-14 z-20 rounded-lg bg-tint max-lg:top-13"
+          // Right under the header, whose edge is a pixel of its own.
+          className="sticky top-[3.3125rem] z-20 rounded-lg bg-tint md:top-[3.8125rem]"
           value={number}
           target={dropDay}
           onChange={(day) => setDesk({ day, open: null })}
@@ -298,14 +299,20 @@ export function DayPanel() {
           )}
         </div>
       </section>
-      {number > 0 && (
-        <div className="mt-2 flex flex-col gap-1.5">
-          {doc.days.slice(number).map((d, i) => (
-            // A large screen has room for the rest of the trip. A phone shows the next day.
-            <NextDay key={d.id} number={number + i} className={cx(i > 0 && 'max-lg:hidden')} />
-          ))}
-        </div>
-      )}
+      <div className="mt-2 flex flex-col gap-1.5">
+        {doc.days.map((d, i) =>
+          i + 1 === number ? null : (
+            // A large screen has room for the whole trip. A phone shows the day that follows.
+            <NextDay
+              key={d.id}
+              number={i}
+              className={cx(
+                i !== (number === doc.days.length ? number - 2 : number) && 'max-lg:hidden',
+              )}
+            />
+          ),
+        )}
+      </div>
       <DragOverlay dropAnimation={{ duration: 180, easing: 'cubic-bezier(0.2,0.8,0.2,1)' }}>
         {active && (
           <div className={dayClass(number)}>
@@ -333,7 +340,7 @@ export function DayPanel() {
 const dayObject = (doc: TripDocument, number: number) =>
   objectsForDays(doc.days.slice(0, number).map((d) => ({ stops: itemsInDay(doc, d.id) }))).at(-1);
 
-/** A later day in short, so reading on is one press. */
+/** Another day in short, so reading on is one press. */
 function NextDay({ number, className }: { number: number; className: string }) {
   const { doc, findings, planning } = useTrip();
   const day = doc.days[number];

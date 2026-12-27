@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { applyOps, type ApplyContext, type ApplyResult, type Notice } from './apply.js';
-import { IdSchema } from './common.js';
+import { IdSchema, LocalTimeSchema } from './common.js';
 import { getEntity, groupsOf, pick, type Entity } from './changes.js';
 import { diagnoseTrip, type Diagnostic } from './diagnose.js';
 import type { EphemeralLiveContext } from './live.js';
@@ -9,7 +9,7 @@ import { computeLedger } from './money.js';
 import { EntityKindSchema, type Change, type EntityKind, type TripOp } from './ops.js';
 import { bookingOf, deriveLegs, isProtected } from './schedule.js';
 import { legTiming } from './transport.js';
-import type { BriefKey, TripDocument } from './trip.js';
+import { ItemTypeSchema, type BriefKey, type TripDocument } from './trip.js';
 
 /** The part of a receipt that may be stored: ids, authored labels and booking money only. */
 export const StoredReceiptSchema = z.strictObject({
@@ -21,11 +21,22 @@ export const StoredReceiptSchema = z.strictObject({
       /** The name before, when another stop took its place. */
       was: z.string().optional(),
       action: z.enum(['added', 'removed', 'moved', 'parked', 'changed', 'priced']),
+      /** The stop right after the change, so an old answer still reads as it did. */
+      stop: z
+        .strictObject({
+          type: ItemTypeSchema,
+          /** 0 is Ideas. */
+          day: z.int().min(0),
+          startTime: LocalTimeSchema.nullable(),
+        })
+        .optional(),
     }),
   ),
   protectedIds: z.array(IdSchema),
   projectedDeltaIdr: z.int(),
   paidDeltaIdr: z.int(),
+  /** The total right after it. The same as the difference when these are the first prices. */
+  projectedIdr: z.int().optional(),
 });
 export type StoredReceipt = z.infer<typeof StoredReceiptSchema>;
 
@@ -111,7 +122,22 @@ export function buildReceipt(
     if (row && (!['changed', 'priced'].includes(row.action) || action === 'changed')) continue;
     const name = label(before, after, entity, id);
     const old = was && is && entity === 'item' ? before.items[id]!.label : name;
-    rows.set(key, { entity, id, label: name, ...(old !== name && { was: old }), action });
+    const stop = entity === 'item' ? (after.items[id] ?? before.items[id]) : undefined;
+    const home = after.items[id] ? after : before;
+    rows.set(key, {
+      entity,
+      id,
+      label: name,
+      ...(old !== name && { was: old }),
+      action,
+      ...(stop && {
+        stop: {
+          type: stop.type,
+          day: home.days.findIndex((d) => d.id === stop.dayId) + 1,
+          startTime: stop.startTime,
+        },
+      }),
+    });
   }
   const touched = new Set(changes.map((c) => `${c.entity}:${c.id}`));
   const protectedIds = Object.values(before.items)
@@ -135,6 +161,7 @@ export function buildReceipt(
       protectedIds,
       projectedDeltaIdr: b.projectedIdr - a.projectedIdr,
       paidDeltaIdr: b.paidIdr - a.paidIdr,
+      projectedIdr: b.projectedIdr,
     },
     live: {
       travelDeltaMin:

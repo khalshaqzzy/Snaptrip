@@ -1,7 +1,9 @@
 import {
   countTravelers,
+  daysBetween,
   parseIdr,
   previewOps,
+  titleForDays,
   type BriefKey,
   type BriefValues,
   type ModePreference,
@@ -209,8 +211,13 @@ function BriefForm() {
     budget: form.budget.trim() && !budget.ok ? 'Write an amount such as 8,5 juta' : undefined,
   };
 
+  const length = form.startDate && form.endDate ? daysBetween(form.startDate, form.endDate) + 1 : 0;
   const values: Partial<BriefValues> = {
-    title: form.title.trim(),
+    // "4 days in Bali" counts along, unless the traveler is writing a name.
+    title:
+      length > 0 && form.title === brief.title.value
+        ? titleForDays(form.title, length)
+        : form.title.trim(),
     destinations: list(form.destinations),
     origin: form.origin.trim() || null,
     dates:

@@ -122,7 +122,8 @@ export function BudgetView() {
             className="sm:w-104!"
             options={[
               { value: 'all', label: 'All' },
-              { value: 'open', label: 'To book', count: count('open') },
+              // Few stops need a booking, so a number here would read as a list of chores.
+              { value: 'open', label: 'To book' },
               { value: 'later', label: 'Pay later', count: count('later') },
               { value: 'paid', label: 'Paid', count: count('paid') },
             ]}
@@ -148,33 +149,41 @@ export function BudgetView() {
             {filter === 'open' ? 'Everything is booked.' : 'Nothing here yet.'}
           </p>
         ) : (
-          (Object.keys(CATEGORIES) as Booking['category'][]).map((category) => {
-            const rows = shown.filter((o) => o.booking.category === category);
-            if (!rows.length) return null;
-            const { label, object } = CATEGORIES[category];
-            return (
-              <section
-                key={category}
-                aria-label={label}
-                className="mt-3 rounded-2xl bg-paper shadow-card"
-              >
-                <header className="flex items-center gap-2 px-3 pt-2.5 pb-1 sm:px-4">
-                  <Obj name={object} className="size-6" />
-                  <h3 className="flex-1 font-semibold">{label}</h3>
-                  {rows.length > 1 && (
-                    <span className="text-sm font-semibold text-slate">
-                      {formatIdr(rows.reduce((s, o) => s + (o.booking.amountIdr ?? 0), 0))}
-                    </span>
-                  )}
-                </header>
-                <ul className="divide-y divide-rule px-3 sm:px-4">
-                  {rows.map((o) => (
-                    <CostRow key={o.booking.id} owner={o} now={trip.live.now} />
-                  ))}
-                </ul>
-              </section>
-            );
-          })
+          <div className="mt-3 grid gap-3 xl:grid-cols-2">
+            {filter === 'open' && (
+              <p className="px-1 text-sm text-slate xl:col-span-2">
+                Flights and the stay need a booking. Most other stops can be paid when you are
+                there.
+              </p>
+            )}
+            {(Object.keys(CATEGORIES) as Booking['category'][]).map((category) => {
+              const rows = shown.filter((o) => o.booking.category === category);
+              if (!rows.length) return null;
+              const { label, object } = CATEGORIES[category];
+              return (
+                <section
+                  key={category}
+                  aria-label={label}
+                  className="min-w-0 rounded-2xl bg-paper shadow-card"
+                >
+                  <header className="flex items-center gap-2 px-3 pt-2.5 pb-1 sm:px-4">
+                    <Obj name={object} className="size-6" />
+                    <h3 className="flex-1 font-semibold">{label}</h3>
+                    {rows.length > 1 && (
+                      <span className="text-sm font-semibold text-slate">
+                        {formatIdr(rows.reduce((s, o) => s + (o.booking.amountIdr ?? 0), 0))}
+                      </span>
+                    )}
+                  </header>
+                  <ul className="divide-y divide-rule px-3 sm:px-4">
+                    {rows.map((o) => (
+                      <CostRow key={o.booking.id} owner={o} now={trip.live.now} />
+                    ))}
+                  </ul>
+                </section>
+              );
+            })}
+          </div>
         )}
         {filter === 'all' && ideas.length > 0 && (
           <section aria-label="In Ideas" className="mt-3 rounded-2xl bg-paper shadow-card">

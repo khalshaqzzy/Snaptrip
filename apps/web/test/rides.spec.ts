@@ -46,7 +46,7 @@ describe('rides of a day', () => {
   });
 
   it('estimates fares only where the fare table applies', () => {
-    expect(rideCost(doc, 'DRIVE', route(), 2)).toMatch(/^Rp /);
+    expect(rideCost(doc, 'DRIVE', route(), 2)).toMatch(/^Rp\u00a0/);
     expect(rideCost(doc, 'WALK', route({ mode: 'WALK' }), 2)).toBeNull();
     const tokyo = trip({ destinations: ['Tokyo'], timeZone: 'Asia/Tokyo' });
     expect(rideCost(tokyo, 'DRIVE', route(), 2)).toBeNull();

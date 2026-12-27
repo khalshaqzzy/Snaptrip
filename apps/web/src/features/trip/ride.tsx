@@ -34,8 +34,8 @@ import { mapsLink, rideCost, rideOf, type Ride } from './rides.js';
 export function RideLine({ ride, finding }: { ride: Ride; finding?: Diagnostic | undefined }) {
   const { doc, ledger } = useTrip();
   const { leg, mode, route, updating, problem, leaveAt, lateAt } = ride;
-  const cost = rideCost(doc, mode, route, ledger.travelers);
-  const short = rideCost(doc, mode, route, ledger.travelers, true);
+  // The range is in the choice of transport. A line only needs the size of it.
+  const cost = rideCost(doc, mode, route, ledger.travelers, true);
   const time =
     ride.minutes === null
       ? updating
@@ -60,16 +60,16 @@ export function RideLine({ ride, finding }: { ride: Ride; finding?: Diagnostic |
         <button
           type="button"
           onClick={() => openDialog({ kind: 'ride', legId: leg.id })}
-          className="hit -mx-1.5 flex min-h-7 max-w-full flex-wrap max-sm:w-[calc(100%+0.75rem)] max-sm:pr-5.5 items-center gap-x-2 rounded-sm px-1.5 text-left transition-colors hover:bg-white/50"
+          className="hit relative -mx-1.5 flex min-h-7 w-[calc(100%+0.75rem)] items-center pr-5.5 gap-x-2 rounded-sm px-1.5 text-left transition-colors hover:bg-white/50"
         >
-          <span className={cx('font-semibold', updating && 'animate-breathe')}>
+          <span className={cx('font-semibold whitespace-nowrap', updating && 'animate-breathe')}>
             {time}
             {by && (
               <span
                 className={cx(
                   home && 'max-sm:hidden',
                   // The picture says it too, and the fare needs the room.
-                  short && leaveAt && 'max-[26rem]:sr-only',
+                  cost && leaveAt && 'max-[26rem]:sr-only',
                 )}
               >
                 {' '}
@@ -78,19 +78,18 @@ export function RideLine({ ride, finding }: { ride: Ride; finding?: Diagnostic |
             )}
             {home && <span className="sm:hidden">{by ? ' ' : ', '}back to your stay</span>}
           </span>
-          {leaveAt && !home && <span>Leave by {leaveAt}</span>}
-          {lateAt && <span>Arrives {lateAt}</span>}
-          {cost && <span className="opacity-85 max-sm:hidden">about {cost}</span>}
+          {leaveAt && !home && <span className="whitespace-nowrap">Leave by {leaveAt}</span>}
+          {lateAt && <span className="whitespace-nowrap">Arrives {lateAt}</span>}
           {lead && <span className="truncate opacity-85 max-sm:hidden">{lead}</span>}
-          {short && (
-            <span aria-hidden className="ml-auto pl-1 opacity-85 max-[24rem]:hidden sm:hidden">
-              {short}
+          {cost && (
+            <span className="ml-auto pl-1 whitespace-nowrap opacity-85 max-[24rem]:hidden">
+              {cost}
             </span>
           )}
           <CaretRightIcon
             weight="bold"
             aria-hidden
-            className="size-3 shrink-0 opacity-70 max-sm:absolute max-sm:right-1.5"
+            className="absolute right-1.5 size-3 opacity-70"
           />
           <span className="sr-only">
             , from {leg.from.label} to {leg.to.label}. Change transport

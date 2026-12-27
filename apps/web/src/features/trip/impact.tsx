@@ -5,7 +5,16 @@ import { cx } from '../../ui/cx.js';
 import { useTrip } from './context.js';
 
 /** What a choice would do to the total and the schedule, before anything is saved. */
-export function Impact({ ops, className }: { ops: TripOp[]; className?: string }) {
+export function Impact({
+  ops,
+  said = null,
+  className,
+}: {
+  ops: TripOp[];
+  /** A problem that is written on the choice already. */
+  said?: string | null;
+  className?: string;
+}) {
   const { doc, live: known, ledger } = useTrip();
   // The rides of a stop that goes somewhere else are still those of the old place.
   const moved = ops.flatMap((op) => {
@@ -57,12 +66,14 @@ export function Impact({ ops, className }: { ops: TripOp[]; className?: string }
           Not counted until you add what it cost in rupiah
         </p>
       )}
-      {problems.map((d) => (
-        <p key={d.id} className="mt-1.5 flex items-start gap-1.5">
-          <WarningIcon weight="fill" className="mt-0.5 size-3.5 shrink-0 text-warn" aria-hidden />
-          {d.message}
-        </p>
-      ))}
+      {problems.map((d) =>
+        d.message === said ? null : (
+          <p key={d.id} className="mt-1.5 flex items-start gap-1.5">
+            <WarningIcon weight="fill" className="mt-0.5 size-3.5 shrink-0 text-warn" aria-hidden />
+            {d.message}
+          </p>
+        ),
+      )}
       {solved.map((d) => (
         <p key={d.id} className="mt-1.5 flex items-start gap-1.5">
           <CheckCircleIcon weight="fill" className="mt-0.5 size-3.5 shrink-0 text-ok" aria-hidden />

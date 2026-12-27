@@ -212,6 +212,22 @@ function parseDays(prompt: string): number | null {
   return null;
 }
 
+/** "12 January" and "January 12", the next one that is coming. */
+export function dayIn(prompt: string, nowMs: number): string | null {
+  const today = new Date(nowMs).toISOString().slice(0, 10);
+  const iso = /\b\d{4}-\d{2}-\d{2}\b/.exec(prompt)?.[0];
+  if (iso) return iso;
+  for (const [, a, b] of prompt.matchAll(/\b(\d{1,2}|[a-z]{3,9})\s+(\d{1,2}|[a-z]{3,9})\b/gi)) {
+    const [day, name] = /^\d/.test(a!) ? [a!, b!] : [b!, a!];
+    const month = MONTHS[name.toLowerCase()];
+    if (!month || !/^\d/.test(day)) continue;
+    const year = Number(today.slice(0, 4));
+    const date = isoDate(year, month, Number(day));
+    return date && date <= today ? isoDate(year + 1, month, Number(day)) : date;
+  }
+  return null;
+}
+
 /** The first Saturday on or after a date. */
 const saturday = (date: string) =>
   addDays(date, (6 - new Date(`${date}T00:00:00Z`).getUTCDay() + 7) % 7);

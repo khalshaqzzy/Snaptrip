@@ -151,6 +151,9 @@ The suitcase (Indonesian: *koper*) is the brand mark and the face of the assista
   fill say so on the plan itself.
 - Each answer ends with what changed: stops first, a stop and its price as one line, one Undo for all of
   it. Undo says how much it took back and what it kept because the traveler edited it.
+- An answer keeps showing what it changed at that moment. When the stop changed again, it says “Replaced since”
+  or “Moved since”.
+- Budget, people and dates can be changed in words. New dates are a question with the old and new ones.
 - What still does not fit after a turn stands under it, each with its fix. Koper only smiles when the
   days it touched work. The plan moves to the changed day and marks the new stops for a moment.
 - An approval asks one question as its title (“Move your booked flight?”), then shows old and new. When
@@ -168,6 +171,8 @@ The suitcase (Indonesian: *koper*) is the brand mark and the face of the assista
 
 - Flights and stays are compared in a dialog of `ChoiceCard`s. The chosen one says what it changes in the
   budget and in the day before anything is saved.
+- The comparison opens on what is in the plan, ready to book. An offer that would break the plan says so in the
+  list, before it is chosen.
 - “Search on” names a booking site that opens with the trip filled in; “Open” one that does not, with
   a button to copy the details. The dialog closes, so the question is there on the way back. Coming back asks once whether it was booked; nothing is
   marked paid without an answer.
@@ -264,12 +269,17 @@ button. Anything that can be taken back offers Undo instead of asking first.
   height.
 - When the rides may use up what is left of the budget, a phone says so in amber on the line below the
   bar. The amount left is never cut.
+- From 1280 px on, the kinds of cost stand in two columns, so a long trip is not one long list. The “To book”
+  filter has no count, because it holds estimates too, and says so in one line.
 - The budget opens without the photo. Money is its subject. While Koper makes the plan, the cost strip says
   “Estimating”, never Rp 0.
 - A finding next to a stop says only what is wrong (`onStop`); anywhere else it names the stop
   (`message`).
 - An open stop starts with what you can do with it, then its times, price and note.
-- The day after the one on screen waits under it in its own colour.
+- The other days wait under the open one in their own colours: all of them on large screens, the next one on a
+  phone. The trip always reads as a whole.
+- A ride line says how long, when to leave and roughly what it costs, in that order and with only the first in
+  semibold. The range is in the dialog.
 - A price in the plan has a word under it only when something is settled: “Paid”, “Pay later”, “Same
   booking”. A total with nothing booked yet is called an estimate.
 - The ticks of the cost strip always come with what their colours mean.

@@ -4,10 +4,11 @@ import {
   isBooked,
   bookingOf,
   isOfferStale,
+  previewOps,
   toInstant,
   type Offer,
 } from '@snaptrip/shared';
-import { ArrowsClockwiseIcon, BriefcaseIcon } from '@phosphor-icons/react';
+import { ArrowsClockwiseIcon, BriefcaseIcon, WarningIcon } from '@phosphor-icons/react';
 import { useMutation } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 import { data, errorText, newId } from '../../lib/data/client.js';
@@ -18,7 +19,7 @@ import { Notice, Skeleton } from '../../ui/feedback.js';
 import { ChoiceCard } from '../../ui/fields.js';
 import { Dialog } from '../../ui/overlay.js';
 import { Tag } from '../../ui/tag.js';
-import { closeDialog, openDialog, useDesk, useTrip } from './context.js';
+import { closeDialog, openDialog, useDesk, useTrip, type Trip } from './context.js';
 import { acceptTrip, savedVersion } from './edits.js';
 import { Impact } from './impact.js';
 
@@ -50,7 +51,8 @@ function lastSearch(offers: Record<string, Offer>): Offer[] {
 }
 
 function Flights() {
-  const { id, doc, live, edit } = useTrip();
+  const trip = useTrip();
+  const { id, doc, live, edit } = trip;
   const { origin, dates, destinations } = doc.brief;
   const ready = Boolean(origin.value && dates.value && destinations.value.length);
   const search = useMutation({
@@ -83,7 +85,9 @@ function Flights() {
         o.outbound[0]?.departTime === way.startTime,
     )?.offerRef ??
     null;
-  const [picked, setPicked] = useState<string | null>(null);
+  // The flight in the plan is where the comparison starts, ready to book.
+  const [clicked, setPicked] = useState<string | null>(null);
+  const picked = clicked ?? inPlan;
   const chosen = offers.find((o) => o.offerRef === picked);
 
   if (!ready) {
@@ -185,6 +189,7 @@ function Flights() {
               inPlan={offer.offerRef === inPlan}
               checked={picked === offer.offerRef}
               disabled={stale || booked}
+              problem={offer.offerRef === inPlan || booked ? null : clash(trip, offer)}
               difference={current?.amountIdr == null ? null : offer.amountIdr - current.amountIdr}
               onPick={() => setPicked(offer.offerRef)}
             />
@@ -199,7 +204,10 @@ function Flights() {
             </Button>
           ) : (
             <>
-              <Impact ops={chooseOfferOps(doc, chosen, () => newId('item'))} />
+              <Impact
+                ops={chooseOfferOps(doc, chosen, () => newId('item'))}
+                said={clash(trip, chosen)}
+              />
               <Button onClick={use}>Use this flight</Button>
             </>
           )}
@@ -209,12 +217,25 @@ function Flights() {
   );
 }
 
+/** The first thing in the plan that would no longer work with this flight. */
+function clash({ doc, live }: Trip, offer: Offer): string | null {
+  const preview = previewOps(
+    doc,
+    chooseOfferOps(doc, offer, () => newId('item')),
+    { actor: 'user', baseVersion: doc.version, now: live.now },
+    live,
+  );
+  if (preview.status !== 'ok') return null;
+  return preview.receipt.live.introduced.find((d) => d.severity === 'error')?.message ?? null;
+}
+
 function OfferRow({
   offer,
   inPlan,
   checked,
   disabled,
   difference,
+  problem,
   onPick,
 }: {
   offer: Offer;
@@ -223,6 +244,8 @@ function OfferRow({
   disabled: boolean;
   /** Against the flight in the plan. */
   difference: number | null;
+  /** What it would break in the plan. */
+  problem: string | null;
   onPick: () => void;
 }) {
   const first = offer.outbound[0]!;
@@ -248,6 +271,12 @@ function OfferRow({
           </span>
         )}
       </span>
+      {problem && (
+        <span className="mt-1.5 flex items-start gap-1.5 text-sm">
+          <WarningIcon weight="fill" className="mt-0.5 size-3.5 shrink-0 text-warn" aria-hidden />
+          {problem}
+        </span>
+      )}
     </ChoiceCard>
   );
 }

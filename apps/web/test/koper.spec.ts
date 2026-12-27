@@ -156,7 +156,22 @@ describe('what changed', () => {
     expect(approvalTitle(doc, proposal)).toBe('Move your booked flight?');
     expect(outcomeText(doc, proposal)).toBe('Flight out now departs at 15:00');
     expect(approvalTitle(doc, { ...proposal, reasons: ['STATED_TRIP_CHANGE'] })).toBe(
-      'Change your dates or destination?',
+      'Change your destination?',
     );
+    const later = {
+      reasons: ['STATED_TRIP_CHANGE'],
+      ops: [
+        {
+          type: 'set_meta',
+          patch: { dates: { value: { startDate: '2027-02-12', endDate: '2027-02-16' } } },
+        },
+      ],
+    } as unknown as Approval;
+    expect(approvalTitle(doc, later)).toBe('Change your dates?');
+    expect(outcomeText(doc, later)).toBe('Your trip is 12 – 16 Feb 2027 now');
+    const longer = applied(doc, later.ops).doc;
+    expect(differences(doc, longer, row('brief', 'dates', 'changed'))).toEqual([
+      { was: '12 – 15 Feb 2027', is: '12 – 16 Feb 2027' },
+    ]);
   });
 });

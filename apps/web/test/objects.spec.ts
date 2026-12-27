@@ -6,7 +6,7 @@ describe('the object that stands for a stop', () => {
     ['Gedung Sate and Asia-Africa walk', 'building'],
     ['National Gallery and Padang walk', 'building'],
     ['Prambanan temple complex before dusk', 'candi'],
-    ['Pura Tirta Empul in Tampaksiring', 'gate'],
+    ['Pura Tirta Empul in Tampaksiring', 'spring'],
     ['Senso-ji temple and Nakamise lane', 'pagoda'],
     ['Meiji Jingu forested shrine walk', 'torii'],
     ['Walk across Galata Bridge', 'bridge'],
@@ -40,15 +40,15 @@ describe('the object that stands for a day', () => {
       title,
     );
   it('follows the stops, not a word in the title', () => {
-    expect(
-      day('Temples above Ubud', 'Pura Tirta Empul', 'Kopi tasting', 'Pura Ulun Danu Batur'),
-    ).toBe('gate');
+    expect(day('Temples above Ubud', 'Pura Kehen', 'Kopi tasting', 'Pura Ulun Danu Batur')).toBe(
+      'gate',
+    );
   });
   it('gives days that follow each other their own object when they have one', () => {
     const of = (...labels: string[]) => ({ stops: labels.map((label) => ({ label })) });
     expect(
       objectsForDays([
-        of('Pura Tirta Empul', 'Pura Ulun Danu Batur'),
+        of('Pura Kehen', 'Pura Ulun Danu Batur'),
         of('Pura Goa Lawah', 'Pura Besakih', 'Tegallalang rice terraces'),
         of('Pura Tanah Lot'),
         of('Pura Luhur Uluwatu'),

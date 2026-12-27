@@ -1,6 +1,6 @@
 import { CheckIcon, XIcon } from '@phosphor-icons/react';
 import { Dialog as RDialog, DropdownMenu, Popover as RPopover } from 'radix-ui';
-import { useRef, type ComponentProps, type ReactNode } from 'react';
+import { useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { IconButton } from './button.js';
 import { cx } from './cx.js';
 
@@ -31,7 +31,12 @@ export function Dialog({
   size?: 'sm' | 'md' | 'lg' | 'xl';
   onOpenAutoFocus?: (event: Event) => void;
 }) {
-  const opener = useRef<HTMLElement | null>(null);
+  // Noted before a field inside takes the focus, so closing leads back to what opened it.
+  const [opener, setOpener] = useState<{ open: boolean; element: HTMLElement | null }>({
+    open: false,
+    element: null,
+  });
+  if (open !== opener.open) setOpener({ open, element: open ? openedBy() : opener.element });
   return (
     <RDialog.Root open={open} onOpenChange={onOpenChange}>
       <RDialog.Portal>
@@ -39,7 +44,6 @@ export function Dialog({
         <RDialog.Content
           {...(description === undefined && { 'aria-describedby': undefined })}
           onOpenAutoFocus={(e) => {
-            opener.current = openedBy();
             onOpenAutoFocus?.(e);
             if (e.defaultPrevented) return;
             // The dialog itself, not its Close button, so the title is read and nothing is armed.
@@ -53,7 +57,7 @@ export function Dialog({
           }}
           onCloseAutoFocus={(e) => {
             e.preventDefault();
-            if (opener.current?.isConnected) opener.current.focus({ preventScroll: true });
+            if (opener.element?.isConnected) opener.element.focus({ preventScroll: true });
           }}
           className={cx(
             'fixed z-50 flex flex-col bg-paper shadow-lift focus:outline-none',
@@ -82,7 +86,7 @@ export function Dialog({
               </IconButton>
             </RDialog.Close>
           </header>
-          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-5 md:px-6 md:pb-6">
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pt-px pb-5 md:px-6 md:pb-6">
             {children}
           </div>
           {footer && (

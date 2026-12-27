@@ -113,7 +113,7 @@ Because the entire frontend is built before the backend, these six safeguards pr
 ---
 
 ### Phase 1 — Frontend Foundation, Design System, Auth/Guest Shell & Social Discovery UI
-**Status:** `in_progress` | **Target:** Dec 28 PM – Dec 29 AM | **Dependencies:** Phase 0
+**Status:** `done` (on the mock) | **Target:** Dec 28 PM – Dec 29 AM | **Dependencies:** Phase 0
 
 #### 1.1 Dedicated Snaptrip Visual Design Spec & App Shell
 **Status:** `done`
@@ -133,7 +133,7 @@ Because the entire frontend is built before the backend, these six safeguards pr
 - **Acceptance Checks:** Guest prompt/Remix/Save → redirect sign-in → exact resumed state with zero duplicate trips; cancel sign-in restores filled inputs (`FR-01`, `FR-02`).
 
 #### 1.3 Infinite-Scroll Explore Feed, Public Story View, Publish Preview & Option A Remix UI
-**Status:** `done` (on the mock; reviewed four times)
+**Status:** `done` (on the mock)
 - **Deliverables:**
   - Infinite-scroll `/explore` using TanStack `useInfiniteQuery` with keyset cursors, URL-persisted filters (Destination, Duration, IDR Budget tier, Vibe/Tags, Sort), derived Trip/Day Spotlight/Route Guide entries, Save toggle, restored scroll position on return, and honest end-of-feed prompt.
   - Public `/t/:slug` story view rendering zero Google Maps/AI calls, explicit `Curated by Snaptrip` vs `Community Story` provenance, `410 Gone` unpublished state, Report action, and owner Unpublish / operator Hide flows.

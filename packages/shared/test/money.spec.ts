@@ -78,8 +78,8 @@ describe('parseIdr', () => {
       const r = parseIdr(s, ctx);
       return r.ok && r.interpretation;
     };
-    expect(text('1,25jt/org')).toBe('Rp 2.500.000 total for 2 people (2 × Rp 1.250.000)');
-    expect(text('850rb')).toBe('Rp 850.000 total for 2 people');
+    expect(text('1,25jt/org')).toBe('Rp\u00a02.500.000 total for 2 people (2 × Rp\u00a01.250.000)');
+    expect(text('850rb')).toBe('Rp\u00a0850.000 total for 2 people');
   });
 });
 
@@ -110,10 +110,10 @@ describe('ledger', () => {
 
   it('formats rupiah', () => {
     expect([0, 950, 1_250_000, -2_000].map(formatIdr)).toEqual([
-      'Rp 0',
-      'Rp 950',
-      'Rp 1.250.000',
-      '-Rp 2.000',
+      'Rp\u00a00',
+      'Rp\u00a0950',
+      'Rp\u00a01.250.000',
+      '-Rp\u00a02.000',
     ]);
   });
 });

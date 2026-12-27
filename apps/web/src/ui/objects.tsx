@@ -207,21 +207,42 @@ const OBJECTS = {
   ),
   gate: (
     <>
-      <path d="M8 86V66h5V54h5V42h5V30h5V18l6-9 6 9v68z" fill="#d9633b" />
-      <path d="M88 86V66h-5V54h-5V42h-5V30h-5V18l-6-9-6 9v68z" fill="#d9633b" />
-      <path d="M34 9v77h6V18zM62 9v77h-6V18z" fill="#a94424" />
+      <path d="M38 78h20v8H38z" fill="#cfd4dd" />
+      <path d="M5 86V66h5V54h5V42h5V30h5V18l6-9 6 9v68z" fill="#d9633b" />
+      <path d="M91 86V66h-5V54h-5V42h-5V30h-5V18l-6-9-6 9v68z" fill="#d9633b" />
+      <path d="M31 9v77h6V18zM65 9v77h-6V18z" fill="#a94424" />
       <g fill="#ffd9a8">
-        <rect x="13" y="54" width="21" height="4" />
-        <rect x="18" y="42" width="16" height="4" />
-        <rect x="23" y="30" width="11" height="4" />
-        <rect x="8" y="66" width="26" height="4" />
-        <rect x="62" y="54" width="21" height="4" />
-        <rect x="62" y="42" width="16" height="4" />
-        <rect x="62" y="30" width="11" height="4" />
-        <rect x="62" y="66" width="26" height="4" />
+        <rect x="10" y="54" width="21" height="4" />
+        <rect x="15" y="42" width="16" height="4" />
+        <rect x="20" y="30" width="11" height="4" />
+        <rect x="5" y="66" width="26" height="4" />
+        <rect x="65" y="54" width="21" height="4" />
+        <rect x="65" y="42" width="16" height="4" />
+        <rect x="65" y="30" width="11" height="4" />
+        <rect x="65" y="66" width="26" height="4" />
       </g>
-      <path d="M40 78h16v8H40z" fill="#cfd4dd" />
       <rect x="4" y="82" width="88" height="8" rx="4" fill="#6b7280" />
+    </>
+  ),
+  spring: (
+    <>
+      <path d="M12 22h72v30H12z" fill="#a9b1be" />
+      <path d="M12 36h72v4H12z" fill="#8b94a3" />
+      <path
+        d="M8 18a6 6 0 0 1 6-6h68a6 6 0 0 1 6 6v3a5 5 0 0 1-10 0 5 5 0 0 1-10 0 5 5 0 0 1-10 0H38a5 5 0 0 1-10 0 5 5 0 0 1-10 0 5 5 0 0 1-10 0z"
+        fill="#6cb33f"
+      />
+      <g fill="#5b6472">
+        <rect x="26" y="38" width="16" height="9" rx="4.5" />
+        <rect x="54" y="38" width="16" height="9" rx="4.5" />
+      </g>
+      <path d="M4 62h88v13a13 13 0 0 1-13 13H17A13 13 0 0 1 4 75z" fill="#2f8fe0" />
+      <path d="M4 62h88v6H4z" fill="#7cc7f7" />
+      <path d="M29 44h10v24H29zM57 44h10v24H57z" fill="#bfe6ff" />
+      <g fill="#fff">
+        <ellipse cx="34" cy="68" rx="11" ry="4" />
+        <ellipse cx="62" cy="68" rx="11" ry="4" />
+      </g>
     </>
   ),
   mountain: (
@@ -681,7 +702,8 @@ const WORDS: [RegExp, ObjectName][] = [
     ),
     'bowl',
   ],
-  [word('pura|tirta|besakih|uluwatu|tanah lot|goa gajah|gapura|bali\\w* temple'), 'gate'],
+  [word('tirta|holy spring|hot springs?|water palace|pemandian'), 'spring'],
+  [word('pura|besakih|uluwatu|tanah lot|goa gajah|gapura|bali\\w* temple'), 'gate'],
   [word('torii|shrine|jingu|jinja|fushimi|hachimangu'), 'torii'],
   [word('pagoda|senso-ji|temple|buddha|wat|gyeongbok\\w*'), 'pagoda'],
   [

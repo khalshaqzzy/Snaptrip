@@ -208,7 +208,7 @@ function Desk({ tripId, doc, version }: { tripId: string; doc: TripDocument; ver
                   <TripMap
                     full={!wide}
                     className={cx('lg:sticky lg:top-18', !onMap && 'hidden')}
-                    size="max-lg:h-[calc(100dvh-13.5rem)] max-lg:min-h-80 max-md:h-[calc(100dvh-11.5rem)] lg:h-[calc(100dvh-15rem)] lg:max-h-240 lg:min-h-100"
+                    size="max-lg:h-[calc(100dvh-13.5rem)] max-lg:min-h-80 max-md:h-[calc(100dvh-13.5rem-env(safe-area-inset-bottom))] lg:h-[calc(100dvh-15rem)] lg:max-h-240 lg:min-h-100"
                   />
                 )}
               </div>
@@ -373,7 +373,7 @@ function Bar({
           >
             {named ? doc.brief.title.value : 'New trip'}
           </button>
-          <SaveState tripId={tripId} quiet={koper} />
+          <SaveState tripId={tripId} titled={titled} quiet={koper} />
         </div>
         <Segmented<View>
           label="View"
@@ -443,7 +443,16 @@ function Bar({
 }
 
 /** Whether what you see is also what is saved. */
-function SaveState({ tripId, quiet }: { tripId: string; quiet: boolean }) {
+function SaveState({
+  tripId,
+  titled,
+  quiet,
+}: {
+  tripId: string;
+  /** Next to the trip's name there is only room for the mark. */
+  titled: boolean;
+  quiet: boolean;
+}) {
   const { queue, failure } = useEdits(tripId);
   const waiting = queue.length > 0;
   return (
@@ -464,12 +473,16 @@ function SaveState({ tripId, quiet }: { tripId: string; quiet: boolean }) {
       ) : waiting ? (
         <>
           <CircleNotchIcon className="size-3.5 animate-spin" aria-hidden />
-          <span className="max-sm:sr-only">Saving</span>
+          <span className={cx(titled && 'max-sm:sr-only')}>Saving</span>
         </>
       ) : (
         <>
           <CheckIcon weight="bold" className="size-3 text-ok" aria-hidden />
-          <span className={cx('max-sm:sr-only', quiet && 'max-[90rem]:sr-only')}>Saved</span>
+          <span
+            className={cx(titled && 'max-sm:sr-only', titled && quiet && 'max-[90rem]:sr-only')}
+          >
+            Saved
+          </span>
         </>
       )}
     </span>
@@ -589,7 +602,7 @@ function Cost({ className, ticks, flat }: { className?: string; ticks: number; f
       <span className="sr-only">Open the budget. </span>
       <MoneyStrip
         {...moneyOf(trip)}
-        pending={trip.planning.size > 0}
+        pending={trip.planning.size > 0 || trip.settling}
         ticks={ticks}
         flush={flat}
         tall={!flat}
@@ -750,9 +763,9 @@ function KoperNews({
         ) : working ? (
           'Follow'
         ) : compare ? (
-          <>
+          <span>
             Compare<span className="max-sm:sr-only"> with the original</span>
-          </>
+          </span>
         ) : changed ? (
           'See changes'
         ) : (

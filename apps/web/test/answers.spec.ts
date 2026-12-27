@@ -121,9 +121,12 @@ describe('requests that leave the plan alone', () => {
     ['Apa hari 2 terlalu padat?', 'Day 2 fits, with room to spare'],
     ['When is dinner?', 'Balinese garden dinner is on Day 1 at 19:00'],
     ['Can I walk to the temple?', 'Tirta Empul spring temple is on Day 2 at 11:30'],
+    ['What time is dinner on Day 1?', 'Balinese garden dinner is on Day 1 at 19:00'],
+    ['What is on day 1?', 'Day 1 has 5 stops'],
+    ['Is there a museum on day 2?', 'There is no museum or gallery on Day 2'],
     ['What do I still need to book?', 'Your flights and stay need nothing more'],
-    ['How much on food?', 'Rp 770.000 for food'],
-    ['Berapa total biaya?', 'Rp 6.900.000 for the whole trip'],
+    ['How much on food?', 'Rp\u00a0770.000 for food'],
+    ['Berapa total biaya?', 'Rp\u00a06.900.000 for the whole trip'],
     ['Hapus sarapan di Sanur', 'I do not know which stop you mean'],
     ['Pindahkan makan malam', 'Where should Balinese garden dinner go?'],
     ['Plan Kyoto on day 3', 'Kyoto needs a trip of its own'],
@@ -200,8 +203,8 @@ describe('another stop in the place of one', () => {
 describe('a trip longer than the ideas Koper has', () => {
   it('names the free days, fills them on request and keeps time for the rides', async () => {
     const { id } = await p.trips.create({ clientMutationId: 'long' });
-    const draft = await say('9 days in Bali and Lombok from Jakarta', id);
-    expect(draft.title).toBe('Bali is planned, Lombok is not');
+    const draft = await say('9 days in Bandung and Lombok from Jakarta', id);
+    expect(draft.title).toBe('Bandung is planned, Lombok is not');
     const [, free] = /(Days? .+) (?:are|is) still free/.exec(draft.text) ?? [];
     expect(free).toBeDefined();
     expect(draft.suggestions[0]).toBe(`Fill ${free}`);

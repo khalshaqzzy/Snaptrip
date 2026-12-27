@@ -681,15 +681,7 @@ function CheckBooking({
         </p>
       )}
       {proof.duplicateOf && (
-        <Notice
-          tone="warn"
-          title="You added this file before"
-          action={
-            <Button size="sm" busy={discard.isPending} onClick={() => discard.mutate()}>
-              Do not use it
-            </Button>
-          }
-        >
+        <Notice tone="warn" title="You added this file before">
           It is the same as {proof.duplicateOf}. Confirming it again could count the cost twice.
         </Notice>
       )}
@@ -828,10 +820,20 @@ function CheckBooking({
         </Notice>
       )}
       <div className="sticky -bottom-5 -mx-4 -mb-5 flex gap-2 foot bg-paper px-4 pt-3 pb-4 md:bottom-0 md:mx-0 md:mt-auto md:mb-0 md:px-0">
-        <Button className="flex-1" disabled={!!unknown} busy={confirm.isPending} onClick={save}>
+        <Button
+          className="flex-1"
+          variant={proof.duplicateOf ? 'soft' : 'primary'}
+          disabled={!!unknown}
+          busy={confirm.isPending}
+          onClick={save}
+        >
           {itemIds ? 'Update my plan' : 'Add to my plan'}
         </Button>
-        <Button variant="soft" busy={discard.isPending} onClick={() => discard.mutate()}>
+        <Button
+          variant={proof.duplicateOf ? 'primary' : 'soft'}
+          busy={discard.isPending}
+          onClick={() => discard.mutate()}
+        >
           {index ? 'Leave this one out' : 'Do not use it'}
         </Button>
       </div>
@@ -911,7 +913,9 @@ function Target({
     return `${item.label}${at ? `, day ${at}` : ''}`;
   };
   return (
-    <div className={cx('grid gap-2', slots === 2 && 'sm:grid-cols-2')}>
+    <div
+      className={cx('grid gap-2', slots === 2 && 'sm:grid-cols-2 md:grid-cols-1 lg:grid-cols-2')}
+    >
       {Array.from({ length: slots }, (_, slot) => {
         const segment = booking.segments[slot];
         return (

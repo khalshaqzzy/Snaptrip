@@ -217,7 +217,7 @@ export function seedDemoAccount(
       {
         type: 'upsert_booking',
         bookingId: brunchBookingId,
-        patch: { title: 'Sanur brunch for two', category: 'food', amountIdr: 320_000 },
+        patch: { title: 'Sanur brunch', category: 'food', amountIdr: 320_000 },
       },
       {
         type: 'link_booking',
@@ -468,7 +468,7 @@ export function seedDemoAccount(
         [
           [kratonId, 'Palace tickets', 'activity', 30_000],
           [tamanId, 'Water castle tickets', 'activity', 30_000],
-          [gudegId, 'Gudeg for two', 'food', 120_000],
+          [gudegId, 'Gudeg dinner', 'food', 120_000],
           [prambananId, 'Prambanan tickets', 'activity', 100_000],
           [cafeId, 'Lunch and coffee', 'food', 180_000],
         ] as const

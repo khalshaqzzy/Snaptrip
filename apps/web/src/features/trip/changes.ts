@@ -5,7 +5,7 @@ import {
   type StoredReceipt,
   type TripDocument,
 } from '@snaptrip/shared';
-import { formatIdr, plural } from '../../lib/format.js';
+import { dateSpan, formatIdr, plural } from '../../lib/format.js';
 import { dayNumber, timeText } from './when.js';
 
 type Row = StoredReceipt['changes'][number];
@@ -29,6 +29,9 @@ export function tellingChanges(receipt: StoredReceipt): Row[] {
     about.length > 2
       ? 'Trip details'
       : about.map((c, i) => (i ? c.label.toLowerCase() : c.label)).join(' and ');
+  // What differs comes first, then what is new. A price alone is the least of it.
+  const rank = (r: Row) => (r.action === 'priced' ? 2 : r.action === 'added' ? 1 : 0);
+  items.sort((a, b) => rank(a) - rank(b));
   return [...items, ...others, ...(about[0] ? [{ ...about[0], label }] : [])];
 }
 
@@ -71,6 +74,18 @@ export function differences(
       amount(after.bookings[row.id]?.amountIdr),
     );
   }
+  if (row.entity === 'brief') {
+    const dates = (doc: TripDocument) => {
+      const range = doc.brief.dates.value;
+      return range ? dateSpan(range.startDate, range.endDate) : 'no dates';
+    };
+    const to = (doc: TripDocument) => doc.brief.destinations.value.join(', ');
+    return row.id === 'dates'
+      ? pair(dates(before), dates(after))
+      : row.id === 'destinations'
+        ? pair(to(before), to(after))
+        : [];
+  }
   const [a, b] = [before.items[row.id], after.items[row.id]];
   if (row.entity !== 'item' || !a || !b) return [];
   const day = (doc: TripDocument, id: string | null) =>
@@ -105,11 +120,17 @@ function targetOf({ ops }: Approval): Target | null {
   return first && targets.every((t) => t.id === first.id) ? first : null;
 }
 
+export const newDates = ({ ops }: Approval) => {
+  const op = ops.find((o) => o.type === 'set_meta');
+  return op?.type === 'set_meta' ? op.patch.dates?.value : undefined;
+};
+
 /** What a proposal asks for: "Move your booked flight?" */
 export function approvalTitle(doc: TripDocument, approval: Approval): string {
   const reason = approval.reasons[0]!;
   if (reason === 'MAJOR_REPLACEMENT') return 'Replace a large part of your plan?';
-  if (reason === 'STATED_TRIP_CHANGE') return 'Change your dates or destination?';
+  if (newDates(approval)) return 'Change your dates?';
+  if (reason === 'STATED_TRIP_CHANGE') return 'Change your destination?';
   if (reason === 'USER_PRICE') {
     const gone = approval.ops.some((op) => op.type === 'remove_item');
     return gone ? 'Remove a stop you set the price of?' : 'Change a price you entered?';
@@ -123,6 +144,7 @@ export function approvalTitle(doc: TripDocument, approval: Approval): string {
 
 /** The same as a fact, once it was approved. */
 export function approvedTitle(doc: TripDocument, approval: Approval): string {
+  if (newDates(approval)) return 'Your trip has new dates';
   const target = targetOf(approval);
   const item = target && doc.items[target.id];
   if (!item || target.verb !== 'Move') return 'Changed, as you approved';
@@ -132,6 +154,8 @@ export function approvedTitle(doc: TripDocument, approval: Approval): string {
 
 /** What an approved proposal did: "Flight home now starts at 15:00" */
 export function outcomeText(doc: TripDocument, approval: Approval): string {
+  const dates = newDates(approval);
+  if (dates) return `Your trip is ${dateSpan(dates.startDate, dates.endDate)} now`;
   const target = targetOf(approval);
   if (target?.verb === 'Remove') return 'Removed, as you approved';
   const item = target && doc.items[target.id];

@@ -461,6 +461,38 @@ describe('date changes', () => {
     expect(notices).toContainEqual({ kind: 'PARKED', itemIds: ['s4', 's5'] });
   });
 
+  it('keeps the way there, the way back and the bed at the ends of the trip', () => {
+    const flight = (id: string, dayId: string, at: string): TripOp =>
+      stop(id, dayId, at, 120, { type: 'flight' });
+    const start = trip({ dates: { startDate: '2027-02-12', endDate: '2027-02-14' } });
+    const [first, , last] = start.days;
+    const doc = applied(start, [
+      flight('out', first!.id, '08:00'),
+      flight('back', last!.id, '18:00'),
+      stop('bed', first!.id, '14:00', 60, {
+        type: 'stay',
+        startDate: '2027-02-12',
+        endDate: '2027-02-14',
+      }),
+      stop('late', last!.id, '20:00'),
+    ]).doc;
+    for (const [from, to] of [
+      ['2027-02-12', '2027-02-16'],
+      ['2027-02-12', '2027-02-13'],
+      ['2027-02-13', '2027-02-14'],
+      ['2027-02-10', '2027-02-14'],
+      ['2027-03-01', '2027-03-05'],
+    ] as const) {
+      const now = applied(doc, [dates(from, to)]).doc;
+      expect(now.items.out).toMatchObject({ dayId: now.days[0]!.id, startDate: from });
+      expect(now.items.back).toMatchObject({ dayId: now.days.at(-1)!.id, startDate: to });
+      expect(now.items.bed).toMatchObject({ startDate: from, endDate: to });
+    }
+    const paid = applied(doc, booking('bk', 700_000, ['back'], { paymentStatus: 'paid' })).doc;
+    const longer = applied(paid, [dates('2027-02-12', '2027-02-16')]).doc;
+    expect(longer.items.back).toMatchObject({ dayId: last!.id, startDate: '2027-02-14' });
+  });
+
   it('keeps calendar days when the start is trimmed', () => {
     const { doc } = applied(full(), [dates('2027-02-14', '2027-02-16')]);
     expect(doc.items.s3!.dayId).toBe(doc.days[0]!.id);

@@ -87,6 +87,17 @@ export const ridesOfDay = (
   return legs.map((leg) => rideOf(doc, live, leg, checking, free.get(leg.from.id) ?? null));
 };
 
+/** While Koper still moves stops around, a ride has no time worth reading. */
+export const unsettled = (ride: Ride): Ride => ({
+  ...ride,
+  route: undefined,
+  minutes: null,
+  updating: true,
+  problem: null,
+  leaveAt: null,
+  lateAt: null,
+});
+
 /** What the ride costs the whole group. Never part of the trip total. */
 export function rideCost(
   doc: TripDocument,

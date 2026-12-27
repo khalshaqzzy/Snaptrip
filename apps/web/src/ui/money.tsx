@@ -100,6 +100,8 @@ export function MoneyStrip({
   const over = m.budget !== null && total > m.budget;
   const left = (m.budget ?? 0) - total;
   const early = pending && total === 0;
+  /** Nothing is booked, so all of it is an estimate. */
+  const guess = m.open > 0 && !m.paid && !m.later;
   /** The rides may use up what is left. A phone says so on the line below. */
   const tight = m.budget !== null && m.rides != null && left > 0 && left < m.rides.maxIdr;
   return (
@@ -116,7 +118,7 @@ export function MoneyStrip({
       <div className="flex items-baseline justify-between gap-3">
         <p className={cx('display whitespace-nowrap', tall ? 'text-3xl leading-8' : 'text-xl')}>
           {early ? 'Estimating' : formatIdr(total)}
-          {m.open > 0 && !m.paid && !m.later && (
+          {guess && (
             <span className="ml-1.5 text-xs font-medium tracking-normal text-white/75">
               estimate
             </span>
@@ -132,7 +134,9 @@ export function MoneyStrip({
           <span className="@min-[27rem]:hidden">
             {early
               ? ''
-              : budgetLine(total, m.budget, m.rides, shortIdr).split(tight ? ', ' : ' of ')[0]}
+              : left > 0 || over
+                ? `${shortIdr(Math.abs(left))} ${over ? 'over budget' : m.rides && !tight && !guess ? 'left before rides' : 'left'}`
+                : budgetLine(total, m.budget)}
           </span>
         </p>
       </div>
@@ -148,12 +152,16 @@ export function MoneyStrip({
       />
       <div
         className={cx(
-          'mt-2 flex justify-between gap-3 text-xs @max-[24rem]:text-2xs',
+          'mt-2 flex flex-wrap justify-between gap-x-3 gap-y-0.5 text-xs @max-[24rem]:text-2xs',
           !tall && '@min-[40rem]:hidden',
         )}
       >
         <StripKey money={m} className="" />
-        {tight && <p className="text-[#ffb35c] @min-[27rem]:hidden">Rides may cost more</p>}
+        {(tight || (guess && m.rides && left > 0)) && (
+          <p className={cx('@min-[27rem]:hidden', tight ? 'text-[#ffb35c]' : 'text-white/75')}>
+            {tight ? 'Rides may cost more' : 'before rides'}
+          </p>
+        )}
       </div>
     </section>
   );

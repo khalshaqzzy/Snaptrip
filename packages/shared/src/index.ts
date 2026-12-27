@@ -6,7 +6,13 @@ export * from './money.js';
 export * from './hash.js';
 export * from './schedule.js';
 export { contentKey, GROUP_FIELDS } from './changes.js';
-export { createTrip, orderKey, BRIEF_DEFAULTS, type CreateTripInput } from './document.js';
+export {
+  createTrip,
+  orderKey,
+  titleForDays,
+  BRIEF_DEFAULTS,
+  type CreateTripInput,
+} from './document.js';
 export {
   applyOps,
   isApprovalStale,

@@ -53,9 +53,9 @@ export function distance(meters: number): string {
 /** "Rp 2,6 jt" or "Rp 325 rb": for comparing trips at a glance, where the last rupiah does not matter. */
 export function shortIdr(amount: number): string {
   if (amount < 1000) return formatIdr(amount);
-  if (amount < 999_500) return `Rp ${Math.round(amount / 1000)} rb`;
+  if (amount < 999_500) return `Rp\u00a0${Math.round(amount / 1000)}\u00a0rb`;
   const short = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 1 });
-  return `Rp ${short.format(amount / 1_000_000)} jt`;
+  return `Rp\u00a0${short.format(amount / 1_000_000)}\u00a0jt`;
 }
 
 export function idrRange(min: number, max: number): string {

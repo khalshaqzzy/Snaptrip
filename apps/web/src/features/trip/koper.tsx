@@ -34,6 +34,7 @@ import {
   approvedTitle,
   countText,
   differences,
+  newDates,
   outcomeText,
   tellingChanges,
 } from './changes.js';
@@ -55,7 +56,7 @@ import {
   type Koper as KoperState,
 } from './runs.js';
 import { activity, isWorking, type Step, type Turn } from './turns.js';
-import { dayNumber, timeText } from './when.js';
+import { dayNumber } from './when.js';
 
 export function useApprovals() {
   const { id, doc } = useTrip();
@@ -195,8 +196,14 @@ export function KoperPanel({ koper }: { koper: KoperState }) {
               )}
               {turns.length === 0 && !sending && <Start />}
               <ol ref={lines} className="flex flex-col gap-5">
-                {turns.map((t) => (
-                  <TurnView key={t.run.id} turn={t} last={t === last && !sending} koper={koper} />
+                {turns.map((t, i) => (
+                  <TurnView
+                    key={t.run.id}
+                    turn={t}
+                    last={t === last && !sending}
+                    answers={/^use /i.test(sending?.prompt ?? turns[i + 1]?.run.prompt ?? '')}
+                    koper={koper}
+                  />
                 ))}
                 {sending && (
                   <li className="flex flex-col gap-3">
@@ -391,7 +398,18 @@ function scopeName({ doc }: Trip, scope: RunScope | null): string | null {
   return day ? `Day ${day}` : null;
 }
 
-function TurnView({ turn, last, koper }: { turn: Turn; last: boolean; koper: KoperState }) {
+function TurnView({
+  turn,
+  last,
+  answers,
+  koper,
+}: {
+  turn: Turn;
+  last: boolean;
+  /** The next message picked one of the choices of this one. */
+  answers: boolean;
+  koper: KoperState;
+}) {
   const trip = useTrip();
   const { run, end } = turn;
   const working = isWorking(turn);
@@ -438,6 +456,9 @@ function TurnView({ turn, last, koper }: { turn: Turn; last: boolean; koper: Kop
         <Work turn={turn} working={working} />
         {turn.text && <p className="whitespace-pre-line">{turn.text.trim()}</p>}
         {turn.question && last && <Choices turn={turn} />}
+        {turn.question && !last && !answers && (
+          <p className="text-sm text-slate">You went on without an answer.</p>
+        )}
         {turn.offers && <OffersCard offers={turn.offers} />}
         {turn.research && <Research research={turn.research} />}
         {turn.receipt && tellingChanges(turn.receipt).length > 0 && !working && (
@@ -830,10 +851,12 @@ function Research({ research }: { research: NonNullable<Turn['research']> }) {
 }
 
 /** One changed stop, looking like the stop in the plan and leading to it. */
+/** Shows the stop as it was right after this answer. What happened to it later is said next to it. */
 function ChangeRow({ row, action }: { row: ChangeRowData; action: string | null }) {
   const { doc } = useTrip();
   const item = row.entity === 'item' ? doc.items[row.id] : undefined;
-  if (!item) {
+  const { stop } = row;
+  if (!stop) {
     return (
       <li className="flex min-h-8 items-center gap-2 text-sm">
         <span className="min-w-0 flex-1 truncate">{row.label}</span>
@@ -841,37 +864,54 @@ function ChangeRow({ row, action }: { row: ChangeRowData; action: string | null 
       </li>
     );
   }
-  const day = dayNumber(doc, item.dayId);
-  const when = [day ? `Day ${day}` : 'Ideas', timeText(item, null)].filter(Boolean).join(', ');
-  return (
-    <li>
-      <button
-        type="button"
-        onClick={() => showItem(doc, item.id)}
-        className={cx(
-          dayClass(day),
-          'flex min-h-11 w-full items-center gap-2 rounded-md bg-paper py-1 pr-2.5 pl-1 text-left transition-shadow hover:ring-1 hover:ring-edge/45',
-        )}
-      >
-        <ObjTile
-          name={objectFor(item.label, item.type)}
-          tone="bg-tint"
-          className="size-9 rounded-sm"
-        />
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-sm font-medium">{item.label}</span>
-          <span className="block truncate text-xs text-slate">
-            {when}
-            {row.was && (
-              <>
-                , <span className="sr-only">instead of </span>
-                <span className="line-through decoration-ink/40">{row.was}</span>
-              </>
-            )}
-          </span>
+  const gone = row.action === 'removed';
+  const since = gone
+    ? null
+    : !item
+      ? 'Removed since'
+      : item.label !== row.label
+        ? 'Replaced since'
+        : dayNumber(doc, item.dayId) !== (stop.day || null) || item.startTime !== stop.startTime
+          ? 'Moved since'
+          : null;
+  const when = [stop.day ? `Day ${stop.day}` : 'Ideas', stop.startTime].filter(Boolean).join(', ');
+  const note = since ?? action;
+  const look = 'flex min-h-11 w-full items-center gap-2 rounded-md py-1 pr-2.5 pl-1 text-left';
+  const inside = (
+    <>
+      <ObjTile
+        name={objectFor(row.label, stop.type)}
+        tone="bg-tint"
+        className="size-9 rounded-sm"
+      />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-sm font-medium">{row.label}</span>
+        <span className="block truncate text-xs text-slate">
+          {when}
+          {row.was && (
+            <>
+              , <span className="sr-only">instead of </span>
+              <span className="line-through decoration-ink/40">{row.was}</span>
+            </>
+          )}
         </span>
-        {action && <span className="shrink-0 text-xs font-medium text-slate">{action}</span>}
-      </button>
+      </span>
+      {note && <span className="shrink-0 text-xs font-medium text-slate">{note}</span>}
+    </>
+  );
+  return (
+    <li className={dayClass(stop.day)}>
+      {item && !gone ? (
+        <button
+          type="button"
+          onClick={() => showItem(doc, item.id)}
+          className={cx(look, 'bg-paper transition-shadow hover:ring-1 hover:ring-edge/45')}
+        >
+          {inside}
+        </button>
+      ) : (
+        <div className={cx(look, 'bg-paper/60')}>{inside}</div>
+      )}
     </li>
   );
 }
@@ -928,7 +968,11 @@ function Receipt({ turn }: { turn: Turn }) {
     added > SHORT &&
     receipt.changes.some((c) => c.entity === 'brief') &&
     added === rows.filter((r) => r.entity === 'item').length;
-  const details = rows.every((r) => r.entity === 'brief');
+  const about = rows.find((r) => r.entity === 'brief');
+  // More people or nights change prices too, but the traveler asked for one thing.
+  const details =
+    about !== undefined && rows.every((r) => r.entity === 'brief' || r.entity === 'booking');
+  const prices = rows.filter((r) => r.entity === 'booking').length;
   if (turn.undone) {
     const { reverted, kept: stayed } = turn.undone;
     return (
@@ -946,14 +990,18 @@ function Receipt({ turn }: { turn: Turn }) {
       <header className="flex items-baseline justify-between gap-3">
         <h3 className="font-semibold">
           {details
-            ? 'Trip details filled in'
+            ? prices
+              ? `${about.label} and ${plural(prices, 'estimate')} changed`
+              : about.label === 'Trip details'
+                ? 'Trip details filled in'
+                : `${about.label} changed`
             : draft
               ? `${plural(added, 'stop')} over ${plural(doc.days.length, 'day')}`
               : sentence(countText(rows))}
         </h3>
         {receipt.projectedDeltaIdr !== 0 && (
           <span className="text-sm font-semibold whitespace-nowrap">
-            {draft
+            {draft || receipt.projectedIdr === receipt.projectedDeltaIdr
               ? `${formatIdr(receipt.projectedDeltaIdr)} in all`
               : signedIdr(receipt.projectedDeltaIdr)}
           </span>
@@ -1121,23 +1169,25 @@ function ApprovalCard({
     pushed.length > 1
       ? [`${pushed.length} stops would no longer fit: ${NAMES.format(pushed)}`]
       : clashes.map((d) => d.message);
+  // New dates are what the traveler asked for. Anything else that breaks the plan has a better way.
+  const risky = clashes.length > 0 && !newDates(approval);
   const ticket = rows
     .map((row) => doc.items[row.id])
     .find((i) => i && i.type === 'flight' && isBooked(bookingOf(doc, i)));
   const approve = (
     <Button
       size="sm"
-      variant={clashes.length ? 'secondary' : 'primary'}
+      variant={risky ? 'secondary' : 'primary'}
       busy={decide.isPending && decide.variables === 'approve'}
       onClick={() => !decide.isPending && decide.mutate('approve')}
     >
-      {clashes.length ? 'Approve anyway' : 'Approve'}
+      {risky ? 'Approve anyway' : 'Approve'}
     </Button>
   );
   const around = (
     <Button
       size="sm"
-      variant={clashes.length ? 'primary' : 'secondary'}
+      variant={risky ? 'primary' : 'secondary'}
       onClick={() => void adaptApproval(id, asked.id)}
     >
       Work around it
@@ -1185,7 +1235,7 @@ function ApprovalCard({
           {text}
         </p>
       ))}
-      {ticket && (
+      {ticket && !newDates(approval) && (
         <p className="mt-2 text-sm">
           Your ticket stays the same. Change the flight with the airline first.
         </p>
@@ -1194,10 +1244,10 @@ function ApprovalCard({
       <div
         className={cx(
           'mt-3 gap-1.5',
-          clashes.length ? 'grid grid-cols-2 *:first:col-span-2' : 'flex flex-wrap',
+          risky ? 'grid grid-cols-2 *:first:col-span-2' : 'flex flex-wrap',
         )}
       >
-        {clashes.length ? around : approve}
+        {risky ? around : approve}
         <Button
           size="sm"
           variant="secondary"
@@ -1206,7 +1256,7 @@ function ApprovalCard({
         >
           Keep my plan
         </Button>
-        {clashes.length ? approve : around}
+        {risky ? approve : around}
       </div>
     </section>
   );

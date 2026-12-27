@@ -68,6 +68,7 @@ export function joinReceipts(a: StoredReceipt | null, b: StoredReceipt): StoredR
     protectedIds: b.protectedIds,
     projectedDeltaIdr: a.projectedDeltaIdr + b.projectedDeltaIdr,
     paidDeltaIdr: a.paidDeltaIdr + b.paidDeltaIdr,
+    ...(b.projectedIdr !== undefined && { projectedIdr: b.projectedIdr }),
   };
 }
 

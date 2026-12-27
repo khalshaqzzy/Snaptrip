@@ -1,6 +1,6 @@
 import { generateKeyBetween } from 'fractional-indexing';
 import { SnaptripError, type Stamp } from './common.js';
-import { allLegIds, bookingOf, isBooked, itemsInDay } from './schedule.js';
+import { allLegIds, bookingOf, isBooked, isProtected, itemsInDay } from './schedule.js';
 import { addDays, dateRange, daysBetween, itemEnd, itemStart } from './time.js';
 import type { BriefKey, BriefValues, DateRange, Day, Item, TripDocument } from './trip.js';
 
@@ -54,6 +54,11 @@ export function createTrip(input: CreateTripInput): TripDocument {
   };
   layoutDays(doc, values.dates, stamp, input.newId);
   return doc;
+}
+
+/** "4 days in Bali" follows the dates. A name the traveler thought of stays. */
+export function titleForDays(title: string, days: number): string {
+  return title.replace(/^\d+ days?(?= in )/, days === 1 ? '1 day' : `${days} days`);
 }
 
 function newDay(id: string, date: string, stamp: Stamp): Day {
@@ -154,6 +159,17 @@ export function layoutDays(
     return match ? { ...match, date } : newDay(newId(), date, stamp);
   });
   const previous = new Map(old.map((d) => [d.id, d]));
+  const ends = [old[0], old.at(-1)] as const;
+  // The way there, the way back and the bed belong to the first and last day, whichever those are.
+  const turning = [...itemsInDay(doc, ends[0]?.id ?? null), ...itemsInDay(doc, ends[1]?.id ?? null)]
+    .filter((i) => i.dayId !== null && days.length > 1 && old.length > 1 && !isProtected(doc, i))
+    .filter((i) => i.type === 'flight' || i.type === 'stay');
+  const spans = turning.map((item) => ({
+    item,
+    first: item.dayId === ends[0]!.id,
+    wholeTrip:
+      item.type === 'stay' && item.startDate === ends[0]!.date && item.endDate === ends[1]!.date,
+  }));
   doc.days = days;
 
   for (const oldDay of old) {
@@ -167,6 +183,15 @@ export function layoutDays(
       } else if (day) alignDates(item, day.date);
       else placeItem(doc, item, null, undefined);
     }
+  }
+  for (const { item, first, wholeTrip } of spans) {
+    if (item.type === 'stay' && !wholeTrip) continue;
+    const day = first ? days[0]! : days.at(-1)!;
+    if (item.dayId !== day.id) {
+      placeItem(doc, item, day, undefined);
+      item.order = orderKey(doc, day.id, slotByTime(doc, item), item.id);
+    }
+    if (wholeTrip) item.endDate = days.at(-1)!.date;
   }
 }
 

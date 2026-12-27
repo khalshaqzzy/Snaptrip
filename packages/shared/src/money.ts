@@ -21,7 +21,7 @@ export function countTravelers(doc: TripDocument): number {
 }
 
 /** Rooms a group needs when two share one. */
-export const roomsFor = (doc: TripDocument): number => {
+export const roomsFor = (doc: Pick<TripDocument, 'brief'>): number => {
   const { adults, children } = doc.brief.travelers.value;
   return Math.max(1, Math.ceil((adults + children) / 2));
 };
@@ -81,7 +81,8 @@ export function formatIdr(amount: number): string {
   const digits = Math.abs(amount)
     .toString()
     .replace(/\B(?=(\d{3})+$)/g, '.');
-  return `${amount < 0 ? '-' : ''}Rp ${digits}`;
+  // The sign and the number stay on one line.
+  return `${amount < 0 ? '-' : ''}Rp\u00a0${digits}`;
 }
 
 export type PriceUnit = 'total' | 'per_person' | 'per_night';

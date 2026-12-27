@@ -1,6 +1,7 @@
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
+  computeLedger,
   buildReceipt,
   emptyLiveContext,
   encodeRunEvent,
@@ -147,6 +148,7 @@ describe('change receipt', () => {
     expect(preview.receipt).toEqual(buildReceipt(doc, commit.doc, commit.changes, live));
     expect(preview.receipt.stored).toMatchObject({
       projectedDeltaIdr: 150_000,
+      projectedIdr: computeLedger(commit.doc).projectedIdr,
       paidDeltaIdr: 250_000,
       protectedIds: ['c'],
     });
@@ -208,7 +210,13 @@ describe('change receipt', () => {
     expect(StoredReceiptSchema.parse(stored)).toEqual(stored);
     expect(StoredReceiptSchema.safeParse({ ...stored, travelDeltaMin: 5 }).success).toBe(false);
     expect(stored.changes).toEqual([
-      { entity: 'item', id: 'a', label: 'Stop a', action: 'parked' },
+      {
+        entity: 'item',
+        id: 'a',
+        label: 'Stop a',
+        action: 'parked',
+        stop: { type: 'activity', day: 0, startTime: '10:00' },
+      },
     ]);
   });
 });
