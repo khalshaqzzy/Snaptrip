@@ -46,6 +46,11 @@ export function Dialog({
             e.preventDefault();
             (e.currentTarget as HTMLElement).focus();
           }}
+          // Answering a message about the last step does not close this one.
+          onInteractOutside={(e) => {
+            const target = e.detail.originalEvent.target as Element | null;
+            if (target?.closest('[data-toast]')) e.preventDefault();
+          }}
           onCloseAutoFocus={(e) => {
             e.preventDefault();
             if (opener.current?.isConnected) opener.current.focus({ preventScroll: true });

@@ -66,10 +66,7 @@ function StripKey({ money, className }: { money: Money; className: string }) {
   return (
     <p
       aria-hidden
-      className={cx(
-        'flex gap-x-3 text-xs text-white/75 @max-[24rem]:justify-between @max-[24rem]:text-2xs',
-        className,
-      )}
+      className={cx('flex gap-x-3 text-xs text-white/75 @max-[24rem]:text-2xs', className)}
     >
       {parts.map((p) => (
         <span key={p.key} className="flex items-center gap-1.5 whitespace-nowrap">
@@ -87,9 +84,12 @@ export function MoneyStrip({
   ticks = 48,
   tall = false,
   flush = false,
+  pending = false,
   ...m
 }: Money & {
   className?: string;
+  /** The plan is still being made, so nothing is free yet. */
+  pending?: boolean;
   ticks?: number;
   /** With what the colours mean on a line of its own. */
   tall?: boolean;
@@ -98,6 +98,10 @@ export function MoneyStrip({
 }) {
   const total = m.paid + m.later + m.open;
   const over = m.budget !== null && total > m.budget;
+  const left = (m.budget ?? 0) - total;
+  const early = pending && total === 0;
+  /** The rides may use up what is left. A phone says so on the line below. */
+  const tight = m.budget !== null && m.rides != null && left > 0 && left < m.rides.maxIdr;
   return (
     <section
       aria-label="Trip cost"
@@ -111,7 +115,7 @@ export function MoneyStrip({
     >
       <div className="flex items-baseline justify-between gap-3">
         <p className={cx('display whitespace-nowrap', tall ? 'text-3xl leading-8' : 'text-xl')}>
-          {formatIdr(total)}
+          {early ? 'Estimating' : formatIdr(total)}
           {m.open > 0 && !m.paid && !m.later && (
             <span className="ml-1.5 text-xs font-medium tracking-normal text-white/75">
               estimate
@@ -120,9 +124,15 @@ export function MoneyStrip({
         </p>
         {!tall && <StripKey money={m} className="mr-auto @max-[40rem]:hidden" />}
         <p className={cx('truncate text-xs font-medium', budgetTone(total, m.budget, m.rides))}>
-          <span className="@max-[27rem]:hidden">{budgetLine(total, m.budget, m.rides)}</span>
+          <span className="@max-[27rem]:hidden">
+            {early
+              ? m.budget !== null && `Your budget is ${formatIdr(m.budget)}`
+              : budgetLine(total, m.budget, m.rides)}
+          </span>
           <span className="@min-[27rem]:hidden">
-            {budgetLine(total, m.budget, m.rides, shortIdr).split(' of ')[0]}
+            {early
+              ? ''
+              : budgetLine(total, m.budget, m.rides, shortIdr).split(tight ? ', ' : ' of ')[0]}
           </span>
         </p>
       </div>
@@ -136,7 +146,15 @@ export function MoneyStrip({
         segments={segmentsOf(m)}
         {...(over && { limit: m.budget })}
       />
-      <StripKey money={m} className={cx('mt-2', !tall && '@min-[40rem]:hidden')} />
+      <div
+        className={cx(
+          'mt-2 flex justify-between gap-3 text-xs @max-[24rem]:text-2xs',
+          !tall && '@min-[40rem]:hidden',
+        )}
+      >
+        <StripKey money={m} className="" />
+        {tight && <p className="text-[#ffb35c] @min-[27rem]:hidden">Rides may cost more</p>}
+      </div>
     </section>
   );
 }
@@ -251,8 +269,10 @@ export function CostPanel({
       <Obj name="wallet" className="absolute top-3.5 right-3.5 size-12" />
       <p className="pr-14 text-sm text-white/75">{COST_BASIS[basis].label}</p>
       <p className="display mt-0.5 pr-14 text-3xl whitespace-nowrap">{formatIdr(perPersonIdr)}</p>
-      {basis === 'partial' && (
-        <p className="mt-0.5 pr-10 text-sm text-white/75">Many stops here have no price yet.</p>
+      {(basis === 'partial' || !byCategory.transport) && (
+        <p className="mt-0.5 pr-10 text-sm text-white/75">
+          {basis === 'partial' ? 'Many stops here have no price yet.' : 'Without rides on the way.'}
+        </p>
       )}
       <TickBar
         className="mt-3.5"

@@ -29,7 +29,10 @@ export function useFeed(filters: FeedFilters) {
   });
 }
 
-/** A curated photo of a place, so a private plan shows where it goes. */
+/**
+ * A curated photo of a place, so a private plan shows where it goes. undefined while it is looked
+ * for, null when there is none.
+ */
 export function usePlacePhoto(destination: string | undefined) {
   const { data: photo } = useQuery({
     queryKey: ['place-photo', destination],
@@ -51,7 +54,7 @@ export function usePlacePhoto(destination: string | undefined) {
       return known?.cover ?? null;
     },
   });
-  return photo ?? null;
+  return destination === undefined ? null : photo;
 }
 
 function markSaved(slug: string, saved: boolean) {

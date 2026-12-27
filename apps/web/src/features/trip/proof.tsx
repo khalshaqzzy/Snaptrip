@@ -315,7 +315,8 @@ function Review({ proof, itemId }: { proof: Proof; itemId: string | null }) {
     setSide('file');
   };
   return (
-    <div className="grid items-start gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] md:gap-6">
+    // Beside each other the file and the details scroll on their own, and the buttons stay below them.
+    <div className="grid items-start gap-4 md:-mb-6 md:h-[calc(88dvh-5.75rem)] md:max-h-208 md:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] md:gap-4">
       <Segmented
         label="Show"
         fill
@@ -331,12 +332,14 @@ function Review({ proof, itemId }: { proof: Proof; itemId: string | null }) {
         proofId={proof.id}
         name={proof.fileName}
         page={page}
-        className={cx(
-          'h-[56dvh] md:sticky md:top-0 md:h-[calc(88dvh-7.5rem)]',
-          side === 'details' && 'max-md:hidden',
-        )}
+        className={cx('h-[56dvh] md:h-[calc(100%-1.5rem)]', side === 'details' && 'max-md:hidden')}
       />
-      <div className={cx('min-w-0', side === 'file' && 'max-md:hidden')}>
+      <div
+        className={cx(
+          'min-w-0 md:-mr-6 md:h-full md:overflow-y-auto md:overscroll-contain md:pr-6 md:pl-0.5',
+          side === 'file' && 'max-md:hidden',
+        )}
+      >
         {proof.status === 'failed' ? (
           <ByHand proof={proof} itemId={itemId} />
         ) : proof.status === 'confirmed' ? (
@@ -671,7 +674,7 @@ function CheckBooking({
   };
 
   return (
-    <div ref={form} className="flex flex-col gap-4">
+    <div ref={form} className="flex flex-col gap-3 md:min-h-full">
       {bookings.length > 1 && (
         <p className="font-semibold">
           Booking {index + 1} of {bookings.length}: {booking.provider}
@@ -692,9 +695,16 @@ function CheckBooking({
       )}
 
       {old && isBooked(old) && old.documentId !== proof.id && (
-        <Notice tone="warn" title={`${old.title} is already booked`}>
-          Confirming replaces its price, times and file with this one. If this is another booking,
-          choose “New” below.
+        <Notice
+          tone="warn"
+          title={`${old.title} is already booked`}
+          action={
+            <Button size="sm" variant="secondary" onClick={() => setItemIds(null)}>
+              Add as another booking
+            </Button>
+          }
+        >
+          Confirming replaces its price, times and file with this one.
         </Notice>
       )}
       {items && !look.length && (
@@ -817,7 +827,7 @@ function CheckBooking({
           {errorText(confirm.error)}
         </Notice>
       )}
-      <div className="sticky -bottom-5 -mx-4 -mb-5 flex gap-2 foot bg-paper px-4 pt-3 pb-4 md:-bottom-6 md:mx-0 md:-mb-6 md:px-0">
+      <div className="sticky -bottom-5 -mx-4 -mb-5 flex gap-2 foot bg-paper px-4 pt-3 pb-4 md:bottom-0 md:mx-0 md:mt-auto md:mb-0 md:px-0">
         <Button className="flex-1" disabled={!!unknown} busy={confirm.isPending} onClick={save}>
           {itemIds ? 'Update my plan' : 'Add to my plan'}
         </Button>
@@ -901,7 +911,7 @@ function Target({
     return `${item.label}${at ? `, day ${at}` : ''}`;
   };
   return (
-    <div className="flex flex-col gap-2">
+    <div className={cx('grid gap-2', slots === 2 && 'sm:grid-cols-2')}>
       {Array.from({ length: slots }, (_, slot) => {
         const segment = booking.segments[slot];
         return (

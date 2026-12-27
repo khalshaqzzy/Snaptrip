@@ -1,6 +1,6 @@
 import type { LatLng, ModePreference, TravelMode } from './common.js';
-import type { EphemeralLiveContext } from './live.js';
-import { leaveFrom, type DerivedLeg } from './schedule.js';
+import type { EphemeralLiveContext, LiveLeg } from './live.js';
+import { deriveLegs, leaveFrom, type DerivedLeg } from './schedule.js';
 import { itemStart, MINUTE_MS } from './time.js';
 import type { Item, TripDocument } from './trip.js';
 
@@ -184,6 +184,45 @@ export function estimateRideFare(input: {
   const fare = (rate.baseIdr + rate.perKmIdr * input.distanceKm) * vehicles;
   const round = (n: number) => Math.round(n / 1000) * 1000;
   return { minIdr: round(fare * 0.9), maxIdr: round(fare * 1.3), vehicles };
+}
+
+const RIDE_HAILING = /^Asia\/(Jakarta|Pontianak|Makassar|Jayapura)$/;
+/** What a car or motorbike costs the whole group. null outside Indonesia, which the table covers. */
+export function rideFare(
+  doc: TripDocument,
+  mode: TravelMode,
+  route: LiveLeg | undefined,
+  travelers: number,
+): { minIdr: number; maxIdr: number } | null {
+  if ((mode !== 'DRIVE' && mode !== 'TWO_WHEELER') || !route?.distanceM) return null;
+  if (!RIDE_HAILING.test(doc.brief.timeZone.value)) return null;
+  return estimateRideFare({
+    city: doc.brief.destinations.value[0] ?? '',
+    mode,
+    distanceKm: route.distanceM / 1000,
+    travelers,
+  });
+}
+
+/** What all rides of the trip cost together, as far as it is known. null without a paid ride. */
+export function ridesCost(
+  doc: TripDocument,
+  live: EphemeralLiveContext,
+  travelers: number,
+): { minIdr: number; maxIdr: number } | null {
+  const sum = { minIdr: 0, maxIdr: 0 };
+  let paid = false;
+  for (const leg of doc.days.flatMap((day) => deriveLegs(doc, day))) {
+    const route = live.legs[leg.id];
+    const wanted = resolveMode(doc, leg);
+    const mode = wanted.source === 'auto' ? (route?.mode ?? wanted.mode) : wanted.mode;
+    if (mode !== 'DRIVE' && mode !== 'TWO_WHEELER' && mode !== 'TRANSIT') continue;
+    paid = true;
+    const fare = rideFare(doc, mode, route, travelers);
+    sum.minIdr += fare?.minIdr ?? 0;
+    sum.maxIdr += fare?.maxIdr ?? 0;
+  }
+  return paid ? sum : null;
 }
 
 /** Keyless Google Maps directions link. */

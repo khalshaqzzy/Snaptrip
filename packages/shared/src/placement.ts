@@ -3,7 +3,14 @@ import { hoursAt, rippleDay, TIGHT_MIN } from './diagnose.js';
 import type { EphemeralLiveContext } from './live.js';
 import type { OpOf, TripOp } from './ops.js';
 import { deriveLegs, isProtected, itemsInDay, leaveFrom } from './schedule.js';
-import { itemDurationMin, itemStart, MINUTE_MS, shiftTiming, toInstant } from './time.js';
+import {
+  fromInstant,
+  itemDurationMin,
+  itemStart,
+  MINUTE_MS,
+  shiftTiming,
+  toInstant,
+} from './time.js';
 import { legTiming } from './transport.js';
 import type { Item, TripDocument } from './trip.js';
 
@@ -132,10 +139,11 @@ export function moveOps(
   return applied(doc, ops, live.now) ? settle(ops) : [move];
 }
 
-/** The first time from `start` on that the place is open, or `start` when it does not open again. */
+/** The first time from `start` on that the place is open, or `start` when it stays closed that day. */
 function whenOpen(item: Item, live: EphemeralLiveContext, start: number): number {
   const place = item.placeId ? live.places[item.placeId] : undefined;
-  for (let at = start; at < start + 12 * 60 * MINUTE_MS; at += STEP_MS) {
+  const { date } = fromInstant(start, item.startZone);
+  for (let at = start; fromInstant(at, item.startZone).date === date; at += STEP_MS) {
     const hours = hoursAt(place, at, item.startZone);
     if (hours !== 'closed' && hours !== 'after_close') return at;
   }

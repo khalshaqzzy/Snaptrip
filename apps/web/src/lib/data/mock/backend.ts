@@ -574,7 +574,14 @@ export class MockBackend {
     } catch (error) {
       if (error instanceof StopSignal) {
         const receipt = this.turnReceipt(record, turnStart, run.turnId);
-        this.finishRun(run.id, 'stopped', 'Stopped. Everything already added is saved.', receipt);
+        this.finishRun(
+          run.id,
+          'stopped',
+          receipt.changes.length
+            ? 'Stopped. Everything already added is saved.'
+            : 'Stopped. Nothing changed.',
+          receipt,
+        );
         return;
       }
       const known = error instanceof SnaptripError;

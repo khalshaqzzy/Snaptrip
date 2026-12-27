@@ -295,12 +295,18 @@ function parseBudgetIdr(prompt: string): number | null {
   return null;
 }
 
+/** Every known place a message names, apart from where it leaves from. */
+export const placesIn = (prompt: string): string[] => {
+  const { stripped } = parseOrigin(prompt);
+  return [
+    ...new Set(DESTINATION_ALIASES.flatMap(([re, city]) => (re.test(stripped) ? [city] : []))),
+  ];
+};
+
 export function parseTripPrompt(prompt: string, nowMs = Date.now()): ParsedPrompt {
   const { origin, stripped } = parseOrigin(prompt);
   const destination = parseDestination(stripped);
-  const others = [
-    ...new Set(DESTINATION_ALIASES.flatMap(([re, city]) => (re.test(stripped) ? [city] : []))),
-  ].filter((city) => destination !== null && city !== destination);
+  const others = placesIn(prompt).filter((city) => destination !== null && city !== destination);
   const loose = parseLoosely(prompt, new Date(nowMs).toISOString().slice(0, 10), parseDays(prompt));
   const dates = parseDates(prompt, nowMs) ?? loose.dates;
   const days = dates ? daysBetween(dates.startDate, dates.endDate) + 1 : parseDays(prompt);

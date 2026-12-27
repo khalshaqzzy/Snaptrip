@@ -87,7 +87,7 @@
         {
           "key": "kintamani-coffee",
           "type": "food",
-          "label": "Kopi luwak-free coffee tasting",
+          "label": "Coffee tasting without kopi luwak",
           "startTime": "12:30",
           "durationMin": 90,
           "photo": null

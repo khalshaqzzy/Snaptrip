@@ -150,14 +150,25 @@ export const asksForStay = (words: string) =>
 export const asksForFlight = (words: string) =>
   /\b(?:flights?|fares?|airlines?|pesawat|penerbangan)\b/i.test(words);
 export const asksForLess = (words: string) =>
-  /\b(?:cheaper|cheapest|less expensive|budget|hemat|(?:lebih )?murah)\b/i.test(words);
+  /\b(?:cheaper|cheapest|less expensive|budget|hemat|(?:lebih )?murah|kurangi|turunkan|(?:cut|lower|reduce) (?:the |my |our )?(?:costs?|prices?|total|spending))\b/i.test(
+    words,
+  );
 /** Wants another one, not a word about the one there is. */
 export const asksForOther = (words: string) =>
   /\b(?:change|other|another|different|find|compare|switch|better|earlier|later|ganti|cari|lain)\b/i.test(
     words,
   );
+/** Wants to know what is still to be booked. */
+export const asksToBook = (words: string) =>
+  /\b(?:book(?:ed|ings?)?|reserv\w+|(?:di|me)?pesan)\b/i.test(words);
+export const asksCost = (words: string) =>
+  /\b(?:costs?|total|prices?|much|spend(?:ing)?|budget|afford|expensive|biaya|harga|berapa|mahal)\b/i.test(
+    words,
+  );
 export const asksWeather = (words: string) =>
-  /\b(?:weather|forecast|temperature|cuaca|suhu|will it rain|rainy season)\b/i.test(words);
+  /\b(?:weather|forecast|temperature|cuaca|suhu|(?:will|does|is|would) it (?:going to )?(?:be )?rain(?:ing|y)?|rainy season|(?:akan|bakal) hujan)\b/i.test(
+    words,
+  );
 /** Whether the trip itself can answer a question. */
 export const asksAboutPlan = (words: string) =>
   /\b(?:cost|total|price|much|spend|budget|biaya|harga|berapa|plan|trip|schedule|timing|fits?|okay|ok|check|cek|jadwal|rencana|stops?)\b/i.test(
@@ -196,4 +207,67 @@ export function daysToFill(words: string): number[] {
     );
   }
   return [...said.matchAll(/\d+/g)].map(([n]) => Number(n));
+}
+
+const DOES =
+  'add|move|shift|put|swap|switch|remove|delete|drop|skip|make|find|fill|change|replace|cut|fix|lower|reduce|lighten|relax|look for|undo|plan|start|give|' +
+  'tambah(?:kan)?|pindah(?:kan)?|geser|hapus|buang|ganti|cari(?:kan)?|kurangi|turunkan|buat(?:kan)?|tukar|isi|rapikan|batalkan';
+/** "Move …", "Can you move …", "Tolong pindahkan …" and "How about …" ask for something to be done. */
+const TELLS = new RegExp(
+  `^(?:(?:(?:can|could|would|will) (?:you|we)|please|tolong|mohon|bisa(?:kah)?(?: kamu| kita)?|let'?s) (?:please |tolong )?)?(?:${DOES})\\b|^(?:how|what) about\\b|^(?:gimana|bagaimana) kalau\\b|^(?:please|tolong)\\b`,
+  'i',
+);
+const ASKS =
+  /\?\s*$|^(?:check|how|what|which|when|where|who|why|is|are|am|was|do|does|did|can|could|will|would|should|have|has|cek|berapa|apa|apakah|kapan|di ?mana|mana|kenapa|siapa|bagaimana|gimana)\b/i;
+/** Names a stop to put somewhere else, even when it does not say where. */
+export const asksToMove = (words: string) =>
+  /^(?:(?:please|tolong|can you|could you) )?(?:move|shift|put|pindah(?:kan)?|geser)\b/i.test(
+    words.trim(),
+  );
+/** Wants an answer, so nothing in the plan may change. */
+export const isQuestion = (words: string) => ASKS.test(words.trim()) && !TELLS.test(words.trim());
+
+const minutesIn = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
+/**
+ * "15:00", "3.30 pm", "jam 8 malam" or "to 8" in a message. A bare hour is read as the half of the
+ * day that suits the words around it, so dinner "at 8" is at 20:00.
+ */
+export function timeIn(words: string, about = words): string | null {
+  const plain = words.replace(/\b(?:day|hari)s? (?:ke-?)?\d+\b/gi, '');
+  const [, h, m, half] =
+    /\b(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm)\b/i.exec(plain) ??
+    /\b(\d{1,2})[:.](\d{2})\b/.exec(plain) ??
+    /\b(?:jam|pukul|at|to|by|around|until)\s+(\d{1,2})\b(?![:.]?\d|\s*(?:days?|people|stops?|hari|orang|jam|hours?|min|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)))/i.exec(
+      plain,
+    ) ??
+    [];
+  if (!h || Number(h) > 23 || Number(m ?? 0) > 59) return null;
+  const clock = (hour: number) => `${String(hour % 24).padStart(2, '0')}:${m ?? '00'}`;
+  if (half) return clock((Number(h) % 12) + (half.toLowerCase() === 'pm' ? 12 : 0));
+  // "08:00" is written out. "8" and "8.00" can be either half of the day.
+  if (h.length === 2 || Number(h) > 12 || Number(h) === 0) return clock(Number(h));
+  const [from, to] = partOfDay(about)?.window ?? wantIn(about)?.window ?? ['07:00', '18:45'];
+  const off = (time: string) =>
+    Math.max(0, minutesIn(from) - minutesIn(time), minutesIn(time) - minutesIn(to));
+  const [early, late] = [clock(Number(h)), clock(Number(h) + 12)];
+  return off(late) < off(early) ? late : early;
+}
+
+/** "An hour later", "30 minutes earlier", "later": the minutes to move by. */
+export function shiftBy(words: string): number | null {
+  const way = /\b(?:(later)|(earlier))\b/i.exec(words);
+  if (!way) return null;
+  const [, n, unit] = /\b(\d+|an?|half an)\s*(hours?|h|minutes?|min)\b/i.exec(words) ?? [];
+  const count = !n || /^an?$/i.test(n) ? 1 : /half/i.test(n) ? 0.5 : Number(n);
+  return (way[1] ? 1 : -1) * count * (unit?.toLowerCase().startsWith('m') ? 1 : 60);
+}
+
+/** What should come in the place of a stop: "swap the dinner for seafood" is "seafood". */
+export function wishIn(words: string): string | null {
+  const said =
+    /\b(?:swap|replace|change|switch|ganti|tukar)\b.*?\b(?:for|with|to|into|dengan|jadi|menjadi)\s+(?:an?\s+|some\s+|the\s+|something\s+)?(.+?)[.!?]*$/i.exec(
+      words.trim(),
+    )?.[1];
+  if (!said || /^(?:something|another|other|else|sesuatu|yang lain)\b/i.test(said)) return null;
+  return said.replace(/\s+(?:on|at|in) (?:day|hari) \d+$/i, '').slice(0, 60);
 }

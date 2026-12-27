@@ -419,7 +419,7 @@ describe('a first draft', () => {
       return events.flatMap((e) => (e.type === 'text.delta' ? [e.data.text] : [])).join('');
     };
     const text = await say('10 days in Seoul and Busan for 2 from Jakarta');
-    expect(text).toMatch(/still free\. Busan is not planned yet/);
+    expect(text).toMatch(/still free\. I plan one place per trip, so start another one for Busan/);
     await say('Fill Day 8');
     const doc = await p.trips.get({ tripId: draft.id });
     expect(itemsInDay(doc, doc.days[7]!.id).filter((i) => i.type !== 'stay')).toHaveLength(2);
@@ -529,7 +529,7 @@ describe('a request about one stop or day', () => {
 
   it('asks which stop when the name fits more than one', async () => {
     const { events } = await finish('Remove the walk');
-    expect(says(events).message).toBe('I do not know which stop you mean');
+    expect(says(events).message).toBe('2 stops fit that name');
     expect(Object.keys((await p.trips.get({ tripId: trip.id })).items)).toHaveLength(4);
   });
 

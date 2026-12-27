@@ -137,6 +137,12 @@ describe('moving a stop', () => {
       applied(early, moveOps(early, context, move)).doc.items.c!.startTime!;
     expect(at(live) < '09:00').toBe(true);
     expect(at(open)).toBe('09:00');
+    // After closing time there is no other hour that day, and tomorrow is another day.
+    const late = applied(early, [
+      { type: 'update_item', itemId: 'first', patch: { startTime: '18:30' } },
+    ]).doc;
+    const after = { ...move, afterItemId: 'first' };
+    expect(applied(late, moveOps(late, open, after)).doc.items.c!.startTime! > '19:30').toBe(true);
   });
 
   it('keeps a time that fits, a locked time, and everything about a parked stop', () => {

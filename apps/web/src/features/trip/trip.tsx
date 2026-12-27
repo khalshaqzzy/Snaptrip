@@ -449,6 +449,7 @@ function SaveState({ tripId, quiet }: { tripId: string; quiet: boolean }) {
   return (
     <span
       role="status"
+      title={failure || waiting ? undefined : 'Every change is saved'}
       className="flex shrink-0 items-center gap-1 text-xs whitespace-nowrap text-slate max-sm:self-center"
     >
       {failure ? (
@@ -493,8 +494,8 @@ function TripHead({
   const { doc } = useTrip();
   const roomy = useMediaQuery('(min-width: 40rem)');
   const photo = usePlacePhoto(doc.brief.destinations.value[0]);
-  // The large opening belongs to the plan. The budget opens with its own total.
-  const opening = wide && cost;
+  // The large opening belongs to the plan. The map needs the height, the budget opens with its total.
+  const opening = cost && (wide || !slim);
   const title = useRef<HTMLParagraphElement>(null);
   useEffect(() => {
     if (!opening || !title.current) return;
@@ -507,15 +508,18 @@ function TripHead({
       onTitle(false);
     };
   }, [opening, onTitle]);
-  if (wide && !cost) return <BriefLine onPhoto={false} news={news} />;
+  if (!cost) return <BriefLine onPhoto={false} news={news} />;
   return (
-    <div className={cx('overflow-hidden rounded-xl', opening && `grid gap-3 ${COLUMNS}`)}>
+    <div className={cx('overflow-hidden rounded-xl', opening && wide && `grid gap-3 ${COLUMNS}`)}>
       <div
         className={cx(
           'relative isolate flex min-w-0 px-3.5',
           photo ? 'bg-ink text-white [--color-focus:white]' : 'bg-paper',
           opening
-            ? 'min-h-34 flex-col justify-end overflow-hidden rounded-xl pt-6 pb-1.5'
+            ? cx(
+                'flex-col justify-end overflow-hidden pb-1.5',
+                wide ? 'min-h-34 rounded-xl pt-6' : photo ? 'min-h-26 pt-8 sm:min-h-30' : 'pt-2.5',
+              )
             : 'items-center overflow-hidden py-2.5 md:min-h-18',
         )}
       >
@@ -532,19 +536,27 @@ function TripHead({
               className={cx(
                 'absolute inset-0 -z-10',
                 opening
-                  ? 'bg-linear-to-t from-ink/88 via-ink/48 via-45% to-ink/0 to-85%'
+                  ? cx(
+                      'bg-linear-to-t from-ink/88',
+                      // On a phone the words take most of the height.
+                      wide ? 'via-ink/48 via-45% to-ink/0 to-85%' : 'via-ink/52 via-60% to-ink/0',
+                    )
                   : 'bg-ink/50',
               )}
             />
           </>
         )}
         {opening && (
-          <p ref={title} aria-hidden className="display truncate text-3xl leading-9">
+          <p
+            ref={title}
+            aria-hidden
+            className={cx('display truncate', wide ? 'text-3xl leading-9' : 'text-2xl leading-7')}
+          >
             {doc.brief.title.value}
           </p>
         )}
         <BriefLine
-          onPhoto={photo !== null}
+          onPhoto={Boolean(photo)}
           news={news}
           className={cx('min-w-0', opening ? 'text-sm' : 'flex-1')}
         />
@@ -577,6 +589,7 @@ function Cost({ className, ticks, flat }: { className?: string; ticks: number; f
       <span className="sr-only">Open the budget. </span>
       <MoneyStrip
         {...moneyOf(trip)}
+        pending={trip.planning.size > 0}
         ticks={ticks}
         flush={flat}
         tall={!flat}
@@ -732,15 +745,19 @@ function KoperNews({
         variant={asks ? 'primary' : 'soft'}
         onClick={() => (compare ? openDialog({ kind: 'remix' }) : setDesk({ koper: true }))}
       >
-        {asks
-          ? 'Answer'
-          : working
-            ? 'Follow'
-            : compare
-              ? 'Compare with the original'
-              : changed
-                ? 'See changes'
-                : 'Open'}
+        {asks ? (
+          'Answer'
+        ) : working ? (
+          'Follow'
+        ) : compare ? (
+          <>
+            Compare<span className="max-sm:sr-only"> with the original</span>
+          </>
+        ) : changed ? (
+          'See changes'
+        ) : (
+          'Open'
+        )}
       </Button>
       {onDismiss && (
         <IconButton label="Dismiss" size="sm" onClick={onDismiss}>

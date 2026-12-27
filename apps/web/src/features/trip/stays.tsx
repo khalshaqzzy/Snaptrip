@@ -63,6 +63,7 @@ function Stays({ itemId }: { itemId: string }) {
   const priceOf = (s: StayOption) =>
     s.label === planned && current !== null ? current : stayEstimateIdr(s, nights, rooms);
   const chosen = options.find((o) => o.id === picked && o.label !== planned);
+  const listed = options.some((o) => o.label === planned);
   const opsFor = (stay: StayOption): TripOp[] => {
     const bookingId = item.bookingId ?? newId('booking');
     return [
@@ -125,18 +126,25 @@ function Stays({ itemId }: { itemId: string }) {
           </li>
         ))}
       </ul>
-      {chosen && (
+      {/* What is picked always has a next step: use it, or book the one in the plan. */}
+      {(chosen || listed) && (
         <div className="sticky -bottom-5 -mx-4 -mb-5 flex flex-col gap-2.5 foot bg-paper px-4 pt-3 pb-4 md:rounded-b-2xl md:-bottom-6 md:-mx-6 md:-mb-6 md:px-6">
-          <Impact ops={opsFor(chosen)} />
-          <Button
-            onClick={() => {
-              if (edit(opsFor(chosen), `Stay at ${chosen.label}`)) {
-                openDialog({ kind: 'book', itemId, fresh: true });
-              }
-            }}
-          >
-            Use this stay
-          </Button>
+          {chosen ? (
+            <>
+              <Impact ops={opsFor(chosen)} />
+              <Button
+                onClick={() => {
+                  if (edit(opsFor(chosen), `Stay at ${chosen.label}`)) {
+                    openDialog({ kind: 'book', itemId, fresh: true });
+                  }
+                }}
+              >
+                Use this stay
+              </Button>
+            </>
+          ) : (
+            <Button onClick={() => openDialog({ kind: 'book', itemId })}>Book this stay</Button>
+          )}
         </div>
       )}
     </div>

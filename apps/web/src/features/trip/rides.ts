@@ -1,12 +1,12 @@
 import {
   deriveLegs,
   directionsUrl,
-  estimateRideFare,
   itemsInDay,
   departures,
   leaveBy,
   legTiming,
   resolveMode,
+  rideFare,
   type DerivedLeg,
   type EphemeralLiveContext,
   type Item,
@@ -104,37 +104,9 @@ export function rideCost(
     }).format(route.fare.amount);
     return short ? fare : `${fare} per person`;
   }
-  const fare = localFare(doc, mode, route, travelers);
+  const fare = rideFare(doc, mode, route, travelers);
   if (fare && short) return `~${shortIdr((fare.minIdr + fare.maxIdr) / 2)}`;
   return fare && idrRange(fare.minIdr, fare.maxIdr);
-}
-
-function localFare(
-  doc: TripDocument,
-  mode: TravelMode,
-  route: LiveLeg | undefined,
-  travelers: number,
-): { minIdr: number; maxIdr: number } | null {
-  if ((mode !== 'DRIVE' && mode !== 'TWO_WHEELER') || !route?.distanceM) return null;
-  // The fare table covers Indonesian ride-hailing only.
-  if (!/^Asia\/(Jakarta|Pontianak|Makassar|Jayapura)$/.test(doc.brief.timeZone.value)) return null;
-  return estimateRideFare({
-    city: doc.brief.destinations.value[0] ?? '',
-    mode,
-    distanceKm: route.distanceM / 1000,
-    travelers,
-  });
-}
-
-/** What all rides of the trip cost together, as far as it is known. */
-export function ridesCost(doc: TripDocument, live: EphemeralLiveContext, travelers: number) {
-  const paid = doc.days
-    .flatMap((d) => ridesOfDay(doc, live, d.id, false))
-    .filter((r) => r.mode === 'DRIVE' || r.mode === 'TWO_WHEELER' || r.mode === 'TRANSIT');
-  if (!paid.length) return null;
-  const fares = paid.flatMap((r) => localFare(doc, r.mode, r.route, travelers) ?? []);
-  const sum = (key: 'minIdr' | 'maxIdr') => fares.reduce((all, f) => all + f[key], 0);
-  return { minIdr: sum('minIdr'), maxIdr: sum('maxIdr') };
 }
 
 export function mapsLink(doc: TripDocument, leg: DerivedLeg, mode: TravelMode): string {

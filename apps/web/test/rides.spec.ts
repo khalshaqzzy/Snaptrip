@@ -1,6 +1,6 @@
-import { emptyLiveContext, type LiveLeg } from '@snaptrip/shared';
+import { ridesCost, emptyLiveContext, type LiveLeg } from '@snaptrip/shared';
 import { describe, expect, it } from 'vitest';
-import { roadTime, rideCost, ridesCost, ridesOfDay } from '../src/features/trip/rides.js';
+import { roadTime, rideCost, ridesOfDay } from '../src/features/trip/rides.js';
 import { applied, NOW, trip } from '../../../packages/shared/test/helpers.js';
 
 const base = trip({ destinations: ['Bali'], timeZone: 'Asia/Makassar' });

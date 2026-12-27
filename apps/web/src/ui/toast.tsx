@@ -1,5 +1,6 @@
 import { CheckCircleIcon, InfoIcon, WarningCircleIcon, XIcon } from '@phosphor-icons/react';
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useLocation } from 'react-router';
 import { create } from 'zustand';
 import { cx } from './cx.js';
@@ -41,6 +42,7 @@ function ToastRow({ toast: t }: { toast: Toast }) {
     t.tone === 'problem' ? WarningCircleIcon : t.tone === 'info' ? InfoIcon : CheckCircleIcon;
   return (
     <div
+      data-toast
       onPointerEnter={() => setHeld(true)}
       onPointerLeave={() => setHeld(false)}
       onFocus={() => setHeld(true)}
@@ -87,15 +89,18 @@ export function Toaster() {
   useEffect(() => {
     useToasts.setState((s) => ({ toasts: s.toasts.filter((t) => Date.now() - t.at < 1000) }));
   }, [pathname]);
-  return (
+  // Next to the dialogs, not under them. Over an open one it stays clear of the buttons at its foot.
+  return createPortal(
     <div
       role="status"
       aria-live="polite"
+      data-toasts
       className="pointer-events-none fixed inset-x-3 bottom-[calc(var(--dock,0px)+1rem)] z-60 flex flex-col items-center gap-2 lg:right-auto lg:bottom-6 lg:left-[var(--toast-left,1.5rem)] lg:items-start"
     >
       {toasts.map((t) => (
         <ToastRow key={t.id} toast={t} />
       ))}
-    </div>
+    </div>,
+    document.body,
   );
 }

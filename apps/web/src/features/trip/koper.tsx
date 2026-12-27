@@ -552,6 +552,10 @@ function followUp(trip: Trip, text: string, scope: RunScope | null = null): void
   if (/^compare flights/i.test(text)) openDialog({ kind: 'flights' });
   else if (stay && /^(compare|find a cheaper) stay/i.test(text)) {
     openDialog({ kind: 'stays', itemId: stay.id });
+  } else if (/^book the (stay|flights)/i.test(text)) {
+    const type = /stay/i.test(text) ? 'stay' : 'flight';
+    const item = Object.values(trip.doc.items).find((i) => i.type === type);
+    if (item) openDialog({ kind: 'book', itemId: item.id });
   } else if (/^review changes/i.test(text)) openDialog({ kind: 'remix' });
   else void sendMessage(trip.id, text, scope);
 }
@@ -856,7 +860,15 @@ function ChangeRow({ row, action }: { row: ChangeRowData; action: string | null 
         />
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm font-medium">{item.label}</span>
-          <span className="block truncate text-xs text-slate">{when}</span>
+          <span className="block truncate text-xs text-slate">
+            {when}
+            {row.was && (
+              <>
+                , <span className="sr-only">instead of </span>
+                <span className="line-through decoration-ink/40">{row.was}</span>
+              </>
+            )}
+          </span>
         </span>
         {action && <span className="shrink-0 text-xs font-medium text-slate">{action}</span>}
       </button>
@@ -903,17 +915,19 @@ type ChangeRowData = ReturnType<typeof tellingChanges>[number];
 
 /** What the turn changed, what it left alone, and the way back. */
 function Receipt({ turn }: { turn: Turn }) {
-  const { id, doc, ledger } = useTrip();
+  const { id, doc } = useTrip();
   const [all, setAll] = useState(false);
   const undoing = useMutation({ mutationFn: () => undoTurn(id, turn, true) });
   const receipt = turn.receipt!;
   const rows = tellingChanges(receipt);
   const kept = receipt.protectedIds.length;
   const common = rows[0]?.action;
-  const first = ledger.projectedIdr === receipt.projectedDeltaIdr;
   const added = rows.filter((r) => r.entity === 'item' && r.action === 'added').length;
   // A whole new plan reads as its days. Its stops are on the page already.
-  const draft = first && added > SHORT && added === rows.filter((r) => r.entity === 'item').length;
+  const draft =
+    added > SHORT &&
+    receipt.changes.some((c) => c.entity === 'brief') &&
+    added === rows.filter((r) => r.entity === 'item').length;
   const details = rows.every((r) => r.entity === 'brief');
   if (turn.undone) {
     const { reverted, kept: stayed } = turn.undone;
@@ -939,7 +953,7 @@ function Receipt({ turn }: { turn: Turn }) {
         </h3>
         {receipt.projectedDeltaIdr !== 0 && (
           <span className="text-sm font-semibold whitespace-nowrap">
-            {first
+            {draft
               ? `${formatIdr(receipt.projectedDeltaIdr)} in all`
               : signedIdr(receipt.projectedDeltaIdr)}
           </span>
@@ -1259,7 +1273,7 @@ function Composer({ koper }: { koper: KoperState }) {
           </button>
         </div>
       )}
-      <div className="rounded-xl bg-paper p-1.5 ring-1 ring-edge/45 transition-shadow ring-inset focus-within:ring-2 focus-within:ring-ink">
+      <div className="rounded-xl bg-paper p-1.5 ring-1 ring-edge/45 transition-shadow ring-inset focus-within:ring-[1.5px] focus-within:ring-ink">
         {about && (
           <span className="mb-1 ml-1 inline-flex h-6.5 max-w-full items-center gap-1 rounded-full bg-well pr-1 pl-2.5 text-xs font-medium">
             <span className="truncate">About {about}</span>

@@ -271,14 +271,16 @@ export function DayPanel() {
           )}
         </div>
         <div className="mt-1.5 flex items-center gap-2 pl-0.5">
-          <Button
-            variant="day"
-            size="sm"
-            icon={<PlusIcon weight="bold" />}
-            onClick={() => openDialog({ kind: 'add', dayId })}
-          >
-            Add a stop
-          </Button>
+          {!planning.has(number) && (
+            <Button
+              variant="day"
+              size="sm"
+              icon={<PlusIcon weight="bold" />}
+              onClick={() => openDialog({ kind: 'add', dayId })}
+            >
+              Add a stop
+            </Button>
+          )}
           {number > 0 && visits < 2 && !planning.has(number) && (
             <Button
               size="sm"
@@ -353,7 +355,7 @@ function NextDay({ number, className }: { number: number; className: string }) {
         // A free day is a gap in the plan, so it looks like one.
         stops.length || planning.has(number + 1)
           ? 'tinted'
-          : 'border-[1.5px] border-dashed border-tint bg-paper',
+          : 'border-[1.5px] border-dashed border-line/60 bg-paper',
       )}
     >
       <span className="min-w-0 flex-1">

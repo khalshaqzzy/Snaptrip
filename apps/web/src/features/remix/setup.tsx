@@ -273,7 +273,7 @@ export function RemixSetup({
               budget.ok
                 ? budget.interpretation
                 : cost
-                  ? `${COST_WAS[cost.basis]} ${shortIdr(cost.perPersonIdr * paying)} for ${plural(paying, 'traveler')}${draft.infants ? ', infants not included' : ''}`
+                  ? `${COST_WAS[cost.basis]} ${shortIdr(cost.perPersonIdr * paying)} for ${plural(paying, 'traveler')}${cost.byCategory.transport ? ', rides included' : ''}${draft.infants ? ', infants not included' : ''}`
                   : undefined
             }
           >

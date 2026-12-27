@@ -193,6 +193,11 @@ describe('change receipt', () => {
     ]);
     const both = [...priced.changes, ...renamed.changes];
     expect(actionOf(buildReceipt(before, renamed.doc, both, live))).toBe('changed');
+    // Another name says what it stands in for. A new price does not.
+    const nameWas = (r: ReturnType<typeof buildReceipt>) =>
+      r.stored.changes.find((c) => c.entity === 'item')?.was;
+    expect(nameWas(buildReceipt(before, renamed.doc, both, live))).toBeTruthy();
+    expect(nameWas(buildReceipt(before, priced.doc, priced.changes, live))).toBeUndefined();
   });
 
   it('stores no live values', () => {

@@ -3,6 +3,7 @@ import {
   fromInstant,
   MINUTE_MS,
   toInstant,
+  type LatLng,
   type Offer,
   type StayOption,
 } from '@snaptrip/shared';
@@ -258,12 +259,13 @@ export function buildFlightOffers(input: {
   });
 }
 
-type MockStay = Omit<StayOption, 'placeId'>;
+type MockStay = Omit<StayOption, 'placeId'> & { at?: LatLng };
 
 const STAY_OPTIONS_BY_CITY: Record<string, MockStay[]> = {
   bali: [
     {
       id: 'stay-bali-1',
+      at: { lat: -8.5069, lng: 115.2625 },
       label: 'Guesthouse near Ubud centre',
       area: 'Central Ubud',
       summary: 'Quiet garden rooms within walking distance of cafes and the morning market.',
@@ -272,6 +274,7 @@ const STAY_OPTIONS_BY_CITY: Record<string, MockStay[]> = {
     },
     {
       id: 'stay-bali-2',
+      at: { lat: -8.5046, lng: 115.2497 },
       label: 'Boutique stay by the rice terraces',
       area: 'Penestanan, Ubud',
       summary: 'Small hillside property with terrace views and a calm pool.',
@@ -280,6 +283,7 @@ const STAY_OPTIONS_BY_CITY: Record<string, MockStay[]> = {
     },
     {
       id: 'stay-bali-3',
+      at: { lat: -8.6785, lng: 115.2631 },
       label: 'Beachside bungalows in Sanur',
       area: 'Sanur',
       summary: 'Easy boardwalk access, sunrise swims, and straightforward airport rides.',
@@ -288,6 +292,7 @@ const STAY_OPTIONS_BY_CITY: Record<string, MockStay[]> = {
     },
     {
       id: 'stay-bali-4',
+      at: { lat: -8.5247, lng: 115.2584 },
       label: 'Private courtyard villa',
       area: 'Nyuh Kuning, Ubud',
       summary: 'Two-bedroom villa on a leafy lane for a slower pace.',
@@ -298,6 +303,7 @@ const STAY_OPTIONS_BY_CITY: Record<string, MockStay[]> = {
   yogyakarta: [
     {
       id: 'stay-jogja-1',
+      at: { lat: -7.8196, lng: 110.3705 },
       label: 'Homestay in Prawirotaman',
       area: 'Prawirotaman',
       summary: 'Simple courtyard rooms close to coffee shops and evening dining.',
@@ -306,6 +312,7 @@ const STAY_OPTIONS_BY_CITY: Record<string, MockStay[]> = {
     },
     {
       id: 'stay-jogja-2',
+      at: { lat: -7.8077, lng: 110.3642 },
       label: 'Heritage townhouse near Kraton',
       area: 'Kraton',
       summary: 'Restored Javanese house a short walk from the palace lanes.',
@@ -314,6 +321,7 @@ const STAY_OPTIONS_BY_CITY: Record<string, MockStay[]> = {
     },
     {
       id: 'stay-jogja-3',
+      at: { lat: -7.7897, lng: 110.3634 },
       label: 'Mid-range city hotel near Tugu',
       area: 'Tugu / Malioboro',
       summary: 'Convenient base for early temple departures and train arrivals.',
@@ -322,6 +330,7 @@ const STAY_OPTIONS_BY_CITY: Record<string, MockStay[]> = {
     },
     {
       id: 'stay-jogja-4',
+      at: { lat: -7.7362, lng: 110.3937 },
       label: 'Garden lodge in northern Sleman',
       area: 'Kaliurang Road',
       summary: 'Cooler evening air and quieter streets north of the centre.',
@@ -332,6 +341,7 @@ const STAY_OPTIONS_BY_CITY: Record<string, MockStay[]> = {
   singapore: [
     {
       id: 'stay-sg-1',
+      at: { lat: 1.2843, lng: 103.8443 },
       label: 'Compact pod hotel near Chinatown MRT',
       area: 'Chinatown',
       summary: 'Clean, small rooms steps from hawker centres and two MRT lines.',
@@ -340,6 +350,7 @@ const STAY_OPTIONS_BY_CITY: Record<string, MockStay[]> = {
     },
     {
       id: 'stay-sg-2',
+      at: { lat: 1.3019, lng: 103.8592 },
       label: 'Shophouse hotel in Kampong Glam',
       area: 'Bugis / Kampong Glam',
       summary: 'Characterful rooms with easy walks to cafes and Bugis station.',
@@ -348,6 +359,7 @@ const STAY_OPTIONS_BY_CITY: Record<string, MockStay[]> = {
     },
     {
       id: 'stay-sg-3',
+      at: { lat: 1.2905, lng: 103.8465 },
       label: 'Mid-range stay near Clarke Quay',
       area: 'Singapore River',
       summary: 'Central riverside location with quick transit to Marina Bay.',
@@ -356,6 +368,7 @@ const STAY_OPTIONS_BY_CITY: Record<string, MockStay[]> = {
     },
     {
       id: 'stay-sg-4',
+      at: { lat: 1.2849, lng: 103.8327 },
       label: 'Quiet neighbourhood hotel in Tiong Bahru',
       area: 'Tiong Bahru',
       summary: 'Residential feel near bakeries and direct bus links downtown.',
@@ -366,6 +379,7 @@ const STAY_OPTIONS_BY_CITY: Record<string, MockStay[]> = {
   bandung: [
     {
       id: 'stay-bdg-1',
+      at: { lat: -6.9172, lng: 107.6095 },
       label: 'Guesthouse near Braga Street',
       area: 'Sumur Bandung',
       summary: 'Walkable central rooms close to heritage cafes and markets.',
@@ -374,6 +388,7 @@ const STAY_OPTIONS_BY_CITY: Record<string, MockStay[]> = {
     },
     {
       id: 'stay-bdg-2',
+      at: { lat: -6.8657, lng: 107.618 },
       label: 'Hillside lodge in Dago Atas',
       area: 'Dago',
       summary: 'Cooler mornings with valley views and easy access to Lembang.',
@@ -382,6 +397,7 @@ const STAY_OPTIONS_BY_CITY: Record<string, MockStay[]> = {
     },
     {
       id: 'stay-bdg-3',
+      at: { lat: -6.8738, lng: 107.6045 },
       label: 'Boutique stay in Ciumbuleuit',
       area: 'Ciumbuleuit',
       summary: 'Leafy hillside streets and quiet rooms away from weekend traffic.',
@@ -390,6 +406,7 @@ const STAY_OPTIONS_BY_CITY: Record<string, MockStay[]> = {
     },
     {
       id: 'stay-bdg-4',
+      at: { lat: -6.8118, lng: 107.6176 },
       label: 'Family cabin near Lembang pines',
       area: 'Lembang',
       summary: 'Wooden cabins suited for groups heading out to morning trails.',
@@ -400,6 +417,7 @@ const STAY_OPTIONS_BY_CITY: Record<string, MockStay[]> = {
   tokyo: [
     {
       id: 'stay-tyo-1',
+      at: { lat: 35.7119, lng: 139.7946 },
       label: 'Compact business hotel in Asakusa',
       area: 'Asakusa',
       summary: 'Efficient rooms near direct airport trains and early temple walks.',
@@ -408,6 +426,7 @@ const STAY_OPTIONS_BY_CITY: Record<string, MockStay[]> = {
     },
     {
       id: 'stay-tyo-2',
+      at: { lat: 35.7255, lng: 139.7672 },
       label: 'Neighbourhood inn in Yanaka',
       area: 'Yanaka / Ueno',
       summary: 'Calm residential lanes with easy Yamanote Line access.',
@@ -416,6 +435,7 @@ const STAY_OPTIONS_BY_CITY: Record<string, MockStay[]> = {
     },
     {
       id: 'stay-tyo-3',
+      at: { lat: 35.6595, lng: 139.7005 },
       label: 'Modern city stay in Shibuya',
       area: 'Shibuya',
       summary: 'Well-connected western Tokyo base for late dinners and trains.',
@@ -424,6 +444,7 @@ const STAY_OPTIONS_BY_CITY: Record<string, MockStay[]> = {
     },
     {
       id: 'stay-tyo-4',
+      at: { lat: 35.6803, lng: 139.799 },
       label: 'Riverside hotel near Kiyosumi',
       area: 'Koto City',
       summary: 'Spacious rooms by local coffee roasters and quiet canals.',
@@ -434,6 +455,7 @@ const STAY_OPTIONS_BY_CITY: Record<string, MockStay[]> = {
   seoul: [
     {
       id: 'stay-sel-1',
+      at: { lat: 37.5744, lng: 126.985 },
       label: 'Guesthouse in Insadong',
       area: 'Jongno-gu',
       summary: 'Walkable base near palaces, hanok lanes, and Line 3 subway.',
@@ -442,6 +464,7 @@ const STAY_OPTIONS_BY_CITY: Record<string, MockStay[]> = {
     },
     {
       id: 'stay-sel-2',
+      at: { lat: 37.5826, lng: 126.983 },
       label: 'Traditional hanok stay in Bukchon',
       area: 'Bukchon',
       summary: 'Courtyard rooms with heated floors on a quiet hilltop alley.',
@@ -450,6 +473,7 @@ const STAY_OPTIONS_BY_CITY: Record<string, MockStay[]> = {
     },
     {
       id: 'stay-sel-3',
+      at: { lat: 37.566, lng: 126.991 },
       label: 'Mid-range hotel near Euljiro',
       area: 'Jung-gu',
       summary: 'Quick subway connections to markets, Namsan, and Seongsu.',
@@ -458,6 +482,7 @@ const STAY_OPTIONS_BY_CITY: Record<string, MockStay[]> = {
     },
     {
       id: 'stay-sel-4',
+      at: { lat: 37.5445, lng: 127.056 },
       label: 'Loft stay in Seongsu-dong',
       area: 'Seongdong-gu',
       summary: 'Bright rooms surrounded by bakeries and independent studios.',
@@ -467,9 +492,15 @@ const STAY_OPTIONS_BY_CITY: Record<string, MockStay[]> = {
   ],
 };
 
+/** Where each of them is, so a stay in Sanur is an hour from Ubud. */
+export const stayAt = (placeId: string): LatLng | null =>
+  Object.values(STAY_OPTIONS_BY_CITY)
+    .flat()
+    .find((o) => `mock-${o.id}` === placeId)?.at ?? null;
+
 /** Every kind of place gets an address of its own, so its rides can be checked. */
 export const compareMockStays = (destination: string | null): StayOption[] =>
-  stayOptions(destination).map((o) => ({ ...o, placeId: `mock-${o.id}` }));
+  stayOptions(destination).map(({ at: _, ...o }) => ({ ...o, placeId: `mock-${o.id}` }));
 
 function stayOptions(destination: string | null): MockStay[] {
   const key = destination?.trim().toLowerCase() ?? 'bali';

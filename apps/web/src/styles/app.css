@@ -401,3 +401,9 @@
     animation: none !important;
   }
 }
+
+/* Over an open dialog, messages stay clear of the buttons at its foot. */
+body:has([role='dialog'][data-state='open']) [data-toasts] {
+  inset: 0.75rem 0.75rem auto;
+  align-items: center;
+}

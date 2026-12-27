@@ -227,6 +227,14 @@ two lines. In a row with a taller card the photo grows, never the space around t
 most two lines on a card and 70 characters when published. Controls that stay on screen while scrolling get a hairline across the page once they are
 pinned, and carry any filter that scrolled out of sight.
 
+My trips opens with the next trip: the days to go stand on a photo of the destination. The other trips are
+rows with a 48 px photo, and with their date where no photo exists. The room for a photo is kept while it
+loads, so nothing jumps.
+
+While a dialog is open, messages appear at the top of the screen, clear of its buttons, and their Undo works
+without closing it. The check of a booking file shows the file and the details side by side from 768 px. Each
+scrolls on its own and the buttons stay in view.
+
 A dialog opens with focus on itself, or on its first field with a keyboard at hand. Closing it returns
 focus to what opened it. A form that is refused moves to the first field to fix. When a row disappears,
 focus goes to its neighbour, never to the top of the page.
@@ -251,8 +259,13 @@ button. Anything that can be taken back offers Undo instead of asking first.
 - The trip opens with a photo of its destination, taken from the curated trips. On wide screens it carries
   the trip's name in 28 px, which moves into the header once the photo has scrolled away. One line of facts
   under the name opens the details, where the photographer is credited. Only what is missing or assumed by
-  Koper is a chip. The cost strip next to it is as wide as the map below; on phones the two are one card.
-- The budget opens without the photo on wide screens. Money is its subject.
+  Koper is a chip. The cost strip next to it is as wide as the map below; on phones the two are one card
+  with 104 px of photo and the name in 22 px. The map view keeps only a thin strip, because it needs the
+  height.
+- When the rides may use up what is left of the budget, a phone says so in amber on the line below the
+  bar. The amount left is never cut.
+- The budget opens without the photo. Money is its subject. While Koper makes the plan, the cost strip says
+  “Estimating”, never Rp 0.
 - A finding next to a stop says only what is wrong (`onStop`); anywhere else it names the stop
   (`message`).
 - An open stop starts with what you can do with it, then its times, price and note.

@@ -140,7 +140,7 @@ function CostThen({ costs }: { costs: CostSummary }) {
       <dl className="grid grid-cols-2 gap-3">
         {[
           {
-            label: ledger.travelers > 1 ? `Original, for ${ledger.travelers}` : 'Original',
+            label: `Original${rides ? ' without rides' : ''}${ledger.travelers > 1 ? `, for ${ledger.travelers}` : ''}`,
             idr: then,
           },
           { label: 'Your copy', idr: mine },
@@ -166,7 +166,7 @@ function CostThen({ costs }: { costs: CostSummary }) {
       )}
       {rides > 0 && (
         <p className="mt-2 text-sm text-slate">
-          Both without rides, which were {formatIdr(rides)} in the original.
+          Rides are paid on the way. In the original they were {formatIdr(rides)}.
         </p>
       )}
     </section>

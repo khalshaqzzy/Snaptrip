@@ -125,15 +125,17 @@ export function BriefLine({
           onClick={edit}
           className={cx(
             'hit flex h-8 shrink-0 items-center gap-1.5 rounded-full px-3 text-sm font-medium whitespace-nowrap transition-colors',
-            f.text
-              ? cx('text-ink', onPhoto ? 'bg-white/92 hover:bg-white' : 'bg-well hover:bg-rule')
-              : onPhoto
-                ? 'bg-ink/35 ring-1 ring-white/70 ring-inset hover:bg-ink/55'
+            onPhoto
+              ? 'bg-ink/45 ring-1 ring-white/60 ring-inset hover:bg-ink/65'
+              : f.text
+                ? 'bg-well text-ink hover:bg-rule'
                 : 'text-slate ring-1 ring-edge/60 ring-inset hover:text-ink',
           )}
         >
           {f.text ? sentence(f.text) : f.missing}
-          {f.text && <span className="text-xs text-warn">assumed</span>}
+          {f.text && (
+            <span className={cx('text-xs', onPhoto ? 'text-[#ffd55c]' : 'text-warn')}>assumed</span>
+          )}
         </button>
       ))}
       {copy && !news && (
@@ -141,11 +143,13 @@ export function BriefLine({
           type="button"
           onClick={() => openDialog({ kind: 'remix' })}
           className={cx(
-            'hit flex h-8 shrink-0 items-center gap-1.5 rounded-full px-3 text-sm font-medium whitespace-nowrap text-ink transition-colors',
-            onPhoto ? 'bg-white/92 hover:bg-white' : 'bg-well hover:bg-rule',
+            'hit flex h-8 shrink-0 items-center gap-1.5 rounded-full px-3 text-sm font-medium whitespace-nowrap transition-colors',
+            onPhoto
+              ? 'bg-ink/45 ring-1 ring-white/60 ring-inset hover:bg-ink/65'
+              : 'bg-well text-ink hover:bg-rule',
           )}
         >
-          <CopyIcon className="size-4 text-slate" aria-hidden />
+          <CopyIcon className={cx('size-4', !onPhoto && 'text-slate')} aria-hidden />
           Compare with the original
         </button>
       )}

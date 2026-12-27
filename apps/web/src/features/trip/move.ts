@@ -36,7 +36,9 @@ export function moveStop(
   const before = new Set(diagnoseTrip(doc, live).map((d) => d.id));
   const clashes =
     after.status === 'ok'
-      ? diagnoseTrip(after.doc, live).filter((d) => d.severity === 'error' && !before.has(d.id))
+      ? diagnoseTrip(after.doc, live).filter(
+          (d) => d.severity === 'error' && (!before.has(d.id) || d.itemIds.includes(item.id)),
+        )
       : [];
   const clash = clashes[0];
   const day = dayNumber(doc, dayId);
@@ -56,18 +58,16 @@ export function moveStop(
       : others.length
         ? `. ${others.length} stops after it start later`
         : '';
-  if (dayId !== item.dayId || time || also || clash) {
-    toast({
-      ...(clash && { tone: 'info' as const }),
-      message: clash
-        ? `Moved. ${clash.message}${clashes.length > 1 ? `, and ${clashes.length - 1} more to fix` : ''}`
-        : dayId === item.dayId
-          ? `${item.label} ${time ? `now starts at ${time}` : 'is moved'}${also}`
-          : `${item.label} ${where}${day && at ? ` at ${at}` : ''}${also}`,
-      key: 'trip',
-      action: { label: 'Undo', run: () => void undo(trip.id) },
-    });
-  }
+  toast({
+    ...(clash && { tone: 'info' as const }),
+    message: clash
+      ? `Moved. ${clash.message}${clashes.length > 1 ? `, and ${clashes.length - 1} more to fix` : ''}`
+      : dayId === item.dayId
+        ? `${item.label} ${time ? `now starts at ${time}` : 'is moved'}${also}`
+        : `${item.label} ${where}${day && at ? ` at ${at}` : ''}${also}`,
+    key: 'trip',
+    action: { label: 'Undo', run: () => void undo(trip.id) },
+  });
 }
 
 /** Every way to move a stop without dragging. */

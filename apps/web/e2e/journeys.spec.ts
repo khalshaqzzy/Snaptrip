@@ -40,7 +40,10 @@ test('plans a trip, books it from a file and undoes only the assistant', async (
   await flight.locator('[data-toggle]').click();
   await button(page, 'Compare flights').click();
   const dialog = page.getByRole('dialog');
-  await dialog.getByRole('radio').nth(1).press('Space');
+  // The drafted flight can be booked. Another one can take its place.
+  await dialog.getByRole('radio', { name: /In your plan/ }).press('Space');
+  await expect(button(dialog, 'Book this flight')).toBeVisible();
+  await dialog.getByRole('radio').first().press('Space');
   await accessible(page);
   await button(dialog, 'Use this flight').click();
   await expect(page.getByRole('link', { name: /Traveloka/ })).toBeVisible();

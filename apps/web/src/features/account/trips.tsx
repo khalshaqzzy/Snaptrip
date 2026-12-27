@@ -22,6 +22,7 @@ import { Obj, objectFor } from '../../ui/objects.js';
 import { Dialog, Menu, MenuItem, MenuRule } from '../../ui/overlay.js';
 import { Tag, type Tone } from '../../ui/tag.js';
 import { toast } from '../../ui/toast.js';
+import { usePlacePhoto } from '../explore/queries.js';
 import { today } from '../remix/setup.js';
 import { RowsSkeleton, SignedInOnly } from './gate.js';
 import { useTrips } from './queries.js';
@@ -144,12 +145,42 @@ function NextTrip({
   onDelete: (trip: TripSummary) => void;
 }) {
   const { big, small } = countdown(trip, now);
+  const photo = usePlacePhoto(trip.destinations[0]);
+  // The room for it is kept while it loads.
+  const pictured = photo !== null;
   const first = trip.stopsPerDay.findIndex((count) => count > 0) + 1;
   return (
-    <article className="relative mt-4 flex gap-1.5 rounded-2xl bg-paper p-1.5 shadow-card transition-shadow hover:shadow-raised has-[a:focus-visible]:outline-2 has-[a:focus-visible]:outline-offset-2 has-[a:focus-visible]:outline-ink">
-      <div className="flex w-32 shrink-0 flex-col justify-center rounded-[1.125rem] bg-well p-3 text-center max-sm:hidden">
-        <p className={cx('display', big.length > 3 ? 'text-3xl' : 'text-5xl')}>{big}</p>
-        <p className="text-sm text-slate">{small}</p>
+    <article className="relative mt-4 flex gap-1.5 max-sm:flex-col rounded-2xl bg-paper p-1.5 shadow-card transition-shadow hover:shadow-raised has-[a:focus-visible]:outline-2 has-[a:focus-visible]:outline-offset-2 has-[a:focus-visible]:outline-ink">
+      <div
+        className={cx(
+          'relative isolate flex shrink-0 overflow-hidden rounded-[1.125rem] p-3 sm:w-32 sm:flex-col',
+          pictured
+            ? 'bg-ink text-white max-sm:h-24 max-sm:items-end max-sm:gap-1.5 sm:justify-end'
+            : 'justify-center bg-well text-center max-sm:hidden',
+        )}
+      >
+        {photo && (
+          <>
+            <img
+              src={photo.url}
+              alt=""
+              className="absolute inset-0 -z-10 size-full animate-fade object-cover"
+            />
+            <span
+              aria-hidden
+              className="absolute inset-0 -z-10 bg-linear-to-t from-ink/88 via-ink/48 via-45% to-ink/0 to-85%"
+            />
+          </>
+        )}
+        <p
+          className={cx(
+            'display',
+            big.length > 3 ? 'text-3xl' : 'text-3xl sm:text-5xl sm:leading-11',
+          )}
+        >
+          {big}
+        </p>
+        <p className={cx('text-sm', pictured ? 'max-sm:pb-1' : 'text-slate')}>{small}</p>
       </div>
       <div className="flex min-w-0 flex-1 flex-col p-2 sm:px-4 sm:py-3">
         <div className="flex items-start gap-2">
@@ -164,9 +195,11 @@ function NextTrip({
             </h2>
             <p className="mt-0.5 text-slate">
               {dateSpan(trip.startDate!, trip.endDate!)}
-              <span className="font-medium text-ink sm:hidden">
-                , {big} {small}
-              </span>
+              {!pictured && (
+                <span className="font-medium text-ink sm:hidden">
+                  , {big} {small}
+                </span>
+              )}
             </p>
           </div>
           <span className="flex h-8 items-center gap-2">
@@ -232,13 +265,16 @@ function Days({ stops }: { stops: number[] }) {
 
 function TripRow({ trip, onDelete }: { trip: TripSummary; onDelete: (trip: TripSummary) => void }) {
   const stops = trip.stopsPerDay.reduce((a, b) => a + b, 0);
+  const photo = usePlacePhoto(trip.destinations[0]);
   return (
     <li className="relative flex items-center gap-3 p-2.5 transition-colors first:rounded-t-2xl last:rounded-b-2xl hover:bg-mist has-[a:focus-visible]:outline-2 has-[a:focus-visible]:-outline-offset-2 has-[a:focus-visible]:outline-ink sm:pr-3">
       <span
         aria-hidden
-        className="grid size-12 shrink-0 content-center rounded-lg bg-well text-center"
+        className="grid size-12 shrink-0 content-center overflow-hidden rounded-lg bg-well text-center"
       >
-        {trip.startDate ? (
+        {photo ? (
+          <img src={photo.url} alt="" className="size-12 animate-fade object-cover" />
+        ) : photo === undefined ? null : trip.startDate ? (
           <>
             <span className="text-2xs font-medium">{month(trip.startDate)}</span>
             <span className="text-lg leading-4.5 font-semibold">{dayOfMonth(trip.startDate)}</span>

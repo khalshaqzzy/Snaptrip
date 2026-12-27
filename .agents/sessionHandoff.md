@@ -19,7 +19,7 @@ They were checked by eye in headless Chromium at 1440, 1024, 768, 390 and 360 px
 
 ## Verification (28 December 2026)
 
-- `pnpm verify`: all 10 checks pass, 306 unit tests.
+- `pnpm verify`: all 10 checks pass, 350 unit tests.
 - `pnpm test:e2e`: 19 pass, 1 skipped (keyboard test on the phone size). Journeys 1–4 and recovery from
   failed saves, expired sessions, lost connections and a visit to a booking site, at 1440 and 390 px, with axe (WCAG 2.2 A and AA) on each main screen. Google Maps is blocked there; the map was checked by
   eye.
@@ -58,6 +58,12 @@ They were checked by eye in headless Chromium at 1440, 1024, 768, 390 and 360 px
 - `proofConfirmOps` renames a stay and clears its place when the booking file names another hotel.
 - `rippleDay` and `moveOps` leave 10 minutes to spare when the ride is known, and `moveOps` waits until the
   place is open.
+- `moveOps` never moves a stop past midnight to find a place open. It keeps the time and the finding says
+  that the place is closed.
+- `ridesCost` and `rideFare` in `transport.ts` say what the rides cost the group. Koper's first draft
+  names it when the rides may use up what is left.
+- A drafted flight carries the `offerRef` of its fare, so the comparison knows which one is in the plan.
+- `StoredReceipt.changes[].was` is the old name of a stop that another one replaced.
 - `HIGH_COMMUTE_LOAD` leaves out rides to and from an airport.
 - Moving a stop: use `moveOps` and `retimeOps` from `packages/shared/src/placement.ts`.
 
@@ -81,6 +87,7 @@ They were checked by eye in headless Chromium at 1440, 1024, 768, 390 and 360 px
 | 2 | the same three models, fresh | Fixed: late landings carried through the whole day, fixes that can be applied at once, Koper's undo in the header, the first question before a plan exists, unplanned days said openly, dragging over days, the account menu on tablets, cut amounts on phones, money left said before rides, moved stops that make room for the ride, Koper's changes shown as stops and days of the plan |
 | 3 | the same three models, fresh | Fixed: quick fixes that never leave another clash, one finding per clash, countries asked down to a place, moving, removing and lightening on request, a real “Work around it”, open approvals kept in view, later days listed on large screens, no empty frames before a new plan, a destination photo and one line of facts at the head of the trip, one button for all clashes of a day, added stops that cause no new problem, clashes moved to another day instead of dropped, copied trips priced per category from the original, stays that match the comparison |
 | 4 | the same three models, fresh | Fixed: Koper does what was asked or says what it did instead (counts, part of the day, own words, swapped days, weather, “undo that”, fuller days), a larger opening for the trip page, free days that look free, Ideas that cost nothing, stays compared at the plan's own price, no airport rides in the travel warning, copied trips that trade a stop only for its own kind, first drafts with more than one stop a day, weekends and months read as dates, approval buttons that stay in view |
+| 5 | the same three models, fresh | Fixed: a question never changes the plan and gets a real answer (day, stop, cost, bookings), Indonesian hours and meals, a choice when a name fits several stops, replacements of the same kind without made-up captions, stays that sit where they are, stops dropped after closing time, a photo at the head of the trip on phones and in My trips, budget warnings that are never cut, the drafted fare known in the comparison, a next step for every picked stay, the old name in Koper's change card, the booking check with two columns that scroll on their own, messages above open dialogs, no “Rp 0” while a plan is being made |
 
 Declined in pass 1: changing the time notation inside the browser's own time field (the browser decides
 it), and preselecting “New” when a booking file names another airline (rebooking is the usual case; the
@@ -95,8 +102,18 @@ Declined in pass 4: a longer ride to Borobudur in the mock (real times come from
 pins on the map (that needs a style in Google Cloud), a border or fill for the idle Koper panel, and taller
 controls with a mouse (touch already has 44 px).
 
+Declined in pass 5: photos in the rows of the plan (one picture per row, and Google's may not be stored), day
+dots that count only numbered stops (a flight and a check-in also take time of the day), a white panel for a
+free day that is open (it is where the traveler works, and it says that it is free), a taller photo on wide
+screens, and places left out for the general stops of a city the mock knows little about.
+
 ### What the real agent must do as the mock does
 
+- Never change the plan when only asked a question. Answer it and offer the change as a button.
+- When a name fits several stops, show them and carry out the first request with the one chosen. When it
+  fits none, change nothing.
+- Read hours by what they are for: “dinner at 8” and “makan malam jam 8” are at 20:00.
+- Say in the title when a second city was left out. The mock plans one place per trip.
 - Never report another change as if it were the one that was asked. Name the difference in the title.
 - Say how many of the stops asked for were added, and why not all.
 
@@ -146,5 +163,5 @@ controls with a mouse (touch already has 44 px).
 
 ## Next step
 
-Six design reviews of phases 1–3 in total, each followed by a round of fixes, as the user asked. Then a
+Eight design reviews of phases 1–3 in total, each followed by a round of fixes, as the user asked. Then a
 full documentation update and a pull request to `main`. Phase 4 comes after that.

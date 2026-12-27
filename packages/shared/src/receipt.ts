@@ -18,6 +18,8 @@ export const StoredReceiptSchema = z.strictObject({
       entity: EntityKindSchema,
       id: IdSchema,
       label: z.string(),
+      /** The name before, when another stop took its place. */
+      was: z.string().optional(),
       action: z.enum(['added', 'removed', 'moved', 'parked', 'changed', 'priced']),
     }),
   ),
@@ -107,7 +109,9 @@ export function buildReceipt(
     const key = `${entity}:${id}`;
     const row = rows.get(key);
     if (row && (!['changed', 'priced'].includes(row.action) || action === 'changed')) continue;
-    rows.set(key, { entity, id, label: label(before, after, entity, id), action });
+    const name = label(before, after, entity, id);
+    const old = was && is && entity === 'item' ? before.items[id]!.label : name;
+    rows.set(key, { entity, id, label: name, ...(old !== name && { was: old }), action });
   }
   const touched = new Set(changes.map((c) => `${c.entity}:${c.id}`));
   const protectedIds = Object.values(before.items)

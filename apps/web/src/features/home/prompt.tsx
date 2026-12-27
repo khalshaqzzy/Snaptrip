@@ -115,7 +115,7 @@ export function TripPrompt({
               Say where and for how long, or pick an example
             </span>
           ) : (
-            <span className="text-xs text-slate">English or Bahasa Indonesia</span>
+            <span className="text-xs text-slate">Write in English or Bahasa Indonesia</span>
           )}
           <Button type="submit" busy={start.isPending}>
             Plan this trip

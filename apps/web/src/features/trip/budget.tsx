@@ -6,6 +6,7 @@ import {
   type Item,
   type TransitLeg,
   type TripDocument,
+  ridesCost,
 } from '@snaptrip/shared';
 import { ArrowsClockwiseIcon, PaperclipIcon, PlusIcon } from '@phosphor-icons/react';
 import { useState } from 'react';
@@ -20,7 +21,6 @@ import { Tag } from '../../ui/tag.js';
 import { openDialog, showItem, useTrip, type Trip } from './context.js';
 import { ProofList } from './proof.js';
 import { DayDot } from './daydot.js';
-import { ridesCost } from './rides.js';
 import { isStaleFare, PriceButton, sourceText, STATUS_LABELS } from './price.js';
 
 export function moneyOf({ doc, live, ledger }: Pick<Trip, 'doc' | 'live' | 'ledger'>): Money {

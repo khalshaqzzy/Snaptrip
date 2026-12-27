@@ -6,9 +6,12 @@ import {
   asksWeather,
   countIn,
   daysToFill,
+  isQuestion,
   ownWords,
   partOfDay,
+  shiftBy,
   swapIn,
+  timeIn,
   wantIn,
 } from '../src/lib/data/mock/requests.js';
 
@@ -41,6 +44,42 @@ describe('what a message asks for', () => {
     ['add something on day 2', null],
     ['Lighten Day 3', null],
   ])('takes the own words of "%s"', (words, name) => expect(ownWords(words)).toBe(name));
+
+  it.each([
+    ['Is day 1 too busy?', true],
+    ['check the timing', true],
+    ['Berapa total biaya', true],
+    ['Can we walk to the temple?', true],
+    ['Can you move dinner to 8?', false],
+    ['Could you add a museum?', false],
+    ['Tolong tambahkan sarapan', false],
+    ['Bisa pindahkan makan malam ke jam 8?', false],
+    ['How about a museum on day 2?', false],
+    ['Add a coffee stop?', false],
+    ['Remove the walk', false],
+  ])('tells a question from a request: %s', (words, asks) => expect(isQuestion(words)).toBe(asks));
+
+  it.each([
+    ['to 3 pm', '15:00'],
+    ['at 3.30pm', '15:30'],
+    ['on day 2 at 14:00', '14:00'],
+    ['makan malam ke jam 8', '20:00'],
+    ['sarapan jam 8', '08:00'],
+    ['jam 9 malam', '21:00'],
+    ['jam 7 pagi', '07:00'],
+    ['pukul 19', '19:00'],
+    ['dinner to 8', '20:00'],
+    ['to day 2', null],
+    ['for 3 people', null],
+    ['to 2 October', null],
+  ])('reads the hour in "%s"', (words, time) => expect(timeIn(words)).toBe(time));
+
+  it('reads how much earlier or later', () => {
+    expect(shiftBy('an hour later')).toBe(60);
+    expect(shiftBy('30 minutes earlier')).toBe(-30);
+    expect(shiftBy('half an hour later')).toBe(30);
+    expect(shiftBy('Move dinner')).toBeNull();
+  });
 
   it('tells which days to swap or fill', () => {
     expect(swapIn('swap day 2 and day 3')).toEqual([2, 3]);

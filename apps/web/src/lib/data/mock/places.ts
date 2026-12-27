@@ -1,5 +1,6 @@
 import type { LatLng, LivePlace } from '@snaptrip/shared';
 import { BLUEPRINTS } from './blueprints.js';
+import { stayAt } from './travel.js';
 
 // Hand-written approximations, not provider data.
 
@@ -464,8 +465,8 @@ export function resolveLivePlace(placeId: string, city: string | null): LivePlac
     displayName: placeId.startsWith('mock-')
       ? placeId.slice(5).replace(/-/g, ' ')
       : `Place ${placeId}`,
-    location: offsetNear(centre, placeId),
-    openingPeriods: dailyHours(8, 21),
+    location: stayAt(placeId) ?? offsetNear(centre, placeId),
+    openingPeriods: stayAt(placeId) ? null : dailyHours(8, 21),
     rating: null,
     attribution: 'Google Maps',
   };
