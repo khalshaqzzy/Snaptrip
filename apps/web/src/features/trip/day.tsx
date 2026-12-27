@@ -123,7 +123,9 @@ export function DayPanel() {
           },
         ]
       : []),
-    ...(spend ? [{ label: 'food and tickets', value: formatIdr(spend) }] : []),
+    ...(spend
+      ? [{ label: dayId ? 'food and tickets' : 'not in your budget', value: formatIdr(spend) }]
+      : []),
   ];
 
   const finish = (event: DragEndEvent) => {

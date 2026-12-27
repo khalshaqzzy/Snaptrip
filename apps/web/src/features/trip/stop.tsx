@@ -126,7 +126,7 @@ export function Stop({
       onPointerEnter={(e) => e.pointerType === 'mouse' && setDesk({ hint: item.id })}
       onPointerLeave={() => setDesk({ hint: null })}
       className={cx(
-        'scroll-mt-36 scroll-mb-28 rounded-lg bg-paper transition-shadow duration-150',
+        'group/stop scroll-mt-36 scroll-mb-28 rounded-lg bg-paper transition-shadow duration-150',
         'has-[[data-toggle]:focus-visible]:outline-2 has-[[data-toggle]:focus-visible]:outline-offset-2 has-[[data-toggle]:focus-visible]:outline-ink',
         (open || hinted) && !lifted && 'ring-2 ring-deep',
         lifted && 'rotate-1 shadow-lift',
@@ -219,6 +219,17 @@ export function Stop({
             </span>
           </span>
         )}
+        {price === null &&
+          !booking &&
+          !lifted &&
+          item.type !== 'flight' &&
+          item.type !== 'stay' && (
+            <PriceButton
+              target={{ kind: 'item', item }}
+              booking={null}
+              className="text-xs text-signal opacity-0 group-hover/stop:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 pointer-coarse:hidden"
+            />
+          )}
         <StopMenu item={item} />
       </div>
       {problems.map((d) => (
@@ -436,7 +447,7 @@ function Details({
       </div>
 
       {visit && !item.placeId && <PlaceSearch item={item} />}
-      {place && (
+      {place && (item.type !== 'stay' || place.displayName !== item.label) && (
         <p className="text-sm">
           <span className="font-semibold">{place.displayName}</span>
           <span className="text-slate">

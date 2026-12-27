@@ -38,6 +38,12 @@ export function moneyOf({ doc, live, ledger }: Pick<Trip, 'doc' | 'live' | 'ledg
   };
 }
 
+/** Stops in the plan that the total cannot count yet. */
+export const unpricedStops = (doc: TripDocument): Item[] =>
+  doc.days
+    .flatMap((d) => itemsInDay(doc, d.id))
+    .filter((i) => i.bookingId === null && i.type !== 'note');
+
 type Filter = 'all' | 'open' | 'later' | 'paid';
 const MATCH: Record<Filter, (b: Booking) => boolean> = {
   all: () => true,
@@ -68,9 +74,7 @@ export function BudgetView() {
   const all = owners(doc).filter((o) => counted.has(o.booking));
   const ideas = owners(doc).filter((o) => !counted.has(o.booking));
   const shown = all.filter((o) => MATCH[filter](o.booking));
-  const bare = doc.days
-    .flatMap((d) => itemsInDay(doc, d.id))
-    .filter((i) => i.bookingId === null && i.type !== 'note');
+  const bare = unpricedStops(doc);
   const count = (f: Filter) => all.filter((o) => MATCH[f](o.booking)).length;
   const money = moneyOf(trip);
   return (
@@ -111,7 +115,7 @@ export function BudgetView() {
         />
         <ProofList className="bg-paper shadow-card" />
       </div>
-      <div className="min-w-0">
+      <div className="@container min-w-0">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="display text-2xl max-md:sr-only">Bookings and costs</h2>
           <Segmented
@@ -149,9 +153,9 @@ export function BudgetView() {
             {filter === 'open' ? 'Everything is booked.' : 'Nothing here yet.'}
           </p>
         ) : (
-          <div className="mt-3 grid gap-3 xl:grid-cols-2">
+          <div className="mt-3 grid gap-3 @min-[38rem]:grid-cols-2">
             {filter === 'open' && (
-              <p className="px-1 text-sm text-slate xl:col-span-2">
+              <p className="px-1 text-sm text-slate @min-[38rem]:col-span-2">
                 Flights and the stay need a booking. Most other stops can be paid when you are
                 there.
               </p>

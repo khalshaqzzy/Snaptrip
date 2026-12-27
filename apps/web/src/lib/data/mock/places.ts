@@ -1,6 +1,6 @@
 import type { LatLng, LivePlace } from '@snaptrip/shared';
 import { BLUEPRINTS } from './blueprints.js';
-import { stayAt } from './travel.js';
+import { stayAt, stayName } from './travel.js';
 
 // Hand-written approximations, not provider data.
 
@@ -447,6 +447,13 @@ export function blueprintPlaceId(slug: string, key: string): string {
   return `mock-${slug}-${key}`;
 }
 
+/** "mock-bali-monkey-forest" is "Monkey forest". */
+function readable(placeId: string, city: string | null): string {
+  const town = city?.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+  const key = placeId.replace(/^mock-/, '').replace(town ? new RegExp(`^${town}-`) : /^$/, '');
+  return key.charAt(0).toUpperCase() + key.slice(1).replace(/-/g, ' ');
+}
+
 export function resolveLivePlace(placeId: string, city: string | null): LivePlace | null {
   const known = CATALOG.get(placeId);
   if (known) {
@@ -462,9 +469,7 @@ export function resolveLivePlace(placeId: string, city: string | null): LivePlac
   const centre = cityCentre(city);
   if (!centre) return null;
   return {
-    displayName: placeId.startsWith('mock-')
-      ? placeId.slice(5).replace(/-/g, ' ')
-      : `Place ${placeId}`,
+    displayName: stayName(placeId) ?? readable(placeId, city),
     location: stayAt(placeId) ?? offsetNear(centre, placeId),
     openingPeriods: stayAt(placeId) ? null : dailyHours(8, 21),
     rating: null,

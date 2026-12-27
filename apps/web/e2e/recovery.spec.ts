@@ -76,7 +76,7 @@ test('asks about the booking when the traveler returns from the booking site', a
   await page.getByLabel('Describe your trip').fill('2 days in Yogyakarta from Jakarta by train');
   await button(page, 'Plan this trip').click();
   await page.waitForURL(/\/trip\//);
-  await expect(button(page, /See changes|^Undo$/)).toBeVisible({ timeout: 25_000 });
+  await expect(button(page, /See changes|Details|^Undo$/)).toBeVisible({ timeout: 25_000 });
   await closeKoper(page);
   const stay = page.getByRole('article', { name: /^Homestay/ });
   await stay.locator('[data-toggle]').press('Enter');

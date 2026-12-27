@@ -32,7 +32,7 @@ import { AddDialog } from './add.js';
 import { askKoper } from './ask.js';
 import { BriefLine, BriefDialog } from './brief.js';
 import { approvalTitle } from './changes.js';
-import { BudgetView, moneyOf } from './budget.js';
+import { BudgetView, moneyOf, unpricedStops } from './budget.js';
 import {
   openDialog,
   setDesk,
@@ -552,7 +552,7 @@ function TripHead({
                   ? cx(
                       'bg-linear-to-t from-ink/88',
                       // On a phone the words take most of the height.
-                      wide ? 'via-ink/48 via-45% to-ink/0 to-85%' : 'via-ink/52 via-60% to-ink/0',
+                      wide ? 'via-ink/55 via-50% to-ink/10' : 'via-ink/58 via-62% to-ink/10',
                     )
                   : 'bg-ink/50',
               )}
@@ -563,7 +563,10 @@ function TripHead({
           <p
             ref={title}
             aria-hidden
-            className={cx('display truncate', wide ? 'text-3xl leading-9' : 'text-2xl leading-7')}
+            className={cx(
+              'display truncate text-shadow-photo',
+              wide ? 'text-3xl leading-9' : 'text-2xl leading-7',
+            )}
           >
             {doc.brief.title.value}
           </p>
@@ -602,6 +605,7 @@ function Cost({ className, ticks, flat }: { className?: string; ticks: number; f
       <span className="sr-only">Open the budget. </span>
       <MoneyStrip
         {...moneyOf(trip)}
+        unpriced={unpricedStops(trip.doc).length}
         pending={trip.planning.size > 0 || trip.settling}
         ticks={ticks}
         flush={flat}
@@ -767,7 +771,13 @@ function KoperNews({
             Compare<span className="max-sm:sr-only"> with the original</span>
           </span>
         ) : changed ? (
-          'See changes'
+          // A first plan changed nothing yet.
+          turn.receipt?.changes.some((c) => c.entity === 'item' && c.action !== 'added') ||
+          !turn.steps.length ? (
+            'See changes'
+          ) : (
+            'Details'
+          )
         ) : (
           'Open'
         )}
@@ -875,7 +885,10 @@ function Dock({ view, koper }: { view: View; koper: KoperState }) {
         </button>
       ))}
       <button type="button" onClick={() => askKoper('')} className={dockItem(false)}>
-        <KoperFace koper={koper} />
+        {/* A little larger than the other icons, on the same line as them. */}
+        <span className="-my-0.5 flex">
+          <KoperFace koper={koper} />
+        </span>
         <span className="text-2xs">Koper</span>
       </button>
     </TabDock>

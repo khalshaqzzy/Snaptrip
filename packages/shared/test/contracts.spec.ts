@@ -6,6 +6,7 @@ import {
   emptyLiveContext,
   encodeRunEvent,
   EndpointRegistry,
+  itemsInDay,
   ExtractedBookingsPayloadSchema,
   parseRunEvent,
   previewOps,
@@ -149,6 +150,7 @@ describe('change receipt', () => {
     expect(preview.receipt.stored).toMatchObject({
       projectedDeltaIdr: 150_000,
       projectedIdr: computeLedger(commit.doc).projectedIdr,
+      stopsPerDay: commit.doc.days.map((d) => itemsInDay(commit.doc, d.id).length),
       paidDeltaIdr: 250_000,
       protectedIds: ['c'],
     });

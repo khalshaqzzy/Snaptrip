@@ -294,6 +294,10 @@
   transition: --day-tint 360ms var(--ease-settle);
 }
 /* Keeps white text readable on the lower part of any photo. */
+/* White type on a bright sky. */
+@utility text-shadow-photo {
+  text-shadow: 0 1px 3px rgb(10 12 18 / 0.4);
+}
 @utility scrim {
   background: linear-gradient(
     to top,

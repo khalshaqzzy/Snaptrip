@@ -19,7 +19,7 @@ They were checked by eye in headless Chromium at 1440, 1024, 768, 390 and 360 px
 
 ## Verification (28 December 2026)
 
-- `pnpm verify`: all 10 checks pass, 383 unit tests.
+- `pnpm verify`: all 10 checks pass, 389 unit tests.
 - `pnpm test:e2e`: 19 pass, 1 skipped (keyboard test on the phone size). Journeys 1–4 and recovery from
   failed saves, expired sessions, lost connections and a visit to a booking site, at 1440 and 390 px, with axe (WCAG 2.2 A and AA) on each main screen. Google Maps is blocked there; the map was checked by
   eye.
@@ -68,6 +68,9 @@ They were checked by eye in headless Chromium at 1440, 1024, 768, 390 and 360 px
 - New dates (`layoutDays`) take an open flight home, an open flight out and a stay for the whole trip along to
   the new last and first day. Locked and booked ones stay where they are.
 - `titleForDays` keeps a name like “4 days in Bali” true when the dates change.
+- `StoredReceipt.changes[].value` is what a number or date was and is: budget, travelers, dates, a price, the
+  nights of a stay. `StoredReceipt.stopsPerDay` is the shape of the plan right after the change. Both keep an
+  old answer true when the plan changes again.
 - `StoredReceipt.projectedIdr` is the total right after the changes, for the “in all” line of a first draft.
 - `StoredReceipt.changes[].was` is the old name of a stop that another one replaced.
 - `HIGH_COMMUTE_LOAD` leaves out rides to and from an airport.
@@ -95,6 +98,7 @@ They were checked by eye in headless Chromium at 1440, 1024, 768, 390 and 360 px
 | 4 | the same three models, fresh | Fixed: Koper does what was asked or says what it did instead (counts, part of the day, own words, swapped days, weather, “undo that”, fuller days), a larger opening for the trip page, free days that look free, Ideas that cost nothing, stays compared at the plan's own price, no airport rides in the travel warning, copied trips that trade a stop only for its own kind, first drafts with more than one stop a day, weekends and months read as dates, approval buttons that stay in view |
 | 5 | the same three models, fresh | Fixed: a question never changes the plan and gets a real answer (day, stop, cost, bookings), Indonesian hours and meals, a choice when a name fits several stops, replacements of the same kind without made-up captions, stays that sit where they are, stops dropped after closing time, a photo at the head of the trip on phones and in My trips, budget warnings that are never cut, the drafted fare known in the comparison, a next step for every picked stay, the old name in Koper's change card, the booking check with two columns that scroll on their own, messages above open dialogs, no “Rp 0” while a plan is being made |
 | 6 | the same three models, fresh | Fixed: budget, people and dates changed in words (they were read as stops or as a wish for something cheaper), times read off the plan, new dates asked for with the old and new ones side by side, a flight home and a stay that follow the last day, answers that keep showing what they changed, savings that never repeat, more Lombok places, no travel times while a copied trip is still being adapted, a flight that would break the plan marked in the list, every other day under the open one on large screens, all days of a longer trip in the strip, money left that is never cut, one quiet cost per ride line, a sticky day strip that is not cut by the header, focus back on the button that opened a dialog |
+| 7 | the same three models, fresh | Fixed: the question about new dates shows old and new dates and the bookings that stay behind, no “Work around it” where there is none, changed facts as one line with old and new values, a first draft's card that keeps its own days, no false “Moved since”, an added day that is planned, a first day that starts after the landing, shorter rides for a day that is too long, answers that lead with what was asked, dishes that go in under their own name, one question at a time while a proposal waits, one chip for everything assumed, stops without a price named, budget columns that follow the room they have, readable place names |
 
 Declined in pass 1: changing the time notation inside the browser's own time field (the browser decides
 it), and preselecting “New” when a booking file names another airline (rebooking is the usual case; the
@@ -119,11 +123,19 @@ so all of them stay in view), a second button that takes a flight and repairs th
 warns; Koper can repair it afterwards), and “Estimates” instead of “To book” (the filter lost its count and
 says that estimates are included).
 
+Declined in pass 7: moving every later stop when one is dragged past a place that then closes (the finding on
+the stop has a button that solves it), and keeping a booking on a day of the new dates it is not booked for
+(it waits in Ideas and says so).
+
 ### What the real agent must do as the mock does
 
 - Read budget, people and dates as facts about the trip before looking for a stop. New dates the traveler
   stated need an approval, and that proposal carries the stay's new estimate.
 - With more people or nights, recount its own estimates only. Prices typed, quoted or paid stay.
+- Plan the days it adds to its own draft, and leave time for the airport on the last one. Plan the first day from
+  the hour the flight lands.
+- When a day is long because of its rides, shorten the rides. Fewer stops alone do not help.
+- Put a dish or place that was named in the plan under that name. Another one is no answer.
 - Read a time off the plan when asked for one (“What time is my flight?”).
 - Never change the plan when only asked a question. Answer it and offer the change as a button.
 - When a name fits several stops, show them and carry out the first request with the one chosen. When it

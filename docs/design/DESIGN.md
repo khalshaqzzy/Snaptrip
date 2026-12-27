@@ -153,7 +153,16 @@ The suitcase (Indonesian: *koper*) is the brand mark and the face of the assista
   it. Undo says how much it took back and what it kept because the traveler edited it.
 - An answer keeps showing what it changed at that moment. When the stop changed again, it says “Replaced since”
   or “Moved since”.
-- Budget, people and dates can be changed in words. New dates are a question with the old and new ones.
+- Budget, people and dates can be changed in words. A changed fact is one line: what it was, what it is, Undo
+  (“Budget Rp 8.500.000 → Rp 5.000.000”). The unit is written once: “3 → 4 nights”.
+- New dates are a question with the old and new ones on top, then what moves along, then the bookings that stay
+  on the old dates. When a booking would be left behind, “Keep my plan” is the main button. “Work around it” is
+  not offered, because there is no other way to have new dates.
+- While a proposal waits it is the only question: warnings and suggestions come back once it is answered.
+- The card of a first draft keeps the days and stops it had then, up to five days in one row, more in two even
+  ones.
+- An answer starts with the fact that was asked for (“You land at 17:00”), and the text adds what the title
+  does not say.
 - What still does not fit after a turn stands under it, each with its fix. Koper only smiles when the
   days it touched work. The plan moves to the changed day and marks the new stops for a moment.
 - An approval asks one question as its title (“Move your booked flight?”), then shows old and new. When

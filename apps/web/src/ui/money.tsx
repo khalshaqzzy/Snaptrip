@@ -1,6 +1,6 @@
 import type { Booking, FeedEntry } from '@snaptrip/shared';
 import type { ReactNode } from 'react';
-import { formatIdr, shortIdr } from '../lib/format.js';
+import { formatIdr, plural, shortIdr } from '../lib/format.js';
 import { useCountUp } from '../lib/hooks.js';
 import { cx } from './cx.js';
 import { Obj, type ObjectName } from './objects.js';
@@ -85,11 +85,14 @@ export function MoneyStrip({
   tall = false,
   flush = false,
   pending = false,
+  unpriced = 0,
   ...m
 }: Money & {
   className?: string;
   /** The plan is still being made, so nothing is free yet. */
   pending?: boolean;
+  /** Stops that are not in the total because nobody knows their price yet. */
+  unpriced?: number;
   ticks?: number;
   /** With what the colours mean on a line of its own. */
   tall?: boolean;
@@ -160,6 +163,11 @@ export function MoneyStrip({
         {(tight || (guess && m.rides && left > 0)) && (
           <p className={cx('@min-[27rem]:hidden', tight ? 'text-[#ffb35c]' : 'text-white/75')}>
             {tight ? 'Rides may cost more' : 'before rides'}
+          </p>
+        )}
+        {tall && unpriced > 0 && !pending && (
+          <p className="text-white/75 @max-[34rem]:hidden">
+            {plural(unpriced, 'stop')} without a price
           </p>
         )}
       </div>

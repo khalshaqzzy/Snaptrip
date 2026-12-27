@@ -2,6 +2,7 @@ import type { Approval, Diagnostic, RunScope } from '@snaptrip/shared';
 import { bookingOf, isBooked, itemsInDay, previewOps, type TripDocument } from '@snaptrip/shared';
 import {
   ArrowDownIcon,
+  ArrowRightIcon,
   ArrowUpIcon,
   CaretDownIcon,
   CaretRightIcon,
@@ -33,10 +34,12 @@ import {
   approvalTitle,
   approvedTitle,
   countText,
+  dateEffects,
   differences,
   newDates,
   outcomeText,
   tellingChanges,
+  valueText,
 } from './changes.js';
 import { openDialog, setDesk, showItem, useDesk, useTrip, type Trip } from './context.js';
 import { DayDot } from './daydot.js';
@@ -418,7 +421,9 @@ function TurnView({
   // Its card says what became of it, so the headline keeps naming what it was about.
   const answered = approvals?.find((a) => a.id === turn.approvals[0]?.id);
   const asks = (last && turn.question !== null) || pending !== undefined;
-  const loose = last && end?.status === 'completed' && !turn.undone ? looseEnds(trip, turn) : [];
+  // While a proposal waits, it is the only question on the table.
+  const loose =
+    last && !pending && end?.status === 'completed' && !turn.undone ? looseEnds(trip, turn) : [];
   const mood: KoperMood = working
     ? 'busy'
     : asks
@@ -494,7 +499,7 @@ function TurnView({
             )}
           </div>
         )}
-        {last && end && end.suggestions.length > 0 && (
+        {last && !pending && end && end.suggestions.length > 0 && (
           <div className="flex flex-wrap gap-1.5">
             {end.suggestions
               .filter((s) => possible(trip, s) && !(turn.offers && /^compare flights/i.test(s)))
@@ -525,8 +530,22 @@ function looseEnds({ doc, findings }: Trip, turn: Turn): Diagnostic[] {
   const touched = new Set(
     changes.map((c) => (c.entity === 'item' ? doc.items[c.id]?.dayId : null)),
   );
+  const nights = findings.filter((d) => d.code === 'NO_LODGING_NIGHT');
+  // A stay that waits to be rebooked is no reason to book a second one.
+  const rebook = itemsInDay(doc, null).some(
+    (i) => i.type === 'stay' && isBooked(bookingOf(doc, i)),
+  );
   return findings
     .filter((d) => d.severity !== 'info' && d.dayId && touched.has(d.dayId))
+    .flatMap((d) => {
+      if (d.code !== 'NO_LODGING_NIGHT') return [d];
+      if (rebook) return [];
+      if (nights.length < 2) return [d];
+      // Several nights without a bed are one thing to solve.
+      return d.id === nights[0]!.id
+        ? [{ ...d, message: `No stay for ${nights.length} nights` }]
+        : [];
+    })
     .sort((a, b) => Number(b.severity === 'error') - Number(a.severity === 'error'))
     .slice(0, 3);
 }
@@ -795,6 +814,9 @@ function Choices({ turn }: { turn: Turn }) {
 }
 
 function OffersCard({ offers: { offers, source } }: { offers: NonNullable<Turn['offers']> }) {
+  const { doc } = useTrip();
+  const flights = Object.values(doc.items).filter((i) => i.type === 'flight');
+  const booked = flights.some((i) => isBooked(bookingOf(doc, i)));
   const best = [...offers].sort((a, b) => a.amountIdr - b.amountIdr)[0];
   return (
     <div className="flex items-center gap-2.5 rounded-lg bg-mist py-2 pr-2 pl-2.5">
@@ -808,7 +830,11 @@ function OffersCard({ offers: { offers, source } }: { offers: NonNullable<Turn['
         <p className="text-sm text-slate">
           {best
             ? `For ${plural(best.travelers, 'traveler')}${source === 'cached' ? ', from an earlier check' : ''}`
-            : 'The plan keeps its estimate.'}
+            : booked
+              ? 'Your booked fare stays as it is.'
+              : flights.length
+                ? 'The plan keeps its estimate.'
+                : 'Nothing in your plan changes.'}
         </p>
       </div>
       <Button size="sm" variant="secondary" onClick={() => openDialog({ kind: 'flights' })}>
@@ -850,6 +876,21 @@ function Research({ research }: { research: NonNullable<Turn['research']> }) {
   );
 }
 
+/** "8.500.000 → 5.000.000", read aloud as two values. */
+function FromTo({ row, className }: { row: ChangeRowData; className?: string }) {
+  const value = valueText(row);
+  if (!value) return null;
+  return (
+    <span className={className}>
+      <span className="sr-only">from </span>
+      <span className="whitespace-nowrap text-slate">{value.was}</span>
+      <ArrowRightIcon className="mx-1 inline size-3 text-slate" aria-hidden />
+      <span className="sr-only"> to </span>
+      <span className="font-semibold whitespace-nowrap">{value.is}</span>
+    </span>
+  );
+}
+
 /** One changed stop, looking like the stop in the plan and leading to it. */
 /** Shows the stop as it was right after this answer. What happened to it later is said next to it. */
 function ChangeRow({ row, action }: { row: ChangeRowData; action: string | null }) {
@@ -858,9 +899,13 @@ function ChangeRow({ row, action }: { row: ChangeRowData; action: string | null 
   const { stop } = row;
   if (!stop) {
     return (
-      <li className="flex min-h-8 items-center gap-2 text-sm">
+      <li className="flex min-h-8 items-center gap-3 px-1 text-sm">
         <span className="min-w-0 flex-1 truncate">{row.label}</span>
-        {action && <span className="shrink-0 text-xs text-slate">{action}</span>}
+        {row.value ? (
+          <FromTo row={row} className="shrink-0" />
+        ) : (
+          action && <span className="shrink-0 text-xs text-slate">{action}</span>
+        )}
       </li>
     );
   }
@@ -871,11 +916,12 @@ function ChangeRow({ row, action }: { row: ChangeRowData; action: string | null 
       ? 'Removed since'
       : item.label !== row.label
         ? 'Replaced since'
-        : dayNumber(doc, item.dayId) !== (stop.day || null) || item.startTime !== stop.startTime
+        : dayNumber(doc, item.dayId) !== stop.day || item.startTime !== stop.startTime
           ? 'Moved since'
           : null;
   const when = [stop.day ? `Day ${stop.day}` : 'Ideas', stop.startTime].filter(Boolean).join(', ');
-  const note = since ?? action;
+  // "3 → 4 nights" says more than "Changed".
+  const note = since ?? (row.value ? null : action);
   const look = 'flex min-h-11 w-full items-center gap-2 rounded-md py-1 pr-2.5 pl-1 text-left';
   const inside = (
     <>
@@ -888,6 +934,7 @@ function ChangeRow({ row, action }: { row: ChangeRowData; action: string | null 
         <span className="block truncate text-sm font-medium">{row.label}</span>
         <span className="block truncate text-xs text-slate">
           {when}
+          {row.value && <FromTo row={row} className="ml-2" />}
           {row.was && (
             <>
               , <span className="sr-only">instead of </span>
@@ -917,16 +964,24 @@ function ChangeRow({ row, action }: { row: ChangeRowData; action: string | null 
 }
 
 /** The days of a new plan, each one a way into it. */
-function DayButtons() {
+function DayButtons({ stopsPerDay }: { stopsPerDay: number[] }) {
   const { doc } = useTrip();
+  const count = stopsPerDay.length;
   return (
-    <div className="mt-2 grid grid-cols-[repeat(auto-fill,minmax(4.25rem,1fr))] gap-1">
-      {doc.days.map((d, i) => {
-        const stops = itemsInDay(doc, d.id).filter((s) => s.type !== 'note').length;
+    <div
+      className="mt-2 grid gap-1"
+      // One row up to five days, then two even ones.
+      style={{
+        gridTemplateColumns: `repeat(${count <= 5 ? Math.max(3, count) : count <= 10 ? Math.ceil(count / 2) : 5}, minmax(0, 1fr))`,
+      }}
+    >
+      {stopsPerDay.map((stops, i) => {
         return (
           <button
-            key={d.id}
+            key={i}
             type="button"
+            // The trip may have become shorter since.
+            disabled={i >= doc.days.length}
             onClick={() =>
               setDesk((s) => ({
                 view: 'plan',
@@ -937,7 +992,7 @@ function DayButtons() {
             }
             className={cx(
               dayClass(i + 1),
-              'flex min-h-11 flex-col justify-center rounded-sm px-2.5 text-left text-deep transition-[filter] hover:brightness-96',
+              'flex min-h-11 flex-col justify-center rounded-sm px-2 text-left text-deep transition-[filter] enabled:hover:brightness-96',
               stops ? 'bg-tint' : 'border-[1.5px] border-dashed border-tint bg-paper',
             )}
           >
@@ -957,6 +1012,9 @@ type ChangeRowData = ReturnType<typeof tellingChanges>[number];
 function Receipt({ turn }: { turn: Turn }) {
   const { id, doc } = useTrip();
   const [all, setAll] = useState(false);
+  const stopsPerDay =
+    turn.receipt!.stopsPerDay ??
+    doc.days.map((d) => itemsInDay(doc, d.id).filter((s) => s.type !== 'note').length);
   const undoing = useMutation({ mutationFn: () => undoTurn(id, turn, true) });
   const receipt = turn.receipt!;
   const rows = tellingChanges(receipt);
@@ -985,6 +1043,43 @@ function Receipt({ turn }: { turn: Turn }) {
       </p>
     );
   }
+  const facts = details
+    ? receipt.changes.filter((c) => c.entity === 'brief' && c.value !== undefined)
+    : [];
+  // A changed fact is one line: what it was, what it is, and the way back.
+  if (facts.length > 0) {
+    return (
+      <section
+        aria-label="What changed"
+        className="flex items-center gap-3 rounded-lg bg-mist py-2 pr-2 pl-3"
+      >
+        <dl className="grid min-w-0 flex-1 gap-1 text-sm">
+          {facts.map((row) => (
+            <div key={row.id} className="flex flex-wrap items-baseline gap-x-2">
+              <dt className="font-medium">{row.label}</dt>
+              <dd>
+                <FromTo row={row} />
+              </dd>
+            </div>
+          ))}
+          {prices > 0 && receipt.projectedDeltaIdr !== 0 && (
+            <div className="flex flex-wrap items-baseline gap-x-2">
+              <dt className="font-medium">{plural(prices, 'estimate')}</dt>
+              <dd className="font-semibold">{signedIdr(receipt.projectedDeltaIdr)}</dd>
+            </div>
+          )}
+        </dl>
+        <Button
+          size="sm"
+          variant="secondary"
+          busy={undoing.isPending}
+          onClick={() => undoing.mutate()}
+        >
+          Undo
+        </Button>
+      </section>
+    );
+  }
   return (
     <section aria-label="What changed" className="rounded-lg bg-mist px-3 py-2.5">
       <header className="flex items-baseline justify-between gap-3">
@@ -996,7 +1091,7 @@ function Receipt({ turn }: { turn: Turn }) {
                 ? 'Trip details filled in'
                 : `${about.label} changed`
             : draft
-              ? `${plural(added, 'stop')} over ${plural(doc.days.length, 'day')}`
+              ? `${plural(added, 'stop')} over ${plural(stopsPerDay.length, 'day')}`
               : sentence(countText(rows))}
         </h3>
         {receipt.projectedDeltaIdr !== 0 && (
@@ -1007,7 +1102,7 @@ function Receipt({ turn }: { turn: Turn }) {
           </span>
         )}
       </header>
-      {draft && <DayButtons />}
+      {draft && <DayButtons stopsPerDay={stopsPerDay} />}
       {!details && (!draft || all) && (
         <ul className="mt-2 flex flex-col gap-1">
           {(all ? rows : rows.slice(0, SHORT)).map((row) => (
@@ -1109,6 +1204,9 @@ function ApprovalCard({
       const item = 'itemId' in op ? doc.items[op.itemId] : undefined;
       return item?.type === 'flight' && isBooked(bookingOf(doc, item));
     });
+    const parked = newDates(approval)
+      ? itemsInDay(doc, null).filter((i) => isBooked(bookingOf(doc, i)))
+      : [];
     return (
       <div className="flex items-center gap-2 rounded-lg bg-mist py-2 pr-2 pl-3 text-sm">
         <span className="flex-1">
@@ -1123,9 +1221,11 @@ function ApprovalCard({
                   ? 'Your plan changed since, so this no longer fits'
                   : 'This proposal has expired'}
           </span>
-          {approved && !turn.undone && flown && (
+          {approved && !turn.undone && (parked.length > 0 || flown) && (
             <span className="block text-slate">
-              Your ticket has not changed. Change it with the airline, then add the new file.
+              {parked.length > 0
+                ? `${plural(parked.length, 'booking')} ${parked.length === 1 ? 'waits' : 'wait'} in Ideas until you rebook and add the new file.`
+                : 'Your ticket has not changed. Change it with the airline, then add the new file.'}
             </span>
           )}
           {!approved && turn.approvals[0]?.id !== asked.id && (
@@ -1169,8 +1269,10 @@ function ApprovalCard({
     pushed.length > 1
       ? [`${pushed.length} stops would no longer fit: ${NAMES.format(pushed)}`]
       : clashes.map((d) => d.message);
-  // New dates are what the traveler asked for. Anything else that breaks the plan has a better way.
-  const risky = clashes.length > 0 && !newDates(approval);
+  const dates = newDates(approval) !== undefined;
+  const effect = dates && ok ? dateEffects(doc, ok.doc) : null;
+  // New dates are what the traveler asked for, unless something booked cannot come along.
+  const risky = effect ? effect.booked.length > 0 : clashes.length > 0;
   const ticket = rows
     .map((row) => doc.items[row.id])
     .find((i) => i && i.type === 'flight' && isBooked(bookingOf(doc, i)));
@@ -1184,7 +1286,18 @@ function ApprovalCard({
       {risky ? 'Approve anyway' : 'Approve'}
     </Button>
   );
-  const around = (
+  const keep = (
+    <Button
+      size="sm"
+      variant={dates && risky ? 'primary' : 'secondary'}
+      busy={decide.isPending && decide.variables === 'reject'}
+      onClick={() => !decide.isPending && decide.mutate('reject')}
+    >
+      Keep my plan
+    </Button>
+  );
+  // There is no other way to have new dates, so that choice is not offered for them.
+  const around = !dates && (
     <Button
       size="sm"
       variant={risky ? 'primary' : 'secondary'}
@@ -1193,6 +1306,61 @@ function ApprovalCard({
       Work around it
     </Button>
   );
+  if (effect) {
+    const change = receipt.changes.find((c) => c.entity === 'brief' && c.id === 'dates');
+    const follows = [
+      effect.along > 0 &&
+        `${plural(effect.along, 'stop')} ${effect.along === 1 ? 'moves' : 'move'} along`,
+      effect.ideas > 0 &&
+        `${plural(effect.ideas, 'stop')} ${effect.ideas === 1 ? 'goes' : 'go'} to Ideas`,
+    ].filter((x) => x !== false);
+    return (
+      <section aria-label="Needs your approval" className="rounded-lg bg-warn-wash p-3 text-sm">
+        {change && (
+          <p className="text-base leading-6">
+            <FromTo row={change} />
+          </p>
+        )}
+        {(follows.length > 0 || receipt.projectedDeltaIdr !== 0) && (
+          <p className="mt-0.5">
+            {[...follows, receipt.projectedDeltaIdr !== 0 && signedIdr(receipt.projectedDeltaIdr)]
+              .filter(Boolean)
+              .join(', ')}
+          </p>
+        )}
+        {effect.booked.length > 0 && (
+          <>
+            <p className="mt-2.5 flex items-start gap-1.5 font-medium">
+              <WarningIcon
+                weight="fill"
+                className="mt-0.5 size-3.5 shrink-0 text-warn"
+                aria-hidden
+              />
+              Booked for the old dates. These wait in Ideas until you rebook them:
+            </p>
+            <ul className="mt-1.5 flex flex-col gap-1">
+              {effect.booked.map((i) => (
+                <li
+                  key={i.id}
+                  className="flex min-h-9 items-center gap-2 rounded-md bg-paper py-0.5 pr-2.5 pl-1"
+                >
+                  <Obj name={objectFor(i.label, i.type)} className="size-6 shrink-0" />
+                  <span className="min-w-0 flex-1 truncate font-medium">{i.label}</span>
+                  <span className="shrink-0 text-xs text-slate">
+                    {bookingOf(doc, i)?.paymentStatus === 'paid' ? 'Paid' : 'Pay later'}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+        <div className="mt-3 flex flex-wrap gap-1.5">
+          {risky ? keep : approve}
+          {risky ? approve : keep}
+        </div>
+      </section>
+    );
+  }
   return (
     <section aria-label="Needs your approval" className="rounded-lg bg-warn-wash p-3">
       <ul className="flex flex-col gap-1.5 text-sm">
@@ -1235,7 +1403,7 @@ function ApprovalCard({
           {text}
         </p>
       ))}
-      {ticket && !newDates(approval) && (
+      {ticket && (
         <p className="mt-2 text-sm">
           Your ticket stays the same. Change the flight with the airline first.
         </p>
@@ -1248,14 +1416,7 @@ function ApprovalCard({
         )}
       >
         {risky ? around : approve}
-        <Button
-          size="sm"
-          variant="secondary"
-          busy={decide.isPending && decide.variables === 'reject'}
-          onClick={() => !decide.isPending && decide.mutate('reject')}
-        >
-          Keep my plan
-        </Button>
+        {keep}
         {risky ? approve : around}
       </div>
     </section>

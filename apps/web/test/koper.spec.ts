@@ -6,6 +6,7 @@ import {
   differences,
   outcomeText,
   tellingChanges,
+  valueText,
 } from '../src/features/trip/changes.js';
 import { advance, daysToPlan, joinReceipts, newTurn } from '../src/features/trip/turns.js';
 import { applied, booking, NOW, stop, trip } from '../../../packages/shared/test/helpers.js';
@@ -109,6 +110,37 @@ describe('what changed', () => {
       ['c', 'moved'],
     ]);
     expect(joined.projectedDeltaIdr).toBe(3);
+  });
+
+  it('keeps the value from before the first save when it joins them', () => {
+    const budget = (was: number, is: number) =>
+      receipt([
+        { ...row('brief', 'targetBudgetIdr', 'changed'), label: 'Budget', value: { was, is } },
+      ]);
+    const [change] = joinReceipts(budget(8, 5), budget(5, 6)).changes;
+    expect(change!.value).toEqual({ was: 8, is: 6 });
+  });
+
+  it('writes what a fact was and is, with the unit once', () => {
+    const text = (entity: Row['entity'], id: string, value: Row['value']) => {
+      const said = valueText({ ...row(entity, id, 'changed'), value });
+      return said && [said.was, said.is];
+    };
+    const dates = (startDate: string, endDate: string) => ({ startDate, endDate });
+    expect(text('brief', 'travelers', { was: 1, is: 4 })).toEqual(['1', '4 people']);
+    expect(text('item', 'stay', { was: 3, is: 4 })).toEqual(['3', '4 nights']);
+    expect(
+      text('brief', 'dates', {
+        was: dates('2027-02-12', '2027-02-15'),
+        is: dates('2027-02-19', '2027-02-22'),
+      }),
+    ).toEqual(['12 – 15', '19 – 22 Feb 2027']);
+    expect(
+      text('brief', 'dates', {
+        was: dates('2027-02-12', '2027-02-15'),
+        is: dates('2027-03-12', '2027-03-15'),
+      }),
+    ).toEqual(['12 – 15 Feb', '12 – 15 Mar 2027']);
   });
 
   it('lists a stop once, without its own booking or the new days', () => {

@@ -113,7 +113,7 @@ describe('requests that leave the plan alone', () => {
     ['cheaper flights', 'Your flight is booked, so I left it'],
     ['Add a hotel', 'Your plan has a stay already'],
     ['add a waterfall on day 9', 'Your trip has 4 days, so there is no Day 9'],
-    ['Lighten Day 3', 'Day 3 is calm already'],
+    ['Lighten Day 2', 'Day 2 is calm already'],
     ['What is the weather like in Ubud?', 'I cannot check the weather yet'],
     ['Is it going to rain?', 'I cannot check the weather yet'],
     ['How long is day 3?', 'Day 3 runs from 08:30 to 12:00'],

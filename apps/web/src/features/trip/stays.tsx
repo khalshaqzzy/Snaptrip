@@ -8,7 +8,7 @@ import {
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { data, newId } from '../../lib/data/client.js';
-import { idrRange, nightsOf, plural, shortIdr, signedIdr } from '../../lib/format.js';
+import { formatIdr, idrRange, nightsOf, plural, shortIdr } from '../../lib/format.js';
 import { Button } from '../../ui/button.js';
 import { cx } from '../../ui/cx.js';
 import { LoadFailed, Skeleton } from '../../ui/feedback.js';
@@ -101,8 +101,9 @@ function Stays({ itemId }: { itemId: string }) {
                 </span>
                 <span className="shrink-0 text-right">
                   <span className="display block text-lg whitespace-nowrap">
-                    {stay.label === planned ? '' : 'about '}
-                    {shortIdr(priceOf(stay))}
+                    {stay.label === planned
+                      ? formatIdr(priceOf(stay))
+                      : `about ${shortIdr(priceOf(stay))}`}
                   </span>
                   <span className="block text-xs text-slate">
                     for {plural(nights, 'night')}
@@ -111,14 +112,15 @@ function Stays({ itemId }: { itemId: string }) {
                 </span>
               </span>
               <span className="mt-1.5 block text-sm">{stay.summary}</span>
-              <span className="mt-2 flex flex-wrap items-center gap-x-3 text-xs text-slate">
+              <span className="mt-2 flex flex-wrap items-center justify-between gap-x-3 text-xs text-slate">
                 <span>
                   {stay.label === planned && 'usually '}
                   {idrRange(stay.nightlyMinIdr, stay.nightlyMaxIdr)} a night{rooms > 1 && ' a room'}
                 </span>
                 {current !== null && priceOf(stay) !== current && (
-                  <span className={cx('ml-auto font-medium', priceOf(stay) < current && 'text-ok')}>
-                    {signedIdr(priceOf(stay) - current)} against your plan
+                  <span className={cx('font-medium', priceOf(stay) < current && 'text-ok')}>
+                    about {shortIdr(Math.abs(priceOf(stay) - current))}{' '}
+                    {priceOf(stay) > current ? 'more' : 'less'} than now
                   </span>
                 )}
               </span>

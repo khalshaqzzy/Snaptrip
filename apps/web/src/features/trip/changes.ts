@@ -1,6 +1,7 @@
 import {
   bookingOf,
   isBooked,
+  itemsInDay,
   type Approval,
   type StoredReceipt,
   type TripDocument,
@@ -9,6 +10,42 @@ import { dateSpan, formatIdr, plural } from '../../lib/format.js';
 import { dayNumber, timeText } from './when.js';
 
 type Row = StoredReceipt['changes'][number];
+
+/** "Rp 8.500.000" and "Rp 5.000.000", "2 people" and "4 people": what a row was and is, or null. */
+export function valueText({ entity, id, value }: Row): { was: string; is: string } | null {
+  if (!value) return null;
+  const text = (fact: NonNullable<Row['value']>['was']): string => {
+    if (fact !== null && typeof fact === 'object') return dateSpan(fact.startDate, fact.endDate);
+    if (entity === 'item') return plural(fact ?? 0, 'night');
+    if (id === 'travelers') return fact === 1 ? '1 person' : `${fact} people`;
+    return fact === null ? (id === 'dates' ? 'no dates' : 'none') : formatIdr(fact);
+  };
+  const [was, is] = [text(value.was), text(value.is)];
+  // The unit once: "3 → 4 nights", "10 – 13 → 10 – 14 Feb 2027".
+  const unit = id === 'dates' ? / [A-Z][a-z]+ \d{4}$/ : / (?:nights?|person|people)$/;
+  const same = unit.exec(was)?.[0].replace(/s$/, '') === unit.exec(is)?.[0].replace(/s$/, '');
+  return {
+    was: same || id === 'travelers' ? was.replace(unit, '') : was.replace(/ \d{4}$/, ''),
+    is,
+  };
+}
+
+/** What new dates do to the stops: which keep their day, and which lose it. */
+export function dateEffects(before: TripDocument, after: TripDocument) {
+  const lost = before.days
+    .flatMap((d) => itemsInDay(before, d.id))
+    .filter((i) => after.items[i.id]?.dayId === null);
+  const booked = lost.filter((i) => isBooked(bookingOf(before, i)));
+  return {
+    /** Still booked for the old dates, so no new day fits them. */
+    booked,
+    ideas: lost.length - booked.length,
+    along: Object.values(before.items).filter((i) => {
+      const now = after.items[i.id];
+      return i.dayId !== null && now?.dayId && now.startDate !== i.startDate && i.type !== 'note';
+    }).length,
+  };
+}
 
 /**
  * Changes worth reading, stops first. A stop and its new price are one change, days follow from the

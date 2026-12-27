@@ -1,4 +1,9 @@
-import { itemsInDay, type SnaptripDataProvider, type TripDocument } from '@snaptrip/shared';
+import {
+  diagnoseTrip,
+  itemsInDay,
+  type SnaptripDataProvider,
+  type TripDocument,
+} from '@snaptrip/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { tripFact } from '../src/lib/data/mock/requests.js';
 import { createMockHarness } from './mockHarness.js';
@@ -139,5 +144,45 @@ describe('Koper and the trip details', () => {
       expect(seen.has(labels.join())).toBe(false);
       seen.add(labels.join());
     }
+  });
+
+  it('plans the day it adds to its own draft and leaves time for the flight home', async () => {
+    const { id } = await p.trips.create({ clientMutationId: 'more' });
+    await say('4 days in Bali for 2', id);
+    const { title } = await say('Add one more day', id);
+    expect(title).toMatch(/^Your trip is 5 days now/);
+    const doc = await p.trips.get({ tripId: id });
+    const last = itemsInDay(doc, doc.days.at(-1)!.id);
+    expect(last.map((i) => i.type)).toEqual(['activity', 'food', 'flight']);
+    const live = await p.trips.getLiveContext({ tripId: id });
+    expect(diagnoseTrip(doc, live).filter((d) => d.severity !== 'info')).toEqual([]);
+  });
+
+  it('shortens the rides of a day that is long because of them', async () => {
+    for (const words of ['Make day 3 more relaxed', 'Day 3 is too long']) {
+      const { title } = await say(words);
+      expect(title).not.toMatch(/calm already|cannot/);
+      const doc = await p.trips.get({ tripId });
+      const live = await p.trips.getLiveContext({ tripId });
+      expect(diagnoseTrip(doc, live).filter((d) => d.code === 'HIGH_COMMUTE_LOAD')).toEqual([]);
+      const run = (await p.runs.list({ tripId }))[0]!;
+      await p.trips.undoTurn({ tripId, turnId: run.turnId, clientMutationId: run.id });
+    }
+  });
+
+  it('answers exactly what was asked', async () => {
+    expect((await say('When do we land?')).title).toBe('You land at 10:45');
+    expect((await say('Why is it so expensive?')).text).toMatch(/^Nusa Air is Rp/);
+    const day = async () => itemsInDay(await p.trips.get({ tripId }), 'day-5').map((i) => i.label);
+    const before = await day();
+    expect((await say('Remove the last stop on day 2')).title).toMatch(/^Removed /);
+    expect(await day()).toEqual(before.slice(0, -1));
+    expect((await say('Add a ramen dinner on day 2')).title).toBe('Added Ramen dinner');
+  });
+
+  it('plans the first day from the hour the flight lands', async () => {
+    const { id } = await p.trips.create({ clientMutationId: 'tokyo' });
+    const { text } = await say('5 days in Tokyo for 2', id);
+    expect(text).toContain('You land at 17:00, so Day 1 is only the hotel.');
   });
 });

@@ -545,7 +545,9 @@ function diagnose(doc: TripDocument, live: EphemeralLiveContext, fixes: boolean)
         item.dayId,
         [item.id],
         `${item.label} is booked for ${dateText(item.startDate)}, which does not match the plan`,
-        { onStop: `Booked for ${dateText(item.startDate)}, not this day` },
+        {
+          onStop: `Booked for ${dateText(item.startDate)}, ${day ? 'not this day' : 'a day this trip no longer has'}`,
+        },
       );
     }
   }

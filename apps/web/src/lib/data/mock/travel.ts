@@ -492,11 +492,13 @@ const STAY_OPTIONS_BY_CITY: Record<string, MockStay[]> = {
   ],
 };
 
-/** Where each of them is, so a stay in Sanur is an hour from Ubud. */
-export const stayAt = (placeId: string): LatLng | null =>
+const stayOf = (placeId: string) =>
   Object.values(STAY_OPTIONS_BY_CITY)
     .flat()
-    .find((o) => `mock-${o.id}` === placeId)?.at ?? null;
+    .find((o) => `mock-${o.id}` === placeId);
+/** Where each of them is, so a stay in Sanur is an hour from Ubud. */
+export const stayAt = (placeId: string): LatLng | null => stayOf(placeId)?.at ?? null;
+export const stayName = (placeId: string): string | null => stayOf(placeId)?.label ?? null;
 
 /** Every kind of place gets an address of its own, so its rides can be checked. */
 export const compareMockStays = (destination: string | null): StayOption[] =>

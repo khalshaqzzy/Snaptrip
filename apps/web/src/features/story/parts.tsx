@@ -210,8 +210,9 @@ export function StoryDays({
     <div
       className={cx(
         'grid gap-2.5',
-        // The last of an odd number of days takes the full width, so no row ends in a hole.
-        columns && 'min-[68rem]:grid-cols-2 min-[68rem]:[&>:last-child:nth-child(odd)]:col-span-2',
+        // The last of an odd number of days takes the full width, with its stops in two columns.
+        columns &&
+          'min-[68rem]:grid-cols-2 min-[68rem]:[&>:last-child:nth-child(odd)]:col-span-2 min-[68rem]:[&>:last-child:nth-child(odd)_ol]:block min-[68rem]:[&>:last-child:nth-child(odd)_ol]:columns-2 min-[68rem]:[&>:last-child:nth-child(odd)_ol]:gap-2',
         className,
       )}
     >
@@ -294,7 +295,7 @@ function Stop({
 }) {
   const photo = stop.photos[0];
   return (
-    <li>
+    <li className="break-inside-avoid">
       <div
         className={cx(
           'group relative flex items-center gap-2.5 rounded-lg bg-paper p-1.5 pr-3',

@@ -61,7 +61,15 @@ export function joinReceipts(a: StoredReceipt | null, b: StoredReceipt): StoredR
     const key = `${c.entity}:${c.id}`;
     const old = rows.get(key);
     if (old?.action === 'added' && c.action === 'removed') rows.delete(key);
-    else rows.set(key, { ...c, action: old?.action === 'added' ? 'added' : c.action });
+    else {
+      const value = c.value ?? old?.value;
+      rows.set(key, {
+        ...c,
+        action: old?.action === 'added' ? 'added' : c.action,
+        // From before the first save to after the last one.
+        ...(value && { value: { was: (old?.value ?? value).was, is: value.is } }),
+      });
+    }
   }
   return {
     changes: [...rows.values()],
@@ -69,6 +77,7 @@ export function joinReceipts(a: StoredReceipt | null, b: StoredReceipt): StoredR
     projectedDeltaIdr: a.projectedDeltaIdr + b.projectedDeltaIdr,
     paidDeltaIdr: a.paidDeltaIdr + b.paidDeltaIdr,
     ...(b.projectedIdr !== undefined && { projectedIdr: b.projectedIdr }),
+    ...(b.stopsPerDay && { stopsPerDay: b.stopsPerDay }),
   };
 }
 

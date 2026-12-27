@@ -74,10 +74,10 @@ export function BriefLine({
   ];
   const guessed = (key: BriefKey) => brief[key].provenance === 'assumed';
   const known = facts.filter((f) => f.text && !guessed(f.key));
-  const open = [
+  const candidates = [
     ...facts.filter((f) => !f.text || guessed(f.key)),
-    // The amount itself is in the cost next to this.
-    ...(budget === null || guessed('targetBudgetIdr')
+    // The cost next to the photo says when there is none, and leads to where it is set.
+    ...((budget === null && !onPhoto) || (budget !== null && guessed('targetBudgetIdr'))
       ? [
           {
             key: 'targetBudgetIdr' as const,
@@ -86,6 +86,20 @@ export function BriefLine({
           },
         ]
       : []),
+  ];
+  // Everything Koper assumed is checked in one place, so it is one chip.
+  const assumed = candidates.filter((f) => f.text);
+  const open = [
+    ...(assumed.length
+      ? [
+          {
+            key: 'assumed',
+            text: assumed.map((f) => ('short' in f && f.short) || f.text).join(', '),
+            missing: '',
+          },
+        ]
+      : []),
+    ...candidates.filter((f) => !f.text),
   ];
   const edit = () => openDialog({ kind: 'brief' });
   return (

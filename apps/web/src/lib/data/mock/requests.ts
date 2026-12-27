@@ -414,3 +414,12 @@ export const isThanks = (words: string) =>
 /** Wants a time of day, not a price or a plan. */
 export const asksWhen = (words: string) =>
   /\b(?:what time|when|how (?:early|late)|jam berapa|kapan|pukul berapa)\b/i.test(words);
+
+const ANY_MEAL =
+  /^(?:nice|good|great|quick|cheap(?:er)?|late|early|light|simple|local|proper|big|small|romantic|fancy|family|second|third|last|new|another|one|two|the|lovely|special|traditional|relaxed|day|team|group|hotel)$/i;
+/** "ramen dinner" out of "Add a ramen dinner on day 2", or null for any dinner. */
+export function mealWish(words: string): string | null {
+  const [, dish, meal] =
+    /\b(?:an?|some)\s+([\p{L}-]+)\s+(breakfast|brunch|lunch|dinner)\b/iu.exec(words) ?? [];
+  return dish && meal && !ANY_MEAL.test(dish) ? `${dish} ${meal}`.toLowerCase() : null;
+}

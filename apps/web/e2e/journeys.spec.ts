@@ -28,7 +28,7 @@ test('plans a trip, books it from a file and undoes only the assistant', async (
   await button(page, 'Plan this trip').click();
   await page.waitForURL(/\/trip\//);
   await expect(page.getByText('4 days in Bali from Jakarta for 2 people').first()).toBeAttached();
-  await expect(button(page, /Undo these changes|See changes|^Undo$/)).toBeVisible({
+  await expect(button(page, /Undo these changes|See changes|Details|^Undo$/)).toBeVisible({
     timeout: 25_000,
   });
   await closeKoper(page);
@@ -163,7 +163,7 @@ for (const [city, expected] of [
       .fill(`3 days in ${city} for 2 from Jakarta by train`);
     await button(page, 'Plan this trip').click();
     await page.waitForURL(/\/trip\//);
-    await expect(button(page, /Undo these changes|See changes|^Undo$/)).toBeVisible({
+    await expect(button(page, /Undo these changes|See changes|Details|^Undo$/)).toBeVisible({
       timeout: 25_000,
     });
     await closeKoper(page);
