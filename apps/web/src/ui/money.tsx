@@ -39,6 +39,7 @@ export function budgetLine(total: number, budget: number | null, rides?: Money['
   const left = budget - total;
   if (left < 0) return `${formatIdr(-left)} over your budget`;
   if (left === 0) return 'Exactly on budget';
+  if (rides && left < rides.maxIdr) return `${formatIdr(left)} left, rides may cost more`;
   return `${formatIdr(left)} left ${rides ? 'before rides' : `of ${formatIdr(budget)}`}`;
 }
 /** Money left that the rides may use up is not green. */
@@ -54,11 +55,11 @@ const ground =
   'bg-ink bg-[radial-gradient(120%_120%_at_0%_0%,#2b2e37,#16181d_62%)] text-white focus-within:[--color-focus:white]';
 
 /** What the colours of the strip stand for, where there is room to say it. */
-function StripKey({ money }: { money: Money }) {
+function StripKey({ money, className }: { money: Money; className: string }) {
   const parts = segmentsOf(money).filter((p) => p.value > 0);
   if (parts.length < 2) return null;
   return (
-    <p aria-hidden className="mr-auto flex gap-3 text-xs text-white/75 @max-[34rem]:hidden">
+    <p aria-hidden className={cx('flex gap-3 text-xs text-white/75', className)}>
       {parts.map((p) => (
         <span key={p.key} className="flex items-center gap-1.5 whitespace-nowrap">
           <span className={cx('size-2 rounded-[3px]', p.fill)} />
@@ -73,18 +74,33 @@ function StripKey({ money }: { money: Money }) {
 export function MoneyStrip({
   className,
   ticks = 48,
+  tall = false,
+  flush = false,
   ...m
-}: Money & { className?: string; ticks?: number }) {
+}: Money & {
+  className?: string;
+  ticks?: number;
+  /** With what the colours mean on a line of its own. */
+  tall?: boolean;
+  /** Part of a card that already has the corners. */
+  flush?: boolean;
+}) {
   const total = m.paid + m.later + m.open;
   const over = m.budget !== null && total > m.budget;
   return (
     <section
       aria-label="Trip cost"
-      className={cx(ground, '@container rounded-xl px-3.5 py-3', className)}
+      className={cx(
+        ground,
+        '@container px-3.5',
+        tall ? 'py-3.5' : 'py-3',
+        !flush && 'rounded-xl',
+        className,
+      )}
     >
       <div className="flex items-baseline justify-between gap-3">
         <p className="display text-xl whitespace-nowrap">{formatIdr(total)}</p>
-        <StripKey money={m} />
+        {!tall && <StripKey money={m} className="mr-auto @max-[40rem]:hidden" />}
         <p className={cx('truncate text-xs font-medium', budgetTone(total, m.budget, m.rides))}>
           {budgetLine(total, m.budget, m.rides)
             .split(' of ')
@@ -105,6 +121,7 @@ export function MoneyStrip({
         segments={segmentsOf(m)}
         {...(over && { limit: m.budget })}
       />
+      {tall && <StripKey money={m} className="mt-2" />}
     </section>
   );
 }

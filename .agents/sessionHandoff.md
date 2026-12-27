@@ -19,7 +19,7 @@ They were checked by eye in headless Chromium at 1440, 1024, 768, 390 and 360 px
 
 ## Verification (27 December 2026)
 
-- `pnpm verify`: all 10 checks pass, 248 unit tests.
+- `pnpm verify`: all 10 checks pass, 254 unit tests.
 - `pnpm test:e2e`: 19 pass, 1 skipped (keyboard test on the phone size). Journeys 1–4 and recovery from
   failed saves, expired sessions, lost connections and a visit to a booking site, at 1440 and 390 px, with axe (WCAG 2.2 A and AA) on each main screen. Google Maps is blocked there; the map was checked by
   eye.
@@ -72,14 +72,16 @@ They were checked by eye in headless Chromium at 1440, 1024, 768, 390 and 360 px
 | --- | --- | --- |
 | 1 | Opus 5.6, Sonnet 5.6, Gemini 4 Neon | Fixed: the approval card, Koper's follow-up, the trip header, laptop layout with Koper, the file check, booking sites, budget rows, drafts with impossible stops |
 | 2 | the same three models, fresh | Fixed: late landings carried through the whole day, fixes that can be applied at once, Koper's undo in the header, the first question before a plan exists, unplanned days said openly, dragging over days, the account menu on tablets, cut amounts on phones, money left said before rides, moved stops that make room for the ride, Koper's changes shown as stops and days of the plan |
-| 3 | the same three models, fresh | Fixed so far (Opus): quick fixes that never leave another clash, one finding per clash, countries asked down to a place, moving, removing and lightening on request, a real “Work around it”, open approvals kept in view, later days listed on large screens, no empty frames before a new plan |
+| 3 | the same three models, fresh | Fixed: quick fixes that never leave another clash, one finding per clash, countries asked down to a place, moving, removing and lightening on request, a real “Work around it”, open approvals kept in view, later days listed on large screens, no empty frames before a new plan, a destination photo and one line of facts at the head of the trip, one button for all clashes of a day, added stops that cause no new problem, clashes moved to another day instead of dropped, copied trips priced per category from the original, stays that match the comparison |
 
 Declined in pass 1: changing the time notation inside the browser's own time field (the browser decides
 it), and preselecting “New” when a booking file names another airline (rebooking is the usual case; the
 airline is shown as a difference instead).
 
 Declined in pass 3: Undo in the header for a whole first draft (one press would empty the plan, and there
-is no redo). Koper's card has it.
+is no redo; Koper's card has it), a subtotal on budget cards with one row, a stored note that a ticket
+shows another time than the plan (there is no field for it in the contract; Koper's card says it), and
+flights on the map.
 
 ### What the real agent must do as the mock does
 
@@ -91,6 +93,8 @@ is no redo). Koper's card has it.
 - When only a country is named, ask where in it, and keep the days, people and budget said before.
 - Match a stop by name only when one fits clearly better than the others; otherwise ask.
 - After a declined change, look for another way on the same day before giving up.
+- Give an added stop a place that causes no new problem. If the day has none, use another day and say so.
+- Move a stop that no longer fits before putting it in Ideas, and never the ones paid or locked.
 - Answer a question in words. A list of sources alone is no answer.
 
 ## Needs the account owner

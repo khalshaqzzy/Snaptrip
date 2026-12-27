@@ -6,6 +6,7 @@ import {
   type Diagnostic,
   type EphemeralLiveContext,
   type Item,
+  type ItemType,
   type Ledger,
   type TripDocument,
   type TripOp,
@@ -38,7 +39,7 @@ interface Desk {
 }
 export type Dialogs =
   | { kind: 'brief' }
-  | { kind: 'add'; dayId: string | null }
+  | { kind: 'add'; dayId: string | null; type?: ItemType }
   | { kind: 'ride'; legId: string }
   | { kind: 'flights' }
   | { kind: 'remix' }
@@ -123,16 +124,15 @@ export function useTripModel(
   );
 }
 
-/** Stops of a day as the traveler counts them: notes and the stay carry no number. */
+/** Stops of a day as the map counts them. Notes, flights and the stay carry no number. */
+const UNCOUNTED = new Set<Item['type']>(['note', 'flight', 'stay']);
 export function numbered(
   doc: TripDocument,
   dayId: string | null,
 ): { item: Item; number?: number }[] {
   let n = 0;
   return itemsInDay(doc, dayId).map((item) =>
-    item.type === 'note' || item.type === 'stay' || dayId === null
-      ? { item }
-      : { item, number: ++n },
+    UNCOUNTED.has(item.type) || dayId === null ? { item } : { item, number: ++n },
   );
 }
 

@@ -4,6 +4,7 @@ import {
   useInfiniteQuery,
   useMutation,
   useMutationState,
+  useQuery,
   type InfiniteData,
 } from '@tanstack/react-query';
 import { intentText, useGate } from '../../app/session.js';
@@ -26,6 +27,31 @@ export function useFeed(filters: FeedFilters) {
     getNextPageParam: (last) => last.nextCursor,
     placeholderData: keepPreviousData,
   });
+}
+
+/** A curated photo of a place, so a private plan shows where it goes. */
+export function usePlacePhoto(destination: string | undefined) {
+  const { data: photo } = useQuery({
+    queryKey: ['place-photo', destination],
+    enabled: destination !== undefined,
+    staleTime: Infinity,
+    retry: false,
+    queryFn: async () => {
+      const { entries } = await data().feed.list({
+        filters: { destination: destination!, sort: 'featured' },
+        cursor: null,
+      });
+      const known = entries.find(
+        (e) =>
+          e.provenance === 'curated' &&
+          e.cover &&
+          !e.cover.aiIllustration &&
+          e.destinations.includes(destination!),
+      );
+      return known?.cover ?? null;
+    },
+  });
+  return photo ?? null;
 }
 
 function markSaved(slug: string, saved: boolean) {

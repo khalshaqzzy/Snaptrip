@@ -132,7 +132,7 @@ function CostThen({ costs }: { costs: CostSummary }) {
     }))
     .filter((p) => Math.abs(p.delta) >= 50_000 && !(rides && p.key === 'transport'))
     .sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta))
-    .slice(0, 3);
+    .slice(0, 5);
   // The lines add up to the difference between the totals.
   const rest = mine - then - parts.reduce((sum, p) => sum + p.delta, 0);
   return (

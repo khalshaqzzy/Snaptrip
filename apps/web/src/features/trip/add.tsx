@@ -25,14 +25,14 @@ export function AddDialog() {
   const open = dialog?.kind === 'add';
   return (
     <Dialog open={open} onOpenChange={(next) => !next && closeDialog()} title="Add a stop">
-      {open && <AddForm dayId={dialog.dayId} />}
+      {open && <AddForm dayId={dialog.dayId} type={dialog.type ?? 'activity'} />}
     </Dialog>
   );
 }
 
-function AddForm({ dayId: initial }: { dayId: string | null }) {
+function AddForm({ dayId: initial, type: first }: { dayId: string | null; type: ItemType }) {
   const { doc, edit } = useTrip();
-  const [type, setType] = useState<ItemType>('activity');
+  const [type, setType] = useState<ItemType>(first);
   const [label, setLabel] = useState('');
   const [place, setPlace] = useState<{ id: string; name: string } | null>(null);
   const [searching, setSearching] = useState(true);

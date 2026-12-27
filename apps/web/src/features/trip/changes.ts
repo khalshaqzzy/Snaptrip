@@ -121,6 +121,15 @@ export function approvalTitle(doc: TripDocument, approval: Approval): string {
   return `${target.verb} your ${isBooked(bookingOf(doc, item)) ? 'booked' : 'locked'} ${thing}?`;
 }
 
+/** The same as a fact, once it was approved. */
+export function approvedTitle(doc: TripDocument, approval: Approval): string {
+  const target = targetOf(approval);
+  const item = target && doc.items[target.id];
+  if (!item || target.verb !== 'Move') return 'Changed, as you approved';
+  const thing = item.type === 'flight' ? 'Flight' : item.type === 'stay' ? 'Stay' : 'Stop';
+  return `${thing} moved in your plan`;
+}
+
 /** What an approved proposal did: "Flight home now starts at 15:00" */
 export function outcomeText(doc: TripDocument, approval: Approval): string {
   const target = targetOf(approval);

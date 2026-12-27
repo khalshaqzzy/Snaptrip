@@ -214,6 +214,13 @@ describe('schedule rules', () => {
     ]);
   });
 
+  it('names the stop, not the flight, when a landing comes later than planned', () => {
+    const doc = plan((d) => stop('walk', d, '15:30'), flight('f', '15:00', '18:00'));
+    const [found] = diagnoseTrip(doc, live()).filter((d) => d.severity === 'error');
+    expect(found!.itemIds.at(-1)).toBe('walk');
+    expect(found!.message).toContain('lands');
+  });
+
   it('applies airport buffers on both sides', () => {
     const arriving = plan(flight('f', '08:00', '11:00'), (d) => stop('lunch', d, '12:00'));
     expect(codes(arriving, live({ legs: { 'f--lunch': leg(30) } }))).toEqual([

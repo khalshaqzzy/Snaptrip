@@ -26,17 +26,31 @@ export const dayFindings = (all: readonly Diagnostic[], dayId: string) =>
 
 /** The next step for a finding: a fix in one press, or the one who can work it out. */
 export function FixButton({ finding }: { finding: Diagnostic }) {
-  const { doc, edit } = useTrip();
+  const { doc, edit, findings } = useTrip();
   const { dayId } = finding;
   if (!finding.quickFix) {
     if (!dayId || finding.code === 'BOOKING_MISMATCH') return null;
-    const act =
-      finding.code === 'NO_LODGING_NIGHT'
-        ? () => openDialog({ kind: 'add', dayId })
-        : () => askKoper(fixRequest(doc, finding), { dayId, send: true });
+    const small = { size: 'sm', variant: 'secondary', className: 'h-7 px-2.5 text-xs' } as const;
+    if (finding.code === 'NO_LODGING_NIGHT') {
+      return (
+        <Button {...small} onClick={() => openDialog({ kind: 'add', dayId, type: 'stay' })}>
+          Add a stay
+        </Button>
+      );
+    }
+    // Several clashes on one day often have one cause, so one request solves them together.
+    const together = findings.filter(
+      (d) => d.dayId === dayId && !d.quickFix && d.severity === 'error',
+    );
+    const many = together.length > 1 && together.some((d) => d.id === finding.id);
+    if (many && together[0]!.id !== finding.id) return null;
+    const itemId = many ? null : (finding.itemIds.at(-1) ?? null);
     return (
-      <Button size="sm" variant="secondary" className="h-7 px-2.5 text-xs" onClick={act}>
-        {finding.code === 'NO_LODGING_NIGHT' ? 'Add a stay' : 'Ask Koper to fix it'}
+      <Button
+        {...small}
+        onClick={() => askKoper(fixRequest(doc, finding, many), { dayId, itemId, send: true })}
+      >
+        {many ? `Ask Koper to fix all ${together.length}` : 'Ask Koper to fix it'}
       </Button>
     );
   }
@@ -49,11 +63,11 @@ export function FixButton({ finding }: { finding: Diagnostic }) {
 }
 
 /** What to ask Koper for, in words that name the problem. */
-export function fixRequest(doc: TripDocument, finding: Diagnostic): string {
+export function fixRequest(doc: TripDocument, finding: Diagnostic, all = false): string {
   const day = `Day ${dayNumber(doc, finding.dayId)}`;
-  return finding.code === 'HIGH_COMMUTE_LOAD'
-    ? `Cut the travel on ${day}`
-    : `Fix the timing on ${day}`;
+  if (finding.code === 'HIGH_COMMUTE_LOAD') return `Cut the travel on ${day}`;
+  const item = all ? undefined : doc.items[finding.itemIds.at(-1) ?? ''];
+  return item ? `Find a time that works for ${item.label}` : `Fix the timing on ${day}`;
 }
 
 export function FindingIcon({ finding }: { finding: Diagnostic }) {

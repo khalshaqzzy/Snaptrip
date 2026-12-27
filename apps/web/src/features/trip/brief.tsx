@@ -17,6 +17,7 @@ import { CountField, Field, Input, Select } from '../../ui/fields.js';
 import { Notice } from '../../ui/feedback.js';
 import { Dialog } from '../../ui/overlay.js';
 import { Segmented } from '../../ui/segmented.js';
+import { usePlacePhoto } from '../explore/queries.js';
 import { MODE_LABELS, ORIGINS } from '../remix/setup.js';
 import { closeDialog, openDialog, useDesk, useTrip } from './context.js';
 import { useIsCopy } from './remix.js';
@@ -41,7 +42,7 @@ export function travelersText(doc: TripDocument): string {
 }
 
 /** The facts the plan is built on, in one line. What is missing or only assumed stands apart. */
-export function BriefLine({ className }: { className?: string }) {
+export function BriefLine({ onPhoto, className }: { onPhoto: boolean; className?: string }) {
   const { doc } = useTrip();
   const { brief } = doc;
   const copy = useIsCopy(doc.id);
@@ -81,10 +82,16 @@ export function BriefLine({ className }: { className?: string }) {
         <button
           type="button"
           onClick={edit}
-          className="hit group -ml-1.5 flex h-8 shrink-0 items-center gap-2 rounded-sm px-1.5 font-medium whitespace-nowrap transition-colors hover:bg-ink/5"
+          className={cx(
+            'hit group -ml-1.5 flex h-8 shrink-0 items-center gap-2 rounded-sm px-1.5 font-semibold whitespace-nowrap transition-colors',
+            onPhoto ? 'hover:bg-white/15' : 'hover:bg-ink/5',
+          )}
         >
           {sentence(known.map((f) => f.text).join(', '))}
-          <PencilSimpleIcon className="size-4 text-slate group-hover:text-ink" aria-hidden />
+          <PencilSimpleIcon
+            className={cx('size-4', onPhoto ? 'text-white/85' : 'text-slate group-hover:text-ink')}
+            aria-hidden
+          />
           <span className="sr-only">. Change trip details</span>
         </button>
       )}
@@ -96,8 +103,10 @@ export function BriefLine({ className }: { className?: string }) {
           className={cx(
             'hit flex h-8 shrink-0 items-center gap-1.5 rounded-full px-3 text-sm font-medium whitespace-nowrap transition-colors',
             f.text
-              ? 'bg-paper shadow-card hover:bg-well'
-              : 'text-slate ring-1 ring-edge/60 ring-inset hover:text-ink',
+              ? cx('text-ink', onPhoto ? 'bg-white/92 hover:bg-white' : 'bg-well hover:bg-rule')
+              : onPhoto
+                ? 'bg-ink/35 ring-1 ring-white/70 ring-inset hover:bg-ink/55'
+                : 'text-slate ring-1 ring-edge/60 ring-inset hover:text-ink',
           )}
         >
           {f.text ? sentence(f.text) : f.missing}
@@ -108,7 +117,10 @@ export function BriefLine({ className }: { className?: string }) {
         <button
           type="button"
           onClick={() => openDialog({ kind: 'remix' })}
-          className="hit flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-paper px-3 text-sm font-medium whitespace-nowrap shadow-card transition-colors hover:bg-well"
+          className={cx(
+            'hit flex h-8 shrink-0 items-center gap-1.5 rounded-full px-3 text-sm font-medium whitespace-nowrap text-ink transition-colors',
+            onPhoto ? 'bg-white/92 hover:bg-white' : 'bg-well hover:bg-rule',
+          )}
         >
           <CopyIcon className="size-4 text-slate" aria-hidden />
           Compare with the original
@@ -136,6 +148,7 @@ export function BriefDialog() {
 function BriefForm() {
   const { doc, live, edit, ledger } = useTrip();
   const { brief } = doc;
+  const photo = usePlacePhoto(brief.destinations.value[0]);
   const [form, setForm] = useState(() => ({
     title: brief.title.value,
     destinations: brief.destinations.value.join(', '),
@@ -364,7 +377,10 @@ function BriefForm() {
           </ul>
         </Notice>
       )}
-      <div className="flex justify-end gap-2">
+      <div className="flex items-center justify-end gap-2">
+        {photo?.credit && (
+          <p className="mr-auto min-w-0 text-xs text-slate">Photo by {photo.credit}</p>
+        )}
         <Button variant="quiet" onClick={closeDialog}>
           Cancel
         </Button>

@@ -322,10 +322,13 @@ function diagnose(doc: TripDocument, live: EphemeralLiveContext, fixes: boolean)
     };
 
     const overlapping = new Set<string>();
-    stops.forEach((item, i) => {
-      const start = itemStart(item)!;
-      const clash = stops.slice(0, i).find((p) => (itemEnd(p) ?? itemStart(p)!) > start);
-      if (!clash) return;
+    stops.forEach((next, i) => {
+      const start = itemStart(next)!;
+      const previous = stops.slice(0, i).find((p) => (itemEnd(p) ?? itemStart(p)!) > start);
+      if (!previous) return;
+      // On the day of arrival nothing can happen before the landing, so the stop is what is wrong.
+      const arrival = dayIndex === 0 && next.type === 'flight' && previous.type !== 'flight';
+      const [clash, item] = arrival ? [next, previous] : [previous, next];
       // The ride between them runs in the order of the day, which may be the other way round.
       overlapping.add(`${clash.id}>${item.id}`).add(`${item.id}>${clash.id}`);
       add(

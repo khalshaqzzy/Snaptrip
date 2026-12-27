@@ -26,6 +26,7 @@ import { Koper } from '../../ui/koper.js';
 import { MoneyStrip } from '../../ui/money.js';
 import { Menu, MenuItem } from '../../ui/overlay.js';
 import { Segmented } from '../../ui/segmented.js';
+import { usePlacePhoto } from '../explore/queries.js';
 import { SignedInOnly } from '../account/gate.js';
 import { AddDialog } from './add.js';
 import { askKoper } from './ask.js';
@@ -97,7 +98,6 @@ function Desk({ tripId, doc, version }: { tripId: string; doc: TripDocument; ver
   const koper = useKoper(tripId);
   const planning = useMemo(() => daysToPlan(koper.active), [koper.active]);
   const trip = useTripModel(tripId, doc, version, planning);
-  const roomy = useMediaQuery('(min-width: 40rem)');
   const chosen = useDesk((s) => s.view);
   const talking = useDesk((s) => s.koper);
   // Plan, map and Koper need a large screen to stand side by side. On a laptop the map steps back.
@@ -159,18 +159,9 @@ function Desk({ tripId, doc, version }: { tripId: string; doc: TripDocument; ver
           )}
         >
           <h1 className="sr-only">{doc.brief.title.value}</h1>
-          <div
-            className={cx(
-              'grid items-center gap-x-3 gap-y-2',
-              wide && COLUMNS,
-              (question || coming) && 'hidden',
-            )}
-          >
-            <BriefLine className="-mx-4 min-w-0 px-4 md:-mx-7 md:px-7 lg:mx-0 lg:px-1.5" />
-            {view !== 'budget' && !empty && (
-              <Cost ticks={roomy ? 84 : 48} className={cx(view === 'map' && 'max-md:hidden')} />
-            )}
-          </div>
+          {!question && !coming && (
+            <TripHead wide={wide} cost={view !== 'budget' && !empty} slim={view === 'map'} />
+          )}
           {!question && !coming && <Attention tripId={tripId} koper={koper} />}
           {empty || coming ? (
             coming ? (
@@ -457,19 +448,77 @@ function SaveState({ tripId, quiet }: { tripId: string; quiet: boolean }) {
   );
 }
 
-function Cost({ className, ticks }: { className?: string; ticks: number }) {
+/** Where the trip goes and what it costs, in one card over the plan. */
+function TripHead({ wide, cost, slim }: { wide: boolean; cost: boolean; slim: boolean }) {
+  const { doc } = useTrip();
+  const roomy = useMediaQuery('(min-width: 40rem)');
+  const photo = usePlacePhoto(doc.brief.destinations.value[0]);
+  return (
+    <div
+      className={cx(
+        'overflow-hidden rounded-xl',
+        wide && cost && `grid gap-3 overflow-visible ${COLUMNS}`,
+      )}
+    >
+      <div
+        className={cx(
+          'relative isolate flex min-w-0 items-center overflow-hidden px-3.5 py-3 md:min-h-18',
+          wide && 'min-h-24! items-end! rounded-xl pb-1.5!',
+          photo ? 'bg-ink text-white [--color-focus:white]' : 'bg-paper',
+        )}
+      >
+        {photo && (
+          <>
+            <img
+              src={photo.url}
+              alt=""
+              className="absolute inset-0 -z-10 size-full animate-fade object-cover"
+            />
+            {/* Dark where the words are, and the place itself where they end. */}
+            <span
+              aria-hidden
+              className={cx(
+                'absolute inset-0 -z-10',
+                wide ? 'bg-linear-to-t from-ink/85 via-ink/45 to-ink/0' : 'bg-ink/50',
+              )}
+            />
+          </>
+        )}
+        <BriefLine onPhoto={photo !== null} className="min-w-0 flex-1" />
+      </div>
+      {cost && (
+        <Cost
+          ticks={roomy ? 84 : 48}
+          flat={!wide}
+          className={cx(slim && !wide && 'max-md:hidden')}
+        />
+      )}
+    </div>
+  );
+}
+
+function Cost({ className, ticks, flat }: { className?: string; ticks: number; flat: boolean }) {
   const trip = useTrip();
   return (
     <button
       type="button"
       onClick={() => setDesk({ view: 'budget' })}
       className={cx(
-        'group w-full rounded-xl text-left transition-transform duration-150 ease-settle active:scale-[0.99]',
+        'group block w-full text-left',
+        flat
+          ? 'focus-visible:-outline-offset-2 focus-visible:outline-white!'
+          : 'rounded-xl transition-transform duration-150 ease-settle active:scale-[0.99]',
         className,
       )}
     >
       <span className="sr-only">Open the budget. </span>
-      <MoneyStrip {...moneyOf(trip)} ticks={ticks} />
+      <MoneyStrip
+        {...moneyOf(trip)}
+        ticks={ticks}
+        flush={flat}
+        tall={!flat}
+        className={cx(!flat && 'flex h-full flex-col justify-center')}
+      />
     </button>
   );
 }

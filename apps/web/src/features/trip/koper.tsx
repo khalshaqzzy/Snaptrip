@@ -31,6 +31,7 @@ import { useCompose } from './ask.js';
 import {
   ACTION,
   approvalTitle,
+  approvedTitle,
   countText,
   differences,
   outcomeText,
@@ -412,7 +413,9 @@ function TurnView({ turn, last, koper }: { turn: Turn; last: boolean; koper: Kop
               (pending
                 ? approvalTitle(trip.doc, pending)
                 : answered
-                  ? approvalTitle(trip.doc, answered).replace(/\?$/, '')
+                  ? answered.status === 'approved' && !turn.undone
+                    ? approvedTitle(trip.doc, answered)
+                    : approvalTitle(trip.doc, answered).replace(/\?$/, '')
                   : (end?.message ?? 'Done')))}
         </Headline>
         <Work turn={turn} working={working} />
@@ -487,14 +490,14 @@ function looseEnds({ doc, findings }: Trip, turn: Turn): Diagnostic[] {
   return findings
     .filter((d) => d.severity !== 'info' && d.dayId && touched.has(d.dayId))
     .sort((a, b) => Number(b.severity === 'error') - Number(a.severity === 'error'))
-    .slice(0, 2);
+    .slice(0, 3);
 }
 function LooseEnds({ findings }: { findings: Diagnostic[] }) {
   const { doc } = useTrip();
   return (
     <section aria-label="Still to solve">
       <ul className="flex flex-col gap-1.5">
-        {findings.map((d, i) => {
+        {findings.map((d) => {
           const item = doc.items[d.itemIds.at(-1) ?? ''];
           return (
             <li
@@ -513,11 +516,7 @@ function LooseEnds({ findings }: { findings: Diagnostic[] }) {
               >
                 {d.message}
               </button>
-              {/* Koper works on a whole day, so one request covers its findings. */}
-              {(d.quickFix ||
-                !findings.slice(0, i).some((x) => !x.quickFix && x.dayId === d.dayId)) && (
-                <FixButton finding={d} />
-              )}
+              <FixButton finding={d} />
             </li>
           );
         })}
@@ -1002,6 +1001,10 @@ function ApprovalCard({
   if (approval.status !== 'pending') {
     const outdated = approval.status === 'stale' || approval.status === 'expired';
     const approved = approval.status === 'approved';
+    const flown = approval.ops.some((op) => {
+      const item = 'itemId' in op ? doc.items[op.itemId] : undefined;
+      return item?.type === 'flight' && isBooked(bookingOf(doc, item));
+    });
     return (
       <div className="flex items-center gap-2 rounded-lg bg-mist py-2 pr-2 pl-3 text-sm">
         <span className="flex-1">
@@ -1016,6 +1019,11 @@ function ApprovalCard({
                   ? 'Your plan changed since, so this no longer fits'
                   : 'This proposal has expired'}
           </span>
+          {approved && !turn.undone && flown && (
+            <span className="block text-slate">
+              Your ticket has not changed. Change it with the airline, then add the new file.
+            </span>
+          )}
           {!approved && turn.approvals[0]?.id !== asked.id && (
             <span className="text-slate">{approvalTitle(doc, approval).replace(/\?$/, '')}</span>
           )}
@@ -1126,7 +1134,13 @@ function ApprovalCard({
           Your ticket stays the same. Change the flight with the airline first.
         </p>
       )}
-      <div className="mt-3 flex flex-wrap gap-1.5">
+      {/* The best way out takes a row of its own when three do not fit in one. */}
+      <div
+        className={cx(
+          'mt-3 gap-1.5',
+          clashes.length ? 'grid grid-cols-2 *:first:col-span-2' : 'flex flex-wrap',
+        )}
+      >
         {clashes.length ? around : approve}
         <Button
           size="sm"

@@ -540,6 +540,108 @@ describe('a request about one stop or day', () => {
   });
 });
 
+describe('Koper on a full trip', () => {
+  let demo: ReturnType<typeof createMockHarness>;
+  let tripId: string;
+  beforeEach(async () => {
+    demo = createMockHarness({ seedDemoTrips: true });
+    await demo.completeSignIn(
+      (await demo.provider.session.signIn({ returnTo: '/', intentId: null })).redirectUrl,
+      'user-1',
+    );
+    tripId = (await demo.provider.trips.list({})).find((t) => t.destinations.includes('Bali'))!.id;
+  });
+  afterEach(() => demo.dispose());
+
+  const say = async (prompt: string) => {
+    await demo.provider.runs.start({ tripId, prompt, scope: null });
+    await demo.advance(60_000);
+    const [run] = await demo.provider.runs.list({ tripId });
+    expect(run!.status).toBe('completed');
+  };
+  const read = async () => {
+    const doc = await demo.provider.trips.get({ tripId });
+    return { doc, live: await demo.provider.trips.getLiveContext({ tripId }) };
+  };
+  const problems = async () => {
+    const { doc, live } = await read();
+    return diagnoseTrip(doc, live)
+      .filter((d) => d.severity !== 'info')
+      .map((d) => d.message);
+  };
+
+  it('adds a stop where it fits, without a new problem elsewhere', async () => {
+    const before = await read();
+    const known = await problems();
+    await say('Add a coffee stop on Day 1');
+    const { doc } = await read();
+    const [added, ...more] = Object.values(doc.items).filter((i) => !before.doc.items[i.id]);
+    expect(more).toEqual([]);
+    const [from, to] = sensibleStart(added!.label);
+    expect(added!.dayId).not.toBeNull();
+    expect(added!.startTime! >= from && added!.startTime! <= to).toBe(true);
+    expect(await problems()).toEqual(known);
+    for (const [itemId, item] of Object.entries(before.doc.items))
+      expect(doc.items[itemId]).toMatchObject({ dayId: item.dayId, startTime: item.startTime });
+  });
+
+  it('shortens a day with too much travel', async () => {
+    expect((await problems()).some((m) => m.startsWith('Day 3 has'))).toBe(true);
+    await say('Cut the travel on Day 3');
+    expect(await problems()).toEqual([]);
+    const { doc } = await read();
+    expect(itemsInDay(doc, doc.days[2]!.id).length).toBeGreaterThan(1);
+  });
+
+  it('makes the day work again after a flight moved', async () => {
+    await say('[approval]');
+    const [ask] = await demo.provider.approvals.list({ tripId });
+    await demo.provider.approvals.approve({ approvalId: ask!.id });
+    expect((await problems()).some((m) => m.includes('lands'))).toBe(true);
+    const { doc: before } = await read();
+    await say('Fix the timing on Day 1');
+    const { doc, live } = await read();
+    expect(diagnoseTrip(doc, live).filter((d) => d.severity === 'error')).toEqual([]);
+    // Nothing is thrown away, and what is paid or booked stays where it is.
+    expect(Object.keys(doc.items).sort()).toEqual(Object.keys(before.items).sort());
+    expect(itemsInDay(doc, null)).toEqual(itemsInDay(before, null));
+  });
+
+  it('prices a copied trip from the original, category by category', async () => {
+    const setup = {
+      origin: 'Surabaya',
+      startDate: '2027-03-01',
+      travelers: { adults: 3, children: 0, infants: 0 },
+      targetBudgetIdr: null,
+      transportPreference: 'AUTO' as const,
+      note: '',
+    };
+    const { remix, trips } = demo.provider;
+    const { trip: copy } = await remix.start({ slug: 'bali-temples-and-coffee', setup });
+    await demo.advance(60_000);
+    const { original } = await remix.diff({ tripId: copy.id });
+    const doc = await trips.get({ tripId: copy.id });
+    const total = (category: string) =>
+      Object.values(doc.bookings)
+        .filter((b) => b.category === category)
+        .reduce((sum, b) => sum + (b.amountIdr ?? 0), 0);
+    const each = original!.costs!.byCategory as Record<string, number>;
+    for (const category of ['stay', 'food', 'activity'])
+      expect(Math.abs(total(category) - each[category]! * 3), category).toBeLessThanOrEqual(60_000);
+  });
+
+  it('drafts a stay that the comparison also offers', async () => {
+    const { trips, runs, travel } = demo.provider;
+    const draft = await trips.create({ clientMutationId: id() });
+    await runs.start({ tripId: draft.id, prompt: '4 days in Bali for 2', scope: null });
+    await demo.advance(60_000);
+    const doc = await trips.get({ tripId: draft.id });
+    const stay = Object.values(doc.items).find((i) => i.type === 'stay')!;
+    const offered = await travel.compareStays({ tripId: draft.id, itemId: stay.id });
+    expect(offered.map((o) => o.label)).toContain(stay.label);
+  });
+});
+
 describe('mock provider richness', () => {
   it('loads all 12 blueprints, resolves every story slug and uses /uploads/seed URLs', async () => {
     expect(BLUEPRINTS).toHaveLength(12);

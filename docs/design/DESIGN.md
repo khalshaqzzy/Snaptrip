@@ -95,6 +95,8 @@ Sentence case everywhere.
 - A tinted panel has 8 to 14 px of padding and holds white rows with a 4 px gap. A card has 6 px around its
   photo.
 - One content width: the `page` class, 1280 px, with 16 px margins on phones and 28 px from 768 px.
+- Actions that stay at the bottom of a scrolling dialog stand on the `foot` utility, which fades what passes
+  under them.
 - Touch targets are at least 44 px. `hit` extends a smaller control without changing how it looks.
 
 ## 5. Signature parts
@@ -171,6 +173,7 @@ The suitcase (Indonesian: *koper*) is the brand mark and the face of the assista
   differs in semibold and the plan's old value struck through below. Each row links to its page, and what
   matches stays quiet. Values that are hard
   to read are open fields.
+- The stay in the plan is marked “In your plan” and chosen when the comparison opens.
 - A copied trip lists what Koper changed first, each with “Put back”, then what stayed the same.
 
 ## 8. Motion
@@ -240,10 +243,11 @@ button. Anything that can be taken back offers Undo instead of asking first.
   dropped on another day in the strip; the card steps down there so the day stays in view. `Alt` with the
   arrow keys and the stop's menu do the same.
 - A moved stop gets a time that fits its new neighbours. The message says the new time and offers Undo.
-- Numbers on stops are the numbers on the map. Pointing at one marks the other and never moves the map.
+- Numbers on stops are the numbers on the map. Flights and stays have none. Pointing at one marks the other and never moves the map.
 - The save state sits next to the trip's name. “Not saved” leads to the way out.
-- The trip is described in one line of text that opens the details. Only what is missing or assumed by
-  Koper is a chip. The cost strip is as wide as the map below it.
+- The trip opens with a photo of its destination, taken from the curated trips, and one line of text on it
+  that opens the details, where the photographer is credited. Only what is missing or assumed by Koper is a
+  chip. The cost strip next to it is as wide as the map below; on phones the two are one card.
 - A finding next to a stop says only what is wrong (`onStop`); anywhere else it names the stop
   (`message`).
 - An open stop starts with what you can do with it, then its times, price and note.
@@ -253,7 +257,8 @@ button. Anything that can be taken back offers Undo instead of asking first.
 - Before a trip has a day, the page is one question or one invitation. It has no view switch, strip or
   Publish button until there is something behind them.
 - A day with something to fix has a small orange mark in the strip (`warn-mark`). A finding comes with its
-  fix: a ready change when code can make it, otherwise “Ask Koper to fix it”.
+  fix: a ready change when code can make it, otherwise “Ask Koper to fix it”. Several clashes on one day share one
+  button that fixes them together.
 - While a stop is dragged over the days it shrinks to a tag and the list holds still, so there is one
   place it can land.
 - Undo in the header covers every change, Koper's turns included, and its label names the change.

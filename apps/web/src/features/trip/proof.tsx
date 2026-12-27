@@ -817,7 +817,7 @@ function CheckBooking({
           {errorText(confirm.error)}
         </Notice>
       )}
-      <div className="sticky -bottom-5 -mx-4 -mb-5 flex gap-2 border-t border-rule bg-paper px-4 pt-3 pb-4 md:-bottom-6 md:mx-0 md:-mb-6 md:px-0">
+      <div className="sticky -bottom-5 -mx-4 -mb-5 flex gap-2 foot bg-paper px-4 pt-3 pb-4 md:-bottom-6 md:mx-0 md:-mb-6 md:px-0">
         <Button className="flex-1" disabled={!!unknown} busy={confirm.isPending} onClick={save}>
           {itemIds ? 'Update my plan' : 'Add to my plan'}
         </Button>

@@ -182,7 +182,7 @@ function Flights() {
         ))}
       </ul>
       {chosen && !stale && !booked && (
-        <div className="sticky -bottom-5 -mx-4 -mb-5 flex flex-col gap-2.5 border-t border-rule bg-paper px-4 pt-3 pb-4 md:rounded-b-2xl md:-bottom-6 md:-mx-6 md:-mb-6 md:px-6">
+        <div className="sticky -bottom-5 -mx-4 -mb-5 flex flex-col gap-2.5 foot bg-paper px-4 pt-3 pb-4 md:rounded-b-2xl md:-bottom-6 md:-mx-6 md:-mb-6 md:px-6">
           <Impact ops={chooseOfferOps(doc, chosen, () => newId('item'))} />
           <Button disabled={chosen.offerRef === inPlan} onClick={use}>
             {chosen.offerRef === inPlan ? 'Already in your plan' : 'Use this flight'}

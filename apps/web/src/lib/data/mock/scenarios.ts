@@ -10,6 +10,8 @@ import {
   fromInstant,
   isBooked,
   itemsInDay,
+  itemDurationMin,
+  itemEnd,
   itemStart,
   leaveFrom,
   legTiming,
@@ -39,7 +41,7 @@ import { findBlueprintByDestination } from './blueprints.js';
 import { countryIn, parseTripPrompt } from './parser.js';
 import { blueprintPlaceId } from './places.js';
 import type { ScenarioKey } from './state.js';
-import { airportForCity, isGroundOnlyPair } from './travel.js';
+import { airportForCity, compareMockStays, isGroundOnlyPair } from './travel.js';
 
 export interface ScenarioApi {
   prompt: string;
@@ -276,7 +278,8 @@ function buildFlightAndStayOps(
         dayId: firstDay.id,
         item: {
           type: 'stay',
-          label: `Guesthouse near ${input.destination} centre`,
+          // The simplest one of what “Compare stays” offers, so the plan and the list agree.
+          label: compareMockStays(input.destination)[0]!.label,
           startDate: firstDay.date,
           endDate: lastDay.date,
           startTime: '14:00',
@@ -779,9 +782,93 @@ function settle(api: ScenarioApi, mayRemove: boolean): void {
 const mayMove = (doc: TripDocument, item: Item) =>
   !item.locked && item.type !== 'flight' && !isBooked(bookingOf(doc, item));
 
-/** Moves what overlaps or runs late. With nothing to move, takes out the longest detour. */
-function fixTiming(api: ScenarioApi, days: TripDocument['days']): Outcome {
+/** The first free time for a stop that suits it, on the given days in their order. */
+function findRoom(api: ScenarioApi, item: Item, days: TripDocument['days']): boolean {
   const doc = api.read();
+  const [from, to] = sensibleStart(item.label);
+  const length = itemDurationMin(item) ?? 60;
+  const minute = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
+  // What is already wrong is not this stop's doing. Anything new is.
+  const known = new Set(
+    diagnoseTrip(doc, api.live())
+      .filter((f) => !f.itemIds.includes(item.id))
+      .map((f) => `${f.code} ${f.dayId}`),
+  );
+  let tries = 0;
+  for (const day of days) {
+    const others = timedItems(doc, day.id).filter((i) => i.id !== item.id && i.type !== 'stay');
+    const taken = others.map((i) => ({
+      item: i,
+      from: minute(i.startTime!) - (i.type === 'flight' ? 150 : 30),
+      to: minute(i.startTime!) + (itemDurationMin(i) ?? 60) + (i.type === 'flight' ? 120 : 30),
+    }));
+    // A landing decides when its day starts, whatever else is planned on it.
+    const lands = others.find((i) => i.type === 'flight' && day.id === doc.days[0]!.id);
+    const first = lands ? minute(fromInstant(itemEnd(lands)!, lands.endZone).time) + 120 : 0;
+    for (let at = Math.max(minute(from), Math.ceil(first / 30) * 30); at <= minute(to); at += 30) {
+      if (taken.some((t) => t.item !== lands && at < t.to && at + length > t.from)) continue;
+      if (++tries > 12) return false;
+      const startTime = addMinutes('00:00', at);
+      const before = others.filter((i) => i.startTime! <= startTime).at(-1);
+      api.edit([
+        { type: 'move_item', itemId: item.id, dayId: day.id, afterItemId: before?.id ?? null },
+        { type: 'update_item', itemId: item.id, patch: { startTime } },
+      ]);
+      const trouble = diagnoseTrip(api.read(), api.live()).some(
+        (f) =>
+          f.dayId === day.id &&
+          (f.itemIds.includes(item.id)
+            ? f.severity === 'error' || f.code === 'CLOSES_SOON'
+            : f.severity !== 'info' && !known.has(`${f.code} ${f.dayId}`)),
+      );
+      if (!trouble) return true;
+    }
+  }
+  return false;
+}
+
+/** Gives one stop another time, another day or a place in Ideas. Says which. */
+function relocate(api: ScenarioApi, item: Item, day: TripDocument['days'][number]): string {
+  const { days } = api.read();
+  const later = days.filter((d) => d.id !== day.id);
+  const name = (id: string | null) => `Day ${days.findIndex((d) => d.id === id) + 1}`;
+  if (findRoom(api, item, [day, ...later])) {
+    const now = api.read().items[item.id]!;
+    return now.dayId === day.id
+      ? `${item.label} starts at ${now.startTime}`
+      : `${item.label} is on ${name(now.dayId)} at ${now.startTime}`;
+  }
+  api.edit([{ type: 'move_item', itemId: item.id, dayId: null }]);
+  return `${item.label} waits in Ideas, because no day has room for it`;
+}
+
+/** Solves what cannot work on a day by moving the free stops in the way. */
+function relocateClashes(api: ScenarioApi, day: TripDocument['days'][number]): string[] {
+  const said: string[] = [];
+  for (let round = 0; round < 6; round++) {
+    const doc = api.read();
+    const clash = diagnoseTrip(doc, api.live()).find(
+      (f) => f.dayId === day.id && f.severity === 'error',
+    );
+    const item = clash?.itemIds
+      .map((id) => doc.items[id]!)
+      .findLast((i) => VISITS.has(i.type) && mayMove(doc, i));
+    if (!item) break;
+    said.push(relocate(api, item, day));
+  }
+  return said;
+}
+
+/** Moves what overlaps or runs late. With nothing to move, takes out the longest detour. */
+function fixTiming(api: ScenarioApi, days: TripDocument['days'], about?: Item): Outcome {
+  const doc = api.read();
+  const home = about && doc.days.find((d) => d.id === about.dayId);
+  if (about && home && VISITS.has(about.type) && mayMove(doc, about)) {
+    const said = relocate(api, about, home);
+    const rest = relocateClashes(api, home);
+    if (rest.length) api.emit('text.delta', { text: `${rest.join('. ')}.` });
+    return done(said);
+  }
   const ops: TripOp[] = [];
   const moved: string[] = [];
   let stuck: string | null = null;
@@ -801,8 +888,18 @@ function fixTiming(api: ScenarioApi, days: TripDocument['days']): Outcome {
   if (ops.length) {
     api.edit(ops);
     api.emit('text.delta', { text: `I moved ${new Intl.ListFormat('en-GB').format(moved)}. ` });
-    if (stuck) api.emit('text.delta', { text: stuck });
-    return done(stuck ? 'Moved what could move' : 'The timing works now');
+    const more = days.flatMap((day) => relocateClashes(api, day));
+    if (more.length) api.emit('text.delta', { text: `${more.join('. ')}.` });
+    const left = diagnoseTrip(api.read(), api.live()).some(
+      (f) => f.severity === 'error' && days.some((d) => d.id === f.dayId),
+    );
+    if (left && stuck) api.emit('text.delta', { text: stuck });
+    return done(left ? 'Moved what could move' : 'The timing works now');
+  }
+  const moves = days.flatMap((day) => relocateClashes(api, day));
+  if (moves.length) {
+    api.emit('text.delta', { text: `${moves.join('. ')}.` });
+    return done('The timing works now');
   }
   if (stuck) {
     api.emit('text.delta', { text: stuck });
@@ -847,7 +944,10 @@ function fixTiming(api: ScenarioApi, days: TripDocument['days']): Outcome {
         (i) => VISITS.has(i.type) && mayMove(doc, i),
       );
       const still = diagnoseTrip(api.read(), api.live()).some((f) => f.id === long.id);
-      if (!still || !rest.length) {
+      // Less time on the road than at the stops, or the trip there is not worth it.
+      const spent = rest.reduce((sum, i) => sum + (itemDurationMin(i) ?? 60), 0);
+      const worth = road().reduce((sum, l) => sum + l.min, 0) <= spent;
+      if ((!still && worth) || !rest.length) {
         api.emit('text.delta', {
           text: `${detour.item.label} was the longest detour. It is in Ideas now, and Day ${number} has about ${travel()} of travel.`,
         });
@@ -1292,9 +1392,13 @@ const revise: Scenario = async (api) => {
   if (direct) return direct;
 
   // 2. Fix / rebalance / conflict / around / less travel
-  if (/\b(fix|rebalance|conflict|around|cut|shorten|rapikan|bentrok|geser)\b/i.test(prompt)) {
+  if (
+    /\b(fix|time that works|rebalance|conflict|around|cut|shorten|rapikan|bentrok|geser)\b/i.test(
+      prompt,
+    )
+  ) {
     await tool(api, 'compute_routes', 'Checking schedule timing', 600, 'Checked timing');
-    return fixTiming(api, askedDay ? [askedDay] : doc.days);
+    return fixTiming(api, askedDay ? [askedDay] : doc.days, askedItem);
   }
 
   // 3. Cheaper / budget / hemat: a lower price needs another place, never just another number.
@@ -1390,9 +1494,29 @@ const revise: Scenario = async (api) => {
         api.edit([{ type: 'update_item', itemId, patch: { startTime: fits } }]);
       }
     }
-    const at = api.read().items[itemId]?.startTime ?? startTime;
+    const placed = api.read().items[itemId]!;
+    const late = placed.startTime! > sensibleStart(placed.label)[1];
+    const trouble = diagnoseTrip(api.read(), api.live()).some(
+      (f) => f.itemIds.includes(itemId) && f.severity !== 'info',
+    );
+    if (late || trouble) {
+      // The end of the day does not suit every stop, so it goes where it fits.
+      const rest = doc.days.filter((d) => d.id !== targetDay.id);
+      if (!findRoom(api, placed, [targetDay, ...rest])) {
+        api.edit([{ type: 'move_item', itemId, dayId: null }]);
+        api.emit('text.delta', { text: 'No day has room for it now, so it waits in Ideas.' });
+        return done(`Found ${chosen.label}`);
+      }
+    }
+    const now = api.read();
+    const there = now.items[itemId]!;
+    const dayOf = now.days.findIndex((d) => d.id === there.dayId);
+    const ahead = timedItems(now, there.dayId!)
+      .filter((i) => i.startTime! < there.startTime!)
+      .at(-1);
+    const moved = askedDay && there.dayId !== askedDay.id;
     api.emit('text.delta', {
-      text: `It is on Day ${doc.days.indexOf(targetDay) + 1} at ${at}${before ? `, after ${before.label}` : ''}, with time for the ride.`,
+      text: `${moved ? `Day ${doc.days.indexOf(askedDay) + 1} has no good time for it. ` : ''}It is on Day ${dayOf + 1} at ${there.startTime}${ahead ? `, after ${ahead.label}` : ''}, with time for the ride.`,
     });
     return done(`Added ${chosen.label}`);
   }
@@ -1573,8 +1697,11 @@ const remix: Scenario = async (api) => {
     destination,
     groundOnly,
     flightAmountIdr: found.offers[0]?.amountIdr ?? 1_680_000 * travelers,
+    // The original's costs are per person, like everything a story publishes.
     stayAmountIdr: roundTenK(
-      (api.remixCosts()?.stay ?? 850_000) * Math.max(1, Math.ceil(travelers / 2)),
+      api.remixCosts()?.stay
+        ? api.remixCosts()!.stay! * travelers
+        : 850_000 * Math.max(1, Math.ceil(travelers / 2)),
     ),
     offer: found.offers[0] ?? null,
   });
@@ -1585,8 +1712,12 @@ const remix: Scenario = async (api) => {
   const priced = Object.values(api.read().items)
     .filter((i) => !i.bookingId)
     .map((i) => ({ itemId: i.id, type: i.type, label: i.label }));
-  const pool = ((costs?.food ?? 500_000) + (costs?.activity ?? 300_000)) * travelers;
-  api.edit(estimateOps(api, priced, pool / totalWeight(priced)));
+  // Meals and tickets keep their own share, so the comparison names what really changed.
+  for (const food of [true, false]) {
+    const own = priced.filter((i) => (i.type === 'food') === food);
+    const each = food ? (costs?.food ?? 500_000) : (costs?.activity ?? 300_000);
+    api.edit(estimateOps(api, own, (each * travelers) / totalWeight(own)));
+  }
 
   const doc = api.read();
   const originalSet = new Set(api.remixOriginalIds());

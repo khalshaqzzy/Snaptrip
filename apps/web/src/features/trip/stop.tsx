@@ -25,7 +25,7 @@ import {
 } from '@phosphor-icons/react';
 import { useState, type HTMLAttributes, type KeyboardEvent, type ReactNode } from 'react';
 import { newId } from '../../lib/data/client.js';
-import { dayMonth, formatIdr, minutes, weekday } from '../../lib/format.js';
+import { dayMonth, formatIdr, minutes, shortIdr, weekday } from '../../lib/format.js';
 import { Button, IconButton } from '../../ui/button.js';
 import { cx } from '../../ui/cx.js';
 import { StopNumber } from '../../ui/day.js';
@@ -183,7 +183,12 @@ export function Stop({
         {(price !== null || isBooked(booking)) && (
           <span className="shrink-0 text-right text-xs">
             {price !== null && !shared && (
-              <span className="block font-semibold text-ink">{formatIdr(price)}</span>
+              <span className="block font-semibold text-ink">
+                <span className="max-[24rem]:hidden">{formatIdr(price)}</span>
+                <span aria-hidden className="min-[24rem]:hidden">
+                  {shortIdr(price)}
+                </span>
+              </span>
             )}
             <span
               className={cx(
@@ -301,6 +306,16 @@ function Details({
             Compare flights
           </Button>
         )}
+        {isBooked(booking) && !booking!.documentId && (
+          <Button
+            size="sm"
+            variant="soft"
+            icon={<PaperclipIcon weight="bold" />}
+            onClick={() => openDialog({ kind: 'proof', itemId: item.id })}
+          >
+            Add the booking file
+          </Button>
+        )}
         {booking?.documentId && (
           <Button
             size="sm"
@@ -412,7 +427,7 @@ function Details({
         <p className="text-sm">
           <span className="font-semibold">{place.displayName}</span>
           <span className="text-slate">
-            {hours && `. ${HOURS[hours]}`}
+            {hours && item.type !== 'stay' && `. ${HOURS[hours]}`}
             {place.rating !== null && `. Rated ${place.rating.toFixed(1)}`}. From{' '}
             <span translate="no">Google Maps</span>
           </span>

@@ -8,7 +8,12 @@ import {
   type TravelMode,
   type TripOp,
 } from '@snaptrip/shared';
-import { ArrowSquareOutIcon, CheckCircleIcon, WarningIcon } from '@phosphor-icons/react';
+import {
+  ArrowSquareOutIcon,
+  CaretRightIcon,
+  CheckCircleIcon,
+  WarningIcon,
+} from '@phosphor-icons/react';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { data } from '../../lib/data/client.js';
@@ -47,7 +52,7 @@ export function RideLine({ ride, finding }: { ride: Ride; finding?: Diagnostic |
     <div className="flex gap-2.5 pl-1.5 text-xs font-medium text-deep">
       <span className="relative flex w-10 shrink-0 justify-center">
         <span aria-hidden className="absolute inset-y-0 w-0.5 bg-deep/20" />
-        <span className="relative mt-1 grid size-6 place-items-center rounded-full bg-paper">
+        <span className="relative mt-1.5 grid size-6 place-items-center rounded-full bg-paper">
           <Obj name={MODES[mode].object} className="size-4.5" />
         </span>
       </span>
@@ -55,11 +60,22 @@ export function RideLine({ ride, finding }: { ride: Ride; finding?: Diagnostic |
         <button
           type="button"
           onClick={() => openDialog({ kind: 'ride', legId: leg.id })}
-          className="hit -mx-1.5 flex min-h-6 max-w-full flex-wrap max-sm:w-[calc(100%+0.75rem)] max-sm:pr-3 items-center gap-x-2 rounded-sm px-1.5 text-left transition-colors hover:bg-white/50"
+          className="hit -mx-1.5 flex min-h-7 max-w-full flex-wrap max-sm:w-[calc(100%+0.75rem)] max-sm:pr-5.5 items-center gap-x-2 rounded-sm px-1.5 text-left transition-colors hover:bg-white/50"
         >
           <span className={cx('font-semibold', updating && 'animate-breathe')}>
             {time}
-            {by && <span className={cx(home && 'max-sm:hidden')}> {by}</span>}
+            {by && (
+              <span
+                className={cx(
+                  home && 'max-sm:hidden',
+                  // The picture says it too, and the fare needs the room.
+                  short && leaveAt && 'max-[26rem]:sr-only',
+                )}
+              >
+                {' '}
+                {by}
+              </span>
+            )}
             {home && <span className="sm:hidden">{by ? ' ' : ', '}back to your stay</span>}
           </span>
           {leaveAt && !home && <span>Leave by {leaveAt}</span>}
@@ -67,17 +83,27 @@ export function RideLine({ ride, finding }: { ride: Ride; finding?: Diagnostic |
           {cost && <span className="opacity-85 max-sm:hidden">about {cost}</span>}
           {lead && <span className="truncate opacity-85 max-sm:hidden">{lead}</span>}
           {short && (
-            <span aria-hidden className="ml-auto pl-1 opacity-85 sm:hidden">
+            <span aria-hidden className="ml-auto pl-1 opacity-85 max-[24rem]:hidden sm:hidden">
               {short}
             </span>
           )}
+          <CaretRightIcon
+            weight="bold"
+            aria-hidden
+            className="size-3 shrink-0 opacity-70 max-sm:absolute max-sm:right-1.5"
+          />
           <span className="sr-only">
             , from {leg.from.label} to {leg.to.label}. Change transport
           </span>
         </button>
         {problem && ride.minutes === null && <p className="pr-2 pb-0.5 font-normal">{problem}</p>}
         {finding && (
-          <div className="mt-0.5 mb-1 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md bg-white/75 py-1.5 pr-1.5 pl-2 text-ink">
+          <div
+            className={cx(
+              'mt-0.5 mb-1 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md py-1.5 pr-1.5 pl-2 text-ink',
+              finding.severity === 'error' ? 'bg-stop-wash' : 'bg-warn-wash',
+            )}
+          >
             <FindingIcon finding={finding} />
             <span className="min-w-40 flex-1">{finding.onStop}</span>
             <FixButton finding={finding} />

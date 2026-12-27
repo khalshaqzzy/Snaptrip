@@ -7,6 +7,7 @@ import { Button } from '../../ui/button.js';
 import { cx } from '../../ui/cx.js';
 import { LoadFailed, Skeleton } from '../../ui/feedback.js';
 import { ChoiceCard } from '../../ui/fields.js';
+import { Tag } from '../../ui/tag.js';
 import { Dialog } from '../../ui/overlay.js';
 import { closeDialog, openDialog, useDesk, useTrip } from './context.js';
 import { Impact } from './impact.js';
@@ -34,6 +35,7 @@ const middle = (s: StayOption, nights: number) =>
 function Stays({ itemId }: { itemId: string }) {
   const { id, doc, edit } = useTrip();
   const [picked, setPicked] = useState<string | null>(null);
+  const planned = doc.items[itemId]?.label;
   const query = useQuery({
     queryKey: ['stays', id, itemId],
     queryFn: () => data().travel.compareStays({ tripId: id, itemId }),
@@ -54,7 +56,7 @@ function Stays({ itemId }: { itemId: string }) {
   const nights = Math.max(1, nightsOf(item));
   const options = [...query.data].sort((a, b) => a.nightlyMinIdr - b.nightlyMinIdr);
   const current = bookingOf(doc, item)?.amountIdr ?? null;
-  const chosen = options.find((o) => o.id === picked);
+  const chosen = options.find((o) => o.id === picked && o.label !== planned);
   const opsFor = (stay: StayOption): TripOp[] => {
     const bookingId = item.bookingId ?? newId('booking');
     return [
@@ -79,12 +81,19 @@ function Stays({ itemId }: { itemId: string }) {
           <li key={stay.id}>
             <ChoiceCard
               name="stay"
-              checked={picked === stay.id}
+              checked={picked === null ? stay.label === planned : picked === stay.id}
               onChange={() => setPicked(stay.id)}
             >
               <span className="flex items-start gap-3">
                 <span className="min-w-0 flex-1">
-                  <span className="block font-semibold">{stay.label}</span>
+                  <span className="block font-semibold">
+                    {stay.label}
+                    {stay.label === planned && (
+                      <Tag tone="ok" className="ml-2 align-middle">
+                        In your plan
+                      </Tag>
+                    )}
+                  </span>
                   <span className="block text-sm text-slate">{stay.area}</span>
                 </span>
                 <span className="shrink-0 text-right">
@@ -97,7 +106,7 @@ function Stays({ itemId }: { itemId: string }) {
               <span className="mt-1.5 block text-sm">{stay.summary}</span>
               <span className="mt-2 flex flex-wrap items-center gap-x-3 text-xs text-slate">
                 <span>{idrRange(stay.nightlyMinIdr, stay.nightlyMaxIdr)} a night</span>
-                {current !== null && middle(stay, nights) !== current && (
+                {current !== null && stay.label !== planned && middle(stay, nights) !== current && (
                   <span
                     className={cx(
                       'ml-auto font-medium',
@@ -113,7 +122,7 @@ function Stays({ itemId }: { itemId: string }) {
         ))}
       </ul>
       {chosen && (
-        <div className="sticky -bottom-5 -mx-4 -mb-5 flex flex-col gap-2.5 border-t border-rule bg-paper px-4 pt-3 pb-4 md:rounded-b-2xl md:-bottom-6 md:-mx-6 md:-mb-6 md:px-6">
+        <div className="sticky -bottom-5 -mx-4 -mb-5 flex flex-col gap-2.5 foot bg-paper px-4 pt-3 pb-4 md:rounded-b-2xl md:-bottom-6 md:-mx-6 md:-mb-6 md:px-6">
           <Impact ops={opsFor(chosen)} />
           <Button
             onClick={() => {

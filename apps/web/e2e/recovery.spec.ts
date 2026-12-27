@@ -78,11 +78,11 @@ test('asks about the booking when the traveler returns from the booking site', a
   await page.waitForURL(/\/trip\//);
   await expect(button(page, /See changes|^Undo$/)).toBeVisible({ timeout: 25_000 });
   await closeKoper(page);
-  const stay = page.getByRole('article', { name: /^Guesthouse/ });
+  const stay = page.getByRole('article', { name: /^Homestay/ });
   await stay.locator('[data-toggle]').press('Enter');
   await button(stay, 'Compare stays').click();
   const dialog = page.getByRole('dialog');
-  await dialog.getByRole('radio').first().press('Space');
+  await dialog.getByRole('radio').nth(1).press('Space');
   await button(dialog, 'Use this stay').click();
   const site = page.context().waitForEvent('page');
   await page
