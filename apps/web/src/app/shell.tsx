@@ -80,7 +80,7 @@ export function BrowseLayout() {
           </div>
         </div>
       </header>
-      <main id="main" className="flex-1 pb-24 md:pb-16">
+      <main id="main" className="flex-1 overflow-x-clip pb-24 md:pb-16">
         <Outlet />
       </main>
       {!onStory && (

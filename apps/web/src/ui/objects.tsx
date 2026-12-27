@@ -696,7 +696,7 @@ const WORDS: [RegExp, ObjectName][] = [
     ),
     'mountain',
   ],
-  [word('sunset|(?<!by the )bay|lagoon|gili|sand|island'), 'beach'],
+  [word('sunset|(?<!by the )bay|lagoon|gili|sand|islands?'), 'beach'],
   [
     word(
       'gardens?|forest(?:ed)?|park|terraces?|rice|sawah|plantation|savanna|jungle|dome|birds?|trail',
@@ -706,12 +706,9 @@ const WORDS: [RegExp, ObjectName][] = [
   [word('train|mrt|subway|metro|station|line'), 'train'],
   [word('lake|river|danau|sungai'), 'boat'],
   [word('show|concert|tickets?|dance|theme|ghibli|universal'), 'ticket'],
-  [
-    word(
-      'walk|stroll|hike|trek|streets?|jalan|kampung|village|neighbou?rhood|crossing|alleys?|lanes?',
-    ),
-    'shoe',
-  ],
+  // Only a hike. Shoes also stand for the way between two stops.
+  [word('hikes?|hiking|trek\\w*'), 'shoe'],
+  [word('kampung|village|neighbou?rhood'), 'house'],
   [word('map|tour|route'), 'map'],
 ];
 
@@ -736,7 +733,7 @@ const COMMON: readonly ObjectName[] = [
   ...(['bowl', 'cup', 'skewer', 'tumpeng'] as const),
 ];
 
-/** The object of a day: what its stops have most of. Its title only settles a tie. */
+/** The object of a day: what its title names if a stop agrees, else what its stops have most of. */
 export function objectForDay(
   stops: readonly { label: string; type?: string }[],
   title?: string | null,
@@ -747,8 +744,10 @@ export function objectForDay(
   const times = (o: ObjectName) => telling.filter((t) => t === o).length;
   const most = Math.max(0, ...telling.map(times));
   const best = telling.filter((o) => times(o) === most);
-  if (named && (best.includes(named) || (!best.length && named !== 'camera'))) return named;
-  return best[0] ?? all.find((o) => o !== 'camera') ?? all[0];
+  if (named && (telling.includes(named) || (!best.length && named !== 'camera'))) return named;
+  // A meal says more about a day than the bed at its end.
+  const plain = all.filter((o) => o !== 'camera');
+  return best[0] ?? plain.find((o) => o !== 'bed' && o !== 'plane') ?? plain[0] ?? all[0];
 }
 
 /** An object on its own soft tile. */

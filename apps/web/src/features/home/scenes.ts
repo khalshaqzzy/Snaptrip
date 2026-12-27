@@ -73,7 +73,7 @@ export const SCENES: readonly Scene[] = [
       cost('Flights', 'flight', 2_840_000),
       cost('Stay', 'stay', 1_800_000),
       cost('Rides', 'transport', 910_000),
-      cost('Food and tickets', 'food', 1_400_000),
+      cost('Food, tickets', 'food', 1_400_000),
     ],
     days: [
       {
@@ -184,7 +184,7 @@ export const SCENES: readonly Scene[] = [
       cost('Flights', 'flight', 9_600_000),
       cost('Stay', 'stay', 5_200_000),
       cost('Trains', 'transport', 1_100_000),
-      cost('Food and tickets', 'food', 3_600_000),
+      cost('Food, tickets', 'food', 3_600_000),
     ],
     days: [
       {
@@ -263,7 +263,7 @@ export const SCENES: readonly Scene[] = [
       cost('Flights', 'flight', 7_400_000),
       cost('Stay', 'stay', 3_600_000),
       cost('Boat', 'transport', 3_900_000),
-      cost('Food and tickets', 'food', 2_200_000),
+      cost('Food, tickets', 'food', 2_200_000),
     ],
     days: [
       {

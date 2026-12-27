@@ -474,6 +474,18 @@ export function describeProviderContract(name: string, create: () => Promise<Pro
         expect(preview.leftOut.photosWithMetadata).toBe(1);
         expect(preview.story.cover?.caption).toBe('Morning light');
 
+        // Removing the cover hands it to the photo that is left, and undoing gives it back.
+        await p.photos.remove({ photoId: second.id });
+        expect(await p.photos.list({ tripId: trip.id })).toMatchObject([
+          { id: first.id, isCover: true },
+        ]);
+        const restored = await p.photos.restore({ photoId: second.id });
+        expect(restored.find((ph) => ph.id === second.id)).toMatchObject({
+          isCover: true,
+          caption: 'Morning light',
+        });
+        expect(restored.find((ph) => ph.id === first.id)?.isCover).toBe(false);
+
         await p.photos.remove({ photoId: first.id });
         expect((await p.photos.list({ tripId: trip.id })).map((ph) => ph.id)).toEqual([second.id]);
       });

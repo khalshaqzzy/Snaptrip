@@ -51,7 +51,8 @@ export function TripCard({
   return (
     <article {...warm(entry)} className={cx(shell, 'bg-paper shadow-card hover:shadow-raised')}>
       <div
-        className="relative overflow-hidden rounded-lg"
+        // In a row with a taller card the photo grows, never the space around the words.
+        className="relative flex flex-1 flex-col overflow-hidden rounded-lg"
         style={opening ? { viewTransitionName: 'cover' } : undefined}
       >
         {entry.cover ? (
@@ -60,22 +61,24 @@ export function TripCard({
             alt=""
             eager={index < 8}
             sizes="(min-width: 64rem) 22vw, (min-width: 40rem) 32vw, 48vw"
-            className="aspect-[4/3]"
+            className="aspect-[4/3] min-h-full flex-1 [&>img]:transition-[scale,opacity] [&>img]:duration-300 [&>img]:ease-settle group-hover:[&>img]:scale-[1.03]"
           />
         ) : (
           <FirstDay stops={entry.outline[0]!} />
         )}
       </div>
-      <div className="flex flex-1 flex-col px-1.5 pt-2 pb-1.5">
-        <h3 className="leading-4.5 font-semibold tracking-[-0.01em]">
-          <Link to={to} state={peekOf(entry)} className={cover} viewTransition>
-            {entry.title}
-          </Link>
-        </h3>
-        <p className="mt-0.5 truncate text-sm text-slate">
-          {plural(entry.durationDays, 'day')}, {entry.destinations.slice(0, 2).join(', ')}
-        </p>
-        <Price entry={entry} className="mt-auto pt-2" />
+      <div className="flex flex-col px-1.5 pt-2 pb-1.5">
+        <div className="min-h-14">
+          <h3 className="line-clamp-2 leading-4.5 font-semibold tracking-[-0.01em]">
+            <Link to={to} state={peekOf(entry)} className={cover} viewTransition>
+              {entry.title}
+            </Link>
+          </h3>
+          <p className="mt-0.5 truncate text-sm text-slate">
+            {plural(entry.durationDays, 'day')}, {entry.destinations.slice(0, 2).join(', ')}
+          </p>
+        </div>
+        <Price entry={entry} className="pt-1.5" />
         <p className="mt-0.5 text-xs text-slate">{origin(entry)}</p>
         {action}
       </div>
@@ -137,19 +140,19 @@ function origin(entry: FeedEntry): string {
 /** Stands in for a missing cover: what the trip starts with, never a generic picture. */
 function FirstDay({ stops }: { stops: readonly string[] }) {
   return (
-    <div className="day-1 tinted flex aspect-[4/3] flex-col p-1.5 text-deep">
+    <div className="day-1 tinted flex aspect-[4/3] flex-1 flex-col p-1.5 text-deep">
       <p className="flex h-6 items-center pl-1.5 text-sm font-semibold sm:h-8">Day 1</p>
-      <ol className="mt-0.5 flex min-h-0 flex-1 flex-col gap-1 text-ink sm:mt-1">
+      <ol className="flex flex-1 flex-col justify-end gap-1 pt-0.5 text-ink">
         {stops.slice(0, 3).map((label, i) => (
           <li
             key={label}
             className={cx(
               i > 1 && 'max-sm:hidden',
-              'flex min-h-0 flex-1 items-center gap-1.5 rounded-sm bg-paper px-1.5 text-xs font-medium sm:gap-2 sm:px-2 sm:text-sm',
+              'flex min-h-9.5 max-h-11 flex-1 items-center gap-1.5 rounded-sm bg-paper px-1.5 text-xs font-medium sm:gap-2 sm:px-2 xl:text-sm',
             )}
           >
             <Obj name={objectFor(label)} className="size-4.5 shrink-0 sm:size-5.5" />
-            <span className="line-clamp-2 leading-4 sm:line-clamp-1">{label}</span>
+            <span className="line-clamp-2 leading-4">{label}</span>
           </li>
         ))}
       </ol>
@@ -181,7 +184,7 @@ function DayCard({ entry }: { entry: FeedEntry }) {
               One day in {entry.destinations[0]}
             </Link>
           </h3>
-          <p className="line-clamp-2 text-sm font-medium">
+          <p className="truncate text-sm font-medium">
             Day {number} of {entry.title}
           </p>
         </div>
@@ -191,10 +194,12 @@ function DayCard({ entry }: { entry: FeedEntry }) {
         {stops.slice(0, 4).map((label) => (
           <li
             key={label}
-            className="flex min-h-9 items-center gap-2.5 rounded-lg bg-paper px-1.5 pr-3 sm:min-h-11"
+            className="flex min-h-9.5 max-h-13 flex-1 items-center gap-2 rounded-md bg-paper px-1.5 pr-2.5 sm:min-h-11"
           >
-            <ObjTile name={objectFor(label)} className="size-7 rounded-sm sm:size-8" />
-            <span className="line-clamp-2 min-w-0 text-sm leading-4.5 font-medium">{label}</span>
+            <ObjTile name={objectFor(label)} className="size-7 rounded-sm" />
+            <span className="line-clamp-2 min-w-0 text-sm leading-4.5 font-medium max-sm:line-clamp-1">
+              {label}
+            </span>
           </li>
         ))}
       </ol>
@@ -232,13 +237,13 @@ function RouteCard({ entry }: { entry: FeedEntry }) {
             key={i}
             className={cx(
               dayClass(i + 1),
-              'flex min-h-10 max-h-13 flex-1 items-center gap-2.5 py-1',
+              'flex min-h-9.5 max-h-13 flex-1 items-center gap-2.5 sm:min-h-11',
             )}
           >
             <span className="grid size-6.5 shrink-0 place-items-center rounded-sm bg-tint text-xs font-semibold text-deep">
               {i + 1}
             </span>
-            <span className="line-clamp-2 min-w-0 flex-1 text-sm leading-4.5 font-medium">
+            <span className="line-clamp-2 min-w-0 flex-1 text-sm leading-4.5 font-medium max-sm:line-clamp-1">
               {stops.find((s) => !ARRIVAL.test(s)) ?? stops[0]}
             </span>
           </li>

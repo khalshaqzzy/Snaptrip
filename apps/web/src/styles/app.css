@@ -78,6 +78,7 @@
   --breakpoint-lg: 64rem;
   --breakpoint-xl: 77.5rem;
 
+  --animate-point: point 1.4s ease-out;
   --animate-fade: fade 160ms var(--ease-settle);
   --animate-pop: pop 220ms var(--ease-settle);
   --animate-pop-center: pop-center 220ms var(--ease-settle);
@@ -113,6 +114,16 @@
   --color-deep: var(--day-deep);
 }
 
+/* Points once at the day a link leads to. */
+@keyframes point {
+  0%,
+  45% {
+    box-shadow: 0 0 0 3px color-mix(in oklab, var(--day-deep), transparent 45%);
+  }
+  100% {
+    box-shadow: 0 0 0 3px transparent;
+  }
+}
 @keyframes fade {
   from {
     opacity: 0;

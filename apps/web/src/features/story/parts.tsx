@@ -1,7 +1,6 @@
 import type { PublicStorySnapshot } from '@snaptrip/shared';
 import { ImagesIcon } from '@phosphor-icons/react';
 import { addDays, dateSpan, dayMonth, plural, weekday } from '../../lib/format.js';
-import { useMediaQuery } from '../../lib/hooks.js';
 import { byMode, MODES } from '../../lib/modes.js';
 import { cx, dayClass } from '../../ui/cx.js';
 import { DayBlocks } from '../../ui/day.js';
@@ -51,6 +50,14 @@ export function Provenance({ story, tone = 'paper' }: { story: Story; tone?: Ton
   );
 }
 
+/** Pointing at a photo that opens moves it a little closer. */
+const zoom =
+  '[&>img]:transition-[scale,opacity] [&>img]:duration-300 [&>img]:ease-settle group-hover:[&>img]:scale-[1.025]';
+
+/** A long title steps down, so it never covers the photo it stands on. */
+export const titleSize = (title: string, small = false) =>
+  small ? 'text-2xl' : title.length > 45 ? 'text-2xl md:text-3xl' : 'text-3xl md:text-4xl';
+
 /** Title, facts and photos. The cover carries the title; two more photos stand beside it. */
 export function StoryHead({
   story,
@@ -88,7 +95,7 @@ export function StoryHead({
           <div className="flex flex-wrap gap-1.5">
             <Provenance story={story} tone="neutral" />
           </div>
-          <Heading className={cx('display mt-2', small ? 'text-2xl' : 'text-3xl md:text-4xl')}>
+          <Heading className={cx('display mt-2', titleSize(story.title, small))}>
             {story.title}
           </Heading>
           <p className="mt-1 text-slate md:text-base">{facts}</p>
@@ -116,12 +123,12 @@ export function StoryHead({
     >
       <div
         className={cx(
-          'relative flex flex-col justify-end overflow-hidden rounded-2xl p-4 text-white md:p-5',
+          'group relative flex flex-col justify-end overflow-hidden rounded-2xl p-4 text-white md:p-5',
           small ? 'h-52' : 'h-60 md:h-84',
         )}
         style={small ? undefined : { viewTransitionName: 'cover' }}
       >
-        <Photo photo={photos[0]!} eager className="absolute! inset-0" />
+        <Photo photo={photos[0]!} eager className={cx('absolute! inset-0', onPhoto && zoom)} />
         <span className="scrim pointer-events-none absolute inset-0" />
         {onPhoto && (
           <button
@@ -141,7 +148,7 @@ export function StoryHead({
           <div className="flex flex-wrap gap-1.5">
             <Provenance story={story} />
           </div>
-          <Heading className={cx('display mt-2', small ? 'text-2xl' : 'text-3xl md:text-4xl')}>
+          <Heading className={cx('display mt-2', titleSize(story.title, small))}>
             {story.title}
           </Heading>
           <p className="mt-1 text-sm font-medium md:text-base">{facts}</p>
@@ -153,11 +160,11 @@ export function StoryHead({
             <button
               key={photo.url}
               type="button"
-              className="relative min-h-0 overflow-hidden rounded-2xl"
+              className="group relative min-h-0 overflow-hidden rounded-2xl"
               aria-label={`Open photo: ${photo.caption || (photo.stop ?? 'the whole trip')}`}
               onClick={() => onPhoto?.(i + 1)}
             >
-              <Photo photo={photo} alt="" eager sizes="25vw" className="size-full" />
+              <Photo photo={photo} alt="" eager sizes="25vw" className={cx('size-full', zoom)} />
             </button>
           ))}
         </div>
@@ -180,18 +187,6 @@ export function StoryHead({
   );
 }
 
-/** Each day goes under the shorter column, so days read left to right without holes. */
-function split(days: readonly Day[]): [Day[], Day[]] {
-  const columns: [Day[], Day[]] = [[], []];
-  const height = [0, 0];
-  for (const day of days) {
-    const to = height[1]! < height[0]! ? 1 : 0;
-    columns[to].push(day);
-    height[to]! += 1.4 + day.stops.length * 1.5;
-  }
-  return columns;
-}
-
 /** Every day as its own panel, stops in the order they happen. */
 export function StoryDays({
   story,
@@ -203,36 +198,28 @@ export function StoryDays({
   story: Story;
   onPhoto?: (url: string) => void;
   highlight?: number | null;
-  /** Uses two columns on wide pages. */
+  /** Two days side by side on wide pages, still read left to right. */
   columns?: boolean;
   className?: string;
 }) {
-  const wide = useMediaQuery('(min-width: 68rem)');
-  const panel = (day: Day, broad = false) => (
-    <DayPanel
-      key={day.number}
-      broad={broad}
-      day={day}
-      date={story.dates && addDays(story.dates.startDate, day.number - 1)}
-      highlight={highlight === day.number}
-      onPhoto={onPhoto}
-    />
-  );
-  if (!columns || !wide || story.days.length < 2) {
-    return <div className={cx('grid gap-2.5', className)}>{story.days.map((d) => panel(d))}</div>;
-  }
-  // The last of an odd number of days takes the full width, so no column ends in a hole.
-  const odd = story.days.length % 2 === 1;
   return (
-    <div className={cx('grid gap-2.5', className)}>
-      <div className="grid grid-cols-2 items-start gap-2.5">
-        {split(odd ? story.days.slice(0, -1) : story.days).map((part, i) => (
-          <div key={i} className="grid min-w-0 gap-2.5">
-            {part.map((d) => panel(d))}
-          </div>
-        ))}
-      </div>
-      {odd && panel(story.days.at(-1)!, true)}
+    <div
+      className={cx(
+        'grid gap-2.5',
+        // The last of an odd number of days takes the full width, so no row ends in a hole.
+        columns && 'min-[68rem]:grid-cols-2 min-[68rem]:[&>:last-child:nth-child(odd)]:col-span-2',
+        className,
+      )}
+    >
+      {story.days.map((day) => (
+        <DayPanel
+          key={day.number}
+          day={day}
+          date={story.dates && addDays(story.dates.startDate, day.number - 1)}
+          highlight={highlight === day.number}
+          onPhoto={onPhoto}
+        />
+      ))}
     </div>
   );
 }
@@ -241,14 +228,11 @@ function DayPanel({
   day,
   date,
   highlight,
-  broad,
   onPhoto,
 }: {
   day: Day;
   date: string | null;
   highlight: boolean;
-  /** Stops run in two columns. */
-  broad: boolean;
   onPhoto: ((url: string) => void) | undefined;
 }) {
   const object = objectForDay(day.stops, day.title);
@@ -260,7 +244,6 @@ function DayPanel({
     : date
       ? [when, name]
       : [name, when];
-  const half = broad ? Math.ceil(day.stops.length / 2) : day.stops.length;
   return (
     <section
       id={`day-${day.number}`}
@@ -268,8 +251,8 @@ function DayPanel({
       aria-label={`Day ${day.number}`}
       className={cx(
         dayClass(day.number),
-        'tinted scroll-mt-20 rounded-2xl p-1.5 text-deep',
-        highlight && 'outline-2 outline-offset-2 outline-deep',
+        'tinted min-w-0 scroll-mt-20 rounded-2xl p-2 text-deep',
+        highlight && 'animate-point',
       )}
     >
       <div className="flex items-center gap-2 px-2 pt-1 pb-2">
@@ -280,23 +263,16 @@ function DayPanel({
         {object && <Obj name={object} className="size-11 shrink-0" />}
       </div>
       {day.stops.length === 0 && <p className="px-2 pb-2 text-sm font-medium">Nothing planned</p>}
-      <div className={cx(broad && 'grid grid-cols-2 items-start gap-1.5')}>
-        {[day.stops.slice(0, half), day.stops.slice(half)].map(
-          (stops, part) =>
-            stops.length > 0 && (
-              <ol key={part} start={part * half + 1} className="flex flex-col text-ink">
-                {stops.map((stop, i) => (
-                  <Stop
-                    key={`${i}-${stop.label}`}
-                    stop={stop}
-                    last={part * half + i === day.stops.length - 1}
-                    onPhoto={onPhoto}
-                  />
-                ))}
-              </ol>
-            ),
-        )}
-      </div>
+      <ol className="flex flex-col text-ink">
+        {day.stops.map((stop, i) => (
+          <Stop
+            key={`${i}-${stop.label}`}
+            stop={stop}
+            last={i === day.stops.length - 1}
+            onPhoto={onPhoto}
+          />
+        ))}
+      </ol>
     </section>
   );
 }
@@ -313,7 +289,12 @@ function Stop({
   const photo = stop.photos[0];
   return (
     <li>
-      <div className="flex items-center gap-2.5 rounded-lg bg-paper p-1.5 pr-3">
+      <div
+        className={cx(
+          'group relative flex items-center gap-2.5 rounded-lg bg-paper p-1.5 pr-3',
+          photo && onPhoto && 'transition-colors hover:bg-mist',
+        )}
+      >
         <ObjTile name={objectFor(stop.label, stop.type)} className="size-9 rounded-sm" />
         <span className="min-w-0 flex-1">
           <span className="block leading-4.5 font-semibold">{stop.label}</span>
@@ -325,9 +306,15 @@ function Stop({
             disabled={!onPhoto}
             onClick={() => onPhoto?.(photo.url)}
             aria-label={`Open photo of ${stop.label}`}
-            className="hit -mr-1.5 shrink-0 rounded-sm"
+            // The whole row opens the photo.
+            className="-mr-1.5 shrink-0 rounded-sm after:absolute after:inset-0 after:rounded-lg focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-offset-2 focus-visible:after:outline-ink"
           >
-            <Photo photo={photo} alt="" sizes="64px" className="h-9 w-12 rounded-sm" />
+            <Photo
+              photo={photo}
+              alt=""
+              sizes="64px"
+              className="h-9 w-12 rounded-sm ring-ink/60 transition-shadow group-hover:ring-2"
+            />
           </button>
         )}
       </div>

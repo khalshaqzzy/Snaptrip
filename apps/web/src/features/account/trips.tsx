@@ -225,6 +225,11 @@ function Cost({ trip, big = false }: { trip: TripSummary; big?: boolean }) {
   );
 }
 
+/** Numbered blocks while they stay readable, then only the shape of the trip. */
+function Days({ stops }: { stops: number[] }) {
+  return stops.length > 7 ? <TripBar stops={stops} /> : <DayBlocks stops={stops} />;
+}
+
 function TripRow({ trip, onDelete }: { trip: TripSummary; onDelete: (trip: TripSummary) => void }) {
   const stops = trip.stopsPerDay.reduce((a, b) => a + b, 0);
   return (
@@ -274,7 +279,7 @@ function TripRow({ trip, onDelete }: { trip: TripSummary; onDelete: (trip: TripS
       </span>
       <div className="w-40 max-md:hidden">
         {stops > 0 ? (
-          <DayBlocks stops={trip.stopsPerDay} />
+          <Days stops={trip.stopsPerDay} />
         ) : (
           <span className="text-sm text-slate">No stops yet</span>
         )}
@@ -322,9 +327,10 @@ function TripMenu({
         ) : (
           <MenuItem
             icon={<ShareNetworkIcon />}
+            disabled={trip.stopsPerDay.every((count) => count === 0)}
             onSelect={() => void navigate(`/trip/${trip.id}/publish`)}
           >
-            Publish
+            {trip.stopsPerDay.some((count) => count > 0) ? 'Publish' : 'Add a stop to publish'}
           </MenuItem>
         )}
         <MenuRule />

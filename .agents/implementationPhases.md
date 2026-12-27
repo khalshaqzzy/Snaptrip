@@ -133,7 +133,7 @@ Because the entire frontend is built before the backend, these six safeguards pr
 - **Acceptance Checks:** Guest prompt/Remix/Save → redirect sign-in → exact resumed state with zero duplicate trips; cancel sign-in restores filled inputs (`FR-01`, `FR-02`).
 
 #### 1.3 Infinite-Scroll Explore Feed, Public Story View, Publish Preview & Option A Remix UI
-**Status:** `in_progress` (screens done and reviewed three times; one more design review follows. The Remix diff comes with the trip page)
+**Status:** `in_progress` (screens done and reviewed four times. The Remix diff comes with the trip page)
 - **Deliverables:**
   - Infinite-scroll `/explore` using TanStack `useInfiniteQuery` with keyset cursors, URL-persisted filters (Destination, Duration, IDR Budget tier, Vibe/Tags, Sort), derived Trip/Day Spotlight/Route Guide entries, Save toggle, restored scroll position on return, and honest end-of-feed prompt.
   - Public `/t/:slug` story view rendering zero Google Maps/AI calls, explicit `Curated by Snaptrip` vs `Community Story` provenance, `410 Gone` unpublished state, Report action, and owner Unpublish / operator Hide flows.

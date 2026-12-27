@@ -2,6 +2,7 @@ import type { FeedEntry, PublicStorySnapshot } from '@snaptrip/shared';
 import {
   ArrowLeftIcon,
   BookmarkSimpleIcon,
+  CaretDownIcon,
   DotsThreeIcon,
   EyeSlashIcon,
   FlagIcon,
@@ -16,7 +17,7 @@ import { addDays, dayMonth, formatIdr, weekday } from '../../lib/format.js';
 import { useTitle } from '../../lib/hooks.js';
 import { Button, IconButton } from '../../ui/button.js';
 import { EmptyState, LoadFailed, Notice, Skeleton } from '../../ui/feedback.js';
-import { Field, Textarea } from '../../ui/fields.js';
+import { ChoiceCard, Field, Textarea } from '../../ui/fields.js';
 import { cx, dayClass } from '../../ui/cx.js';
 import { DayStrip } from '../../ui/day.js';
 import { Koper } from '../../ui/koper.js';
@@ -27,7 +28,11 @@ import { storyQuery, useIsSaved, useSave } from '../explore/queries.js';
 import { RemixSetup } from '../remix/setup.js';
 import { Photo } from '../../ui/photo.js';
 import { Lightbox } from './lightbox.js';
-import { galleryOf, StoryDays, StoryHead } from './parts.js';
+import { galleryOf, StoryDays, StoryHead, titleSize } from './parts.js';
+
+/** The days and the cost beside them. */
+const columns =
+  'grid gap-2.5 md:grid-cols-[minmax(0,1fr)_17rem] lg:grid-cols-[minmax(0,1fr)_18rem] xl:grid-cols-[minmax(0,1fr)_20rem]';
 
 export default function StoryPage() {
   const { slug = '' } = useParams();
@@ -122,7 +127,7 @@ function StoryView({ story, isOwner }: { story: PublicStorySnapshot; isOwner: bo
       <StoryHead story={story} onPhoto={setShot} />
 
       {story.days.length > 2 && <DayBar story={story} />}
-      <div className="mt-2.5 grid items-start gap-2.5 md:grid-cols-[minmax(0,1fr)_17rem] lg:grid-cols-[minmax(0,1fr)_18rem] xl:grid-cols-[minmax(0,1fr)_20rem]">
+      <div className={cx(columns, 'mt-2.5 items-start')}>
         <StoryDays
           story={story}
           highlight={day}
@@ -161,7 +166,7 @@ function StoryView({ story, isOwner }: { story: PublicStorySnapshot; isOwner: bo
         </aside>
       </div>
 
-      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-ink/6 bg-paper/92 backdrop-blur-lg md:hidden">
+      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-ink/6 bg-paper md:hidden">
         <div className="page flex items-center gap-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
           {cost ? (
             <button
@@ -174,8 +179,9 @@ function StoryView({ story, isOwner }: { story: PublicStorySnapshot; isOwner: bo
               <span className="block text-base font-semibold text-ink">
                 {formatIdr(cost.perPersonIdr)}
               </span>
-              <span className="underline decoration-ink/25 underline-offset-2">
-                {COST_BASIS[cost.basis].line}
+              <span className="flex items-center gap-1">
+                {COST_BASIS[cost.basis].label}
+                <CaretDownIcon weight="bold" className="size-3" aria-hidden />
               </span>
             </button>
           ) : (
@@ -223,7 +229,7 @@ function DayBar({ story }: { story: PublicStorySnapshot }) {
     document.getElementById(`day-${number}`)?.scrollIntoView({ behavior: 'smooth' });
   };
   return (
-    <div className="sticky top-0 z-20 -mx-1 mt-1 bg-mist px-1 py-1.5 md:hidden">
+    <div className="sticky top-0 z-20 -mx-4 mt-1 bg-mist px-4 py-1.5 md:hidden">
       <div className={cx(dayClass(day), 'tinted rounded-lg px-1.5 shadow-card')}>
         <DayStrip
           value={day}
@@ -337,19 +343,9 @@ function ReportDialog({
     >
       <div role="radiogroup" aria-label="Reason" className="flex flex-col gap-1.5">
         {REASONS.map((r) => (
-          <label
-            key={r}
-            className="flex h-10 cursor-pointer items-center gap-2.5 rounded-md px-3 ring-1 ring-edge/45 ring-inset has-checked:bg-ink has-checked:text-white has-checked:ring-ink has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ink"
-          >
-            <input
-              type="radio"
-              name="reason"
-              className="sr-only"
-              checked={reason === r}
-              onChange={() => setReason(r)}
-            />
+          <ChoiceCard key={r} name="reason" checked={reason === r} onChange={() => setReason(r)}>
             <span className="font-medium">{r}</span>
-          </label>
+          </ChoiceCard>
         ))}
       </div>
       <Field label="What should we look at?" optional className="mt-4">
@@ -441,19 +437,20 @@ function StorySkeleton() {
         >
           <Photo photo={peek.cover} alt="" eager className="absolute! inset-0" />
           <span className="scrim absolute inset-0" />
-          <p className="display relative pb-6 text-3xl md:pb-7 md:text-4xl">{peek.title}</p>
+          <p className={cx('display relative pb-6 md:pb-7', titleSize(peek.title))}>{peek.title}</p>
         </div>
       ) : peek ? (
         <div className="rounded-2xl bg-paper p-4 shadow-card md:p-5">
           <Skeleton className="h-5.5 w-36" />
-          <p className="display mt-2 text-3xl md:text-4xl">{peek.title}</p>
+          <p className={cx('display mt-2', titleSize(peek.title))}>{peek.title}</p>
           <Skeleton className="mt-2 mb-10 h-4 w-56" />
         </div>
       ) : (
         <Skeleton className="h-60 rounded-2xl md:h-84" />
       )}
-      <div className="mt-2.5 grid gap-2.5 md:grid-cols-[minmax(0,1fr)_17rem] lg:grid-cols-[minmax(0,1fr)_20rem]">
-        <div className="grid gap-2.5 xl:grid-cols-2">
+      <Skeleton className="mt-2.5 h-14 rounded-lg md:hidden" />
+      <div className={cx(columns, 'mt-2.5')}>
+        <div className="grid gap-2.5 min-[68rem]:grid-cols-2">
           <Skeleton className="h-56 rounded-2xl" />
           <Skeleton className="h-56 rounded-2xl" />
         </div>

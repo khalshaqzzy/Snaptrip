@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router';
 import { formatIdr, minutes } from '../../lib/format.js';
 import { mediaUrl } from '../../lib/data/media.js';
 import { cx, dayClass } from '../../ui/cx.js';
@@ -102,27 +103,33 @@ export function PlanPreview({ scene }: { scene: Scene }) {
         photo={mediaUrl(scene.photo)}
         title={scene.title}
         detail={`Example, ${scene.dates}`}
-        className="order-1 sm:max-lg:hidden xl:hidden"
+        className="order-1 sm:max-lg:hidden lg:order-3 xl:hidden"
       />
       <div className="flex flex-col gap-2.5 max-sm:hidden lg:max-xl:hidden">
-        <div className="relative min-h-28 flex-1 overflow-hidden rounded-2xl bg-well">
+        <div className="group relative min-h-28 flex-1 overflow-hidden rounded-2xl bg-well">
           <img
             key={scene.key}
             src={mediaUrl(scene.photo)}
             alt=""
             fetchPriority="high"
-            className="absolute inset-0 size-full animate-fade object-cover"
+            className="absolute inset-0 size-full animate-fade object-cover transition-[scale] duration-300 ease-settle group-hover:scale-[1.025]"
           />
           <span className="scrim absolute inset-0" />
           <Tag tone="paper" className="absolute top-2.5 left-2.5">
             Example
           </Tag>
-          <div className="absolute inset-x-3.5 bottom-3 text-white">
-            <p className="display text-xl">{scene.title}</p>
-            <p className="text-sm text-white/90">{scene.dates}</p>
-          </div>
+          <Link
+            to={`/t/${scene.photo.split('/')[3]}`}
+            className="absolute inset-0 flex flex-col justify-end rounded-2xl px-3.5 pb-3 text-white focus-visible:-outline-offset-4 focus-visible:outline-white"
+          >
+            <span className="display text-xl">{scene.title}</span>
+            <span className="text-sm text-white/90">{scene.dates}</span>
+            <span className="absolute top-2.5 right-2.5 flex h-6 items-center rounded-full bg-paper px-2.5 text-xs font-semibold text-ink">
+              See a full trip
+            </span>
+          </Link>
         </div>
-        <EstimatePanel {...estimate} className="rounded-2xl" />
+        <EstimatePanel {...estimate} />
       </div>
     </section>
   );

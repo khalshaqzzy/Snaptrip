@@ -19,7 +19,7 @@ They were checked by eye in headless Chromium at 1440, 1024, 768, 390 and 360 px
 
 ## Verification (27 December 2026)
 
-`pnpm verify`: all 10 checks pass, 202 unit tests.
+`pnpm verify`: all 10 checks pass, 203 unit tests.
 
 ## Found while building the screens
 
@@ -41,6 +41,8 @@ They were checked by eye in headless Chromium at 1440, 1024, 768, 390 and 360 px
 - `FeedEntry.costBasis`; `TripSummary.travelers` and `TripSummary.opening`.
 - `Blueprint` days have a `title` and a `mode`.
 - A filtered feed returns whole trips only. Day and route cards appear only in the open feed.
+- `photos.restore` undoes `photos.remove`, so the API keeps a removed draft for a short time. Removing the
+  cover makes the oldest photo left the cover.
 - Moving a stop: use `moveOps` and `retimeOps` from `packages/shared/src/placement.ts`.
 
 ## Needs the account owner
@@ -75,5 +77,5 @@ They were checked by eye in headless Chromium at 1440, 1024, 768, 390 and 360 px
 
 ## Next step
 
-The fourth and last design review of the Phase 1 screens, asked for by the user with a focus on UI and UX
-detail, is running. Phase 3 (Koper's panel, flights and stays, booking files) is next.
+Phase 3: Koper's panel, flights and stays, booking files, the Remix diff. After it, three design reviews
+of everything, as the user asked.

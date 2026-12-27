@@ -87,6 +87,7 @@ export function TripPrompt({
         <label htmlFor="trip-prompt" className="sr-only">
           Describe your trip
         </label>
+        {/* The space above stays still while a long message scrolls. */}
         <textarea
           id="trip-prompt"
           ref={box}
@@ -106,7 +107,7 @@ export function TripPrompt({
               submit();
             }
           }}
-          className="field-sizing-content block max-h-40 min-h-11 w-full resize-none bg-transparent px-2.5 pt-2 pb-1 text-lg placeholder:text-slate focus:outline-none md:min-h-17"
+          className="field-sizing-content mt-2 mb-1 block max-h-[6lh] min-h-8 w-full resize-none bg-transparent px-2.5 text-lg placeholder:text-slate focus:outline-none md:min-h-10"
         />
         <div className="flex items-center justify-between gap-3 pl-2.5">
           {hint ? (
@@ -137,7 +138,7 @@ export function TripPrompt({
               key={scene.key}
               type="button"
               aria-pressed={scene.key === selected && prompt === scene.prompt}
-              className="hit flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-paper pr-3 pl-2 text-sm font-medium shadow-card transition-colors hover:bg-well aria-pressed:bg-ink aria-pressed:text-white"
+              className="hit flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-paper pr-3 pl-2 text-sm font-medium shadow-card transition-[background-color,color,scale] hover:bg-well active:scale-[0.97] aria-pressed:bg-ink aria-pressed:text-white"
               onClick={() => pick(scene)}
             >
               <Obj name={scene.icon} className="size-4.5" />

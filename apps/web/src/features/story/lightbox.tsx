@@ -24,6 +24,7 @@ export function Lightbox({
     setLast(index);
     setPanorama(false);
   }
+  const opener = useRef<HTMLElement | null>(null);
   const from = useRef<number | null>(null);
   const at = index ?? last;
   const photo = photos[at];
@@ -36,6 +37,11 @@ export function Lightbox({
         <Dialog.Overlay className="fixed inset-0 z-50 animate-fade bg-ink" />
         <Dialog.Content
           aria-describedby={undefined}
+          onOpenAutoFocus={() => (opener.current = document.activeElement as HTMLElement | null)}
+          onCloseAutoFocus={(e) => {
+            e.preventDefault();
+            if (opener.current?.isConnected) opener.current.focus({ preventScroll: true });
+          }}
           className="fixed inset-0 z-50 flex animate-fade flex-col text-white [--color-focus:white] focus:outline-none"
           onKeyDown={(e) => {
             if (e.key === 'ArrowRight') go(1);

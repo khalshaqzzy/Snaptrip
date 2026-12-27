@@ -35,7 +35,12 @@ import {
 import { bindEndpoints, type EndpointHandlers } from '../bind.js';
 import { readRunEvents } from '../run-events.js';
 import { FEED, MOCK_SENTINEL, STORIES, storyOutline } from './blueprints.js';
-import { detectPhotoMimeType, hasExifMetadata, validatePhotoUpload } from './photos.js';
+import {
+  detectPhotoMimeType,
+  hasExifMetadata,
+  MAX_PHOTOS_PER_TRIP,
+  validatePhotoUpload,
+} from './photos.js';
 import { lookupMockPlaces } from './places.js';
 import {
   base64ToBytes,
@@ -255,6 +260,9 @@ export class MockBackend {
       (r) => r.tripId === tripId && !TERMINAL.includes(r.status),
     );
   }
+
+  /** Removed in this visit, so a removal can be undone. */
+  private readonly removedPhotos = new Map<string, StoredPhoto>();
 
   private tripPhotos(tripId: string): StoredPhoto[] {
     return Object.values(this.state.photos).filter((p) => p.tripId === tripId);
@@ -756,7 +764,7 @@ export class MockBackend {
   private story(slug: string) {
     const entry = this.state.stories[slug];
     if (!entry) throw new SnaptripError('NOT_FOUND', 'Story not found');
-    if (entry.gone) throw new SnaptripError('GONE', 'This story is no longer public');
+    if (entry.gone) throw new SnaptripError('GONE', 'This trip is no longer public');
     return entry;
   }
 
@@ -1318,7 +1326,24 @@ export class MockBackend {
         const photo = this.owned(this.state.photos[photoId]);
         delete this.state.photos[photoId];
         delete this.state.media[photo.previewUrl];
+        this.removedPhotos.set(photoId, photo);
+        const left = this.tripPhotos(photo.tripId);
+        if (photo.isCover && left[0]) left[0].isCover = true;
         return {};
+      },
+      restore: ({ photoId }) => {
+        const photo = this.removedPhotos.get(photoId);
+        if (!photo) throw new SnaptripError('NOT_FOUND', 'This photo is already deleted');
+        this.trip(photo.tripId);
+        const others = this.tripPhotos(photo.tripId);
+        if (others.length >= MAX_PHOTOS_PER_TRIP) {
+          throw new SnaptripError('VALIDATION', `A trip can have ${MAX_PHOTOS_PER_TRIP} photos`);
+        }
+        if (photo.isCover) for (const other of others) other.isCover = false;
+        this.removedPhotos.delete(photoId);
+        this.state.photos[photoId] = photo;
+        if (photo.dataUrl) this.state.media[photo.previewUrl] = photo.dataUrl;
+        return this.tripPhotos(photo.tripId).map((p) => this.publicPhoto(p));
       },
     },
     feed: {

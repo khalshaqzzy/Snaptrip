@@ -10,7 +10,7 @@ import { CardSkeleton, TripCard } from '../explore/cards.js';
 import { useSave } from '../explore/queries.js';
 import { SignedInOnly } from './gate.js';
 import { useSaved } from './queries.js';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { RemixSetup } from '../remix/setup.js';
 import type { PublicStorySnapshot } from '@snaptrip/shared';
 import { toast } from '../../ui/toast.js';
@@ -19,7 +19,9 @@ export default function SavedPage() {
   useTitle('Saved trips');
   return (
     <div className="page pt-4 md:pt-7">
-      <h1 className="display text-3xl">Saved trips</h1>
+      <h1 id="saved" tabIndex={-1} className="display w-fit text-3xl focus:outline-none">
+        Saved trips
+      </h1>
       <SignedInOnly
         title="Sign in to see saved trips"
         text="Trips you save while exploring are kept here."
@@ -38,7 +40,17 @@ function Saved() {
   const client = useQueryClient();
   const [story, setStory] = useState<PublicStorySnapshot | null>(null);
   const [open, setOpen] = useState(false);
+  const [opening, setOpening] = useState<string | null>(null);
+  // A removed card takes the focus with it, so the page heading catches it.
+  const count = saved.data?.length;
+  useEffect(() => {
+    if (document.activeElement === document.body) {
+      document.getElementById('saved')?.focus({ preventScroll: true });
+    }
+  }, [count]);
   const plan = async (slug: string) => {
+    if (opening) return;
+    setOpening(slug);
     try {
       const result = await client.fetchQuery({
         queryKey: ['story', slug],
@@ -48,6 +60,8 @@ function Saved() {
       setOpen(true);
     } catch (error) {
       toast({ message: errorText(error), tone: 'problem' });
+    } finally {
+      setOpening(null);
     }
   };
 
@@ -100,6 +114,7 @@ function Saved() {
                   size="sm"
                   variant="soft"
                   className="relative z-10 mt-2 w-full"
+                  busy={opening === slug}
                   onClick={() => void plan(slug)}
                 >
                   Plan a similar trip

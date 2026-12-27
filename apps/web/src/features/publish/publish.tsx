@@ -30,7 +30,7 @@ import { today } from '../remix/setup.js';
 import { StoryDays, StoryHead } from '../story/parts.js';
 import { TakeDownDialog } from '../story/story.js';
 import { TripUnavailable } from '../trip/unavailable.js';
-import { PhotoEditor, photosQuery } from './photos.js';
+import { PhotoEditor, photosQuery, photosSaved } from './photos.js';
 
 export default function PublishPage() {
   const { tripId = '' } = useParams();
@@ -62,17 +62,23 @@ function withDraftPhotos(story: PublicStorySnapshot, drafts: readonly DraftPhoto
   const urls = new Map(
     drafts.map((p) => [`/uploads/stories/preview/${p.id}.webp`, p.previewUrl] as [string, string]),
   );
-  const own = <T extends { url: string }>(p: T): T => ({ ...p, url: urls.get(p.url) ?? p.url });
+  // A photo that was just removed is still in the last preview for a moment.
+  const own = <T extends { url: string }>(photos: T[]): T[] =>
+    photos.flatMap((p) => (urls.has(p.url) ? [{ ...p, url: urls.get(p.url)! }] : []));
+  const next = drafts.find((p) => p.isCover);
   return {
     ...story,
-    cover: story.cover && own(story.cover),
-    photos: story.photos.map(own),
+    cover: story.cover && next ? { ...story.cover, url: next.previewUrl } : null,
+    photos: own(story.photos),
     days: story.days.map((d) => ({
       ...d,
-      stops: d.stops.map((s) => ({ ...s, photos: s.photos.map(own) })),
+      stops: d.stops.map((s) => ({ ...s, photos: own(s.photos) })),
     })),
   };
 }
+
+/** Fits two lines on a card and three on the cover of a phone. */
+const MAX_TITLE = 70;
 
 type Choices = Omit<Parameters<SnaptripDataProvider['stories']['publish']>[0], 'tripId'>;
 interface Draft extends Choices {
@@ -121,10 +127,7 @@ function Editor({ doc }: { doc: TripDocument }) {
   );
   const preview = useQuery({
     queryKey: ['publish-preview', tripId, doc.version, input, photos.data],
-    queryFn: async () => {
-      const result = await data().stories.preview({ tripId, ...(JSON.parse(input) as Choices) });
-      return { ...result, story: withDraftPhotos(result.story, photos.data ?? []) };
-    },
+    queryFn: () => data().stories.preview({ tripId, ...(JSON.parse(input) as Choices) }),
     placeholderData: keepPreviousData,
     enabled: photos.isSuccess,
   });
@@ -134,7 +137,10 @@ function Editor({ doc }: { doc: TripDocument }) {
     return () => void document.documentElement.style.removeProperty('--dock');
   }, []);
   const publish = useMutation({
-    mutationFn: () => data().stories.publish({ tripId, ...choices, title: choices.title.trim() }),
+    mutationFn: async () => {
+      await photosSaved();
+      return data().stories.publish({ tripId, ...choices, title: choices.title.trim() });
+    },
     onSuccess: () => {
       setFixed(false);
       set({ sent: choices.title });
@@ -147,7 +153,12 @@ function Editor({ doc }: { doc: TripDocument }) {
       void queryClient.invalidateQueries({ queryKey: ['feed'] });
       void queryClient.invalidateQueries({ queryKey: ['trips'] });
     }
-    if (before.current !== state) scrollTo({ top: 0 });
+    if (before.current !== state) {
+      scrollTo({ top: 0 });
+      // The button that was pressed is gone, so the result takes the focus.
+      if (live) document.getElementById('published')?.focus({ preventScroll: true });
+      else if (badTitle) document.querySelector<HTMLElement>('[name=title]')?.focus();
+    }
     before.current = state;
   });
 
@@ -157,7 +168,9 @@ function Editor({ doc }: { doc: TripDocument }) {
   const badPhoto = state === 'rejected' ? (publication.data?.photoId ?? null) : null;
   const badTitle = state === 'rejected' && !badPhoto && (sent === null || sent === choices.title);
   const refused = badTitle || (!fixed && (photos.data?.some((p) => p.id === badPhoto) ?? false));
-  const shown = live ? page.data?.story : preview.data?.story;
+  const shown = live
+    ? page.data?.story
+    : preview.data && withDraftPhotos(preview.data.story, photos.data ?? []);
   const button = (className?: string) =>
     live ? (
       <Button asChild className={className}>
@@ -257,12 +270,18 @@ function Editor({ doc }: { doc: TripDocument }) {
                         ? (publication.data?.reason ?? 'This title cannot be public')
                         : undefined
                   }
+                  hint={
+                    choices.title.length > MAX_TITLE - 20
+                      ? `${choices.title.length} of ${MAX_TITLE} characters`
+                      : undefined
+                  }
                   className="mb-3.5"
                 >
                   {(p) => (
                     <Input
                       {...p}
-                      maxLength={200}
+                      name="title"
+                      maxLength={Math.max(MAX_TITLE, doc.brief.title.value.length)}
                       disabled={checking}
                       value={choices.title}
                       onChange={(e) => set({ title: e.target.value })}
@@ -337,7 +356,7 @@ function Editor({ doc }: { doc: TripDocument }) {
         <section
           aria-label="Public page preview"
           className={cx(
-            'min-w-0 lg:sticky lg:top-20 lg:max-h-[calc(100dvh-6rem)] lg:overflow-y-auto lg:overscroll-contain lg:rounded-2xl lg:bg-paper lg:p-2.5 lg:shadow-card',
+            'min-w-0 lg:sticky lg:top-20 lg:max-h-[calc(100dvh-6rem)] lg:-m-2 lg:overflow-y-auto lg:overscroll-contain lg:p-2',
             !live && side === 'edit' && 'max-lg:hidden',
           )}
         >
@@ -351,7 +370,7 @@ function Editor({ doc }: { doc: TripDocument }) {
               <StoryDays story={shown} className="mt-2" />
               <div
                 aria-hidden
-                className="pointer-events-none sticky -bottom-2.5 -mb-2.5 h-10 bg-linear-to-t from-paper to-transparent max-lg:hidden"
+                className="pointer-events-none sticky -bottom-2 -mb-2 h-10 bg-linear-to-t from-mist to-transparent max-lg:hidden"
               />
             </>
           ) : (live ? page : preview).isError ? (
@@ -424,7 +443,9 @@ function Standing({
         <div className="flex items-start gap-3">
           <div className="min-w-0 flex-1">
             <Tag tone="ok">Published</Tag>
-            <h2 className="display mt-1.5 text-xl">This trip is public</h2>
+            <h2 id="published" tabIndex={-1} className="display mt-1.5 text-xl focus:outline-none">
+              This trip is public
+            </h2>
             <p className="mt-0.5 text-sm text-slate">
               Anyone can open the link, and it is listed in Explore.
             </p>
@@ -458,7 +479,7 @@ function Standing({
       <Notice tone="stop" role="alert" title="Not published yet">
         {title
           ? 'The title below needs another wording.'
-          : (reason ?? 'Something in this story cannot be public.')}{' '}
+          : (reason ?? 'Something in this trip cannot be public.')}{' '}
         Everything is still private.
       </Notice>
     );

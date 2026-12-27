@@ -4,7 +4,7 @@ import { useId, type ComponentProps, type ReactNode } from 'react';
 import { cx } from './cx.js';
 
 const control =
-  'w-full rounded-md bg-paper text-ink ring-1 ring-inset ring-edge/45 placeholder:text-slate hover:ring-edge/70 ' +
+  'w-full rounded-md bg-paper text-ink ring-1 ring-inset ring-edge placeholder:text-slate hover:ring-slate ' +
   'transition-[box-shadow,background-color] duration-150 focus:outline-none focus:ring-2 focus:ring-ink ' +
   'aria-invalid:ring-2 aria-invalid:ring-stop disabled:bg-well disabled:text-slate';
 
@@ -34,6 +34,7 @@ export function Field({
   label,
   hint,
   error,
+  action,
   optional = false,
   className,
   children,
@@ -41,6 +42,8 @@ export function Field({
   label: ReactNode;
   hint?: ReactNode;
   error?: ReactNode;
+  /** A way to settle the message with one press. */
+  action?: ReactNode;
   optional?: boolean;
   className?: string;
   children: (props: {
@@ -71,6 +74,7 @@ export function Field({
           <span>{note}</span>
         </p>
       )}
+      {action && <div>{action}</div>}
     </div>
   );
 }
@@ -187,6 +191,54 @@ export function Checkbox({
   );
 }
 
+/** One of a few answers. The mark on the left says that only one can be chosen. */
+export function ChoiceCard({
+  name,
+  checked,
+  onChange,
+  disabled = false,
+  invalid = false,
+  className,
+  children,
+}: {
+  name: string;
+  checked: boolean;
+  onChange: () => void;
+  disabled?: boolean;
+  invalid?: boolean;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <label
+      className={cx(
+        'flex items-start gap-2.5 rounded-lg px-3 py-2.5 transition-[box-shadow,background-color] duration-150 ring-inset',
+        'has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ink',
+        checked ? 'bg-mist ring-2 ring-ink' : invalid ? 'ring-2 ring-stop' : 'ring-1 ring-edge/60',
+        disabled ? 'opacity-60' : 'cursor-pointer hover:bg-mist',
+        className,
+      )}
+    >
+      <input
+        type="radio"
+        name={name}
+        className="peer sr-only"
+        checked={checked}
+        disabled={disabled}
+        onChange={onChange}
+      />
+      <span
+        aria-hidden
+        className={cx(
+          'mt-0.5 size-4 shrink-0 rounded-full bg-paper transition-[box-shadow] duration-150 ring-inset',
+          checked ? 'ring-5 ring-ink' : 'ring-[1.5px] ring-edge',
+        )}
+      />
+      <span className="min-w-0 flex-1">{children}</span>
+    </label>
+  );
+}
+
 /** A count in a box as high as a field, for a row of related counts. */
 export function CountField({
   label,
@@ -206,7 +258,7 @@ export function CountField({
   return (
     <div role="group" aria-label={label} className="flex min-w-0 flex-col gap-1.5">
       <span className="text-sm font-semibold">{label}</span>
-      <div className="flex h-10 items-center justify-between rounded-md bg-paper ring-1 ring-edge/45 ring-inset">
+      <div className="flex h-10 items-center justify-between rounded-md bg-paper ring-1 ring-edge ring-inset">
         <button
           type="button"
           className={step}

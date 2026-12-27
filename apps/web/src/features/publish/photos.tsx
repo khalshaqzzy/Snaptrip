@@ -41,6 +41,15 @@ export const photosQuery = (tripId: string) => ({
 const patchPhotos = (tripId: string, change: (photos: DraftPhoto[]) => DraftPhoto[]) =>
   queryClient.setQueryData<DraftPhoto[]>(['photos', tripId], (old) => change(old ?? []));
 
+/** Changes on their way, so publishing never overtakes the caption that was just typed. */
+let saving: Promise<unknown> = Promise.resolve();
+export const photosSaved = () => saving;
+const save = <T,>(work: () => Promise<T>): Promise<T> => {
+  const next = saving.then(work);
+  saving = next.catch(() => undefined);
+  return next;
+};
+
 /** Uploads one file after the other, so one bad photo never holds back the rest. */
 function useUploads(tripId: string, used: number) {
   const [uploads, setUploads] = useState<Upload[]>([]);
@@ -112,7 +121,19 @@ export function PhotoEditor({
   const photos = useQuery(photosQuery(doc.id));
   const { uploads, add, retry, drop } = useUploads(doc.id, photos.data?.length ?? 0);
   const input = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLUListElement>(null);
   const [over, setOver] = useState(false);
+  // The bin of the photo that took the removed one's place, so a keyboard stays in the list.
+  const removed = useRef<number | null>(null);
+  useEffect(() => {
+    if (removed.current === null) return;
+    const bins = list.current?.querySelectorAll<HTMLElement>('[data-bin]');
+    const next =
+      bins?.[Math.min(removed.current, bins.length - 1)] ??
+      document.querySelector<HTMLElement>('[data-add]');
+    removed.current = null;
+    next?.focus({ preventScroll: true });
+  }, [photos.data]);
   const count = photos.data?.length ?? 0;
   const uploading = uploads.filter((u) => !u.error).length;
   const pick = () => input.current?.click();
@@ -158,6 +179,7 @@ export function PhotoEditor({
       {empty ? (
         <button
           type="button"
+          data-add
           disabled={disabled}
           onClick={pick}
           className="flex w-full items-center gap-3 rounded-lg border border-dashed border-edge/60 bg-mist p-3 text-left transition-colors hover:border-ink hover:bg-well disabled:opacity-50"
@@ -174,14 +196,15 @@ export function PhotoEditor({
         </button>
       ) : (
         <>
-          <ul className="flex flex-col gap-1.5">
-            {photos.data.map((photo) => (
+          <ul ref={list} className="flex flex-col gap-1.5">
+            {photos.data.map((photo, i) => (
               <PhotoRow
                 key={photo.id}
                 photo={photo}
                 doc={doc}
                 flagged={photo.id === flagged}
                 onFix={onFix}
+                onRemoved={() => (removed.current = i)}
                 disabled={disabled}
               />
             ))}
@@ -250,23 +273,28 @@ function PhotoRow({
   doc,
   flagged,
   onFix,
+  onRemoved,
   disabled,
 }: {
   photo: DraftPhoto;
   doc: TripDocument;
   flagged: boolean;
   onFix: () => void;
+  onRemoved: () => void;
   disabled: boolean;
 }) {
   const [caption, setCaption] = useState(photo.caption);
   const row = useRef<HTMLLIElement>(null);
+  const field = useRef<HTMLInputElement>(null);
   useEffect(() => {
-    if (flagged) row.current?.scrollIntoView({ block: 'center' });
+    if (!flagged) return;
+    row.current?.scrollIntoView({ block: 'center' });
+    field.current?.focus({ preventScroll: true });
   }, [flagged]);
 
   const update = useMutation({
     mutationFn: (change: { itemId?: string | null; caption?: string; isCover?: boolean }) =>
-      data().photos.update({ photoId: photo.id, ...change }),
+      save(() => data().photos.update({ photoId: photo.id, ...change })),
     onMutate: (change) => {
       patchPhotos(doc.id, (all) =>
         all.map((p) =>
@@ -280,11 +308,25 @@ function PhotoRow({
     },
   });
   const remove = useMutation({
-    mutationFn: () => data().photos.remove({ photoId: photo.id }),
+    mutationFn: () => save(() => data().photos.remove({ photoId: photo.id })),
     onSuccess: () => {
-      patchPhotos(doc.id, (all) => all.filter((p) => p.id !== photo.id));
-      // The next photo becomes the cover on the server's side of the preview too.
-      void queryClient.invalidateQueries({ queryKey: ['photos', doc.id] });
+      onRemoved();
+      patchPhotos(doc.id, (all) => {
+        const left = all.filter((p) => p.id !== photo.id);
+        return photo.isCover ? left.map((p, i) => ({ ...p, isCover: i === 0 })) : left;
+      });
+      toast({
+        key: 'photo',
+        message: 'Photo removed',
+        action: {
+          label: 'Undo',
+          run: () =>
+            void save(() => data().photos.restore({ photoId: photo.id })).then(
+              (photos) => patchPhotos(doc.id, () => photos),
+              (error: unknown) => toast({ tone: 'problem', message: errorText(error) }),
+            ),
+        },
+      });
     },
     onError: (error) => toast({ tone: 'problem', message: errorText(error) }),
   });
@@ -310,6 +352,9 @@ function PhotoRow({
         )}
       </span>
       <Input
+        ref={field}
+        aria-invalid={flagged || undefined}
+        aria-describedby={flagged ? `${photo.id}-refused` : undefined}
         aria-label={`Caption for ${photo.fileName}`}
         placeholder="Caption"
         maxLength={300}
@@ -359,6 +404,7 @@ function PhotoRow({
         </IconButton>
         <IconButton
           size="sm"
+          data-bin
           disabled={disabled || remove.isPending}
           label={`Remove ${photo.fileName}`}
           onClick={() => remove.mutate()}
@@ -366,6 +412,11 @@ function PhotoRow({
           <TrashIcon weight="bold" />
         </IconButton>
       </div>
+      {flagged && (
+        <p id={`${photo.id}-refused`} className="col-span-3 px-1 text-sm font-medium text-stop">
+          Change this caption, or remove the photo.
+        </p>
+      )}
     </li>
   );
 }

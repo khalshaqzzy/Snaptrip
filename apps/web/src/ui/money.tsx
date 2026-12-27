@@ -89,7 +89,7 @@ export function MoneyPanel({
   return (
     <section
       aria-label="Trip cost"
-      className={cx(ground, 'relative flex flex-col overflow-hidden rounded-xl p-4', className)}
+      className={cx(ground, 'relative flex flex-col overflow-hidden rounded-2xl p-4', className)}
     >
       <Obj name="wallet" className="absolute top-3.5 right-3.5 size-12" />
       <p className="pr-14 text-sm text-white/75">
@@ -128,10 +128,10 @@ export const CATEGORIES: Record<Category, { label: string; object: ObjectName; f
 
 export type CostBasis = NonNullable<FeedEntry['costBasis']>;
 /** Says how far a published amount can be trusted. */
-export const COST_BASIS: Record<CostBasis, { label: string; short: string; line: string }> = {
-  actual: { label: 'Paid per person', short: 'Paid', line: 'paid per person' },
-  estimate: { label: 'Estimate per person', short: 'Est.', line: 'estimate per person' },
-  partial: { label: 'At least, per person', short: 'From', line: 'or more per person' },
+export const COST_BASIS: Record<CostBasis, { label: string; short: string }> = {
+  actual: { label: 'Paid per person', short: 'Paid' },
+  estimate: { label: 'Estimate per person', short: 'Est.' },
+  partial: { label: 'At least, per person', short: 'From' },
 };
 
 function Legend({
@@ -240,9 +240,9 @@ export function EstimatePanel({ className, ...e }: Estimate & { className?: stri
   return (
     <section
       aria-label="Estimated cost"
-      className={cx(ground, 'relative flex flex-col rounded-xl p-4', className)}
+      className={cx(ground, 'relative flex flex-col rounded-2xl p-4', className)}
     >
-      <Obj name="wallet" className="absolute top-3.5 right-3.5 size-12" />
+      <Obj name="wallet" className="absolute top-3.5 right-3.5 size-12 xl:max-[82rem]:size-9.5" />
       <p className="pr-14 text-sm text-white/75">Estimate for {e.people} people</p>
       <p className="display mt-0.5 pr-14 text-3xl whitespace-nowrap">{formatIdr(shown)}</p>
       <p className="mt-0.5 text-sm font-medium text-[#b8e86f]">{budgetLine(total, e.budget)}</p>

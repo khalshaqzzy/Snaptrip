@@ -73,7 +73,7 @@ tracking. Numbers are tabular.
 
 | Size | Use |
 | --- | --- |
-| `5xl` 52 px | The home page headline from 1240 px |
+| `5xl` 52 px | The home page headline from 1024 px |
 | `4xl` 36 px, `3xl` 28 px | Page titles, trip total |
 | `2xl` 22 px | Section and day titles |
 | `xl` 18 px | Panel titles, dialogs |
@@ -92,7 +92,7 @@ Sentence case everywhere.
   buttons and chips.
 - White surfaces have a hairline edge and a contact shadow (`shadow-card`). `shadow-raised` is for the
   prompt and hovered cards. Menus and the tab bar use `shadow-float`, dialogs `shadow-lift`.
-- A tinted panel has 14 px of padding and holds white rows with a 4 px gap. A card has 6 px around its
+- A tinted panel has 8 to 14 px of padding and holds white rows with a 4 px gap. A card has 6 px around its
   photo.
 - One content width: the `page` class, 1280 px, with 16 px margins on phones and 28 px from 768 px.
 - Touch targets are at least 44 px. `hit` extends a smaller control without changing how it looks.
@@ -120,7 +120,9 @@ the top left, so they read as one set.
   temples, a stone candi for Javanese ones, a torii for shrines, a pagoda, a mosque or a tumpeng where
   they belong. `apps/web/test/objects.spec.ts` keeps the wording rules honest.
 - `objectForDay(stops, title)` picks the one in a day's corner: what its stops have most of. Meals, rides
-  and beds only count when there is nothing else, and the title only settles a tie.
+  and beds only count when there is nothing else. The title decides when one of the stops agrees with it.
+- A shoe is the way between two stops, or a hike. A walk through a street or market is a stop, so it gets
+  what is there to see.
 - They sit on a tile in the day's colour, or directly on a tinted panel.
 - They are decoration for screen readers. The text next to them always says the same.
 - Interface actions use Phosphor icons, never objects.
@@ -174,17 +176,23 @@ The suitcase (Indonesian: *koper*) is the brand mark and the face of the assista
 
 Everything works at 360 px, with a keyboard and without dragging.
 
-A story shows its days in two columns from 1088 px, each day under the shorter column. The last of an
-odd number takes both. On phones a strip
-with the days stays at the top while reading. Without photos the title sits on a white panel with the
+A story shows two days side by side from 1088 px, read left to right, and panels in a row are equally
+high. The last of an odd number takes the whole row. On phones a strip with the days stays at the top
+while reading. Without photos the title sits on a white panel with the
 shape of the trip, and nothing stands in for the missing cover. Photos open full screen on ink.
 
-Feed cards of all kinds share one build: rows of a fixed height, then the price and who made it on the
-last two lines. Controls that stay on screen while scrolling get a hairline across the page once they are
+Feed cards of all kinds share one build: rows of about 44 px, then the price and who made it on the last
+two lines. In a row with a taller card the photo grows, never the space around the words. Titles have at
+most two lines on a card and 70 characters when published. Controls that stay on screen while scrolling get a hairline across the page once they are
 pinned, and carry any filter that scrolled out of sight.
 
 A dialog opens with focus on itself, or on its first field with a keyboard at hand. Closing it returns
-focus to what opened it. A form that is refused moves to the first field to fix.
+focus to what opened it. A form that is refused moves to the first field to fix. When a row disappears,
+focus goes to its neighbour, never to the top of the page.
+
+Fields have a full `edge` border, so they are visible to everyone. One of a few answers is a
+`ChoiceCard`: a round mark on the left and an ink border when chosen, so it never looks like a field or a
+button. Anything that can be taken back offers Undo instead of asking first.
 
 ### The trip page
 

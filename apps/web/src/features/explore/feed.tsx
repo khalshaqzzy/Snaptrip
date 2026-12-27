@@ -288,11 +288,23 @@ function Interests({
   state: ReturnType<typeof useFeedFilters>;
   className?: string;
 }) {
+  const row = useRef<HTMLDivElement>(null);
+  // The chosen interest is in view, also after a reload or a choice made elsewhere.
+  useEffect(() => {
+    const on = row.current?.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if (!on || !row.current) return;
+    const { scrollLeft, clientWidth } = row.current;
+    if (on.offsetLeft >= scrollLeft && on.offsetLeft + on.offsetWidth <= scrollLeft + clientWidth) {
+      return;
+    }
+    row.current.scrollLeft = on.offsetLeft - (clientWidth - on.offsetWidth) / 2;
+  }, [filters.tag]);
   return (
     <div
+      ref={row}
       role="group"
       aria-label="Interests"
-      className={cx('rail -my-1 flex min-w-0 gap-1.5 overflow-x-auto py-1.5', className)}
+      className={cx('rail relative -my-1 flex min-w-0 gap-1.5 overflow-x-auto py-1.5', className)}
     >
       {INTERESTS.map((i) => (
         <button
@@ -300,7 +312,7 @@ function Interests({
           type="button"
           aria-pressed={filters.tag === i.tag}
           onClick={() => set('tag', filters.tag === i.tag ? null : i.tag)}
-          className="hit flex h-8.5 shrink-0 items-center gap-1.5 rounded-full pr-3 pl-2 text-sm font-medium transition-colors bg-paper shadow-card hover:bg-well aria-pressed:bg-ink aria-pressed:text-white"
+          className="hit flex h-8.5 shrink-0 items-center gap-1.5 rounded-full pr-3 pl-2 text-sm font-medium transition-[background-color,color,scale] bg-paper shadow-card hover:bg-well active:scale-[0.97] aria-pressed:bg-ink aria-pressed:text-white"
         >
           <Obj name={i.icon} className="size-4.5" />
           {i.label}

@@ -74,6 +74,8 @@ export interface StripDay {
   weekday: string | null;
   date: string;
   stops: number;
+  /** Being filled right now. */
+  busy?: boolean;
 }
 
 /** Picks a day. Sits on the day's own panel, so the panel colour confirms the choice. */
@@ -139,9 +141,10 @@ export function DayStrip({
             }
             onClick={() => onChange(d.number)}
             className={cx(
-              'flex min-w-11 flex-1 flex-col items-center rounded-md pt-1.5 pb-1.5 transition-colors duration-200 ease-settle',
+              'flex min-h-9.5 min-w-11 flex-1 flex-col items-center justify-center rounded-md py-1.5 transition-colors pointer-coarse:min-h-11 duration-200 ease-settle',
               on ? 'text-white' : 'bg-white/45 text-deep hover:bg-white/75',
               target === d.number && 'bg-white! ring-2 ring-deep',
+              d.busy && !on && 'animate-breathe',
             )}
           >
             {d.weekday && (

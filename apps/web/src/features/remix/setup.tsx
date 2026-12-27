@@ -73,10 +73,13 @@ export function RemixSetup({
   const draft: Draft = { ...EMPTY, ...(stored && (JSON.parse(stored) as Partial<Draft>)) };
   const set = (patch: Partial<Draft>) => store(JSON.stringify({ ...draft, ...patch }));
   const [tried, setTried] = useState(false);
+  // An amount is only wrong once it is finished.
+  const [typing, setTyping] = useState(false);
   const gate = useGate();
   const navigate = useNavigate();
 
-  const people = draft.adults + draft.children + draft.infants;
+  const paying = draft.adults + draft.children;
+  const people = paying + draft.infants;
   const budget = parseIdr(draft.budget, { travelers: people });
   const past = draft.startDate !== '' && draft.startDate < today();
   const errors = {
@@ -88,9 +91,11 @@ export function RemixSetup({
         : undefined,
     budget:
       draft.budget.trim() && !budget.ok
-        ? 'Write an amount such as 5jt or 5.000.000'
+        ? budget.reason === 'TOO_LARGE'
+          ? 'That amount is too large'
+          : 'Write an amount such as 5jt or 5.000.000'
         : budget.ok && budget.needsConfirmation && budget.suggestionIdr
-          ? `Did you mean ${formatIdr(budget.suggestionIdr)}? Write it in full`
+          ? `That is only ${formatIdr(budget.amountIdr)}`
           : undefined,
   };
   const start = useMutation({
@@ -252,12 +257,23 @@ export function RemixSetup({
           <Field
             label="Budget for everyone"
             optional
-            error={errors.budget}
+            error={typing ? undefined : errors.budget}
+            action={
+              !typing && budget.ok && budget.needsConfirmation && budget.suggestionIdr ? (
+                <Button
+                  size="sm"
+                  variant="soft"
+                  onClick={() => set({ budget: formatIdr(budget.suggestionIdr!) })}
+                >
+                  Use {formatIdr(budget.suggestionIdr)}
+                </Button>
+              ) : undefined
+            }
             hint={
               budget.ok
                 ? budget.interpretation
                 : cost
-                  ? `${COST_WAS[cost.basis]} ${shortIdr(cost.perPersonIdr * people)} for ${people}`
+                  ? `${COST_WAS[cost.basis]} ${shortIdr(cost.perPersonIdr * paying)} for ${plural(paying, 'traveler')}${draft.infants ? ', infants not included' : ''}`
                   : undefined
             }
           >
@@ -265,8 +281,10 @@ export function RemixSetup({
               <Input
                 {...p}
                 inputMode="text"
-                placeholder={`e.g. ${budgetExample((cost?.perPersonIdr ?? 2_500_000) * people)}`}
+                placeholder={`e.g. ${budgetExample((cost?.perPersonIdr ?? 2_500_000) * paying)}`}
                 value={draft.budget}
+                onFocus={() => setTyping(true)}
+                onBlur={() => setTyping(false)}
                 onChange={(e) => set({ budget: e.target.value })}
               />
             )}

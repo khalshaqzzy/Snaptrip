@@ -150,6 +150,7 @@ export function SignInDialog() {
           ) : (
             <Button
               size="lg"
+              className="md:h-9.5 md:text-base"
               busy={signIn.isPending}
               icon={<GoogleMark />}
               onClick={() => signIn.mutate(request)}
@@ -157,7 +158,7 @@ export function SignInDialog() {
               Continue with Google
             </Button>
           )}
-          <Button size="lg" variant="quiet" onClick={closeGate}>
+          <Button size="lg" variant="quiet" className="md:hidden" onClick={closeGate}>
             Not now
           </Button>
           {error && (

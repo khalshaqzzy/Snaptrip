@@ -491,12 +491,21 @@ export const EndpointRegistry = {
       }),
       DraftPhotoSchema,
     ),
+    /** When the cover goes, the oldest photo that is left becomes the cover. */
     remove: endpoint(
       'user',
       'DELETE',
       '/api/photos/:photoId',
       z.strictObject({ photoId: IdSchema }),
       Empty,
+    ),
+    /** Undo of a removal, for as long as the server still has the file. Returns every photo. */
+    restore: endpoint(
+      'user',
+      'POST',
+      '/api/photos/:photoId/restore',
+      z.strictObject({ photoId: IdSchema }),
+      z.array(DraftPhotoSchema),
     ),
   },
   feed: {

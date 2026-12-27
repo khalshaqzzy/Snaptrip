@@ -22,6 +22,11 @@ export function Photo({
   style?: React.CSSProperties;
 }) {
   const [state, setState] = useState<'loading' | 'ready' | 'failed'>('loading');
+  const [url, setUrl] = useState(photo?.url);
+  if (photo?.url !== url) {
+    setUrl(photo?.url);
+    setState('loading');
+  }
   return (
     <span
       className={cx(

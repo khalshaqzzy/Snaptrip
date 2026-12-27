@@ -19,7 +19,8 @@ describe('the object that stands for a stop', () => {
     ['Soto breakfast near Tugu', 'bowl'],
     ['Seafood breakfast at Tsukiji market', 'bowl'],
     ['Javanese noodle lunch near Mendut', 'bowl'],
-    ['Jodipan painted riverside village', 'shoe'],
+    ['Jodipan painted riverside village', 'house'],
+    ['Cat Street walk toward Shibuya', 'camera'],
     ['Ceramic studio visit', 'vase'],
     ['Rancabali tea plantation ridge walk', 'mountain'],
   ])('%s', (label, object) => {
@@ -49,7 +50,7 @@ describe('the object that stands for a day', () => {
     );
   });
   it('says something about a day of meals only', () => {
-    expect(day(null, 'Check in', 'Soto lunch')).toBe('bed');
+    expect(day(null, 'Check in', 'Soto lunch')).toBe('bowl');
     expect(day(null)).toBeUndefined();
   });
 });
