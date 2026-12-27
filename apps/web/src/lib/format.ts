@@ -3,6 +3,7 @@ import { addDays, daysBetween, formatIdr, fromInstant, type Item } from '@snaptr
 const utc = (options: Intl.DateTimeFormatOptions) =>
   new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', ...options });
 const WEEKDAY = utc({ weekday: 'short' });
+const MONTH = utc({ month: 'short' });
 const WEEKDAY_LONG = utc({ weekday: 'long' });
 const DAY_MONTH = utc({ day: 'numeric', month: 'short' });
 const DAY_MONTH_LONG = utc({ day: 'numeric', month: 'long' });
@@ -11,6 +12,7 @@ const at = (date: string) => new Date(`${date}T00:00:00Z`);
 
 export const weekday = (date: string) => WEEKDAY.format(at(date));
 export const weekdayLong = (date: string) => WEEKDAY_LONG.format(at(date));
+export const month = (date: string) => MONTH.format(at(date));
 export const dayMonth = (date: string) => DAY_MONTH.format(at(date));
 export const dayMonthLong = (date: string) => DAY_MONTH_LONG.format(at(date));
 export const dayOfMonth = (date: string) => String(at(date).getUTCDate());
@@ -46,6 +48,13 @@ export function distance(meters: number): string {
   if (meters < 950) return `${Math.max(10, Math.round(meters / 10) * 10)} m`;
   const km = meters / 1000;
   return `${km < 10 ? km.toFixed(1) : Math.round(km)} km`;
+}
+
+/** "Rp 2,6 jt": for comparing trips at a glance, where the last rupiah does not matter. */
+export function shortIdr(amount: number): string {
+  if (amount < 1_000_000) return formatIdr(amount);
+  const short = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 1 });
+  return `Rp ${short.format(amount / 1_000_000)} jt`;
 }
 
 export function idrRange(min: number, max: number): string {

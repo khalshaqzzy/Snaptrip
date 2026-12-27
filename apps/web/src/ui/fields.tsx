@@ -184,3 +184,49 @@ export function Checkbox({
     </div>
   );
 }
+
+/** A count in a box as high as a field, for a row of related counts. */
+export function CountField({
+  label,
+  value,
+  min,
+  max,
+  onChange,
+}: {
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  onChange: (value: number) => void;
+}) {
+  const step =
+    'hit grid h-full w-8 place-items-center text-ink disabled:pointer-events-none disabled:text-edge/60';
+  return (
+    <div role="group" aria-label={label} className="flex min-w-0 flex-col gap-1.5">
+      <span className="text-sm font-semibold">{label}</span>
+      <div className="flex h-10 items-center justify-between rounded-md bg-paper ring-1 ring-edge/45 ring-inset">
+        <button
+          type="button"
+          className={step}
+          disabled={value <= min}
+          onClick={() => onChange(value - 1)}
+          aria-label={`Fewer ${label.toLowerCase()}`}
+        >
+          <MinusIcon weight="bold" className="size-3.5" />
+        </button>
+        <output className="font-semibold" aria-live="polite">
+          {value}
+        </output>
+        <button
+          type="button"
+          className={step}
+          disabled={value >= max}
+          onClick={() => onChange(value + 1)}
+          aria-label={`More ${label.toLowerCase()}`}
+        >
+          <PlusIcon weight="bold" className="size-3.5" />
+        </button>
+      </div>
+    </div>
+  );
+}

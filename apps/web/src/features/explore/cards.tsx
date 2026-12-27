@@ -1,24 +1,13 @@
 import type { FeedEntry } from '@snaptrip/shared';
 import { BookmarkSimpleIcon } from '@phosphor-icons/react';
+import type { ReactNode } from 'react';
 import { Link } from 'react-router';
-import { formatIdr, plural } from '../../lib/format.js';
+import { plural, shortIdr } from '../../lib/format.js';
 import { IconButton } from '../../ui/button.js';
 import { cx, dayClass } from '../../ui/cx.js';
-import { TripBar } from '../../ui/day.js';
-import { Obj, objectFor, ObjTile, type ObjectName } from '../../ui/objects.js';
+import { Obj, objectFor, ObjTile } from '../../ui/objects.js';
 import { Photo } from '../../ui/photo.js';
-import { Tag } from '../../ui/tag.js';
 import { useSave } from './queries.js';
-
-/** Neighbours in the grid never share a colour, whichever kind of card they are. */
-const feedColor = (index: number) => dayClass(((index * 3 + 4) % 7) + 1);
-
-/** The different kinds of things in a trip, most telling first. */
-export function packedObjects(outline: readonly (readonly string[])[], max: number): ObjectName[] {
-  const plain = new Set<ObjectName>(['bed', 'plane', 'camera']);
-  const all = [...new Set(outline.flat().map((label) => objectFor(label)))];
-  return [...all.filter((n) => !plain.has(n)), ...all.filter((n) => plain.has(n))].slice(0, max);
-}
 
 function SaveButton({ entry, tone }: { entry: FeedEntry; tone: 'photo' | 'plain' }) {
   const save = useSave();
@@ -39,49 +28,36 @@ function SaveButton({ entry, tone }: { entry: FeedEntry; tone: 'photo' | 'plain'
 /** The whole card opens the story; the save button stays on top of it. */
 const cover = 'after:absolute after:inset-0 after:rounded-[inherit] focus-visible:outline-none';
 const shell =
-  'group relative flex min-w-0 flex-col rounded-xl p-1.5 transition-shadow duration-200 has-[a:focus-visible]:outline-2 has-[a:focus-visible]:outline-offset-2 has-[a:focus-visible]:outline-ink';
+  'group relative flex min-w-0 scroll-mt-36 flex-col rounded-xl p-1.5 transition-shadow duration-200 has-[a:focus-visible]:outline-2 has-[a:focus-visible]:outline-offset-2 has-[a:focus-visible]:outline-ink';
 
 export function FeedCard({ entry, index }: { entry: FeedEntry; index: number }) {
-  const color = feedColor(index);
-  if (entry.kind === 'day_spotlight') return <DayCard entry={entry} color={color} />;
-  if (entry.kind === 'route_guide') return <RouteCard entry={entry} color={color} />;
-  return <TripCard entry={entry} color={color} eager={index < 4} />;
+  if (entry.kind === 'day_spotlight') return <DayCard entry={entry} />;
+  if (entry.kind === 'route_guide') return <RouteCard entry={entry} />;
+  return <TripCard entry={entry} index={index} />;
 }
 
 export function TripCard({
   entry,
-  color,
-  eager = false,
+  index,
+  action,
 }: {
   entry: FeedEntry;
-  color: string;
-  eager?: boolean;
+  index: number;
+  action?: ReactNode;
 }) {
   return (
-    <article className={cx(shell, color, 'bg-paper shadow-card hover:shadow-raised')}>
+    <article className={cx(shell, 'bg-paper shadow-card hover:shadow-raised')}>
       <div className="relative overflow-hidden rounded-lg">
         {entry.cover ? (
           <Photo
             photo={entry.cover}
             alt=""
-            eager={eager}
+            eager={index < 8}
             sizes="(min-width: 64rem) 22vw, (min-width: 40rem) 32vw, 48vw"
             className="aspect-[4/3]"
           />
         ) : (
-          <div className="tinted flex aspect-[4/3] items-center justify-center gap-2">
-            {packedObjects(entry.outline, 3).map((name) => (
-              <Obj key={name} name={name} className="w-1/5" />
-            ))}
-          </div>
-        )}
-        <div className="absolute top-1.5 right-1.5">
-          <SaveButton entry={entry} tone="photo" />
-        </div>
-        {entry.provenance === 'community' && (
-          <Tag tone="paper" className="absolute bottom-1.5 left-1.5 h-5">
-            {entry.tripState === 'traveled' ? 'By a traveler' : 'Traveler’s plan'}
-          </Tag>
+          <FirstDay stops={entry.outline[0]!} />
         )}
       </div>
       <div className="flex flex-1 flex-col px-1.5 pt-2 pb-1.5">
@@ -91,52 +67,100 @@ export function TripCard({
           </Link>
         </h3>
         <p className="mt-0.5 truncate text-sm text-slate">
-          {entry.destinations.slice(0, 2).join(', ')}
+          {entry.destinations.slice(0, 2).join(', ')}, {plural(entry.durationDays, 'day')}
         </p>
-        <TripBar stops={entry.outline.map((day) => day.length)} className="mt-2.5" />
-        <div className="mt-2 flex flex-wrap items-baseline justify-between gap-x-2 text-sm">
+        <p className="mt-auto pt-2 text-sm">
           {entry.perPersonIdr !== null ? (
-            <p className="whitespace-nowrap">
-              <span className="font-semibold">{formatIdr(entry.perPersonIdr)}</span>
-              <span className="text-slate max-sm:hidden"> per person</span>
-              <span className="sr-only sm:hidden"> per person</span>
-            </p>
+            <>
+              <span className="text-slate">Est. </span>
+              <span className="text-base font-semibold">{shortIdr(entry.perPersonIdr)}</span>
+              <span className="text-slate"> / person</span>
+            </>
           ) : (
-            <p className="text-slate">Cost not shared</p>
+            <span className="text-slate">Cost not shared</span>
           )}
-          <p className="text-slate">{plural(entry.durationDays, 'day')}</p>
-        </div>
+        </p>
+        <p className="mt-0.5 text-xs text-slate">{origin(entry)}</p>
+        {action}
+      </div>
+      <div className="absolute top-3 right-3">
+        <SaveButton entry={entry} tone="photo" />
       </div>
     </article>
   );
 }
 
-function DayCard({ entry, color }: { entry: FeedEntry; color: string }) {
-  const stops = entry.outline[0] ?? [];
+/** Who made it and how often it was used, in words that need no legend. */
+function origin(entry: FeedEntry): string {
+  const by =
+    entry.provenance === 'curated'
+      ? 'By Snaptrip'
+      : `Community, ${entry.tripState === 'traveled' ? 'traveled' : 'planned'}`;
+  if (entry.remixCount === 0) return by;
+  return `${by}, used ${entry.remixCount === 1 ? 'once' : `${entry.remixCount} times`}`;
+}
+
+/** Stands in for a missing cover: what the trip starts with, never a generic picture. */
+function FirstDay({ stops }: { stops: readonly string[] }) {
   return (
-    <article className={cx(shell, color, 'tinted text-deep hover:shadow-raised max-sm:col-span-2')}>
+    <div className="day-1 tinted flex aspect-[4/3] flex-col p-1.5 text-deep">
+      <p className="flex h-8 items-center pl-1.5 text-sm font-semibold">Day 1</p>
+      <div className="flex flex-1 items-center gap-1.5 px-1 pb-2 sm:hidden" aria-hidden>
+        {stops.slice(0, 3).map((label) => (
+          <ObjTile
+            key={label}
+            name={objectFor(label)}
+            tone="bg-paper"
+            className="aspect-square max-w-12 min-w-0 flex-1 rounded-md"
+          />
+        ))}
+      </div>
+      <ol className="mt-1 flex min-h-0 flex-1 flex-col gap-1 text-ink max-sm:sr-only">
+        {stops.slice(0, 3).map((label) => (
+          <li
+            key={label}
+            className="flex min-h-0 flex-1 items-center gap-2 rounded-sm bg-paper px-2 text-sm font-medium"
+          >
+            <Obj name={objectFor(label)} className="size-5.5 shrink-0" />
+            <span className="truncate">{label}</span>
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
+function DayCard({ entry }: { entry: FeedEntry }) {
+  const stops = entry.outline[0] ?? [];
+  const number = entry.dayNumber ?? 1;
+  return (
+    <article
+      className={cx(
+        shell,
+        dayClass(number),
+        'tinted text-deep hover:shadow-raised max-sm:col-span-2',
+      )}
+    >
       <div className="flex items-start gap-2 pt-1.5 pr-0.5 pb-2 pl-2">
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-medium">{plural(stops.length, 'stop')}</p>
           <h3 className="display text-xl">
-            <Link
-              to={`/t/${entry.slug}?day=${entry.dayNumber ?? 1}`}
-              className={cover}
-              viewTransition
-            >
+            <Link to={`/t/${entry.slug}?day=${number}`} className={cover} viewTransition>
               One day in {entry.destinations[0]}
             </Link>
           </h3>
+          <p className="truncate text-sm font-medium">
+            Day {number} of {entry.title}
+          </p>
         </div>
         <SaveButton entry={entry} tone="plain" />
       </div>
-      <ol className="grid flex-1 gap-1 text-ink max-sm:grid-cols-2">
+      <ol className="flex flex-1 flex-col gap-1 text-ink">
         {stops.slice(0, 4).map((label) => (
           <li
             key={label}
-            className="flex min-h-11 items-center gap-2 rounded-lg bg-paper p-1.5 pr-2.5 max-sm:last:odd:col-span-2"
+            className="flex min-h-9 flex-1 items-center gap-2.5 rounded-lg bg-paper px-1.5 pr-3 sm:min-h-11"
           >
-            <ObjTile name={objectFor(label)} className="size-8 rounded-sm" />
+            <ObjTile name={objectFor(label)} className="size-7 rounded-sm sm:size-8" />
             <span className="line-clamp-2 min-w-0 text-sm leading-4.5 font-medium">{label}</span>
           </li>
         ))}
@@ -145,66 +169,38 @@ function DayCard({ entry, color }: { entry: FeedEntry; color: string }) {
   );
 }
 
-const ROAD = [
-  [14, 30],
-  [38, 18],
-  [66, 26],
-  [84, 52],
-  [54, 62],
-  [22, 78],
-] as const;
+const ARRIVAL = /check[- ]?in|lunch|breakfast|dinner|drive|ferry from|boat from|return|back to/i;
 
-/** Stops of the whole trip as things along one road. */
-function RouteCard({ entry, color }: { entry: FeedEntry; color: string }) {
-  const names = packedObjects(entry.outline, 6);
+/** The whole trip as its days: where each one goes and how full it is. */
+function RouteCard({ entry }: { entry: FeedEntry }) {
   return (
-    <article className={cx(shell, color, 'tinted text-deep hover:shadow-raised max-sm:col-span-2')}>
-      <div className="relative min-h-34 flex-1 sm:min-h-40" aria-hidden>
-        <svg
-          viewBox="0 0 100 100"
-          preserveAspectRatio="none"
-          className="absolute inset-0 size-full"
-          fill="none"
-          strokeLinecap="round"
-        >
-          <path
-            d="M14 30C20 16 30 14 38 18S56 28 66 26 88 36 84 52 66 60 54 62 24 62 22 78"
-            stroke="#fff"
-            strokeOpacity="0.7"
-            vectorEffect="non-scaling-stroke"
-            style={{ strokeWidth: 9 }}
-          />
-          <path
-            d="M14 30C20 16 30 14 38 18S56 28 66 26 88 36 84 52 66 60 54 62 24 62 22 78"
-            stroke="var(--day-line)"
-            strokeDasharray="0 7"
-            vectorEffect="non-scaling-stroke"
-            style={{ strokeWidth: 2.5 }}
-          />
-        </svg>
-        {names.map((name, i) => (
-          <span
-            key={name}
-            className="absolute grid size-10 -translate-1/2 place-items-center rounded-full bg-paper shadow-card"
-            style={{ left: `${ROAD[i]![0]}%`, top: `${ROAD[i]![1]}%` }}
-          >
-            <Obj name={name} className="size-6.5" />
-          </span>
-        ))}
-      </div>
-      <div className="flex items-center gap-2 rounded-lg bg-paper py-2 pr-1 pl-3 text-ink">
+    <article className={cx(shell, 'bg-paper shadow-card hover:shadow-raised max-sm:col-span-2')}>
+      <div className="flex items-start gap-2 pt-1.5 pr-0.5 pb-2 pl-2">
         <div className="min-w-0 flex-1">
-          <h3 className="leading-4.5 font-semibold tracking-[-0.01em]">
-            <Link to={`/t/${entry.slug}#rides`} className={cover} viewTransition>
-              {entry.title}
+          <h3 className="display text-xl">
+            <Link to={`/t/${entry.slug}`} className={cover} viewTransition>
+              {entry.destinations[0]}, day by day
             </Link>
           </h3>
-          <p className="mt-0.5 text-sm text-slate">
-            {plural(entry.outline.flat().length, 'stop')} over {plural(entry.durationDays, 'day')}
-          </p>
+          <p className="truncate text-sm text-slate">{entry.title}</p>
         </div>
         <SaveButton entry={entry} tone="plain" />
       </div>
+      <ol className="flex flex-1 flex-col divide-y divide-rule px-2 pb-1">
+        {entry.outline.slice(0, 5).map((stops, i) => (
+          <li
+            key={i}
+            className={cx(dayClass(i + 1), 'flex min-h-10 flex-1 items-center gap-2.5 py-1')}
+          >
+            <span className="grid size-6.5 shrink-0 place-items-center rounded-sm bg-tint text-xs font-semibold text-deep">
+              {i + 1}
+            </span>
+            <span className="line-clamp-2 min-w-0 flex-1 text-sm leading-4.5 font-medium">
+              {stops.find((s) => !ARRIVAL.test(s)) ?? stops[0]}
+            </span>
+          </li>
+        ))}
+      </ol>
     </article>
   );
 }
@@ -215,7 +211,7 @@ export function CardSkeleton() {
       <div className="aspect-[4/3] animate-breathe rounded-lg bg-well" />
       <div className="mt-3 ml-1.5 h-3.5 w-3/4 animate-breathe rounded-full bg-well" />
       <div className="mt-2 ml-1.5 h-3 w-1/2 animate-breathe rounded-full bg-well" />
-      <div className="mx-1.5 mt-5 mb-7 h-1.5 animate-breathe rounded-full bg-well" />
+      <div className="mx-1.5 mt-3.5 mb-2.5 h-3 animate-breathe rounded-full bg-well" />
     </div>
   );
 }

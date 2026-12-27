@@ -3,11 +3,13 @@ import { Slot } from 'radix-ui';
 import type { ComponentProps, ReactNode } from 'react';
 import { cx } from './cx.js';
 
-type Variant = 'primary' | 'secondary' | 'soft' | 'quiet' | 'danger' | 'day';
+type Variant = 'primary' | 'onInk' | 'secondary' | 'soft' | 'quiet' | 'danger' | 'day';
 type Size = 'sm' | 'md' | 'lg';
 
 const VARIANTS: Record<Variant, string> = {
   primary: 'bg-ink text-white hover:bg-ink-soft active:bg-ink-soft',
+  /** The main button on an ink panel. */
+  onInk: 'bg-white text-ink hover:bg-white/90 active:bg-white/80',
   secondary: 'bg-paper text-ink shadow-card hover:bg-mist active:bg-well',
   /** Same rank as secondary, for use on white. */
   soft: 'bg-well text-ink hover:bg-rule active:bg-rule',

@@ -41,7 +41,11 @@ export function Dialog({
             size === 'xl' && 'md:max-w-5xl',
           )}
         >
-          <header className="flex items-center gap-3 px-4 pt-4 pb-3 md:px-6 md:pt-5">
+          <span
+            aria-hidden
+            className="absolute top-1.5 left-1/2 h-1 w-9 -translate-x-1/2 rounded-full bg-ink/15 md:hidden"
+          />
+          <header className="flex items-start gap-3 px-4 pt-4 pb-3 md:px-6 md:pt-5">
             <div className="min-w-0 flex-1">
               <RDialog.Title className="display text-xl">{title}</RDialog.Title>
               {description !== undefined && (
@@ -49,7 +53,7 @@ export function Dialog({
               )}
             </div>
             <RDialog.Close asChild>
-              <IconButton label="Close" size="sm" className="-mr-1">
+              <IconButton label="Close" size="sm" className="-mt-1 -mr-1">
                 <XIcon />
               </IconButton>
             </RDialog.Close>

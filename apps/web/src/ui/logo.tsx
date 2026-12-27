@@ -4,7 +4,7 @@ export function Logo() {
   return (
     <span className="inline-flex items-center gap-1.5">
       <Koper className="size-7" />
-      <span className="display translate-y-px text-xl">Snaptrip</span>
+      <span className="display translate-y-[1.5px] text-xl leading-none">Snaptrip</span>
     </span>
   );
 }

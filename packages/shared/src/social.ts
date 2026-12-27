@@ -46,6 +46,7 @@ export const PublicStorySnapshotSchema = z.strictObject({
     .strictObject({
       perPersonIdr: IdrSchema,
       basis: z.enum(['estimate', 'actual']),
+      /** Per person, like the total. */
       byCategory: z.partialRecord(BookingCategorySchema, IdrSchema),
     })
     .nullable(),
@@ -70,6 +71,7 @@ export const FeedEntrySchema = z.strictObject({
   id: IdSchema,
   kind: z.enum(['trip', 'day_spotlight', 'route_guide']),
   slug: SlugSchema,
+  /** Title of the whole trip, also for a single day or a route of it. */
   title: Label,
   destinations: z.array(Label).min(1),
   durationDays: z.int().min(1),

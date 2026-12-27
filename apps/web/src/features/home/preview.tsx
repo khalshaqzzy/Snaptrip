@@ -3,7 +3,7 @@ import { formatIdr, minutes } from '../../lib/format.js';
 import { mediaUrl } from '../../lib/data/media.js';
 import { cx, dayClass } from '../../ui/cx.js';
 import { DayStrip, Facts } from '../../ui/day.js';
-import { MoneyPanel, MoneyStrip } from '../../ui/money.js';
+import { EstimatePanel, EstimateStrip } from '../../ui/money.js';
 import { Obj, ObjTile } from '../../ui/objects.js';
 import { Tag } from '../../ui/tag.js';
 import type { Scene } from './scenes.js';
@@ -12,35 +12,39 @@ import type { Scene } from './scenes.js';
 export function PlanPreview({ scene }: { scene: Scene }) {
   // Opens on the second day, the first full one.
   const [number, setNumber] = useState(2);
+  const [shown, setShown] = useState(scene.key);
+  if (shown !== scene.key) {
+    setShown(scene.key);
+    setNumber(2);
+  }
   const day = scene.days[number - 1]!;
+  const estimate = { people: scene.people, budget: scene.budget, costs: scene.costs };
   const cost = day.stops.reduce((sum, s) => sum + (s.cost ?? 0), 0);
   const travel = day.rides.reduce((sum, r) => sum + r.minutes, 0);
   return (
     <section
       aria-label={`Example plan: ${scene.title}`}
-      className="grid gap-2 sm:grid-cols-[minmax(0,1.32fr)_minmax(0,1fr)] sm:gap-2.5"
+      className="grid min-w-0 grid-cols-1 gap-2 sm:gap-2.5 sm:max-lg:grid-cols-[minmax(0,1.32fr)_minmax(0,1fr)] xl:grid-cols-[minmax(0,1.32fr)_minmax(0,1fr)]"
     >
       <div
         className={cx(
           dayClass(number),
-          'tinted order-2 flex flex-col rounded-2xl p-3 text-deep sm:order-none sm:p-3.5',
+          'tinted relative order-2 flex min-w-0 flex-col rounded-2xl p-3 text-deep sm:p-3.5 sm:max-lg:order-none xl:order-none',
         )}
       >
-        <div className="flex items-start gap-2 pl-0.5">
-          <div className="min-w-0 flex-1">
-            <p className="text-sm font-medium">Day {number}</p>
-            <h2 className="display truncate text-xl" aria-live="polite">
-              {day.title}
-            </h2>
-          </div>
-          <Obj
-            key={`${scene.key}-${number}`}
-            name={day.object}
-            className="-my-0.5 size-12 animate-rise"
-          />
+        <Obj
+          key={`${scene.key}-${number}-object`}
+          name={day.object}
+          className="absolute top-1.5 right-2.5 size-14 animate-land sm:-top-5 sm:right-2 sm:size-23 lg:max-xl:-top-1 lg:max-xl:size-18"
+        />
+        <div className="min-w-0 pr-16 pl-0.5 sm:pr-24">
+          <p className="text-sm font-medium">Day {number}</p>
+          <h2 className="display truncate text-xl" aria-live="polite">
+            {day.title}
+          </h2>
         </div>
         <DayStrip
-          className="mt-2"
+          className="mt-2.5"
           value={number}
           onChange={setNumber}
           days={scene.days.map((d, i) => ({
@@ -55,7 +59,7 @@ export function PlanPreview({ scene }: { scene: Scene }) {
             <li
               key={s.label}
               className="flex animate-rise flex-col"
-              style={{ animationDelay: `${i * 55}ms` }}
+              style={{ animationDelay: `${i * 80}ms` }}
             >
               <div className="flex items-center gap-2.5 rounded-lg bg-paper p-1.5 pr-3">
                 <ObjTile name={s.object} className="size-9 rounded-sm" />
@@ -73,7 +77,9 @@ export function PlanPreview({ scene }: { scene: Scene }) {
                 <div className="flex h-6.5 items-center gap-2.5 pl-1.5 text-xs font-medium text-deep">
                   <span className="relative flex w-9 items-center justify-center self-stretch">
                     <span aria-hidden className="absolute inset-y-0 w-0.5 bg-deep/20" />
-                    <Obj name={day.rides[i].object} className="relative size-5" />
+                    <span className="relative grid size-6 place-items-center self-center rounded-full bg-paper">
+                      <Obj name={day.rides[i].object} className="size-4.5" />
+                    </span>
                   </span>
                   {minutes(day.rides[i].minutes)} {day.rides[i].by}
                 </div>
@@ -85,13 +91,20 @@ export function PlanPreview({ scene }: { scene: Scene }) {
           className="mt-2.5 px-0.5"
           facts={[
             { label: 'between stops', value: minutes(travel) },
-            { label: `for ${scene.money.people} people`, value: cost ? formatIdr(cost) : 'Free' },
+            { label: `for ${scene.people} people`, value: cost ? formatIdr(cost) : 'Free' },
           ]}
         />
       </div>
 
-      <div className="contents flex-col gap-2.5 sm:flex">
-        <div className="relative order-1 h-29 overflow-hidden rounded-2xl bg-well sm:order-none sm:h-auto sm:min-h-36 sm:flex-1">
+      <EstimateStrip
+        {...estimate}
+        photo={mediaUrl(scene.photo)}
+        title={scene.title}
+        detail={`Example, ${scene.dates}`}
+        className="order-1 sm:max-lg:hidden xl:hidden"
+      />
+      <div className="flex flex-col gap-2.5 max-sm:hidden lg:max-xl:hidden">
+        <div className="relative min-h-36 flex-1 overflow-hidden rounded-2xl bg-well">
           <img
             key={scene.key}
             src={mediaUrl(scene.photo)}
@@ -108,8 +121,7 @@ export function PlanPreview({ scene }: { scene: Scene }) {
             <p className="text-sm text-white/90">{scene.dates}</p>
           </div>
         </div>
-        <MoneyPanel {...scene.money} ticks={36} className="rounded-2xl max-sm:hidden" />
-        <MoneyStrip {...scene.money} className="order-3 rounded-2xl sm:hidden" />
+        <EstimatePanel {...estimate} className="rounded-2xl" />
       </div>
     </section>
   );

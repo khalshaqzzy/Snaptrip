@@ -84,9 +84,10 @@
   --animate-sheet: sheet 280ms var(--ease-settle);
   --animate-breathe: breathe 1.6s ease-in-out infinite;
   --animate-rise: rise 420ms var(--ease-settle) backwards;
+  --animate-land: land 520ms var(--ease-spring) backwards;
+  --animate-tick: tick 260ms var(--ease-settle) backwards;
   --animate-hop: hop 900ms ease-in-out infinite;
   --animate-look: look 2.4s ease-in-out infinite;
-  --animate-blink: blink 5s linear infinite;
 }
 
 /* Registered so that a panel can glide from one day's colour to the next. */
@@ -137,6 +138,17 @@
     transform: translateY(8px);
   }
 }
+@keyframes land {
+  from {
+    opacity: 0;
+    transform: translateY(-14px) scale(0.86) rotate(-4deg);
+  }
+}
+@keyframes tick {
+  from {
+    background-color: rgb(255 255 255 / 0.14);
+  }
+}
 @keyframes hop {
   0%,
   100% {
@@ -159,16 +171,6 @@
   }
   50% {
     transform: translateX(3px);
-  }
-}
-@keyframes blink {
-  0%,
-  95%,
-  100% {
-    transform: scaleY(1);
-  }
-  97.5% {
-    transform: scaleY(0.1);
   }
 }
 
@@ -207,6 +209,9 @@
   [role='button'],
   summary {
     cursor: pointer;
+  }
+  input[type='search']::-webkit-search-cancel-button {
+    display: none;
   }
   button:disabled {
     cursor: not-allowed;

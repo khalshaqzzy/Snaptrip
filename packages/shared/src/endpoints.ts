@@ -524,6 +524,10 @@ export const EndpointRegistry = {
       Slug,
       z.strictObject({ story: PublicStorySnapshotSchema, isOwner: z.boolean() }),
     ),
+    /**
+     * The page as it would be published. Its photos are not public yet, so their addresses are
+     * `/uploads/stories/preview/<photoId>.webp`; show each draft's own `previewUrl` instead.
+     */
     preview: endpoint(
       'user',
       'POST',

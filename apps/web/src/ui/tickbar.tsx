@@ -22,6 +22,7 @@ export function TickBar({
   className,
   rest = 'bg-ink/12',
   height = 'h-7',
+  arrive = false,
 }: {
   segments: readonly TickSegment[];
   max: number;
@@ -31,6 +32,8 @@ export function TickBar({
   className?: string;
   rest?: string;
   height?: string;
+  /** Fills tick by tick when it first appears. */
+  arrive?: boolean;
 }) {
   const total = Math.max(max, 1);
   const fills: string[] = [];
@@ -52,7 +55,11 @@ export function TickBar({
               'relative min-w-0 flex-1 rounded-[2px] transition-colors duration-300 ease-settle',
               fills[i] ?? rest,
               limitTick !== null && i >= limitTick && 'opacity-60',
+              arrive && 'animate-tick',
             )}
+            {...(arrive && {
+              style: { animationDelay: `${120 + i * 14}ms`, transitionDelay: `${i * 8}ms` },
+            })}
           >
             {i === limitTick && (
               <span className="absolute -inset-y-1.5 -left-[2px] w-[2px] rounded-full bg-[#ff7a4d]" />

@@ -7,8 +7,9 @@ import {
   XIcon,
 } from '@phosphor-icons/react';
 import { useEffect, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router';
+import { Link, useNavigate, useSearchParams } from 'react-router';
 import { errorText } from '../../lib/data/client.js';
+import { plural } from '../../lib/format.js';
 import { useDebounced } from '../../lib/hooks.js';
 import { Button } from '../../ui/button.js';
 import { cx } from '../../ui/cx.js';
@@ -24,7 +25,7 @@ const INTERESTS: { tag: string; label: string; icon: ObjectName }[] = [
   { tag: 'islands', label: 'Islands', icon: 'boat' },
   { tag: 'beach', label: 'Beach', icon: 'beach' },
   { tag: 'culture', label: 'Culture', icon: 'gate' },
-  { tag: 'food', label: 'Food', icon: 'tumpeng' },
+  { tag: 'food', label: 'Food', icon: 'bowl' },
   { tag: 'coffee', label: 'Coffee', icon: 'cup' },
   { tag: 'city', label: 'City', icon: 'train' },
   { tag: 'slow travel', label: 'Slow travel', icon: 'palm' },
@@ -40,7 +41,7 @@ const SORTS = {
   featured: 'Featured',
   recent: 'Newest',
   budget: 'Lowest cost',
-  remixed: 'Most adapted',
+  remixed: 'Most used',
 };
 
 /** Filters live in the address, so Back, reload and shared links restore the same feed. */
@@ -89,10 +90,11 @@ function Choice({
         <button
           type="button"
           className={cx(
-            'flex h-9.5 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-sm font-medium transition-colors',
+            'hit flex h-9.5 shrink-0 items-center gap-1.5 rounded-full px-3 text-sm font-medium transition-colors',
             chosen ? 'bg-ink text-white' : 'bg-paper shadow-card hover:bg-well',
           )}
         >
+          {!clearable && <span className="text-slate">{label}</span>}
           {value ? options[value] : label}
           <CaretDownIcon weight="bold" className="size-3" aria-hidden />
         </button>
@@ -134,12 +136,18 @@ export function FeedFilterBar({ state }: { state: ReturnType<typeof useFeedFilte
   }, [filters.destination]);
 
   const [open, setOpen] = useState(false);
+  const feed = useFeed(filters);
+  // The total is only known once the last page is loaded.
+  const count =
+    feed.data && !feed.hasNextPage && !feed.isPlaceholderData
+      ? feed.data.pages.reduce((sum, p) => sum + p.entries.length, 0)
+      : null;
   const narrowed = [filters.duration, filters.budget].filter(Boolean).length;
 
   return (
-    <div className="sticky top-13 z-20 -mx-4 bg-mist/90 px-4 py-2.5 backdrop-blur-lg md:top-15 md:mx-0 md:mt-1 md:px-0">
-      <div className="flex items-center gap-2">
-        <label className="flex h-9.5 min-w-0 flex-1 items-center gap-2 rounded-full bg-paper px-3 shadow-card focus-within:ring-2 focus-within:ring-ink md:max-w-64">
+    <>
+      <div className="sticky top-0 z-20 -mx-4 flex items-center gap-2 bg-mist/90 px-4 pt-2.5 pb-2 backdrop-blur-lg md:top-15 md:mx-0 md:mt-1 md:px-0">
+        <label className="flex h-9.5 min-w-0 flex-1 items-center gap-2 rounded-full bg-paper px-3 shadow-card focus-within:ring-2 focus-within:ring-ink md:max-w-80">
           <MagnifyingGlassIcon weight="bold" className="size-4 shrink-0 text-slate" aria-hidden />
           <span className="sr-only">Search by destination</span>
           <input
@@ -150,8 +158,17 @@ export function FeedFilterBar({ state }: { state: ReturnType<typeof useFeedFilte
             onChange={(e) => setPlace(e.target.value)}
             className="w-full min-w-0 bg-transparent placeholder:text-slate focus:outline-none"
           />
+          {place && (
+            <button
+              type="button"
+              aria-label="Clear search"
+              className="hit -mr-1 grid size-6 shrink-0 place-items-center rounded-full text-slate hover:bg-well"
+              onClick={() => setPlace('')}
+            >
+              <XIcon weight="bold" className="size-3.5" />
+            </button>
+          )}
         </label>
-        <Interests state={state} className="max-xl:hidden" />
         <div className="ml-auto flex gap-1.5 max-md:hidden">
           <Choice
             label="Length"
@@ -187,14 +204,13 @@ export function FeedFilterBar({ state }: { state: ReturnType<typeof useFeedFilte
           )}
         </button>
       </div>
-      <Interests state={state} className="-mx-4 mt-2 px-4 md:mx-0 md:px-0 xl:hidden" />
+      <Interests state={state} className="-mx-4 px-4 md:-mx-1.5 md:px-1.5" />
 
       <Dialog
         open={open}
         onOpenChange={setOpen}
         title="Filters"
         size="sm"
-        onOpenAutoFocus={(e) => e.preventDefault()}
         footer={
           <>
             {state.active && (
@@ -203,7 +219,7 @@ export function FeedFilterBar({ state }: { state: ReturnType<typeof useFeedFilte
               </Button>
             )}
             <Button className="max-md:flex-1" onClick={() => setOpen(false)}>
-              Show trips
+              {count === null ? 'Show trips' : `Show ${plural(count, 'trip')}`}
             </Button>
           </>
         }
@@ -229,7 +245,7 @@ export function FeedFilterBar({ state }: { state: ReturnType<typeof useFeedFilte
           />
         </div>
       </Dialog>
-    </div>
+    </>
   );
 }
 
@@ -244,7 +260,7 @@ function Interests({
     <div
       role="group"
       aria-label="Interests"
-      className={cx('scroll-none flex min-w-0 gap-1 overflow-x-auto p-px', className)}
+      className={cx('scroll-none -my-1 flex min-w-0 gap-1.5 overflow-x-auto py-1.5', className)}
     >
       {INTERESTS.map((i) => (
         <button
@@ -252,7 +268,7 @@ function Interests({
           type="button"
           aria-pressed={filters.tag === i.tag}
           onClick={() => set('tag', filters.tag === i.tag ? null : i.tag)}
-          className="hit flex h-8 shrink-0 items-center gap-1.5 rounded-full pr-3 pl-2 text-sm font-medium transition-colors hover:bg-ink/6 aria-pressed:bg-ink aria-pressed:text-white max-xl:bg-paper max-xl:shadow-card"
+          className="hit flex h-8.5 shrink-0 items-center gap-1.5 rounded-full pr-3 pl-2 text-sm font-medium transition-colors bg-paper shadow-card hover:bg-well aria-pressed:bg-ink aria-pressed:text-white"
         >
           <Obj name={i.icon} className="size-4.5" />
           {i.label}
@@ -283,7 +299,7 @@ function ChipGroup({
             type="button"
             aria-pressed={value === key}
             onClick={() => onChange(value === key ? null : key)}
-            className="h-10 rounded-md bg-well text-sm font-medium transition-colors aria-pressed:bg-ink aria-pressed:text-white"
+            className="hit h-9 rounded-md bg-well text-sm font-medium transition-colors aria-pressed:bg-ink aria-pressed:text-white"
           >
             {text}
           </button>
@@ -295,6 +311,12 @@ function ChipGroup({
 
 export function Feed({ state }: { state: ReturnType<typeof useFeedFilters> }) {
   const feed = useFeed(state.filters);
+  const navigate = useNavigate();
+  const planPlace = () => {
+    sessionStorage.setItem('draft:prompt', `A trip to ${state.filters.destination}`);
+    void navigate('/');
+    scrollTo({ top: 0 });
+  };
   const sentinel = useRef<HTMLDivElement>(null);
   const { fetchNextPage, hasNextPage, isFetchingNextPage, isFetchNextPageError } = feed;
   useEffect(() => {
@@ -310,7 +332,7 @@ export function Feed({ state }: { state: ReturnType<typeof useFeedFilters> }) {
 
   const entries = feed.data?.pages.flatMap((p) => p.entries) ?? [];
   const grid =
-    'grid grid-flow-dense grid-cols-2 gap-2 pt-1.5 sm:grid-cols-3 sm:gap-3 lg:grid-cols-4 lg:gap-3.5';
+    'grid grid-flow-dense grid-cols-2 gap-2 pt-2 sm:grid-cols-3 sm:gap-3 lg:grid-cols-4 lg:gap-3.5';
 
   if (feed.isPending) {
     return (
@@ -336,9 +358,16 @@ export function Feed({ state }: { state: ReturnType<typeof useFeedFilters> }) {
         art={<Koper mood="asking" className="size-16" />}
         title="No trips match yet"
         action={
-          <Button icon={<XIcon weight="bold" />} onClick={state.clear}>
-            Clear filters
-          </Button>
+          <>
+            <Button icon={<XIcon weight="bold" />} onClick={state.clear}>
+              Clear filters
+            </Button>
+            {state.filters.destination && (
+              <Button variant="secondary" onClick={planPlace}>
+                Plan a trip to {state.filters.destination}
+              </Button>
+            )}
+          </>
         }
       >
         Try a wider budget or another place.
@@ -363,7 +392,12 @@ export function Feed({ state }: { state: ReturnType<typeof useFeedFilters> }) {
         </div>
       )}
       {!hasNextPage && entries.length > 6 && (
-        <p className="mt-8 text-center text-sm text-slate">That is every trip for now.</p>
+        <div className="mt-8 flex flex-col items-center gap-2.5 text-center">
+          <p className="text-slate">You have seen every trip here.</p>
+          <Button asChild variant="secondary" size="sm">
+            <Link to="/">Plan your own</Link>
+          </Button>
+        </div>
       )}
       <div ref={sentinel} aria-hidden />
     </div>

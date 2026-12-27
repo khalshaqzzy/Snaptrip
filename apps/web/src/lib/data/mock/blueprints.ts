@@ -776,14 +776,14 @@ function buildFeed(): FeedEntry[] {
       dayNumber: null,
     });
 
-    // At most 2 day spotlights per blueprint; skip day 1 when there are 3+ days.
-    const spotlightDays = (s.days.length >= 3 ? s.days.slice(1) : s.days).slice(0, 2);
+    // The first day is mostly arrival, so longer trips are shown by the days after it.
+    const spotlightDays = s.days.length >= 3 ? s.days.slice(1) : s.days;
     for (const day of spotlightDays) {
       spotlights.push({
         ...base,
         id: `${s.slug}.day${day.number}`,
         kind: 'day_spotlight',
-        title: `Day ${day.number}: ${day.stops[0]!.label}`,
+        title: s.title,
         durationDays: 1,
         remixCount: Math.max(3, Math.floor(baseRemix * 0.45)),
         outline: [day.stops.map((st) => st.label).slice(0, 12)],
@@ -795,7 +795,7 @@ function buildFeed(): FeedEntry[] {
       ...base,
       id: `${s.slug}.route_guide`,
       kind: 'route_guide',
-      title: `Getting around ${s.destinations[0]}`,
+      title: s.title,
       durationDays: s.durationDays,
       remixCount: Math.max(5, Math.floor(baseRemix * 0.6)),
       outline: fullOutline,
@@ -830,7 +830,8 @@ function buildFeed(): FeedEntry[] {
     if (i % 3 === 2 && community[(i - 2) / 3]) out.push(community[(i - 2) / 3]!);
     if (i % 2 === 0) continue;
     const away = trips[(i + 5) % n]!.slug;
-    out.push((i % 4 === 1 ? spotlights : guides).find((e) => e.slug === away)!);
+    const days = spotlights.filter((e) => e.slug === away);
+    out.push(i % 4 === 1 ? days[(i >> 2) % days.length]! : guides.find((e) => e.slug === away)!);
   }
   return out;
 }

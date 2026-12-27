@@ -1,26 +1,32 @@
 # Session Handoff — Snaptrip
 
-**Updated:** 27 December 2026 · **Branch:** `main` · **Scope of session:** Phase 0 only
+**Updated:** 27 December 2026 · **Branch:** `feat/web-frontend` (not pushed) · **Scope of session:**
+Phases 1–3, frontend on the mock provider
 
 ## State
 
 | Area | In source | Tests pass | Live check |
 | --- | --- | --- | --- |
-| 0.1 Workspace and tooling | yes | yes | — |
-| 0.2 Contracts and SSE codec | yes | yes | — |
-| 0.3 Shared engines | yes | yes | — |
-| 0.4 Provider contract, mock, 15 scenarios | yes | yes (mock only) | — |
-| 0.5 Spikes and Google Cloud | yes | — | Vertex AI, Kiwi and Maps checked; OTA links not |
+| Phase 0 | yes | yes | Vertex AI, Kiwi and Maps checked; OTA links not |
+| 1.1 Design system, shell, home | yes | unit and type checks | — |
+| 1.2 Sign-in, My trips, Saved | yes | unit and type checks | — |
+| 1.3 Explore, story, publish, Remix setup | yes; the Remix diff is not built yet | unit and type checks | — |
+| Phases 2 and 3 | no; `features/trip` is a stub | — | — |
 
-Nothing is deployed. There is no UI, database schema, OAuth or CI workflow yet.
+Nothing is deployed. There is no database schema, real OAuth or CI workflow. All screens run on the mock.
+They were checked by eye in headless Chromium at 1440, 1024, 768, 390 and 360 px.
 
 ## Verification (27 December 2026)
 
-- `pnpm verify`: all 10 checks pass (format, lint, 156 unit tests, build, typecheck, compiled API
-  import, web bundle, compose config, Gitleaks, whitespace).
-- `pnpm test:integration` on `postgres:17-alpine`: 2 pass.
-- Undo property tests passed once at 5,000 runs each; the suite uses 400.
-- Six deliberate defects were each caught by the suite.
+`pnpm verify`: all 10 checks pass, 168 unit tests.
+
+## Found while building the screens
+
+- A published cost split was the whole party's while its total was per person. `buildStorySnapshot` now
+  divides both.
+- A confirmed flight was placed at the end of its day. `proofConfirmOps` now places it by the clock.
+- Photos in a publish preview have no public address yet. The page shows each draft's `previewUrl`; the
+  API must do the same as the mock (see the comment on `stories.preview`).
 
 ## Needs the account owner
 
@@ -54,4 +60,4 @@ Nothing is deployed. There is no UI, database schema, OAuth or CI workflow yet.
 
 ## Next step
 
-Phase 1.1: write `docs/design/DESIGN.md` and agree on it with the user before building screens.
+Second design review of the Phase 1 screens, then Phase 2.1.

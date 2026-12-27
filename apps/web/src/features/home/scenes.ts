@@ -31,7 +31,10 @@ export interface Scene {
   title: string;
   dates: string;
   photo: string;
-  money: { paid: number; later: number; open: number; budget: number; people: number };
+  people: number;
+  budget: number;
+  /** Whole-party estimates that add up to the trip. */
+  costs: readonly { label: string; object: ObjectName; idr: number }[];
   days: readonly SceneDay[];
 }
 
@@ -41,6 +44,7 @@ const stop = (time: string, label: string, object: ObjectName, cost: number | nu
   object,
   cost,
 });
+const cost = (label: string, object: ObjectName, idr: number) => ({ label, object, idr });
 const ride = (object: ObjectName, minutes: number, by: string): SceneRide => ({
   object,
   minutes,
@@ -57,7 +61,14 @@ export const SCENES: readonly Scene[] = [
     title: 'Bali, temples and coffee',
     dates: '12 – 15 Feb, 2 people',
     photo: '/uploads/seed/bali-temples-and-coffee/tegallalang.webp',
-    money: { paid: 2_840_000, later: 1_800_000, open: 2_310_000, budget: 8_500_000, people: 2 },
+    people: 2,
+    budget: 8_500_000,
+    costs: [
+      cost('Flights', 'plane', 2_840_000),
+      cost('Stay', 'bed', 1_800_000),
+      cost('Rides', 'scooter', 910_000),
+      cost('Food and tickets', 'bowl', 1_400_000),
+    ],
     days: [
       {
         weekday: 'Fri',
@@ -113,11 +124,18 @@ export const SCENES: readonly Scene[] = [
     key: 'bandung',
     chip: 'Bandung',
     icon: 'mountain',
-    prompt: 'Weekend di Bandung dari Jakarta buat berdua, naik mobil, budget 3 juta',
+    prompt: 'Weekend di Bandung 20–21 Februari dari Jakarta buat berdua, naik mobil, budget 3 juta',
     title: 'Bandung tea hills',
     dates: '20 – 21 Feb, 2 people',
     photo: '/uploads/seed/bandung-highlands-weekend/rancabali-tea.webp',
-    money: { paid: 0, later: 850_000, open: 1_430_000, budget: 3_000_000, people: 2 },
+    people: 2,
+    budget: 3_000_000,
+    costs: [
+      cost('Stay', 'bed', 850_000),
+      cost('Fuel and tolls', 'car', 620_000),
+      cost('Food', 'bowl', 520_000),
+      cost('Tickets', 'ticket', 290_000),
+    ],
     days: [
       {
         weekday: 'Sat',
@@ -149,11 +167,19 @@ export const SCENES: readonly Scene[] = [
     key: 'tokyo',
     chip: 'Tokyo',
     icon: 'train',
-    prompt: '5 days in Tokyo for a first visit, 2 people, by train and on foot',
+    prompt:
+      '5 days in Tokyo from 5 April for 2 people, first visit, by train and on foot, max Rp 22 million',
     title: 'Tokyo, first visit',
     dates: '5 – 9 Apr, 2 people',
     photo: '/uploads/seed/tokyo-first-timers/sensoji-temple.webp',
-    money: { paid: 9_600_000, later: 5_200_000, open: 4_700_000, budget: 22_000_000, people: 2 },
+    people: 2,
+    budget: 22_000_000,
+    costs: [
+      cost('Flights', 'plane', 9_600_000),
+      cost('Stay', 'bed', 5_200_000),
+      cost('Trains', 'train', 1_100_000),
+      cost('Food and tickets', 'bowl', 3_600_000),
+    ],
     days: [
       {
         weekday: 'Mon',
@@ -163,7 +189,7 @@ export const SCENES: readonly Scene[] = [
         stops: [
           stop('15:00', 'Check in near Shinjuku station', 'bed', null),
           stop('16:00', 'Shinjuku Gyoen garden', 'palm', 110_000),
-          stop('18:30', 'Yakitori in Omoide Yokocho', 'tumpeng', 640_000),
+          stop('18:30', 'Yakitori in Omoide Yokocho', 'skewer', 640_000),
         ],
         rides: [ride('shoe', 12, 'on foot'), ride('shoe', 18, 'on foot')],
       },
@@ -171,9 +197,9 @@ export const SCENES: readonly Scene[] = [
         weekday: 'Tue',
         date: '6',
         title: 'Old Tokyo, Asakusa',
-        object: 'gate',
+        object: 'pagoda',
         stops: [
-          stop('08:30', 'Senso-ji and Nakamise lane', 'gate', 0),
+          stop('08:30', 'Senso-ji and Nakamise lane', 'pagoda', 0),
           stop('11:45', 'Tempura bowl in Asakusa', 'bowl', 420_000),
           stop('13:30', 'Tokyo National Museum', 'building', 220_000),
         ],
@@ -183,9 +209,9 @@ export const SCENES: readonly Scene[] = [
         weekday: 'Wed',
         date: '7',
         title: 'Shrine to Shibuya',
-        object: 'shoe',
+        object: 'torii',
         stops: [
-          stop('08:00', 'Meiji Jingu forest walk', 'gate', 0),
+          stop('08:00', 'Meiji Jingu forest walk', 'torii', 0),
           stop('10:30', 'Drip coffee in Omotesando', 'cup', 190_000),
           stop('17:00', 'Shibuya Crossing', 'camera', 0),
         ],
@@ -210,7 +236,7 @@ export const SCENES: readonly Scene[] = [
         object: 'beach',
         stops: [
           stop('08:20', 'Yokosuka line to Kamakura', 'train', 200_000),
-          stop('10:00', 'Great Buddha and Hasedera', 'gate', 150_000),
+          stop('10:00', 'Great Buddha and Hasedera', 'pagoda', 150_000),
           stop('12:30', 'Shirasu rice bowl', 'bowl', 340_000),
         ],
         rides: [ride('train', 8, 'by train'), ride('shoe', 14, 'on foot')],
@@ -221,11 +247,18 @@ export const SCENES: readonly Scene[] = [
     key: 'labuan-bajo',
     chip: 'Labuan Bajo',
     icon: 'boat',
-    prompt: 'Labuan Bajo 3 hari dari Surabaya, 4 orang, maksimal 20 juta',
+    prompt: 'Labuan Bajo 3 hari mulai 7 Mei dari Surabaya, 4 orang, maksimal 20 juta',
     title: 'Komodo islands by boat',
     dates: '7 – 9 May, 4 people',
     photo: '/uploads/seed/labuan-bajo-by-boat/padar-island.webp',
-    money: { paid: 7_400_000, later: 3_600_000, open: 6_100_000, budget: 20_000_000, people: 4 },
+    people: 4,
+    budget: 20_000_000,
+    costs: [
+      cost('Flights', 'plane', 7_400_000),
+      cost('Stay', 'bed', 3_600_000),
+      cost('Boat', 'boat', 3_900_000),
+      cost('Food and tickets', 'bowl', 2_200_000),
+    ],
     days: [
       {
         weekday: 'Fri',
@@ -235,7 +268,7 @@ export const SCENES: readonly Scene[] = [
         stops: [
           stop('13:00', 'Check in near the harbour', 'bed', null),
           stop('16:45', 'Amelia Sea View sunset walk', 'beach', 40_000),
-          stop('18:45', 'Seafood stalls, Kampung Ujung', 'tumpeng', 420_000),
+          stop('18:45', 'Seafood stalls, Kampung Ujung', 'skewer', 420_000),
         ],
         rides: [ride('car', 12, 'by car'), ride('car', 10, 'by car')],
       },

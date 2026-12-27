@@ -15,7 +15,7 @@ const OBJECTS = {
         fill="#fff"
       />
       <path d="M13 48c1 5 6 8 13 8h50c8 0 13-3 13-6H14z" fill="#d3e0f5" />
-      <path d="M75 44h1c5 0 9 2 11 4H77a2 2 0 0 1-2-2z" fill="#17181c" />
+      <path d="M75 44h1c5 0 9 2 11 4H77a2 2 0 0 1-2-2z" fill="#2b303b" />
       <g fill="#5b9bf5">
         <circle cx="38" cy="49" r="2" />
         <circle cx="46" cy="49" r="2" />
@@ -32,20 +32,20 @@ const OBJECTS = {
       <path d="M9 56h78a12 12 0 0 1-12 12H21A12 12 0 0 1 9 56z" fill="#e2483d" />
       <rect x="78" y="45" width="9" height="7" rx="3.5" fill="#ffe27a" />
       <rect x="9" y="45" width="6" height="7" rx="3" fill="#b32a23" />
-      <circle cx="28" cy="68" r="10" fill="#17181c" />
-      <circle cx="68" cy="68" r="10" fill="#17181c" />
+      <circle cx="28" cy="68" r="10" fill="#2b303b" />
+      <circle cx="68" cy="68" r="10" fill="#2b303b" />
       <circle cx="28" cy="68" r="4" fill="#dfe3ea" />
       <circle cx="68" cy="68" r="4" fill="#dfe3ea" />
     </>
   ),
   scooter: (
     <>
-      <circle cx="23" cy="70" r="12" fill="#17181c" />
-      <circle cx="75" cy="70" r="12" fill="#17181c" />
+      <circle cx="23" cy="70" r="12" fill="#2b303b" />
+      <circle cx="75" cy="70" r="12" fill="#2b303b" />
       <circle cx="23" cy="70" r="5" fill="#dfe3ea" />
       <circle cx="75" cy="70" r="5" fill="#dfe3ea" />
       <path d="M61 22h9a4 4 0 0 1 4 3l9 40-8 2z" fill="#1c9c80" />
-      <path d="M56 19h12a4 4 0 0 1 0 8H56z" fill="#17181c" />
+      <path d="M56 19h12a4 4 0 0 1 0 8H56z" fill="#2b303b" />
       <circle cx="75" cy="33" r="5" fill="#ffe27a" />
       <path
         d="M10 62c0-13 9-19 20-19h16c5 0 6 4 7 8l2 7h9l3-17c1-5 9-4 9 1l1 12c-7 1-12 6-14 13a4 4 0 0 1-4 3H37c0-8-6-14-14-14-5 0-10 2-13 6z"
@@ -59,7 +59,7 @@ const OBJECTS = {
     <>
       <path
         d="M28 80 18 90M68 80l10 10M26 88h44"
-        stroke="#17181c"
+        stroke="#2b303b"
         strokeWidth="5"
         strokeLinecap="round"
       />
@@ -111,7 +111,7 @@ const OBJECTS = {
   ),
   bike: (
     <>
-      <g fill="none" stroke="#17181c" strokeWidth="6">
+      <g fill="none" stroke="#2b303b" strokeWidth="6">
         <circle cx="23" cy="62" r="16" />
         <circle cx="73" cy="62" r="16" />
       </g>
@@ -126,7 +126,7 @@ const OBJECTS = {
       <path
         d="M57 22h9a5 5 0 0 1 0 10"
         fill="none"
-        stroke="#17181c"
+        stroke="#2b303b"
         strokeWidth="5"
         strokeLinecap="round"
       />
@@ -252,7 +252,7 @@ const OBJECTS = {
       <rect x="7" y="24" width="82" height="56" rx="14" fill="#565d6e" />
       <path d="M7 40h82v26H7z" fill="#3d4250" />
       <circle cx="48" cy="53" r="22" fill="#fff" />
-      <circle cx="48" cy="53" r="17" fill="#17181c" />
+      <circle cx="48" cy="53" r="17" fill="#2b303b" />
       <circle cx="48" cy="53" r="10" fill="#4f8df0" />
       <circle cx="43" cy="48" r="4" fill="#fff" />
       <rect x="70" y="30" width="12" height="6" rx="3" fill="#ffd452" />
@@ -364,6 +364,104 @@ const OBJECTS = {
       <circle cx="72" cy="20" r="6" fill="#fff" />
     </>
   ),
+  torii: (
+    <>
+      <path d="M26 30h10l-3 58H22zM60 30h10l4 58H63z" fill="#e2483d" />
+      <path d="M22 80h12l-.6 8H21zM62 80h12l1 8H63z" fill="#2b2f38" />
+      <path d="M16 40h64v9H16z" fill="#c9372d" />
+      <path d="M5 14c12 5 25 7 43 7s31-2 43-7l-4 14c-12 4-24 5-39 5S21 32 9 28z" fill="#e2483d" />
+      <path d="M4 11c12 5 26 7 44 7s32-2 44-7l-1 6c-12 5-25 7-43 7S17 22 5 17z" fill="#2b2f38" />
+      <path d="M42 31h12v11H42z" fill="#ffd452" />
+    </>
+  ),
+  pagoda: (
+    <>
+      <path d="M46 4h4v14h-4z" fill="#e0a52b" />
+      <circle cx="48" cy="6" r="4" fill="#ffd452" />
+      <path d="M34 24h28v12H34zM30 44h36v13H30zM26 65h44v17H26z" fill="#fff1dc" />
+      <path
+        d="M34 24h5v12h-5zM57 24h5v12h-5zM30 44h5v13h-5zM61 44h5v13h-5zM26 65h6v17h-6zM64 65h6v17h-6z"
+        fill="#d8503f"
+      />
+      <path d="M42 68h12v14H42z" fill="#8a2f24" />
+      <path
+        d="M48 13c5 6 12 9 24 10-2 4-6 6-10 6H34c-4 0-8-2-10-6 12-1 19-4 24-10z"
+        fill="#3c4a66"
+      />
+      <path
+        d="M48 33c7 6 16 9 30 10-2 5-7 7-12 7H30c-5 0-10-2-12-7 14-1 23-4 30-10z"
+        fill="#46567a"
+      />
+      <path
+        d="M48 54c9 6 20 9 37 10-3 5-9 7-14 7H25c-5 0-11-2-14-7 17-1 28-4 37-10z"
+        fill="#3c4a66"
+      />
+      <rect x="16" y="81" width="64" height="8" rx="4" fill="#a9b0bd" />
+    </>
+  ),
+  mosque: (
+    <>
+      <path d="M12 34h9v52h-9zM75 34h9v52h-9z" fill="#e7f4ef" />
+      <path
+        d="M16.5 14c4 5 6 9 6 14h-12c0-5 2-9 6-14zM79.5 14c4 5 6 9 6 14h-12c0-5 2-9 6-14z"
+        fill="#e0a52b"
+      />
+      <path d="M10 28h13v7H10zM73 28h13v7H73z" fill="#c78a17" />
+      <path d="M26 54h44v32H26z" fill="#fbf6ea" />
+      <path
+        d="M48 14c4 6 24 14 24 30 0 5-2 9-4 12H28c-2-3-4-7-4-12 0-16 20-24 24-30z"
+        fill="#2ba58a"
+      />
+      <path d="M48 14c2 6 9 15 9 30 0 5-1 9-2 12H41c-1-3-2-7-2-12 0-15 7-24 9-30z" fill="#4cc4a7" />
+      <path d="M46.5 5h3v11h-3z" fill="#e0a52b" />
+      <path d="M41 86V72c0-5 3-8 7-11 4 3 7 6 7 11v14z" fill="#1d7f69" />
+      <path
+        d="M31 74c0-3 1.5-5 3.5-7 2 2 3.5 4 3.5 7v6h-7zM58 74c0-3 1.5-5 3.5-7 2 2 3.5 4 3.5 7v6h-7z"
+        fill="#cfe6de"
+      />
+      <rect x="6" y="82" width="84" height="8" rx="4" fill="#b9c3cf" />
+    </>
+  ),
+  house: (
+    <>
+      <path d="M18 46h60v36H18z" fill="#fff3df" />
+      <path d="M18 46h6v36h-6zM45 46h6v36h-6zM72 46h6v36h-6z" fill="#9a5a34" />
+      <path d="M27 54h15v18H27zM54 54h15v18H54z" fill="#ffd98f" />
+      <path d="M34 54h2v18h-2zM61 54h2v18h-2zM27 62h15v2H27zM54 62h15v2H54z" fill="#9a5a34" />
+      <path
+        d="M26 20h44c4 10 11 18 22 23-2 6-7 8-12 8H16c-5 0-10-2-12-8 11-5 18-13 22-23z"
+        fill="#4a5873"
+      />
+      <path d="M24 15h48a4 4 0 0 1 0 9H24a4 4 0 0 1 0-9z" fill="#35415a" />
+      <path
+        d="M36 24c-2 10-6 17-11 22M48 24v23M60 24c2 10 6 17 11 22"
+        stroke="#6b7a99"
+        strokeWidth="3"
+        fill="none"
+        strokeLinecap="round"
+      />
+      <rect x="10" y="80" width="76" height="9" rx="4.5" fill="#a9b0bd" />
+    </>
+  ),
+  skewer: (
+    <>
+      <path d="M12 86 84 14M30 92 92 30" stroke="#d9a866" strokeWidth="4.5" strokeLinecap="round" />
+      <g transform="rotate(-45 48 50)">
+        <rect x="26" y="33" width="15" height="19" rx="6" fill="#a8542c" />
+        <rect x="43" y="32" width="9" height="21" rx="4" fill="#5cb85f" />
+        <rect x="54" y="33" width="15" height="19" rx="6" fill="#c4683a" />
+        <rect x="20" y="57" width="15" height="19" rx="6" fill="#c4683a" />
+        <rect x="37" y="56" width="9" height="21" rx="4" fill="#ffd452" />
+        <rect x="48" y="57" width="15" height="19" rx="6" fill="#a8542c" />
+        <path
+          d="M29 38h9M57 38h9M23 62h9M51 62h9"
+          stroke="#ffb989"
+          strokeWidth="3"
+          strokeLinecap="round"
+        />
+      </g>
+    </>
+  ),
 } satisfies Record<string, ReactNode>;
 
 export type ObjectName = keyof typeof OBJECTS;
@@ -414,20 +512,26 @@ export function Obj({ name, className }: { name: ObjectName; className?: string 
 
 /** First match wins, so the specific words come before the general ones. */
 const WORDS: [RegExp, ObjectName][] = [
-  [/airport|flight|fly |bandara|landing|depart/i, 'plane'],
+  [/airport|(?<!filter )flight|fly |bandara|landing|depart/i, 'plane'],
   [
     /check[- ]?in|check[- ]?out|hotel|homestay|villas?\b|hostel|guesthouse|resort|penginapan/i,
     'bed',
   ],
   [/coffee|kopi|pour-over|roaster|espresso|caf[eé]|tea\b|matcha|breakfast|sarapan/i, 'cup'],
-  [/temple|pura\b|tirta|candi|prambanan|borobudur|shrine|torii/i, 'gate'],
+  [/mosque|masjid|hagia|istiqlal/i, 'mosque'],
+  [/\bpura\b|tirta|besakih|uluwatu|tanah lot|goa gajah|gapura/i, 'gate'],
+  [/torii|shrine|jingu|jinja|fushimi|hachimangu/i, 'torii'],
+  [/hanok|bukchon|batak|toraja|tongkonan|desa adat|sade|teahouse/i, 'house'],
+  [/pagoda|senso|temple|buddha|wat\b|palace of|gyeongbok/i, 'pagoda'],
+  [/sate\b|satay|yakitori|kebab|barbecue|bbq|skewer/i, 'skewer'],
   [/ramen|noodle|\bmie\b|bakso|soto|\bpho\b|laksa|udon|soba|guksu|soup|bowl/i, 'bowl'],
+  [/nasi|warung|gudeg|tumpeng|padang/i, 'tumpeng'],
   [
-    /lunch|dinner|nasi|warung|gudeg|food|hawker|\beat|bbq|barbecue|seafood|makan|kebab|meze|sushi|snack|tasting|grill|fish|tilapia|sate\b|satay|tempeh|batagor|roast|pancake/i,
-    'tumpeng',
+    /lunch|dinner|food|hawker|\beat|seafood|makan|meze|sushi|snack|tasting|grill|fish|tilapia|tempeh|batagor|roast|pancake/i,
+    'bowl',
   ],
   [
-    /palace|kraton|hanok|gate\b|museum|gedung|mosque|masjid|hagia|gallery|tower|monument|cistern|cathedral|palazzo|basilica|house/i,
+    /palace|kraton|candi|prambanan|borobudur|gate\b|museum|gedung|gallery|tower|monument|cistern|cathedral|palazzo|basilica|house/i,
     'building',
   ],
   [
@@ -456,7 +560,7 @@ export function objectFor(label: string, type?: string): ObjectName {
   if (type === 'flight') return 'plane';
   if (type === 'stay') return 'bed';
   const word = WORDS.find(([pattern]) => pattern.test(label))?.[1];
-  return word ?? (type === 'food' ? 'tumpeng' : 'camera');
+  return word ?? (type === 'food' ? 'bowl' : 'camera');
 }
 
 /** An object on its own soft tile. */

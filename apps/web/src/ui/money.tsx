@@ -1,7 +1,9 @@
+import type { Booking } from '@snaptrip/shared';
 import type { ReactNode } from 'react';
 import { formatIdr } from '../lib/format.js';
+import { useCountUp } from '../lib/hooks.js';
 import { cx } from './cx.js';
-import { Obj } from './objects.js';
+import { Obj, type ObjectName } from './objects.js';
 import { TickBar } from './tickbar.js';
 
 export const MONEY_PARTS = {
@@ -111,6 +113,159 @@ export function MoneyPanel({
       </dl>
       {note && <div className="mt-3 text-sm text-white/75">{note}</div>}
       {action && <div className="mt-3.5">{action}</div>}
+    </section>
+  );
+}
+
+export const CATEGORIES: Record<Booking['category'], { label: string; object: ObjectName }> = {
+  flight: { label: 'Flights', object: 'plane' },
+  stay: { label: 'Stay', object: 'bed' },
+  transport: { label: 'Rides', object: 'car' },
+  activity: { label: 'Activities', object: 'ticket' },
+  food: { label: 'Food', object: 'bowl' },
+  other: { label: 'Other', object: 'bag' },
+};
+
+/** What a published trip cost one person, split by category. */
+export function CostPanel({
+  perPersonIdr,
+  basis,
+  byCategory,
+  action,
+  className,
+}: {
+  perPersonIdr: number;
+  basis: 'estimate' | 'actual';
+  byCategory: Partial<Record<Booking['category'], number>>;
+  action?: ReactNode;
+  className?: string;
+}) {
+  const parts = (Object.keys(CATEGORIES) as Booking['category'][])
+    .flatMap((key) => (byCategory[key] ? [{ key, value: byCategory[key] }] : []))
+    .sort((a, b) => b.value - a.value);
+  const most = Math.max(1, ...parts.map((p) => p.value));
+  return (
+    <section aria-label="Cost per person" className={cx(ground, 'rounded-2xl p-4', className)}>
+      <p className="text-sm text-white/75">
+        {basis === 'actual' ? 'Paid per person' : 'Estimate per person'}
+      </p>
+      <p className="display mt-0.5 text-3xl whitespace-nowrap">{formatIdr(perPersonIdr)}</p>
+      <dl className="mt-3 flex flex-col gap-2 text-sm">
+        {parts.map(({ key, value }) => (
+          <div key={key} className="grid grid-cols-[1.25rem_4.25rem_1fr_auto] items-center gap-2">
+            <Obj name={CATEGORIES[key].object} className="size-5" />
+            <dt className="text-white/75">{CATEGORIES[key].label}</dt>
+            <span aria-hidden className="h-1.5 rounded-full bg-white/12">
+              <span
+                className="block h-full rounded-full bg-white/85"
+                style={{ width: `${(value / most) * 100}%` }}
+              />
+            </span>
+            <dd className="w-21 text-right font-medium">{formatIdr(value)}</dd>
+          </div>
+        ))}
+      </dl>
+      {action && <div className="mt-4 max-md:hidden">{action}</div>}
+    </section>
+  );
+}
+
+export interface Estimate {
+  people: number;
+  budget: number;
+  costs: readonly { label: string; object: ObjectName; idr: number }[];
+}
+const sumOf = (costs: Estimate['costs']) => costs.reduce((sum, c) => sum + c.idr, 0);
+
+/** One colour per cost, apart from the colours that mean paid and booked. */
+const COST_FILLS = ['bg-[#8fc1ff]', 'bg-[#c9b4ff]', 'bg-[#86dfc3]', 'bg-[#ffbb8c]'];
+
+function EstimateTicks({
+  budget,
+  costs,
+  ticks,
+  height,
+  className,
+}: Estimate & { ticks: number; height?: string; className: string }) {
+  const total = sumOf(costs);
+  return (
+    <TickBar
+      className={className}
+      ticks={ticks}
+      {...(height && { height })}
+      max={budget}
+      rest="bg-white/14"
+      label={`${formatIdr(total)} of ${formatIdr(budget)} used`}
+      segments={costs.map((c, i) => ({
+        key: c.label,
+        label: c.label,
+        value: c.idr,
+        fill: COST_FILLS[i % COST_FILLS.length]!,
+      }))}
+      arrive
+    />
+  );
+}
+
+/** A new plan before anything is booked: every amount is an estimate against the budget. */
+export function EstimatePanel({ className, ...e }: Estimate & { className?: string }) {
+  const total = sumOf(e.costs);
+  const shown = useCountUp(total);
+  return (
+    <section
+      aria-label="Estimated cost"
+      className={cx(ground, 'relative flex flex-col rounded-xl p-4', className)}
+    >
+      <Obj name="wallet" className="absolute top-3.5 right-3.5 size-12" />
+      <p className="pr-14 text-sm text-white/75">Estimate for {e.people} people</p>
+      <p className="display mt-0.5 pr-14 text-3xl whitespace-nowrap">{formatIdr(shown)}</p>
+      <p className="mt-0.5 text-sm font-medium text-[#b8e86f]">{budgetLine(total, e.budget)}</p>
+      <EstimateTicks {...e} ticks={36} className="mt-auto pt-3.5" />
+      <dl className="mt-3 flex flex-col gap-1.5 text-sm">
+        {e.costs.map((c, i) => (
+          <div key={i} className="flex items-center gap-2">
+            <span aria-hidden className={cx('size-2 rounded-[3px]', COST_FILLS[i])} />
+            <dt className="flex-1 text-white/75">{c.label}</dt>
+            <dd className="font-medium">{formatIdr(c.idr)}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
+/** The same in one strip, headed by the trip it belongs to. */
+export function EstimateStrip({
+  photo,
+  title,
+  detail,
+  className,
+  ...e
+}: Estimate & { photo: string; title: string; detail: string; className?: string }) {
+  const total = sumOf(e.costs);
+  const shown = useCountUp(total);
+  return (
+    <section
+      aria-label="Estimated cost"
+      className={cx(ground, 'rounded-2xl p-2.5 pr-3.5', className)}
+    >
+      <div className="flex items-center gap-2.5">
+        <img src={photo} alt="" className="size-11 shrink-0 rounded-md object-cover" />
+        <div className="min-w-0 flex-1">
+          <p className="truncate font-semibold">{title}</p>
+          <p className="truncate text-xs text-white/75">{detail}</p>
+        </div>
+      </div>
+      <div className="mt-2 flex items-baseline justify-between gap-3 pl-0.5">
+        <p className="display text-lg whitespace-nowrap">
+          <span className="text-xs font-normal tracking-normal text-white/75">Est. </span>
+          {formatIdr(shown)}
+        </p>
+        <p className="truncate text-xs font-medium text-[#b8e86f]">
+          {formatIdr(e.budget - total)} left
+        </p>
+      </div>
+      <EstimateTicks {...e} ticks={48} height="h-2.5" className="mt-1.5 pl-0.5" />
     </section>
   );
 }

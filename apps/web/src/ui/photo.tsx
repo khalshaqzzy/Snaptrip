@@ -23,7 +23,14 @@ export function Photo({
 }) {
   const [state, setState] = useState<'loading' | 'ready' | 'failed'>('loading');
   return (
-    <span className={cx('relative block overflow-hidden bg-well', className)} style={style}>
+    <span
+      className={cx(
+        'relative block overflow-hidden bg-well',
+        photo && state === 'loading' && 'animate-breathe',
+        className,
+      )}
+      style={style}
+    >
       {photo && state !== 'failed' && (
         <img
           src={mediaUrl(photo.url)}

@@ -7,19 +7,19 @@ import { SCENES, type Scene } from './scenes.js';
 export function Hero() {
   const [scene, setScene] = useState<Scene>(SCENES[0]!);
   return (
-    <section className="page grid items-center gap-x-14 gap-y-6 pt-5 md:pt-8 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.18fr)] xl:pt-10">
+    <section className="page grid grid-cols-1 items-center gap-x-9 gap-y-4 pt-4 md:pt-8 lg:grid-cols-2 lg:pt-10 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.18fr)] xl:gap-x-14">
       <div className="min-w-0">
-        <h1 className="display text-[2rem]/[2.125rem] tracking-[-0.036em] sm:text-4xl xl:text-5xl">
+        <h1 className="display text-[1.75rem]/[1.9375rem] tracking-[-0.036em] sm:text-4xl xl:text-5xl">
           Describe a trip. Get the days, the rides and the budget.
         </h1>
-        <p className="mt-2.5 max-w-[27rem] text-slate md:mt-4 md:text-lg">
+        <p className="mt-2 max-w-[27rem] text-slate max-sm:hidden md:mt-4 md:text-lg">
           Snaptrip turns one message into a plan you can edit, with every cost in rupiah.
         </p>
-        <div className="mt-4 md:mt-6">
+        <div className="mt-3 max-w-[40rem] sm:mt-5 md:mt-6">
           <TripPrompt scenes={SCENES} selected={scene.key} onPick={setScene} />
         </div>
       </div>
-      <PlanPreview key={scene.key} scene={scene} />
+      <PlanPreview scene={scene} />
     </section>
   );
 }

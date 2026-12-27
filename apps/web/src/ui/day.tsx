@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import { cx, dayClass } from './cx.js';
 import { Obj, ObjTile, type ObjectName } from './objects.js';
 
@@ -84,12 +84,34 @@ export function DayStrip({
   onChange: (number: number) => void;
   className?: string;
 }) {
+  const root = useRef<HTMLDivElement>(null);
+  const thumb = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const place = () => {
+      const on = root.current?.querySelector<HTMLElement>('[aria-pressed="true"]');
+      if (!on || !thumb.current) return;
+      thumb.current.style.width = `${on.offsetWidth}px`;
+      thumb.current.style.transform = `translateX(${on.offsetLeft}px)`;
+    };
+    place();
+    const observer = new ResizeObserver(place);
+    if (root.current) observer.observe(root.current);
+    return () => observer.disconnect();
+  }, [value, days.length]);
+  // Dots only help when some days are fuller than others.
+  const uneven = days.some((d) => d.stops !== days[0]!.stops);
   return (
     <div
+      ref={root}
       role="group"
       aria-label="Days"
-      className={cx('scroll-none -mx-1 flex gap-1 overflow-x-auto p-1', className)}
+      className={cx('scroll-none relative isolate -mx-1 flex gap-1 overflow-x-auto p-1', className)}
     >
+      <span
+        ref={thumb}
+        aria-hidden
+        className="absolute inset-y-1 left-0 -z-10 rounded-md bg-deep transition-[transform,width] duration-260 ease-settle"
+      />
       {days.map((d) => {
         const on = d.number === value;
         return (
@@ -101,22 +123,21 @@ export function DayStrip({
             onClick={() => onChange(d.number)}
             className={cx(
               'flex min-w-11 flex-1 flex-col items-center rounded-md pt-1.5 pb-1.5 transition-colors duration-200 ease-settle',
-              on ? 'bg-deep text-white' : 'bg-white/45 text-deep hover:bg-white/75',
+              on ? 'text-white' : 'bg-white/45 text-deep hover:bg-white/75',
             )}
           >
             <span className={cx('text-2xs font-medium', !on && 'opacity-80')}>{d.weekday}</span>
             <span className="text-base leading-4.5 font-semibold">{d.date}</span>
-            <span aria-hidden className="mt-1 flex h-0.75 gap-0.5">
-              {Array.from({ length: Math.min(5, d.stops) }, (_, i) => (
-                <span
-                  key={i}
-                  className={cx(
-                    'size-0.75 rounded-full bg-current',
-                    on ? 'opacity-90' : 'opacity-50',
-                  )}
-                />
-              ))}
-            </span>
+            {uneven && (
+              <span aria-hidden className="mt-1 flex h-1 gap-0.75">
+                {Array.from({ length: Math.min(5, d.stops) }, (_, i) => (
+                  <span
+                    key={i}
+                    className={cx('size-1 rounded-full bg-current', !on && 'opacity-80')}
+                  />
+                ))}
+              </span>
+            )}
           </button>
         );
       })}

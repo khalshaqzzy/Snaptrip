@@ -2,7 +2,7 @@ import type { z } from 'zod';
 import { SnaptripError } from './common.js';
 import { createTrip } from './document.js';
 import { applyOps } from './apply.js';
-import { computeLedger } from './money.js';
+import { computeLedger, countTravelers } from './money.js';
 import type { TripOp } from './ops.js';
 import { itemsInDay } from './schedule.js';
 import { addDays } from './time.js';
@@ -108,13 +108,29 @@ export function proofConfirmOps(
   }
   const title = booking.provider || 'Booking';
   const ids = input.itemIds ?? Array.from({ length: slots }, () => input.newId());
+  const placed: Placed[] = Object.values(doc.items);
   const ops: TripOp[] = ids.map((itemId, i) => {
     const segment = booking.segments[i];
     const patch = segment ? segmentFields(segment, title) : stayFields(booking);
     if (input.itemIds) return { type: 'update_item', itemId, patch };
     const dayId = doc.days.find((d) => d.date === patch.startDate)?.id ?? null;
     const type = segment ? 'flight' : booking.stay ? 'stay' : 'activity';
-    return { type: 'add_item', itemId, dayId, item: { type, label: title, ...patch } };
+    const start =
+      patch.startDate && patch.startTime ? `${patch.startDate}T${patch.startTime}` : null;
+    const after = start && dayId ? lastBefore(placed, dayId, start) : undefined;
+    placed.push({
+      id: itemId,
+      dayId,
+      startDate: patch.startDate ?? null,
+      startTime: patch.startTime ?? null,
+    });
+    return {
+      type: 'add_item',
+      itemId,
+      dayId,
+      ...(after !== undefined && { afterItemId: after }),
+      item: { type, label: title, ...patch },
+    };
   });
   const isIdr = booking.currency === 'IDR' && booking.total !== null;
   const amountIdr = input.amountIdr ?? (isIdr ? Math.round(booking.total!) : null);
@@ -141,6 +157,19 @@ export function proofConfirmOps(
     }
   }
   return ops;
+}
+
+type Placed = Pick<Item, 'id' | 'dayId' | 'startDate' | 'startTime'>;
+
+/** The item a new one follows by the clock: null puts it first in the day. */
+function lastBefore(items: readonly Placed[], dayId: string, start: string): string | null {
+  const at = (i: Placed) => `${i.startDate}T${i.startTime}`;
+  return (
+    items
+      .filter((i) => i.dayId === dayId && i.startDate && i.startTime && at(i) <= start)
+      .sort((a, b) => (at(a) < at(b) ? -1 : 1))
+      .at(-1)?.id ?? null
+  );
 }
 
 type ItemPatch = Extract<TripOp, { type: 'update_item' }>['patch'];
@@ -282,7 +311,12 @@ export function buildStorySnapshot(
           perPersonIdr: ledger.perPersonIdr,
           basis:
             ledger.paidIdr === ledger.projectedIdr && ledger.paidIdr > 0 ? 'actual' : 'estimate',
-          byCategory: ledger.byCategory,
+          byCategory: Object.fromEntries(
+            Object.entries(ledger.byCategory).map(([category, total]) => [
+              category,
+              Math.round(total / countTravelers(doc)),
+            ]),
+          ),
         }
       : null,
     days,

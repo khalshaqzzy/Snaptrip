@@ -30,6 +30,33 @@ export function useDebounced<T>(value: T, ms: number): T {
   return settled;
 }
 
+/** Runs from the last value to the new one, so the eye sees which way an amount moved. */
+export function useCountUp(value: number, ms = 480): number {
+  const [shown, setShown] = useState(value);
+  const from = useRef(value);
+  useEffect(() => {
+    const start = from.current;
+    if (start === value) return;
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      from.current = value;
+      setShown(value);
+      return;
+    }
+    let frame = 0;
+    const began = performance.now();
+    const step = (now: number) => {
+      const t = Math.min(1, (now - began) / ms);
+      const next = Math.round((start + (value - start) * (1 - (1 - t) ** 3)) / 1000) * 1000;
+      from.current = t === 1 ? value : next;
+      setShown(from.current);
+      if (t < 1) frame = requestAnimationFrame(step);
+    };
+    frame = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(frame);
+  }, [value, ms]);
+  return shown;
+}
+
 export function useTitle(title: string): void {
   useEffect(() => {
     document.title = title === 'Snaptrip' ? title : `${title} | Snaptrip`;

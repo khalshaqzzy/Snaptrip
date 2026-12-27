@@ -7,28 +7,30 @@ const page = <T,>(load: () => Promise<{ default: React.ComponentType<T> }>) => (
   lazy: async () => ({ Component: (await load()).default as React.ComponentType }),
 });
 
-export const router = createBrowserRouter([
-  {
-    element: <Root />,
-    errorElement: <Broken />,
-    hydrateFallbackElement: <span />,
-    children: [
-      {
-        element: <BrowseLayout />,
-        children: [
-          { index: true, ...page(() => import('../features/home/home.js')) },
-          { path: 'explore', ...page(() => import('../features/explore/explore.js')) },
-          { path: 't/:slug', ...page(() => import('../features/story/story.js')) },
-          { path: 'trips', ...page(() => import('../features/account/trips.js')) },
-          { path: 'saved', ...page(() => import('../features/account/saved.js')) },
-          { path: '*', element: <NotFound /> },
-        ],
-      },
-      { path: 'trip/:tripId', ...page(() => import('../features/trip/trip.js')) },
-      { path: 'trip/:tripId/publish', ...page(() => import('../features/publish/publish.js')) },
-    ],
-  },
-]);
+/** Built after the data provider, which may finish a sign-in redirect and change the address. */
+export const createRouter = () =>
+  createBrowserRouter([
+    {
+      element: <Root />,
+      errorElement: <Broken />,
+      hydrateFallbackElement: <span />,
+      children: [
+        {
+          element: <BrowseLayout />,
+          children: [
+            { index: true, ...page(() => import('../features/home/home.js')) },
+            { path: 'explore', ...page(() => import('../features/explore/explore.js')) },
+            { path: 't/:slug', ...page(() => import('../features/story/story.js')) },
+            { path: 'trips', ...page(() => import('../features/account/trips.js')) },
+            { path: 'saved', ...page(() => import('../features/account/saved.js')) },
+            { path: '*', element: <NotFound /> },
+          ],
+        },
+        { path: 'trip/:tripId', ...page(() => import('../features/trip/trip.js')) },
+        { path: 'trip/:tripId/publish', ...page(() => import('../features/publish/publish.js')) },
+      ],
+    },
+  ]);
 
 export function NotFound() {
   return (
