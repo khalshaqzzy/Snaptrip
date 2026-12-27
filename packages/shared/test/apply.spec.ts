@@ -169,6 +169,10 @@ describe('bookings', () => {
       { type: 'upsert_booking', bookingId: 'bk', patch: { amountIdr: 1 } },
     ]).doc;
     expect(byUser.bookings.bk!.priceSource).toBe('user_edited');
+    const picked = applied(byUser, [
+      { type: 'upsert_booking', bookingId: 'bk', patch: { amountIdr: 2 }, estimated: true },
+    ]).doc;
+    expect(picked.bookings.bk!.priceSource).toBe('ai_estimate');
   });
 
   const offer = (over: Partial<Offer> = {}): Offer => ({

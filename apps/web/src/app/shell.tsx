@@ -180,7 +180,8 @@ export function AccountMenu() {
   return (
     <Menu
       trigger={
-        <button type="button" className="hit rounded-full" aria-label="Account menu">
+        <button type="button" className="hit rounded-full">
+          <span className="sr-only">Account menu</span>
           <Avatar name={session.displayName} />
         </button>
       }

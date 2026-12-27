@@ -18,9 +18,9 @@
 | Phase | Phase Name | Target Dates | Gate | Status | Dependencies |
 | --- | --- | --- | --- | --- | --- |
 | **Phase 0** | Monorepo Scaffold, Shared Domain Engine (`packages/shared`), Contract Harness & Day-1 Spikes | Dec 27 – Dec 28 AM | `G-SCAFFOLD` | `done` except 0.5 owner actions | — |
-| **Phase 1** | Frontend Foundation, Design System, Auth/Guest Shell, Explore Feed, Stories & Remix UI | Dec 28 PM – Dec 29 AM | — | `in_progress` | Phase 0 |
+| **Phase 1** | Frontend Foundation, Design System, Auth/Guest Shell, Explore Feed, Stories & Remix UI | Dec 28 PM – Dec 29 AM | — | `done` | Phase 0 |
 | **Phase 2** | Frontend Living Trip Workspace — Schedule, Direct Manipulation, Two-Axis Ledger, Map & Transport | Dec 29 PM – Dec 30 AM | — | `done` | Phase 1 |
-| **Phase 3** | Frontend ReAct Stream UI, Approvals, Undo, Flights/OTA Handoff & Multimodal Proof Reconciliation | Dec 30 PM *(hard stop 22:00)* | `G-FE` | `not_started` | Phase 2 |
+| **Phase 3** | Frontend ReAct Stream UI, Approvals, Undo, Flights/OTA Handoff & Multimodal Proof Reconciliation | Dec 30 PM *(hard stop 22:00)* | `G-FE` | `done` on the mock | Phase 2 |
 | **Phase 4** | Backend Core — PostgreSQL 17 Migrations, Google OAuth, Guest Intents, Trips, `applyOps`, Approvals & Undo | Dec 31 | — | `not_started` | Phase 0 |
 | **Phase 5** | Backend External Adapters & ReAct Harness — Kiwi MCP, Google Maps Platform, Vertex AI SSE Loop & PDF Proof Extraction | Jan 1 – Jan 2 AM | — | `not_started` | Phase 4 |
 | **Phase 6** | Backend Social, 26 Blueprints Importer, Live Remix Orchestration, Publishing/Moderation & TOS/Quota Audit | Jan 2 PM | `G-BE` | `not_started` | Phase 5 |
@@ -133,7 +133,7 @@ Because the entire frontend is built before the backend, these six safeguards pr
 - **Acceptance Checks:** Guest prompt/Remix/Save → redirect sign-in → exact resumed state with zero duplicate trips; cancel sign-in restores filled inputs (`FR-01`, `FR-02`).
 
 #### 1.3 Infinite-Scroll Explore Feed, Public Story View, Publish Preview & Option A Remix UI
-**Status:** `in_progress` (screens done and reviewed four times. The Remix diff comes with the trip page)
+**Status:** `done` (on the mock; reviewed four times)
 - **Deliverables:**
   - Infinite-scroll `/explore` using TanStack `useInfiniteQuery` with keyset cursors, URL-persisted filters (Destination, Duration, IDR Budget tier, Vibe/Tags, Sort), derived Trip/Day Spotlight/Route Guide entries, Save toggle, restored scroll position on return, and honest end-of-feed prompt.
   - Public `/t/:slug` story view rendering zero Google Maps/AI calls, explicit `Curated by Snaptrip` vs `Community Story` provenance, `410 Gone` unpublished state, Report action, and owner Unpublish / operator Hide flows.
@@ -171,24 +171,24 @@ Because the entire frontend is built before the backend, these six safeguards pr
 ---
 
 ### Phase 3 — Frontend ReAct Stream UI, Approvals, Undo, Flights/OTA & Booking Proof UI
-**Status:** `not_started` | **Gate:** `G-FE` | **Target:** Dec 30 PM *(Hard Stop: 22:00 WIB)* | **Dependencies:** Phase 2
+**Status:** `done` on the mock | **Gate:** `G-FE` | **Target:** Dec 30 PM *(Hard Stop: 22:00 WIB)* | **Dependencies:** Phase 2
 
 #### 3.1 Streaming ReAct Conversation, Plan Progress, Stop, Reconnect & Selective Undo
-**Status:** `not_started`
+**Status:** `done` (on the mock)
 - **Deliverables:**
   - Streaming assistant surface consuming `SnaptripDataProvider.runs.events` through the shared SSE decoder: live execution steps (`update_plan`), readable tool activity rows, `ask_user` selectable choices, `web_research` citations + unmodified Google Search Suggestions, `Stop` and `Stop and send` (one active run per trip; the composer stays typable), reconnect replay handling, `interrupted` Resume, and throttled Retry.
   - Per-turn change summary with **Selective Undo** reporting exact reverted vs. kept counts (*"Undid 4 changes; kept 1 item you edited"*), plus non-blocking **Agent Approval** confirmation flow (`Approve` / `Reject` / `Stale` handling) for gated agent mutations.
 - **Acceptance Checks:** Mock SSE Scenarios 1–8 and 10–12 pass end-to-end; ARIA live announcements fire for streaming status and diagnostics (`FR-06`, `FR-08`, `FR-09`, `NFR-01`, `NFR-03`, `NFR-06`).
 
 #### 3.2 Flight & Stay Comparison, Pre-Filled OTA Handoff & Return-from-Booking Flow
-**Status:** `not_started`
+**Status:** `done` (on the mock)
 - **Deliverables:**
   - Live flight comparison view (up to 5 Kiwi offers with `offerRef`, whole-party IDR total, capture age, stale >30 min refresh prompt) and stay comparison (`ai_estimate` clearly labeled).
   - Pre-filled outbound links to Traveloka, tiket.com, and Booking.com with price-difference disclosure, persisting `pendingCheck` on click and prompting once on tab return (`visibilitychange` / reload) to record price, attach proof, mark status, or dismiss without auto-marking booked.
 - **Acceptance Checks:** Scenario 9 passes; expired `offerRef` triggers re-check; Return-from-Booking prompts exactly once and never auto-marks paid (`FR-10`, `FR-11`).
 
 #### 3.3 Multimodal Booking Proof Upload & Reconciliation Confirmation UI
-**Status:** `not_started`
+**Status:** `done` (on the mock)
 - **Deliverables:**
   - Drop/paste/file-picker upload accepting PNG, JPEG, WebP, and multi-page PDFs (≤10 MB, ≤20 pages, ≤5 files) with pre-upload AI-processing disclosure, client-side PDF page preview (`pdfjs-dist` for reliable mobile rendering), and clear error states for encrypted/oversized/unsupported files.
   - Reconciliation Confirmation flow comparing every extracted field across `bookings[]` / `segments[]` against its source page and matched trip item(s), identifying mismatches and downstream `diagnoseTrip` impact, allowing inline edits + status choice (`Confirm as Paid`, `Confirm as Booked / Pay Later`, `Add as New Item`, `Discard`), and never mutating trip state before confirmation.

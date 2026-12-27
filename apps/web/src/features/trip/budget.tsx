@@ -10,13 +10,15 @@ import { ArrowsClockwiseIcon, PaperclipIcon, PlusIcon } from '@phosphor-icons/re
 import { useState } from 'react';
 import { dayMonth, formatIdr, plural } from '../../lib/format.js';
 import { Button } from '../../ui/button.js';
-import { cx, dayClass } from '../../ui/cx.js';
+import { cx } from '../../ui/cx.js';
 import { EmptyState } from '../../ui/feedback.js';
 import { CATEGORIES, MoneyPanel, type Money } from '../../ui/money.js';
 import { Obj } from '../../ui/objects.js';
 import { Segmented } from '../../ui/segmented.js';
 import { Tag } from '../../ui/tag.js';
-import { dayNumber, openDialog, showItem, useTrip, type Trip } from './context.js';
+import { openDialog, showItem, useTrip, type Trip } from './context.js';
+import { ProofList } from './proof.js';
+import { DayDot } from './daydot.js';
 import { isStaleFare, PriceButton, sourceText, STATUS_LABELS } from './price.js';
 
 export function moneyOf({ doc, ledger }: Pick<Trip, 'doc' | 'ledger'>): Money {
@@ -94,6 +96,7 @@ export function BudgetView() {
             </Button>
           }
         />
+        <ProofList className="bg-paper shadow-card" />
       </div>
       <div className="min-w-0">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -187,21 +190,6 @@ export function BudgetView() {
   );
 }
 
-function DayDot({ doc, item }: { doc: TripDocument; item: Item }) {
-  const n = dayNumber(doc, item.dayId);
-  return (
-    <span
-      title={n ? `Day ${n}` : 'Not scheduled'}
-      className={cx(
-        dayClass(n),
-        'grid size-5 shrink-0 place-items-center rounded-xs bg-tint text-2xs font-semibold text-deep',
-      )}
-    >
-      {n || '?'}
-    </span>
-  );
-}
-
 function CostRow({ owner: { booking, items, leg }, now }: { owner: Owner; now: string }) {
   const { doc } = useTrip();
   const first = items[0];
@@ -279,8 +267,14 @@ function CostRow({ owner: { booking, items, leg }, now }: { owner: Owner; now: s
           <Button
             size="sm"
             variant="soft"
-            icon={<PaperclipIcon />}
-            onClick={() => openDialog({ kind: 'proof', itemId: first.id })}
+            onClick={() => openDialog({ kind: 'book', itemId: first.id })}
+          >
+            Book
+          </Button>
+          <Button
+            size="sm"
+            variant="soft"
+            onClick={() => openDialog({ kind: 'booked', itemId: first.id })}
           >
             I booked it
           </Button>

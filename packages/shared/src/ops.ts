@@ -70,6 +70,8 @@ export const TripOpSchema = z.discriminatedUnion('type', [
         paymentStatus: B.paymentStatus,
       })
       .partial(),
+    /** The amount is an estimate the traveler picked, not a price they know. */
+    estimated: z.literal(true).optional(),
     /** Copies fare and capture time from a stored offer; never from the caller. */
     offerRef: IdSchema.optional(),
     /** Set only by the authenticated proof confirmation endpoint. */

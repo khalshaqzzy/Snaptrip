@@ -134,11 +134,6 @@ export function DayStrip({
             type="button"
             data-day={d.number}
             aria-pressed={on}
-            aria-label={
-              d.number
-                ? `Day ${d.number}, ${d.weekday ? `${d.weekday} ${d.date}, ` : ''}${d.stops} ${d.stops === 1 ? 'stop' : 'stops'}`
-                : `Not scheduled, ${d.date}`
-            }
             onClick={() => onChange(d.number)}
             className={cx(
               'flex min-h-9.5 min-w-11 flex-1 flex-col items-center justify-center rounded-md py-1.5 transition-colors pointer-coarse:min-h-11 duration-200 ease-settle',
@@ -147,8 +142,11 @@ export function DayStrip({
               d.busy && !on && 'animate-breathe',
             )}
           >
+            {(!d.number || d.weekday) && (
+              <span className="sr-only">{d.number ? `Day ${d.number}, ` : 'Not scheduled, '}</span>
+            )}
             {d.weekday && (
-              <span className={cx('text-2xs font-medium', !on && 'opacity-80')}>{d.weekday}</span>
+              <span className={cx('text-2xs font-medium', !on && 'opacity-80')}>{d.weekday} </span>
             )}
             <span
               className={cx(
@@ -158,6 +156,11 @@ export function DayStrip({
             >
               {d.date}
             </span>
+            {d.number > 0 && (
+              <span className="sr-only">
+                , {d.stops} {d.stops === 1 ? 'stop' : 'stops'}
+              </span>
+            )}
             {uneven && (
               <span aria-hidden className="mt-1 flex h-1 gap-0.75">
                 {Array.from({ length: Math.min(5, d.stops) }, (_, i) => (

@@ -17,8 +17,6 @@ import type {
 
 type PendingCheck = EndpointOutput<(typeof EndpointRegistry)['handoff']['opened']>;
 
-export type RunScope = { dayId: string | null; itemId: string | null };
-
 export type ScenarioKey =
   | 'cold_start'
   | 'revise'
@@ -35,7 +33,6 @@ export type ScenarioKey =
 export interface StoredRun extends Run {
   events: RunEvent[];
   scenario: ScenarioKey;
-  scope: RunScope | null;
   disconnect?: boolean;
 }
 

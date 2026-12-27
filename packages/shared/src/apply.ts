@@ -300,7 +300,7 @@ class Reducer {
 
     const manualSource = op.fromProof
       ? 'proof_extracted'
-      : actor === 'agent'
+      : actor === 'agent' || op.estimated
         ? 'ai_estimate'
         : 'user_edited';
     let booking = this.draft.bookings[op.bookingId];

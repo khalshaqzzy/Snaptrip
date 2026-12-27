@@ -4,7 +4,7 @@ import { createTrip } from './document.js';
 import { applyOps } from './apply.js';
 import { computeLedger, countTravelers } from './money.js';
 import type { TripOp } from './ops.js';
-import { bookingOf, deriveLegs, itemsInDay, timedItems } from './schedule.js';
+import { bookingOf, deriveLegs, isBooked, itemsInDay, timedItems } from './schedule.js';
 import { addDays, itemStart } from './time.js';
 import { resolveMode } from './transport.js';
 import type {
@@ -13,7 +13,7 @@ import type {
   RemixSetupSchema,
   StoryPhotoSchema,
 } from './social.js';
-import type { Item, PaymentStatus, TripDocument } from './trip.js';
+import type { Item, Offer, PaymentStatus, TripDocument } from './trip.js';
 
 // Multi-step rules shared by the mock provider and the API, so both build identical ops.
 
@@ -89,6 +89,30 @@ export function matchProofItems(doc: TripDocument, booking: ExtractedBooking): s
     .filter((c) => c.score > 0)
     .sort((a, b) => b.score - a.score || (a.item.id < b.item.id ? -1 : 1))
     .map((c) => c.item.id);
+}
+
+/**
+ * One item per flight of the booking (or one for a stay), in order. Null when the plan has no item
+ * for each of them, so the booking is added as new instead of being forced onto the wrong stops.
+ */
+export function proofItems(
+  doc: TripDocument,
+  booking: ExtractedBooking,
+  candidates: readonly string[],
+): string[] | null {
+  const items = candidates.flatMap((id) => doc.items[id] ?? []);
+  if (!booking.segments.length) return items[0] ? [items[0].id] : null;
+  const taken: string[] = [];
+  for (const segment of booking.segments) {
+    const fits = (item: Item) =>
+      item.flight
+        ? item.flight.from === segment.from && item.flight.to === segment.to
+        : item.startDate === segment.departDate;
+    const match = items.find((item) => !taken.includes(item.id) && fits(item));
+    if (!match) return null;
+    taken.push(match.id);
+  }
+  return taken;
 }
 
 /** Ops that commit a confirmed proof. They must run as the user. */
@@ -175,7 +199,7 @@ function lastBefore(items: readonly Placed[], dayId: string, start: string): str
 
 type ItemPatch = Extract<TripOp, { type: 'update_item' }>['patch'];
 
-function segmentFields(segment: ExtractedBooking['segments'][number], title: string): ItemPatch {
+function segmentFields(segment: Offer['outbound'][number], title: string): ItemPatch {
   const startZone = airportZone(segment.from);
   const endZone = airportZone(segment.to);
   if (!startZone || !endZone) {
@@ -201,6 +225,74 @@ function segmentFields(segment: ExtractedBooking['segments'][number], title: str
 
 function stayFields(booking: ExtractedBooking): ItemPatch {
   return booking.stay ? { startDate: booking.stay.checkIn, endDate: booking.stay.checkOut } : {};
+}
+
+/**
+ * Ops that put a fare into the trip: one stop per direction under one booking. Flights that are not
+ * booked yet are replaced, so choosing another fare never leaves two of them.
+ */
+export function chooseOfferOps(doc: TripDocument, offer: Offer, newId: () => string): TripOp[] {
+  const flights = Object.values(doc.items)
+    .filter((i) => i.type === 'flight')
+    .sort((a, b) => (itemStart(a) ?? 0) - (itemStart(b) ?? 0));
+  if (flights.some((i) => isBooked(bookingOf(doc, i)))) {
+    throw new SnaptripError('CONFLICT', 'A flight of this trip is already booked');
+  }
+  const bookingId = flights.map((i) => i.bookingId).find((id) => id) ?? newId();
+  const placed: Placed[] = Object.values(doc.items);
+  const free = [...flights];
+  const ops: TripOp[] = [];
+  const linked: string[] = [];
+  for (const segments of [offer.outbound, offer.inbound]) {
+    const first = segments[0];
+    const last = segments.at(-1);
+    if (!first || !last) continue;
+    const patch = segmentFields(
+      { ...first, to: last.to, arriveDate: last.arriveDate, arriveTime: last.arriveTime },
+      first.carrier,
+    );
+    const dayId = doc.days.find((d) => d.date === first.departDate)?.id ?? null;
+    const start = `${first.departDate}T${first.departTime}`;
+    const same = free.findIndex((i) => i.flight?.from === first.from && i.flight.to === last.to);
+    const [old] = free.splice(Math.max(0, same), 1);
+    const itemId = old?.id ?? newId();
+    const others = placed.filter((i) => i.id !== itemId);
+    const after = dayId ? lastBefore(others, dayId, start) : null;
+    if (old) {
+      ops.push({ type: 'update_item', itemId, patch });
+      const day = itemsInDay(doc, dayId);
+      const before = day[day.findIndex((i) => i.id === itemId) - 1]?.id ?? null;
+      if (old.dayId !== dayId || (dayId && before !== after)) {
+        ops.push({ type: 'move_item', itemId, dayId, afterItemId: after });
+      }
+    } else {
+      ops.push({
+        type: 'add_item',
+        itemId,
+        dayId,
+        afterItemId: after,
+        item: { type: 'flight', label: first.carrier, ...patch },
+      });
+    }
+    linked.push(itemId);
+  }
+  ops.push(...free.map((i): TripOp => ({ type: 'remove_item', itemId: i.id })));
+  const [from, to] = [offer.outbound[0]!.from, offer.outbound.at(-1)!.to];
+  ops.push({
+    type: 'upsert_booking',
+    bookingId,
+    offerRef: offer.offerRef,
+    patch: {
+      title: `${offer.inbound.length ? 'Round-trip flights' : 'Flight'} (${from}–${to})`,
+      category: 'flight',
+    },
+  });
+  for (const itemId of linked) {
+    if (doc.items[itemId]?.bookingId !== bookingId) {
+      ops.push({ type: 'link_booking', target: { kind: 'item', itemId }, bookingId });
+    }
+  }
+  return ops;
 }
 
 /** A new private trip from a public story: structure only, no prices, proofs or photos. */

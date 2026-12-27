@@ -95,7 +95,7 @@ export function Segmented<T extends string>({
         >
           {o.icon}
           {o.label}
-          {o.count !== undefined && <span className="opacity-70">{o.count}</span>}
+          {o.count !== undefined && <span className="font-normal">{o.count}</span>}
         </button>
       ))}
     </div>

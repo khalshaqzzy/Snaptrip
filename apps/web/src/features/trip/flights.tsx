@@ -1,0 +1,284 @@
+import {
+  airportZone,
+  chooseOfferOps,
+  isBooked,
+  bookingOf,
+  isOfferStale,
+  toInstant,
+  type Offer,
+} from '@snaptrip/shared';
+import { ArrowsClockwiseIcon, BriefcaseIcon } from '@phosphor-icons/react';
+import { useMutation } from '@tanstack/react-query';
+import { useEffect, useMemo, useState } from 'react';
+import { data, errorText, newId } from '../../lib/data/client.js';
+import { ago, dayMonth, formatIdr, minutes, plural, signedIdr } from '../../lib/format.js';
+import { Button } from '../../ui/button.js';
+import { cx } from '../../ui/cx.js';
+import { Notice, Skeleton } from '../../ui/feedback.js';
+import { ChoiceCard } from '../../ui/fields.js';
+import { Dialog } from '../../ui/overlay.js';
+import { Tag } from '../../ui/tag.js';
+import { closeDialog, openDialog, useDesk, useTrip } from './context.js';
+import { acceptTrip, savedVersion } from './edits.js';
+import { Impact } from './impact.js';
+
+export function FlightsDialog() {
+  const open = useDesk((s) => s.dialog?.kind === 'flights');
+  const { doc, ledger } = useTrip();
+  const to = doc.brief.destinations.value[0];
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => !next && closeDialog()}
+      size="lg"
+      title={to ? `Flights to ${to}` : 'Flights'}
+      description={`Fares are the total for ${plural(ledger.travelers, 'traveler')}.`}
+    >
+      {open && <Flights />}
+    </Dialog>
+  );
+}
+
+/** The last search only. Older fares stay in the trip for the bookings that use them. */
+function lastSearch(offers: Record<string, Offer>): Offer[] {
+  const all = Object.values(offers);
+  const newest = all.reduce((max, o) => (o.capturedAt > max ? o.capturedAt : max), '');
+  return all
+    .filter((o) => o.capturedAt === newest)
+    .sort((a, b) => a.amountIdr - b.amountIdr)
+    .slice(0, 5);
+}
+
+function Flights() {
+  const { id, doc, live, edit } = useTrip();
+  const { origin, dates, destinations } = doc.brief;
+  const ready = Boolean(origin.value && dates.value && destinations.value.length);
+  const search = useMutation({
+    mutationFn: async () => {
+      await savedVersion(id);
+      return data().travel.searchFlights({ tripId: id });
+    },
+    onSuccess: ({ trip }) => acceptTrip(trip),
+  });
+  const offers = useMemo(() => lastSearch(doc.offers), [doc.offers]);
+  const stale = offers.length > 0 && offers.every((o) => isOfferStale(o, live.now));
+  // Opening the comparison is the request, so an empty one searches by itself.
+  const { mutate } = search;
+  const nothing = offers.length === 0;
+  useEffect(() => {
+    if (ready && nothing) mutate();
+  }, [ready, nothing, mutate]);
+
+  const flights = Object.values(doc.items).filter((i) => i.type === 'flight');
+  const booked = flights.some((i) => isBooked(bookingOf(doc, i)));
+  const current = flights.map((i) => bookingOf(doc, i)).find(Boolean) ?? null;
+  const inPlan = current?.offerRef ?? null;
+  const [picked, setPicked] = useState<string | null>(null);
+  const chosen = offers.find((o) => o.offerRef === picked);
+
+  if (!ready) {
+    return (
+      <Notice
+        title="Where from, and when?"
+        action={
+          <Button size="sm" onClick={() => openDialog({ kind: 'brief' })}>
+            Open trip details
+          </Button>
+        }
+      >
+        Fares need the city you leave from, a destination and dates.
+      </Notice>
+    );
+  }
+  if (search.isPending && nothing) {
+    return (
+      <div role="status" aria-label="Checking fares" className="flex flex-col gap-2">
+        <p className="text-slate">Checking fares. This can take a few seconds.</p>
+        {[0, 1, 2].map((i) => (
+          <Skeleton key={i} className="h-24 rounded-lg" />
+        ))}
+      </div>
+    );
+  }
+  const status = search.data?.status;
+  if (status === 'not_needed') {
+    return (
+      <Notice title="No flight needed">
+        {origin.value} and {destinations.value[0]} are close enough to travel by train or road. Add
+        it as a transfer in your plan.
+      </Notice>
+    );
+  }
+  if (nothing) {
+    return (
+      <Notice
+        tone="warn"
+        title="Live fares are not available right now"
+        action={
+          <>
+            <Button size="sm" busy={search.isPending} onClick={() => search.mutate()}>
+              Check again
+            </Button>
+            {flights[0] && (
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => openDialog({ kind: 'book', itemId: flights[0]!.id })}
+              >
+                Look on booking sites
+              </Button>
+            )}
+          </>
+        }
+      >
+        {search.isError ? `${errorText(search.error)} ` : ''}Your plan keeps its estimate.
+      </Notice>
+    );
+  }
+  const use = () => {
+    if (!chosen) return;
+    const ops = chooseOfferOps(doc, chosen, () => newId('item'));
+    if (!edit(ops, `Flights with ${chosen.outbound[0]!.carrier}`)) return;
+    const first = ops.find((op) => op.type === 'update_item' || op.type === 'add_item');
+    if (first && 'itemId' in first) openDialog({ kind: 'book', itemId: first.itemId, fresh: true });
+    else closeDialog();
+  };
+  return (
+    <div className="flex flex-col gap-2.5">
+      <div className="flex min-h-8 flex-wrap items-center gap-2 text-sm">
+        <p className={cx('flex-1', stale ? 'font-medium text-warn' : 'text-slate')}>
+          {stale
+            ? `These fares are from ${ago(offers[0]!.capturedAt, Date.parse(live.now))} and may have changed`
+            : `Checked ${ago(offers[0]!.capturedAt, Date.parse(live.now))}`}
+          {status === 'unavailable' && '. A new check is not possible right now'}
+        </p>
+        <Button
+          size="sm"
+          variant={stale ? 'primary' : 'soft'}
+          busy={search.isPending}
+          icon={<ArrowsClockwiseIcon weight="bold" />}
+          onClick={() => search.mutate()}
+        >
+          Check again
+        </Button>
+      </div>
+      {booked && (
+        <Notice title="Your flight is already booked">
+          These fares are only for comparison. Your booking stays as it is.
+        </Notice>
+      )}
+      <ul className="flex flex-col gap-2">
+        {offers.map((offer) => (
+          <li key={offer.offerRef}>
+            <OfferRow
+              offer={offer}
+              inPlan={offer.offerRef === inPlan}
+              checked={picked === offer.offerRef}
+              disabled={stale || booked}
+              difference={current?.amountIdr == null ? null : offer.amountIdr - current.amountIdr}
+              onPick={() => setPicked(offer.offerRef)}
+            />
+          </li>
+        ))}
+      </ul>
+      {chosen && !stale && !booked && (
+        <div className="sticky -bottom-5 -mx-4 -mb-5 flex flex-col gap-2.5 border-t border-rule bg-paper px-4 pt-3 pb-4 md:rounded-b-2xl md:-bottom-6 md:-mx-6 md:-mb-6 md:px-6">
+          <Impact ops={chooseOfferOps(doc, chosen, () => newId('item'))} />
+          <Button disabled={chosen.offerRef === inPlan} onClick={use}>
+            {chosen.offerRef === inPlan ? 'Already in your plan' : 'Use this flight'}
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function OfferRow({
+  offer,
+  inPlan,
+  checked,
+  disabled,
+  difference,
+  onPick,
+}: {
+  offer: Offer;
+  inPlan: boolean;
+  checked: boolean;
+  disabled: boolean;
+  /** Against the flight in the plan. */
+  difference: number | null;
+  onPick: () => void;
+}) {
+  const first = offer.outbound[0]!;
+  return (
+    <ChoiceCard name="offer" checked={checked} disabled={disabled} onChange={onPick}>
+      <span className="flex items-center gap-2">
+        <span className="min-w-0 flex-1 truncate font-semibold">{first.carrier}</span>
+        {inPlan && <Tag tone="ok">In your plan</Tag>}
+        <span className="display text-lg whitespace-nowrap">{formatIdr(offer.amountIdr)}</span>
+      </span>
+      <span className="mt-2 grid gap-x-6 gap-y-2 sm:grid-cols-2">
+        <Way segments={offer.outbound} />
+        {offer.inbound.length > 0 && <Way segments={offer.inbound} />}
+      </span>
+      <span className="mt-2 flex flex-wrap items-center gap-x-3 text-xs text-slate">
+        <span className="flex items-center gap-1">
+          <BriefcaseIcon aria-hidden className="size-3.5" />
+          {offer.checkedBags ? plural(offer.checkedBags, 'checked bag') : 'Hand luggage only'}
+        </span>
+        {difference !== null && difference !== 0 && !inPlan && (
+          <span className={cx('ml-auto font-medium', difference < 0 && 'text-ok')}>
+            {signedIdr(difference)} against your plan
+          </span>
+        )}
+      </span>
+    </ChoiceCard>
+  );
+}
+
+/** One direction: when it leaves, how long it takes and when it lands. */
+function Way({ segments }: { segments: Offer['outbound'] }) {
+  const [first, last] = [segments[0]!, segments.at(-1)!];
+  const [from, to] = [airportZone(first.from), airportZone(last.to)];
+  const length =
+    from && to
+      ? (toInstant(last.arriveDate, last.arriveTime, to) -
+          toInstant(first.departDate, first.departTime, from)) /
+        60_000
+      : null;
+  const stops = segments.slice(0, -1).map((s) => s.to);
+  return (
+    <span className="grid grid-cols-[auto_minmax(3rem,1fr)_auto] items-center gap-x-2.5">
+      <span>
+        <span className="block font-semibold">{first.departTime}</span>
+        <span className="block text-xs text-slate">{first.from}</span>
+      </span>
+      <span className="flex flex-col items-center text-2xs whitespace-nowrap text-slate">
+        <span>
+          <span className="sr-only">{dayMonth(first.departDate)}, </span>
+          {length !== null && minutes(length)}
+        </span>
+        <span aria-hidden className="relative my-0.5 flex h-1.5 w-full items-center">
+          <span className="h-px w-full bg-edge/60" />
+          {stops.map((s, i) => (
+            <span
+              key={s}
+              className="absolute size-1.5 -translate-x-1/2 rounded-full bg-paper ring-[1.5px] ring-edge"
+              style={{ left: `${((i + 1) / (stops.length + 1)) * 100}%` }}
+            />
+          ))}
+        </span>
+        <span>{stops.length ? `via ${stops.join(', ')}` : 'Direct'}</span>
+      </span>
+      <span className="text-right">
+        <span className="block font-semibold">
+          {last.arriveTime}
+          {last.arriveDate !== first.departDate && (
+            <span className="ml-1 text-2xs text-slate">{dayMonth(last.arriveDate)}</span>
+          )}
+        </span>
+        <span className="block text-xs text-slate">{last.to}</span>
+      </span>
+    </span>
+  );
+}

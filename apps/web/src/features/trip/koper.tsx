@@ -1,19 +1,931 @@
-import { XIcon } from '@phosphor-icons/react';
-import { IconButton } from '../../ui/button.js';
-import { Koper } from '../../ui/koper.js';
-import { setDesk } from './context.js';
+import type { Approval, RunScope } from '@snaptrip/shared';
+import { itemsInDay, previewOps } from '@snaptrip/shared';
+import {
+  ArrowDownIcon,
+  ArrowUpIcon,
+  CaretDownIcon,
+  CheckCircleIcon,
+  CheckIcon,
+  CircleIcon,
+  CircleNotchIcon,
+  LockSimpleIcon,
+  MinusCircleIcon,
+  StopIcon,
+  WarningIcon,
+  XIcon,
+} from '@phosphor-icons/react';
+import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { data, errorText, queryClient } from '../../lib/data/client.js';
+import { minutes, plural, shortIdr, signedIdr } from '../../lib/format.js';
+import { Button, IconButton } from '../../ui/button.js';
+import { cx, dayClass } from '../../ui/cx.js';
+import { LoadFailed, Skeleton } from '../../ui/feedback.js';
+import { Koper, type KoperMood } from '../../ui/koper.js';
+import { Obj, objectFor, type ObjectName } from '../../ui/objects.js';
+import { Tag } from '../../ui/tag.js';
+import { toast } from '../../ui/toast.js';
+import { useCompose } from './ask.js';
+import { ACTION, countText, difference, tellingChanges } from './changes.js';
+import { openDialog, setDesk, showItem, useDesk, useTrip, type Trip } from './context.js';
+import { DayDot } from './daydot.js';
+import { acceptTrip, rememberEdit, savedVersion } from './edits.js';
+import {
+  adaptApproval,
+  clearProblem,
+  loadEarlier,
+  markSeen,
+  reconnect,
+  resumeRun,
+  sendMessage,
+  stopRun,
+  undoTurn,
+  type Koper as KoperState,
+} from './runs.js';
+import { activity, isWorking, type Step, type Turn } from './turns.js';
+import { dayNumber } from './when.js';
+
+export function useApprovals() {
+  const { id, doc } = useTrip();
+  // Edits can make a proposal outdated, so it is read again for every version.
+  return useQuery({
+    queryKey: ['approvals', id, doc.version],
+    queryFn: () => data().approvals.list({ tripId: id }),
+    placeholderData: keepPreviousData,
+  });
+}
+/** The proposal of a turn that still waits for the traveler. */
+export const waiting = (turn: Turn | undefined, approvals: readonly Approval[] | undefined) =>
+  approvals?.find((a) => a.status === 'pending' && turn?.approvals.some((t) => t.id === a.id));
+
+export function moodOf(koper: KoperState, asks: boolean): KoperMood {
+  const last = koper.turns.at(-1);
+  if (koper.active || koper.sending) return 'busy';
+  if (asks) return 'asking';
+  if (last?.end?.status === 'failed' || koper.lost) return 'worried';
+  return 'ready';
+}
 
 /** Koper beside the plan on wide screens, over it on smaller ones. */
-export function KoperPanel() {
+export function KoperPanel({ koper }: { koper: KoperState }) {
+  const trip = useTrip();
+  const open = useDesk((s) => s.koper);
+  const { turns, active, sending } = koper;
+  const last = turns.at(-1);
+  const approvals = useApprovals().data;
+  const asks = Boolean(last?.question || waiting(last, approvals));
+
+  const list = useRef<HTMLDivElement>(null);
+  const [atEnd, setAtEnd] = useState(true);
+  const toEnd = (behavior: ScrollBehavior = 'smooth') =>
+    list.current?.scrollTo({ top: list.current.scrollHeight, behavior });
+  // New lines keep the end in view, unless the traveler is reading further up.
+  useLayoutEffect(() => {
+    if (open && atEnd) toEnd('instant');
+  }, [open, atEnd, turns, sending]);
+  useEffect(() => {
+    if (open && last?.end) markSeen(trip.id, last.run.id);
+  }, [open, last, trip.id]);
+
+  // Closing gives the focus back to whatever opened the panel.
+  const opener = useRef<HTMLElement | null>(null);
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    if (open && !wasOpen.current) opener.current = document.activeElement as HTMLElement | null;
+    if (!open && wasOpen.current && opener.current?.isConnected) {
+      opener.current.focus({ preventScroll: true });
+    }
+    wasOpen.current = open;
+  }, [open]);
+
   return (
-    <aside aria-label="Koper" className="flex h-full flex-col bg-paper">
-      <header className="flex h-13 items-center gap-2 border-b border-rule px-3 md:h-15">
-        <Koper className="size-7" />
-        <h2 className="flex-1 font-semibold">Koper</h2>
-        <IconButton label="Close Koper" size="sm" onClick={() => setDesk({ koper: false })}>
+    <aside
+      aria-label="Koper"
+      className="flex h-full flex-col bg-paper"
+      onKeyDown={(e) => e.key === 'Escape' && !e.defaultPrevented && setDesk({ koper: false })}
+    >
+      <header className="flex h-13 shrink-0 items-center gap-2 border-b border-rule pr-2 pl-3 md:h-15 md:pl-4">
+        <Koper mood={moodOf(koper, asks)} className="size-7" />
+        <h2 className="display text-lg">Koper</h2>
+        <p className="min-w-0 flex-1 truncate text-sm text-slate">
+          {atEnd ? '' : active ? activity(active) : asks ? 'Waiting for you' : ''}
+        </p>
+        <IconButton label="Close Koper" onClick={() => setDesk({ koper: false })}>
           <XIcon weight="bold" />
         </IconButton>
       </header>
+      <div className="relative min-h-0 flex-1">
+        <div
+          ref={list}
+          onScroll={(e) => {
+            const { scrollHeight, scrollTop, clientHeight } = e.currentTarget;
+            setAtEnd(scrollHeight - scrollTop - clientHeight < 48);
+          }}
+          className="h-full overflow-y-auto overscroll-contain px-3 pt-3 pb-4 md:px-4"
+        >
+          {koper.loading ? (
+            <div role="status" aria-label="Loading the conversation" className="space-y-2.5">
+              <Skeleton className="ml-auto h-9 w-3/5 rounded-xl" />
+              <Skeleton className="h-24 rounded-xl" />
+            </div>
+          ) : koper.failed ? (
+            <LoadFailed what="The conversation" onRetry={koper.retryLoad} />
+          ) : (
+            <>
+              {koper.earlier > 0 && (
+                <Button
+                  size="sm"
+                  variant="soft"
+                  className="mx-auto mb-3 flex"
+                  onClick={() => void loadEarlier(trip.id)}
+                >
+                  Earlier messages
+                </Button>
+              )}
+              {turns.length === 0 && !sending && <Start />}
+              <ol className="flex flex-col gap-5">
+                {turns.map((t) => (
+                  <TurnView key={t.run.id} turn={t} last={t === last && !sending} koper={koper} />
+                ))}
+                {sending && (
+                  <li className="flex flex-col gap-3">
+                    <Said>{sending.prompt}</Said>
+                    <Headline mood="busy">Thinking</Headline>
+                  </li>
+                )}
+              </ol>
+            </>
+          )}
+        </div>
+        {!atEnd && turns.length > 0 && (
+          <Button
+            size="sm"
+            variant="secondary"
+            icon={<ArrowDownIcon weight="bold" />}
+            className="absolute! bottom-3 left-1/2 -translate-x-1/2 animate-fade shadow-float"
+            onClick={() => toEnd()}
+          >
+            Latest
+          </Button>
+        )}
+      </div>
+      <Composer koper={koper} />
+      <Announcer turn={last} asks={asks} />
     </aside>
+  );
+}
+
+/** Reads progress out once per step instead of word by word. */
+function Announcer({ turn, asks }: { turn: Turn | undefined; asks: boolean }) {
+  const text = !turn
+    ? ''
+    : isWorking(turn)
+      ? `Koper: ${activity(turn)}`
+      : asks
+        ? `Koper is waiting for you. ${turn.question?.question ?? turn.end?.message ?? ''}`
+        : (turn.end?.message ?? '');
+  return (
+    <p role="status" className="sr-only">
+      {text}
+    </p>
+  );
+}
+
+// --- opening ---------------------------------------------------------------------------------------
+
+function ideas({ doc, findings, ledger }: Trip): { icon: ObjectName; text: string }[] {
+  if (!Object.keys(doc.items).length) {
+    return [
+      { icon: 'gate', text: '4 days in Bali for 2 from Jakarta, budget 8jt, temples and coffee' },
+      { icon: 'candi', text: 'A long weekend in Yogyakarta with street food, budget 3jt' },
+      { icon: 'torii', text: '6 days in Tokyo for 2, small neighbourhoods, no early mornings' },
+    ];
+  }
+  const late = findings.find((f) => f.severity !== 'info' && f.dayId);
+  const budget = doc.brief.targetBudgetIdr.value;
+  const over = budget !== null && ledger.projectedIdr > budget;
+  const light = doc.days
+    .map((d, i) => ({ number: i + 1, stops: itemsInDay(doc, d.id).length }))
+    .sort((a, b) => a.stops - b.stops)[0];
+  return [
+    ...(late
+      ? [
+          {
+            icon: 'map' as const,
+            text: `Fix the timing on Day ${dayNumber(doc, late.dayId)}`,
+          },
+        ]
+      : []),
+    {
+      icon: 'wallet',
+      text: over ? 'Make it cheaper, it is over budget' : 'Find a cheaper stay',
+    },
+    ...(light ? [{ icon: 'cup' as const, text: `Add a coffee stop on Day ${light.number}` }] : []),
+    { icon: 'building', text: 'Suggest indoor options in case it rains' },
+  ];
+}
+
+function Start() {
+  const trip = useTrip();
+  const empty = !Object.keys(trip.doc.items).length;
+  return (
+    <div className="pt-1">
+      <p className="display text-xl">{empty ? 'Where are you going?' : 'What should change?'}</p>
+      <p className="mt-1 text-slate">
+        {empty
+          ? 'Say it in one message. I set up the days, rides and costs, and you change what you like.'
+          : 'I change the plan for you. Locked and booked stops stay unless you agree.'}
+      </p>
+      <ul className="mt-3 flex flex-col gap-1.5">
+        {ideas(trip).map((idea) => (
+          <li key={idea.text}>
+            <button
+              type="button"
+              onClick={() => void sendMessage(trip.id, idea.text)}
+              className="flex w-full items-center gap-2.5 rounded-lg bg-mist py-2 pr-3 pl-2.5 text-left font-medium transition-colors hover:bg-well"
+            >
+              <Obj name={idea.icon} className="size-6 shrink-0" />
+              {idea.text}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+// --- one exchange ----------------------------------------------------------------------------------
+
+function Said({ children, about }: { children: ReactNode; about?: string | null }) {
+  return (
+    <div className="ml-auto max-w-[86%] rounded-xl rounded-br-xs bg-well px-3 py-2">
+      {about && <p className="text-xs text-slate">About {about}</p>}
+      <p className="whitespace-pre-wrap">{children}</p>
+    </div>
+  );
+}
+function Headline({ mood, children }: { mood: KoperMood; children: ReactNode }) {
+  return (
+    <div className="flex items-start gap-2">
+      <Koper mood={mood} className="-mt-0.5 size-6 shrink-0" />
+      <p className="min-w-0 flex-1 font-semibold">{children}</p>
+    </div>
+  );
+}
+
+function scopeName({ doc }: Trip, scope: RunScope | null): string | null {
+  if (!scope) return null;
+  if (scope.itemId) return doc.items[scope.itemId]?.label ?? 'a deleted stop';
+  const day = dayNumber(doc, scope.dayId);
+  return day ? `Day ${day}` : null;
+}
+
+function TurnView({ turn, last, koper }: { turn: Turn; last: boolean; koper: KoperState }) {
+  const trip = useTrip();
+  const { run, end } = turn;
+  const working = isWorking(turn);
+  const approvals = useApprovals().data;
+  const pending = waiting(turn, approvals);
+  const asks = last && (turn.question !== null || pending !== undefined);
+  const mood: KoperMood = working
+    ? 'busy'
+    : asks
+      ? 'asking'
+      : end?.status === 'failed'
+        ? 'worried'
+        : last && end?.status === 'completed'
+          ? 'happy'
+          : 'ready';
+  const again = () => void sendMessage(trip.id, run.prompt, run.scope);
+  return (
+    <li className="flex flex-col gap-3">
+      <Said about={scopeName(trip, run.scope)}>{run.prompt}</Said>
+      <div className="flex flex-col gap-2.5">
+        <Headline mood={mood}>
+          {working
+            ? activity(turn)
+            : (turn.question?.question ??
+              (turn.approvals.length && !pending
+                ? 'I suggested a change'
+                : (end?.message ?? 'Done')))}
+        </Headline>
+        <Work turn={turn} working={working} />
+        {turn.text && <p className="whitespace-pre-line">{turn.text.trim()}</p>}
+        {turn.question && last && <Choices turn={turn} />}
+        {turn.offers && <OffersCard offers={turn.offers} />}
+        {turn.research && <Research research={turn.research} />}
+        {turn.receipt && tellingChanges(turn.receipt).length > 0 && !working && (
+          <Receipt turn={turn} />
+        )}
+        {turn.approvals.map((a) => (
+          <ApprovalCard
+            key={a.id}
+            approval={approvals?.find((x) => x.id === a.id)}
+            asked={a}
+            onAgain={again}
+          />
+        ))}
+        {koper.lost && working && (
+          <EndNote
+            text="The connection was lost. Koper keeps working."
+            action="Connect again"
+            onAction={() => reconnect(trip.id)}
+          />
+        )}
+        {last && end && end.status !== 'completed' && (
+          <div>
+            {end.status === 'interrupted' ? (
+              <Button size="sm" onClick={() => void resumeRun(trip.id, run)}>
+                Continue
+              </Button>
+            ) : (
+              <Button size="sm" variant="soft" onClick={again}>
+                {end.status === 'failed' ? 'Try again' : 'Start again'}
+              </Button>
+            )}
+          </div>
+        )}
+        {last && end && end.suggestions.length > 0 && (
+          <div className="flex flex-wrap gap-1.5">
+            {end.suggestions.map((s) => (
+              <Button
+                key={s}
+                size="sm"
+                variant="soft"
+                className="h-auto min-h-8 py-1 text-left whitespace-normal!"
+                onClick={() => followUp(trip, s)}
+              >
+                {s}
+              </Button>
+            ))}
+          </div>
+        )}
+      </div>
+    </li>
+  );
+}
+
+/** A suggestion the page can do itself opens that place; anything else is the next message. */
+function followUp(trip: Trip, text: string): void {
+  if (/^compare flights/i.test(text)) openDialog({ kind: 'flights' });
+  else if (/^review changes/i.test(text)) openDialog({ kind: 'remix' });
+  else void sendMessage(trip.id, text);
+}
+
+function EndNote({
+  text,
+  action,
+  onAction,
+}: {
+  text: string;
+  action: string;
+  onAction: () => void;
+}) {
+  return (
+    <div className="flex items-center gap-2 rounded-lg bg-warn-wash py-2 pr-2 pl-3 text-sm">
+      <span className="flex-1">{text}</span>
+      <Button size="sm" variant="secondary" onClick={onAction}>
+        {action}
+      </Button>
+    </div>
+  );
+}
+
+const DAY_STEP = /^Day (\d+)$/;
+const CHECKED: Record<string, string> = {
+  search_flights: 'flights',
+  search_places: 'places',
+  web_research: 'local advice',
+  compute_routes: 'travel times',
+  get_place_details: 'opening hours',
+};
+
+/** What is being done while it happens; one line about it afterwards. */
+function Work({ turn, working }: { turn: Turn; working: boolean }) {
+  const [open, setOpen] = useState(false);
+  const { steps, tools } = turn;
+  if (!steps.length && !tools.length) return null;
+  const lines = (
+    <div className="flex flex-col gap-1.5 text-sm">
+      {steps.length > 0 && <Steps steps={steps} />}
+      {tools.map((t) => (
+        <p key={t.id} className="flex items-start gap-2 text-slate">
+          <ToolMark state={t.state} />
+          {t.text}
+        </p>
+      ))}
+    </div>
+  );
+  // One thing at a time is already in the headline.
+  if (working && !steps.length && tools.length < 2) return null;
+  if (working) return <div className="rounded-lg bg-mist px-3 py-2.5">{lines}</div>;
+  const names = [...new Set(tools.map((t) => CHECKED[t.tool] ?? 'details'))];
+  const said = names.length
+    ? `Checked ${new Intl.ListFormat('en-GB').format(names)}`
+    : plural(steps.length, 'step');
+  return (
+    <div>
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        className="hit flex items-center gap-1 rounded-sm text-left text-sm text-slate hover:text-ink"
+      >
+        {said}
+        <CaretDownIcon
+          weight="bold"
+          aria-hidden
+          className={cx('size-3 shrink-0 transition-transform', open && 'rotate-180')}
+        />
+      </button>
+      {open && <div className="mt-2 animate-fade rounded-lg bg-mist px-3 py-2.5">{lines}</div>}
+    </div>
+  );
+}
+function ToolMark({ state }: { state: 'running' | 'ok' | 'degraded' | 'failed' }) {
+  const box = 'mt-0.5 size-3.5 shrink-0';
+  if (state === 'running')
+    return <CircleNotchIcon className={cx(box, 'animate-spin')} aria-hidden />;
+  if (state === 'ok') return <CheckIcon weight="bold" className={cx(box, 'text-ok')} aria-hidden />;
+  return <WarningIcon weight="fill" className={cx(box, 'text-warn')} aria-hidden />;
+}
+
+/** The plan of a run. Days are shown as days, and fill with their colour as they are planned. */
+function Steps({ steps }: { steps: Step[] }) {
+  const days = steps.filter((s) => DAY_STEP.test(s.label));
+  const first = steps.indexOf(days[0]!);
+  return (
+    <ol className="flex flex-col gap-1.5">
+      {steps.map((s, i) => {
+        if (DAY_STEP.test(s.label)) {
+          if (i !== first) return null;
+          return (
+            <li key={s.id} className="flex items-center gap-2 py-0.5">
+              <span className="w-3.5 shrink-0" />
+              <span className="flex flex-wrap gap-1">
+                {days.map((d) => {
+                  const n = Number(DAY_STEP.exec(d.label)![1]);
+                  return (
+                    <span
+                      key={d.id}
+                      className={cx(
+                        dayClass(n),
+                        'grid h-7 min-w-12 place-items-center rounded-sm px-2 text-xs font-semibold text-deep transition-colors duration-300',
+                        d.status === 'done' && 'bg-tint',
+                        d.status === 'active' && 'animate-breathe bg-tint ring-2 ring-deep',
+                        d.status === 'pending' && 'bg-tint/30',
+                        d.status === 'skipped' && 'bg-well text-slate line-through',
+                      )}
+                    >
+                      {d.label}
+                      <span className="sr-only">, {d.status}</span>
+                    </span>
+                  );
+                })}
+              </span>
+            </li>
+          );
+        }
+        return (
+          <li
+            key={s.id}
+            className={cx(
+              'flex items-start gap-2',
+              s.status === 'active' ? 'font-medium' : s.status === 'pending' && 'text-slate',
+            )}
+          >
+            {s.status === 'done' ? (
+              <CheckCircleIcon
+                weight="fill"
+                className="mt-0.5 size-3.5 shrink-0 text-ok"
+                aria-hidden
+              />
+            ) : s.status === 'active' ? (
+              <CircleNotchIcon className="mt-0.5 size-3.5 shrink-0 animate-spin" aria-hidden />
+            ) : s.status === 'skipped' ? (
+              <MinusCircleIcon className="mt-0.5 size-3.5 shrink-0 text-slate" aria-hidden />
+            ) : (
+              <CircleIcon className="mt-0.5 size-3.5 shrink-0 text-edge" aria-hidden />
+            )}
+            {s.label}
+            <span className="sr-only">, {s.status}</span>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+function Choices({ turn }: { turn: Turn }) {
+  const { id } = useTrip();
+  return (
+    <div className="flex flex-col gap-1.5">
+      {turn.question!.choices.map((c) => (
+        <button
+          key={c.id}
+          type="button"
+          onClick={() => void sendMessage(id, `Use ${c.label}`, turn.run.scope)}
+          className="flex items-center gap-2.5 rounded-lg bg-paper px-3 py-2 text-left ring-1 ring-edge/45 transition-[background-color,box-shadow] ring-inset hover:bg-mist hover:ring-ink"
+        >
+          {objectFor(c.label) !== 'camera' && (
+            <Obj name={objectFor(c.label)} className="size-7 shrink-0" />
+          )}
+          <span className="min-w-0">
+            <span className="block font-semibold">{c.label}</span>
+            {c.detail && <span className="block text-sm text-slate">{c.detail}</span>}
+          </span>
+        </button>
+      ))}
+      <p className="px-1 text-sm text-slate">Or write something else below.</p>
+    </div>
+  );
+}
+
+function OffersCard({ offers: { offers, source } }: { offers: NonNullable<Turn['offers']> }) {
+  const best = [...offers].sort((a, b) => a.amountIdr - b.amountIdr)[0];
+  return (
+    <div className="flex items-center gap-2.5 rounded-lg bg-mist py-2 pr-2 pl-2.5">
+      <Obj name="plane" className="size-7 shrink-0" />
+      <div className="min-w-0 flex-1">
+        <p className="font-semibold">
+          {best
+            ? `${plural(offers.length, 'flight')} from ${shortIdr(best.amountIdr)}`
+            : 'No live fares right now'}
+        </p>
+        <p className="text-sm text-slate">
+          {best
+            ? `For ${plural(best.travelers, 'traveler')}${source === 'cached' ? ', from an earlier check' : ''}`
+            : 'The plan keeps its estimate.'}
+        </p>
+      </div>
+      <Button size="sm" variant="secondary" onClick={() => openDialog({ kind: 'flights' })}>
+        {best ? 'Compare' : 'Check again'}
+      </Button>
+    </div>
+  );
+}
+
+function Research({ research }: { research: NonNullable<Turn['research']> }) {
+  return (
+    <div className="rounded-lg bg-mist px-3 py-2.5 text-sm">
+      <p className="font-medium">Sources</p>
+      <ul className="mt-1 flex flex-col gap-1">
+        {research.citations.map((c) => (
+          <li key={c.url}>
+            <a
+              href={c.url}
+              target="_blank"
+              rel="noreferrer"
+              className="text-signal hover:underline"
+            >
+              {c.title}
+            </a>{' '}
+            <span className="text-slate">{new URL(c.url).hostname.replace(/^www\./, '')}</span>
+          </li>
+        ))}
+      </ul>
+      {research.searchSuggestionsHtml && (
+        // Google asks for this markup unchanged. The sandbox keeps it from touching the page.
+        <iframe
+          title="Google Search suggestions"
+          sandbox="allow-popups allow-popups-to-escape-sandbox"
+          srcDoc={research.searchSuggestionsHtml}
+          className="mt-2 h-14 w-full rounded-sm bg-paper"
+        />
+      )}
+    </div>
+  );
+}
+
+const SHORT = 4;
+/** What the turn changed, what it left alone, and the way back. */
+function Receipt({ turn }: { turn: Turn }) {
+  const { id, doc } = useTrip();
+  const [all, setAll] = useState(false);
+  const undoing = useMutation({ mutationFn: () => undoTurn(id, turn) });
+  const receipt = turn.receipt!;
+  const rows = tellingChanges(receipt);
+  const kept = receipt.protectedIds.length;
+  const mixed = new Set(rows.map((r) => r.action)).size > 1;
+  if (turn.undone) {
+    const { reverted, kept: stayed } = turn.undone;
+    return (
+      <p className="rounded-lg bg-mist px-3 py-2.5 text-sm font-medium">
+        {reverted ? `Undid ${plural(reverted, 'change')}` : 'Nothing left to undo'}
+        {stayed > 0 && `, kept ${stayed} you changed since`}
+      </p>
+    );
+  }
+  return (
+    <section aria-label="What changed" className="rounded-lg bg-mist px-3 py-2.5">
+      <header className="flex items-baseline justify-between gap-3">
+        <h3 className="font-semibold">{sentence(countText(rows))}</h3>
+        {receipt.projectedDeltaIdr !== 0 && (
+          <span className="text-sm font-semibold whitespace-nowrap">
+            {signedIdr(receipt.projectedDeltaIdr)}
+          </span>
+        )}
+      </header>
+      <ul className="mt-1.5 flex flex-col text-sm">
+        {(all ? rows : rows.slice(0, SHORT)).map((row) => (
+          <li key={`${row.entity}-${row.id}`} className="flex items-center gap-2 py-0.75">
+            {row.entity === 'item' && doc.items[row.id] ? (
+              <>
+                <DayDot doc={doc} item={doc.items[row.id]!} />
+                <button
+                  type="button"
+                  className="min-w-0 flex-1 truncate rounded-xs text-left hover:underline"
+                  onClick={() => showItem(doc, row.id)}
+                >
+                  {row.label}
+                </button>
+              </>
+            ) : (
+              <span className="min-w-0 flex-1 truncate">{row.label}</span>
+            )}
+            {mixed && <span className="shrink-0 text-xs text-slate">{ACTION[row.action]}</span>}
+          </li>
+        ))}
+      </ul>
+      {rows.length > SHORT && (
+        <button
+          type="button"
+          aria-expanded={all}
+          onClick={() => setAll(!all)}
+          className="hit mt-0.5 rounded-sm text-sm font-semibold text-signal hover:underline"
+        >
+          {all ? 'Show fewer' : `Show all ${rows.length}`}
+        </button>
+      )}
+      <footer className="mt-2 flex min-h-8 items-center gap-2 border-t border-ink/8 pt-2 text-sm">
+        <span className="flex flex-1 items-center gap-1.5 text-slate">
+          {kept > 0 && (
+            <>
+              <LockSimpleIcon weight="fill" className="size-3.5" aria-hidden />
+              {plural(kept, 'locked or booked stop')} untouched
+            </>
+          )}
+        </span>
+        <Button
+          size="sm"
+          variant="secondary"
+          busy={undoing.isPending}
+          onClick={() => undoing.mutate()}
+        >
+          Undo
+        </Button>
+      </footer>
+    </section>
+  );
+}
+const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+const REASON: Record<Approval['reasons'][number], string> = {
+  PROTECTED_ITEM: 'This changes something you locked or booked',
+  USER_PRICE: 'This changes a price you entered',
+  MAJOR_REPLACEMENT: 'This replaces a large part of your plan',
+  STATED_TRIP_CHANGE: 'This changes your dates or destination',
+};
+
+/** A change Koper may not make alone, with everything that would follow from it. */
+function ApprovalCard({
+  approval,
+  asked,
+  onAgain,
+}: {
+  approval: Approval | undefined;
+  asked: Turn['approvals'][number];
+  onAgain: () => void;
+}) {
+  const { id, doc, live } = useTrip();
+  const refresh = () => void queryClient.invalidateQueries({ queryKey: ['approvals', id] });
+  const decide = useMutation({
+    mutationFn: async (how: 'approve' | 'reject') => {
+      await savedVersion(id);
+      return data().approvals[how]({ approvalId: asked.id });
+    },
+    onSuccess: ({ approval: now, trip }) => {
+      acceptTrip(trip);
+      if (now.status === 'approved') rememberEdit(id, asked.id, 'Approved change');
+      refresh();
+    },
+    onError: (error) => toast({ message: errorText(error), tone: 'problem' }),
+  });
+  if (!approval) return <Skeleton className="h-28 rounded-lg" />;
+  if (approval.status !== 'pending') {
+    const outdated = approval.status === 'stale' || approval.status === 'expired';
+    const names = tellingChanges(asked.receipt).map((r) => r.label);
+    return (
+      <div className="flex items-center gap-2 rounded-lg bg-mist py-2 pr-2 pl-3 text-sm">
+        <span className="flex-1">
+          <span className="block text-slate">
+            {names[0]}
+            {names.length > 1 && ` and ${names.length - 1} more`}
+          </span>
+          {approval.status === 'approved'
+            ? 'You approved this change'
+            : approval.status === 'rejected'
+              ? 'You kept your plan as it was'
+              : approval.status === 'stale'
+                ? 'Your plan changed since, so this no longer fits'
+                : 'This proposal has expired'}
+        </span>
+        {outdated && (
+          <Button size="sm" variant="secondary" onClick={onAgain}>
+            Ask again
+          </Button>
+        )}
+      </div>
+    );
+  }
+  const preview = previewOps(
+    doc,
+    approval.ops,
+    { actor: 'agent', turnId: approval.turnId, baseVersion: doc.version, now: live.now },
+    live,
+  );
+  const ok = preview.status === 'ok' ? preview : null;
+  const receipt = ok?.receipt.stored ?? asked.receipt;
+  const effects = ok?.receipt.live;
+  const rows = tellingChanges(receipt);
+  return (
+    <section aria-label="Needs your approval" className="rounded-lg bg-warn-wash p-3">
+      <h3 className="font-semibold">{REASON[approval.reasons[0]!]}</h3>
+      <ul className="mt-1.5 flex flex-col gap-1.5 text-sm">
+        {rows.slice(0, 6).map((row) => (
+          <li key={`${row.entity}-${row.id}`}>
+            <span className="font-medium">{row.label}</span>
+            <span className="block text-ink/80">
+              {ok ? sentence(difference(doc, ok.doc, row)) : ACTION[row.action]}
+            </span>
+          </li>
+        ))}
+        {rows.length > 6 && <li className="text-ink/80">and {rows.length - 6} more</li>}
+      </ul>
+      <div className="mt-2 flex flex-wrap gap-1.5 empty:hidden">
+        {receipt.projectedDeltaIdr !== 0 && (
+          <Tag tone="paper">{signedIdr(receipt.projectedDeltaIdr)}</Tag>
+        )}
+        {effects?.travelDeltaMin != null && effects.travelDeltaMin !== 0 && (
+          <Tag tone="paper">
+            {effects.travelDeltaMin > 0 ? '+' : '−'}
+            {minutes(Math.abs(effects.travelDeltaMin))} on the road
+          </Tag>
+        )}
+      </div>
+      {effects?.introduced
+        .filter((d) => d.severity !== 'info')
+        .map((d) => (
+          <p key={d.id} className="mt-1.5 flex items-start gap-1.5 text-sm">
+            <WarningIcon weight="fill" className="mt-0.5 size-3.5 shrink-0 text-warn" aria-hidden />
+            {d.message}
+          </p>
+        ))}
+      <div className="mt-3 flex flex-wrap gap-1.5">
+        <Button
+          size="sm"
+          busy={decide.isPending && decide.variables === 'approve'}
+          onClick={() => !decide.isPending && decide.mutate('approve')}
+        >
+          Approve
+        </Button>
+        <Button
+          size="sm"
+          variant="secondary"
+          busy={decide.isPending && decide.variables === 'reject'}
+          onClick={() => !decide.isPending && decide.mutate('reject')}
+        >
+          Keep my plan
+        </Button>
+        <Button size="sm" variant="quiet" onClick={() => void adaptApproval(id, asked.id)}>
+          Work around it
+        </Button>
+      </div>
+    </section>
+  );
+}
+
+// --- writing ---------------------------------------------------------------------------------------
+
+function Composer({ koper }: { koper: KoperState }) {
+  const trip = useTrip();
+  const { text, scope, send } = useCompose();
+  const open = useDesk((s) => s.koper);
+  const box = useRef<HTMLTextAreaElement>(null);
+  const { active, sending, problem } = koper;
+  const [stopping, setStopping] = useState<string | null>(null);
+  const about = scopeName(trip, scope);
+
+  const submit = async () => {
+    const message = text.trim();
+    if (!message || sending) return;
+    useCompose.setState({ text: '', scope: null, send: false });
+    // Whatever goes wrong, the words come back.
+    if (!(await sendMessage(trip.id, message, scope)) && !useCompose.getState().text) {
+      useCompose.setState({ text: message, scope });
+    }
+  };
+  // A button elsewhere already said everything. During a run it waits for the traveler's word.
+  useEffect(() => {
+    if (!send || koper.loading) return;
+    useCompose.setState({ send: false });
+    if (!active) void submit();
+  });
+  useEffect(() => {
+    if (!open || send || !matchMedia('(pointer: fine)').matches) return;
+    // The panel is still hidden in the frame that opens it, and hidden things take no focus.
+    const frame = requestAnimationFrame(() => box.current?.focus({ preventScroll: true }));
+    return () => cancelAnimationFrame(frame);
+    // Asking about another stop while the panel is open moves the cursor there too.
+  }, [open, scope, send]);
+
+  return (
+    <form
+      className="pb-safe shrink-0 border-t border-rule px-3 pt-2.5 md:px-4"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void submit();
+      }}
+    >
+      {problem && (
+        <div
+          role="alert"
+          className="mb-2 flex items-start gap-2 rounded-md bg-stop-wash py-2 pr-1.5 pl-3 text-sm"
+        >
+          <span className="flex-1">{problem}</span>
+          <button
+            type="button"
+            aria-label="Dismiss"
+            className="hit grid size-5 place-items-center rounded-full"
+            onClick={() => clearProblem(trip.id)}
+          >
+            <XIcon />
+          </button>
+        </div>
+      )}
+      <div className="rounded-xl bg-paper p-1.5 ring-1 ring-edge/45 transition-shadow ring-inset focus-within:ring-2 focus-within:ring-ink">
+        {about && (
+          <span className="mb-1 ml-1 inline-flex h-6.5 max-w-full items-center gap-1 rounded-full bg-well pr-1 pl-2.5 text-xs font-medium">
+            <span className="truncate">About {about}</span>
+            <button
+              type="button"
+              aria-label={`Not only about ${about}`}
+              className="hit grid size-4.5 shrink-0 place-items-center rounded-full hover:bg-rule"
+              onClick={() => useCompose.setState({ scope: null })}
+            >
+              <XIcon weight="bold" className="size-2.5" />
+            </button>
+          </span>
+        )}
+        <div className="flex items-end gap-1.5">
+          <textarea
+            ref={box}
+            rows={1}
+            value={text}
+            maxLength={4000}
+            enterKeyHint="send"
+            aria-label="Message to Koper"
+            placeholder={active ? 'Write the next message' : 'Ask for a change'}
+            onChange={(e) => useCompose.setState({ text: e.target.value })}
+            onKeyDown={(e) => {
+              if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return;
+              e.preventDefault();
+              void submit();
+            }}
+            className="field-sizing-content max-h-36 min-h-8 min-w-0 flex-1 resize-none bg-transparent px-2 py-1.5 placeholder:text-slate focus:outline-none"
+          />
+          {active && (
+            <Button
+              size="sm"
+              variant="soft"
+              busy={stopping === active.run.id}
+              icon={<StopIcon weight="fill" />}
+              onClick={() => {
+                setStopping(active.run.id);
+                void stopRun(active.run.id);
+              }}
+            >
+              Stop
+            </Button>
+          )}
+          {(!active || text.trim()) &&
+            (active ? (
+              <Button type="submit" size="sm" busy={sending !== null}>
+                Stop and send
+              </Button>
+            ) : (
+              <button
+                type="submit"
+                aria-label="Send"
+                title="Send"
+                disabled={!text.trim() || sending !== null}
+                className="hit grid size-8 shrink-0 place-items-center rounded-full bg-ink text-white transition-[background-color,opacity] hover:bg-ink-soft disabled:opacity-30"
+              >
+                <ArrowUpIcon weight="bold" className="size-4" />
+              </button>
+            ))}
+        </div>
+      </div>
+    </form>
   );
 }

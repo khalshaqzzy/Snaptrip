@@ -12,8 +12,9 @@ import {
   SlidersHorizontalIcon,
   WalletIcon,
   WarningCircleIcon,
+  XIcon,
 } from '@phosphor-icons/react';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { AccountMenu, dockItem, TabDock } from '../../app/shell.js';
 import { useMediaQuery, useTitle } from '../../lib/hooks.js';
@@ -39,11 +40,19 @@ import {
   useTripModel,
   type View,
 } from './context.js';
-import { DayPanel } from './day.js';
+import { BookDialog, BookedDialog, ReturnCheck, useReturnCheck } from './book.js';
+import { useProofs } from './files.js';
+import { FlightsDialog } from './flights.js';
+import { StaysDialog } from './stays.js';
+import { DayPanel, PlannedSoon } from './day.js';
 import { retrySaving, settleClash, undo, useEdits, useShownTrip, useTripQuery } from './edits.js';
-import { KoperPanel } from './koper.js';
+import { KoperPanel, moodOf, useApprovals, waiting } from './koper.js';
 import { TripMap } from './map.js';
+import { ProofDialog } from './proof.js';
+import { RemixDialog } from './remix.js';
 import { RideDialog } from './ride.js';
+import { markSeen, useKoper, type Koper as KoperState } from './runs.js';
+import { activity, daysToPlan, isWorking, type Turn } from './turns.js';
 import { TripUnavailable } from './unavailable.js';
 
 export default function TripPage() {
@@ -72,10 +81,13 @@ function Loaded({ tripId }: { tripId: string }) {
 }
 
 function Desk({ tripId, doc, version }: { tripId: string; doc: TripDocument; version: number }) {
-  const trip = useTripModel(tripId, doc, version);
+  const koper = useKoper(tripId);
+  const planning = useMemo(() => daysToPlan(koper.active), [koper.active]);
+  const trip = useTripModel(tripId, doc, version, planning);
   const wide = useMediaQuery('(min-width: 64rem)');
   const chosen = useDesk((s) => s.view);
-  const koper = useDesk((s) => s.koper);
+  const talking = useDesk((s) => s.koper);
+  const covered = useMediaQuery('(max-width: 47.99rem)') && talking;
   const dialog = useDesk((s) => s.dialog);
   // The map stands beside the plan on wide screens, so it has no view of its own there.
   const view: View = wide && chosen === 'map' ? 'plan' : chosen;
@@ -91,13 +103,21 @@ function Desk({ tripId, doc, version }: { tripId: string; doc: TripDocument; ver
   const [mapped, setMapped] = useState(false);
   const onMap = wide ? view === 'plan' : view === 'map';
   if (onMap && !mapped) setMapped(true);
+  // A trip that is being planned opens with Koper next to it, where there is room for both.
+  const greet = koper.loading ? null : koper.active !== null;
+  const greeted = useRef(false);
+  useEffect(() => {
+    if (greet === null || greeted.current) return;
+    greeted.current = true;
+    if (greet && matchMedia('(min-width: 77.5rem)').matches) setDesk({ koper: true });
+  }, [greet]);
   const empty = doc.days.length === 0 && Object.keys(doc.items).length === 0;
 
   return (
     <TripContext value={trip}>
-      <div className={cx('min-h-dvh', koper && 'xl:pr-100')}>
-        <Bar tripId={tripId} view={view} wide={wide} />
-        <main id="main" className="page pt-2.5 pb-24 md:pt-3.5 md:pb-8">
+      <div className={cx('min-h-dvh', talking && 'xl:pr-100')}>
+        <Bar tripId={tripId} view={view} wide={wide} koper={koper} inert={covered} />
+        <main id="main" inert={covered} className="page pt-2.5 pb-24 md:pt-3.5 md:pb-8">
           <h1 className="sr-only">{doc.brief.title.value}</h1>
           <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:gap-4">
             <BriefChips className="-mx-4 min-w-0 flex-1 px-4 md:-mx-7 md:px-7 lg:mx-0 lg:px-0.5" />
@@ -105,9 +125,13 @@ function Desk({ tripId, doc, version }: { tripId: string; doc: TripDocument; ver
               <Cost className={cx(view === 'map' && 'max-md:hidden')} />
             )}
           </div>
-          <Attention tripId={tripId} />
+          <Attention tripId={tripId} koper={koper} />
           {empty ? (
-            <NewTrip />
+            koper.active || koper.sending ? (
+              <PlanComing />
+            ) : (
+              <NewTrip />
+            )
           ) : (
             <>
               <div
@@ -136,18 +160,27 @@ function Desk({ tripId, doc, version }: { tripId: string; doc: TripDocument; ver
             </>
           )}
         </main>
-        <Dock view={view} />
+        <Dock view={view} koper={koper} />
         <div
           className={cx(
-            'fixed inset-y-0 right-0 z-40 w-full border-l border-ink/8 bg-paper transition-[transform,visibility] duration-260 ease-settle md:w-100 xl:shadow-none',
-            koper ? 'shadow-lift' : 'invisible translate-x-full',
+            'fixed inset-y-0 right-0 z-40 w-full border-l border-ink/8 bg-paper duration-260 ease-settle md:w-100 xl:shadow-none',
+            // Visible at once when it opens, so the message box can take the focus.
+            talking
+              ? 'shadow-lift transition-transform'
+              : 'invisible translate-x-full transition-[transform,visibility]',
           )}
         >
-          <KoperPanel />
+          <KoperPanel koper={koper} />
         </div>
       </div>
       <BriefDialog />
       <AddDialog />
+      <FlightsDialog />
+      <StaysDialog />
+      <BookDialog />
+      <BookedDialog />
+      <ProofDialog />
+      <RemixDialog working={koper.active !== null} />
       <RideDialog legId={dialog?.kind === 'ride' ? dialog.legId : null} />
     </TripContext>
   );
@@ -188,7 +221,19 @@ function useShortcuts(tripId: string) {
   }, [tripId]);
 }
 
-function Bar({ tripId, view, wide }: { tripId: string; view: View; wide: boolean }) {
+function Bar({
+  tripId,
+  view,
+  wide,
+  koper: state,
+  inert,
+}: {
+  tripId: string;
+  view: View;
+  wide: boolean;
+  koper: KoperState;
+  inert: boolean;
+}) {
   const { doc } = useTrip();
   const { history, queue, undoing } = useEdits(tripId);
   const koper = useDesk((s) => s.koper);
@@ -196,7 +241,10 @@ function Bar({ tripId, view, wide }: { tripId: string; view: View; wide: boolean
   const last = queue.at(-1) ?? history.at(-1);
   const undoLabel = last ? `Undo: ${last.label}` : 'Nothing to undo';
   return (
-    <header className="sticky top-0 z-30 border-b border-ink/6 bg-mist/90 backdrop-blur-lg">
+    <header
+      inert={inert}
+      className="sticky top-0 z-30 border-b border-ink/6 bg-mist/90 backdrop-blur-lg"
+    >
       <div className="page flex h-13 items-center gap-1 md:h-15 md:gap-2">
         <Link
           to="/trips"
@@ -242,7 +290,7 @@ function Bar({ tripId, view, wide }: { tripId: string; view: View; wide: boolean
           <Button
             className="pl-2.5 max-md:hidden"
             aria-expanded={koper}
-            icon={<Koper className="size-6" />}
+            icon={<KoperFace koper={state} />}
             onClick={() => (koper ? setDesk({ koper: false }) : askKoper(''))}
           >
             Ask Koper
@@ -317,20 +365,25 @@ function Cost({ className }: { className?: string }) {
     <button
       type="button"
       onClick={() => setDesk({ view: 'budget' })}
-      aria-label="Open the budget"
       className={cx(
         'w-full shrink-0 rounded-xl text-left transition-transform duration-150 ease-settle active:scale-[0.99] lg:w-84',
         className,
       )}
     >
+      <span className="sr-only">Open the budget. </span>
       <MoneyStrip {...moneyOf(trip)} />
     </button>
   );
 }
 
 /** The one thing that needs the traveler now. More than one would compete. */
-function Attention({ tripId }: { tripId: string }) {
+function Attention({ tripId, koper }: { tripId: string; koper: KoperState }) {
   const { doc, liveFailed } = useTrip();
+  const talking = useDesk((s) => s.koper);
+  const last = koper.turns.at(-1);
+  const pending = waiting(last, useApprovals().data);
+  const back = useReturnCheck();
+  const unread = useProofs(tripId).data?.find((p) => p.status === 'pending_confirmation');
   const { clash, failure } = useEdits(tripId);
   const { signIn, busy } = useSignIn({
     title: 'Sign in to save your changes',
@@ -384,6 +437,34 @@ function Attention({ tripId }: { tripId: string }) {
       </Notice>
     );
   }
+  if (!talking && last) {
+    const asks = pending !== undefined || (last.question !== null && koper.unseen !== null);
+    if (koper.active || asks || (koper.unseen && !back.check)) {
+      return (
+        <KoperNews
+          turn={last}
+          asks={asks}
+          onDismiss={asks || koper.active ? null : () => markSeen(tripId, last.run.id)}
+        />
+      );
+    }
+  }
+  if (back.check) return <ReturnCheck check={back.check} onLater={back.later} />;
+  if (unread) {
+    return (
+      <Notice
+        className="mt-2.5"
+        title={`${unread.fileName} is waiting for your check`}
+        action={
+          <Button size="sm" onClick={() => openDialog({ kind: 'proof', proofId: unread.id })}>
+            Check it
+          </Button>
+        }
+      >
+        Nothing from it is in your plan yet.
+      </Notice>
+    );
+  }
   if (liveFailed) {
     return (
       <Notice className="mt-2.5" title="Travel times could not be checked">
@@ -392,6 +473,75 @@ function Attention({ tripId }: { tripId: string }) {
     );
   }
   return null;
+}
+
+/** Koper's latest word while its panel is closed. */
+function KoperNews({
+  turn,
+  asks,
+  onDismiss,
+}: {
+  turn: Turn;
+  asks: boolean;
+  onDismiss: (() => void) | null;
+}) {
+  const working = isWorking(turn);
+  const failed = turn.end?.status === 'failed';
+  const text = working
+    ? activity(turn)
+    : asks
+      ? (turn.question?.question ?? 'Koper needs your approval for one change')
+      : (turn.end?.message ?? 'Koper is done');
+  const done = turn.steps.filter((s) => s.status === 'done').length;
+  return (
+    <div className="relative mt-2.5 flex items-center gap-2.5 overflow-hidden rounded-xl bg-paper py-2 pr-2 pl-3 shadow-card">
+      <Koper
+        mood={working ? 'busy' : asks ? 'asking' : failed ? 'worried' : 'happy'}
+        className="size-7 shrink-0"
+      />
+      <p role="status" className="line-clamp-2 min-w-0 flex-1 font-medium">
+        {text}
+      </p>
+      <Button
+        size="sm"
+        variant={asks ? 'primary' : 'soft'}
+        onClick={() => setDesk({ koper: true })}
+      >
+        {asks ? 'Answer' : working ? 'Follow' : turn.receipt ? 'See changes' : 'Open'}
+      </Button>
+      {onDismiss && (
+        <IconButton label="Dismiss" size="sm" onClick={onDismiss}>
+          <XIcon weight="bold" />
+        </IconButton>
+      )}
+      {working && turn.steps.length > 0 && (
+        <span aria-hidden className="absolute inset-x-0 bottom-0 h-0.75 bg-well">
+          <span
+            className="block h-full rounded-r-full bg-koper transition-[width] duration-500 ease-settle"
+            style={{ width: `${Math.max(6, (done / turn.steps.length) * 100)}%` }}
+          />
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** The first days are on their way. */
+function PlanComing() {
+  return (
+    <section
+      role="status"
+      aria-label="Setting up your trip"
+      className="day-1 tinted mt-3 max-w-2xl rounded-2xl p-2.5 text-deep sm:p-3"
+    >
+      <p className="display px-1 pt-1 pb-3 text-xl">Setting up your days</p>
+      <div className="flex flex-col gap-1.5">
+        {[0, 1, 2, 3].map((i) => (
+          <PlannedSoon key={i} />
+        ))}
+      </div>
+    </section>
+  );
 }
 
 /** A trip without a plan yet. */
@@ -424,9 +574,28 @@ const VIEWS = [
   { value: 'budget', label: 'Budget', icon: WalletIcon },
 ] as const;
 
-function Dock({ view }: { view: View }) {
-  const koper = useDesk((s) => s.koper);
-  if (koper) return null;
+/** Koper's face where its panel is opened: working, waiting for an answer, or with news. */
+function KoperFace({ koper }: { koper: KoperState }) {
+  const approvals = useApprovals().data;
+  const last = koper.turns.at(-1);
+  const open = useDesk((s) => s.koper);
+  const asks = Boolean(last?.question || waiting(last, approvals));
+  const news = !open && (koper.unseen !== null || (asks && !koper.active));
+  return (
+    <span className="relative">
+      <Koper mood={moodOf(koper, asks && koper.unseen !== null)} className="size-6" />
+      {news && (
+        <span className="absolute -top-0.5 -right-0.5 size-2.5 rounded-full bg-signal ring-2 ring-paper">
+          <span className="sr-only">New message</span>
+        </span>
+      )}
+    </span>
+  );
+}
+
+function Dock({ view, koper }: { view: View; koper: KoperState }) {
+  const open = useDesk((s) => s.koper);
+  if (open) return null;
   return (
     <TabDock label="Views">
       {VIEWS.map((v) => (
@@ -442,7 +611,7 @@ function Dock({ view }: { view: View }) {
         </button>
       ))}
       <button type="button" onClick={() => askKoper('')} className={dockItem(false)}>
-        <Koper className="size-6" />
+        <KoperFace koper={koper} />
         <span className="text-2xs">Koper</span>
       </button>
     </TabDock>

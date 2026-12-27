@@ -8,8 +8,9 @@ import { cx } from '../../ui/cx.js';
 import { Field, Input, Select } from '../../ui/fields.js';
 import { Obj, type ObjectName } from '../../ui/objects.js';
 import { Dialog } from '../../ui/overlay.js';
-import { closeDialog, dayNumber, setDesk, useDesk, useTrip } from './context.js';
+import { closeDialog, setDesk, useDesk, useTrip } from './context.js';
 import { PlaceResults } from './place.js';
+import { dayNumber } from './when.js';
 
 const TYPES: { value: ItemType; label: string; object: ObjectName }[] = [
   { value: 'activity', label: 'Activity', object: 'camera' },

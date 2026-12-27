@@ -1,7 +1,8 @@
 import { itemsInDay, moveOps, slotInDay, type Item } from '@snaptrip/shared';
 import { toast } from '../../ui/toast.js';
-import { dayNumber, setDesk, useTrip, type Trip } from './context.js';
+import { setDesk, useTrip, type Trip } from './context.js';
 import { undo } from './edits.js';
+import { dayNumber } from './when.js';
 
 /** Moves a stop, gives it a time that fits, and says so. */
 export function moveStop(

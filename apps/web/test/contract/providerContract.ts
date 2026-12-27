@@ -1,4 +1,10 @@
-import type { RunEvent, SnaptripDataProvider, TripDocument, TripOp } from '@snaptrip/shared';
+import {
+  itemsInDay,
+  type RunEvent,
+  type SnaptripDataProvider,
+  type TripDocument,
+  type TripOp,
+} from '@snaptrip/shared';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 export interface ProviderHarness {
@@ -278,7 +284,9 @@ export function describeProviderContract(name: string, create: () => Promise<Pro
         await expect(
           p.runs.start({ tripId: trip.id, prompt: 'x', scope: null }),
         ).rejects.toMatchObject({ code: 'CONFLICT' });
-        const second = await p.runs.stopAndSend({ runId: first.id, prompt: '[ask]' });
+        const scope = { dayId: trip.days[0]!.id, itemId: null };
+        const second = await p.runs.stopAndSend({ runId: first.id, prompt: '[ask]', scope });
+        expect([first.scope, second.scope]).toEqual([null, scope]);
         expect((await p.runs.active({ tripId: trip.id }))?.id).toBe(second.id);
         expect((await collect(first.id)).at(-1)).toMatchObject({ data: { status: 'stopped' } });
       });
@@ -587,6 +595,13 @@ export function describeProviderContract(name: string, create: () => Promise<Pro
       });
       if (restored.status !== 'applied') throw new Error('expected applied');
       expect(restored.trip.items[adapted[0]!.itemId]!.label).toBe(adapted[0]!.originalLabel);
+      // Koper places the flight first and keeps the stay of the original instead of adding another.
+      const day = itemsInDay(restored.trip, restored.trip.days[0]!.id);
+      expect(day[0]!.type).toBe('flight');
+      expect(day.filter((i) => i.type === 'stay')).toHaveLength(1);
+
+      const own = await p.trips.create({ clientMutationId: id() });
+      expect(await p.remix.diff({ tripId: own.id })).toEqual({ entries: [] });
     });
   });
 }

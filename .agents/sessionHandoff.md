@@ -10,16 +10,19 @@ Phases 1–3, frontend on the mock provider
 | Phase 0 | yes | yes | Vertex AI, Kiwi and Maps checked; OTA links not |
 | 1.1 Design system, shell, home | yes | unit and type checks | — |
 | 1.2 Sign-in, My trips, Saved | yes | unit and type checks | — |
-| 1.3 Explore, story, publish, Remix setup | yes; the Remix diff is not built yet | unit and type checks | — |
-| 2 Trip page: schedule, budget, map, rides | yes | unit and type checks | — |
-| 3 Koper, flights, booking files | no; `trip/koper.tsx` is a header only | — | — |
+| 1.3 Explore, story, publish, Remix | yes | unit, type and browser tests | — |
+| 2 Trip page: schedule, budget, map, rides | yes | unit, type and browser tests | — |
+| 3 Koper, flights, stays, booking files | yes | unit, type and browser tests | — |
 
 Nothing is deployed. There is no database schema, real OAuth or CI workflow. All screens run on the mock.
 They were checked by eye in headless Chromium at 1440, 1024, 768, 390 and 360 px.
 
 ## Verification (27 December 2026)
 
-`pnpm verify`: all 10 checks pass, 203 unit tests.
+- `pnpm verify`: all 10 checks pass, 214 unit tests.
+- `pnpm test:e2e`: 11 pass, 1 skipped (keyboard test on the phone size). Journeys 1–4 at 1440 and 390 px
+  with axe (WCAG 2.2 A and AA) on each main screen. Google Maps is blocked there; the map was checked by
+  eye.
 
 ## Found while building the screens
 
@@ -43,6 +46,12 @@ They were checked by eye in headless Chromium at 1440, 1024, 768, 390 and 360 px
 - A filtered feed returns whole trips only. Day and route cards appear only in the open feed.
 - `photos.restore` undoes `photos.remove`, so the API keeps a removed draft for a short time. Removing the
   cover makes the oldest photo left the cover.
+- `Run.scope` and `runs.stopAndSend.scope` keep which stop or day a message was about.
+- `chooseOfferOps` puts a chosen fare in the plan, `proofItems` decides which stops a booking file belongs
+  to. Both are in `packages/shared/src/flows.ts`; the API should use them too.
+- `upsert_booking.estimated` marks a price the traveler did not type, such as a compared stay.
+- `remix.diff` of a trip that was not copied is an empty list, not an error.
+- A copied trip keeps its check-in stop. The run adds the flight first in day 1 and prices that stop.
 - Moving a stop: use `moveOps` and `retimeOps` from `packages/shared/src/placement.ts`.
 
 ## Needs the account owner
@@ -77,5 +86,4 @@ They were checked by eye in headless Chromium at 1440, 1024, 768, 390 and 360 px
 
 ## Next step
 
-Phase 3: Koper's panel, flights and stays, booking files, the Remix diff. After it, three design reviews
-of everything, as the user asked.
+Three design reviews of phases 1–3, each followed by a round of fixes, as the user asked. Then Phase 4.

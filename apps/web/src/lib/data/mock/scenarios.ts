@@ -18,13 +18,14 @@ import {
   type Offer,
   type RunEvent,
   type RunEventType,
+  type RunScope,
   type TripDocument,
   type TripOp,
 } from '@snaptrip/shared';
 import { findBlueprintByDestination } from './blueprints.js';
 import { parseTripPrompt } from './parser.js';
 import { blueprintPlaceId } from './places.js';
-import type { RunScope, ScenarioKey } from './state.js';
+import type { ScenarioKey } from './state.js';
 import { airportForCity, isGroundOnlyPair } from './travel.js';
 
 export interface ScenarioApi {
@@ -50,6 +51,10 @@ export interface ScenarioApi {
 type Outcome = { message: string; suggestions: string[] };
 type Scenario = (api: ScenarioApi) => Promise<Outcome>;
 
+const dayText = (date: string) =>
+  new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' }).format(
+    new Date(`${date}T00:00:00Z`),
+  );
 const done = (message: string, suggestions: string[] = []): Outcome => ({ message, suggestions });
 
 async function tool(
@@ -187,6 +192,7 @@ function buildFlightAndStayOps(
         type: 'add_item',
         itemId: outId,
         dayId: firstDay.id,
+        afterItemId: null,
         item: {
           type: 'flight',
           label: `${carrier} ${fromIata} → ${toIata}`,
@@ -230,10 +236,18 @@ function buildFlightAndStayOps(
   }
 
   if (doc.days.length >= 2) {
-    const stayId = api.newId();
-    const stayBookingId = api.newId();
-    ops.push(
-      {
+    // A copied trip already says where it checks in.
+    const known = itemsInDay(doc, firstDay.id).find((i) => i.type === 'stay');
+    const stayId = known?.id ?? api.newId();
+    const stayBookingId = known?.bookingId ?? api.newId();
+    if (known) {
+      ops.push({
+        type: 'update_item',
+        itemId: stayId,
+        patch: { startDate: firstDay.date, endDate: lastDay.date },
+      });
+    } else {
+      ops.push({
         type: 'add_item',
         itemId: stayId,
         dayId: firstDay.id,
@@ -245,7 +259,9 @@ function buildFlightAndStayOps(
           startTime: '14:00',
           durationMin: 60,
         },
-      },
+      });
+    }
+    ops.push(
       {
         type: 'upsert_booking',
         bookingId: stayBookingId,
@@ -291,8 +307,8 @@ function dayStopsFromBlueprint(
           };
         });
 
-  // Avoid colliding with arrival flight on Day 1 or departure flight on the last day.
-  let cursor = dayIndex === 0 && hasFlightOnDay1 ? '13:00' : null;
+  // Avoid colliding with arrival and check-in on Day 1 or the departure flight on the last day.
+  let cursor = dayIndex === 0 && hasFlightOnDay1 ? '15:30' : null;
   const maxStart = dayIndex === totalDays - 1 && hasReturnFlightOnLastDay ? '13:30' : '20:30';
 
   return rawStops
@@ -406,13 +422,7 @@ const coldStart: Scenario = async (api) => {
       1800,
       'Found places and hours',
     ),
-    tool(
-      api,
-      'web_research',
-      `Checking local timing in ${destination}`,
-      2100,
-      'Checked local tips',
-    ),
+    tool(api, 'web_research', `Checking local timing in ${destination}`, 2100, 'Read local tips'),
   ];
   if (!groundOnly) {
     parallelTools.unshift(
@@ -516,19 +526,20 @@ const coldStart: Scenario = async (api) => {
 
   const assumptions: string[] = [];
   if (originProvenance === 'assumed') assumptions.push(`departing from ${origin}`);
-  if (datesProvenance === 'assumed') assumptions.push(`starting ${dates.startDate}`);
-  if (travelersProvenance === 'assumed') assumptions.push(`${travelersCount} travelers`);
+  if (datesProvenance === 'assumed') assumptions.push(`starting ${dayText(dates.startDate)}`);
+  if (travelersProvenance === 'assumed')
+    assumptions.push(`${travelersCount} ${travelersCount === 1 ? 'traveler' : 'travelers'}`);
 
   const ledger = computeLedger(finalDoc);
   const assumptionSentence = assumptions.length
-    ? `I assumed ${assumptions.join(', ')} — edit any of those in the brief.`
+    ? `I assumed ${assumptions.join(' and ')}. Change that in the trip details.`
     : 'Everything follows the dates and details you gave.';
   const noteSentence =
     findings.length > 0
-      ? ` Estimated total is ${formatIdr(ledger.projectedIdr)} with ${findings.length} item(s) to review.`
-      : ` Estimated total is ${formatIdr(ledger.projectedIdr)} with no timing conflicts.`;
+      ? ` The estimate is ${formatIdr(ledger.projectedIdr)} and ${findings.length === 1 ? 'one thing needs' : `${findings.length} things need`} a look.`
+      : ` The estimate is ${formatIdr(ledger.projectedIdr)} and nothing overlaps.`;
 
-  api.emit('text.delta', { text: `I drafted ${days.length} days in ${destination}. ` });
+  api.emit('text.delta', { text: 'Flights, a place to stay and every day have a first version. ' });
   api.emit('text.delta', { text: assumptionSentence });
   api.emit('text.delta', { text: noteSentence });
 
@@ -553,7 +564,7 @@ const revise: Scenario = async (api) => {
     await api.wait(300);
     if (target) {
       api.edit([{ type: 'update_item', itemId: target.id, patch: { label: nextLabel } }]);
-      api.emit('text.delta', { text: `Switched "${target.label}" to "${nextLabel}".` });
+      api.emit('text.delta', { text: `It takes the place of ${target.label}.` });
       return done(`Updated to ${nextLabel}`);
     }
     api.emit('text.delta', { text: 'No flexible stop was found to update.' });
@@ -590,12 +601,12 @@ const revise: Scenario = async (api) => {
     if (ops.length) {
       api.edit(ops);
       api.emit('text.delta', {
-        text: `Shifted ${movedLabels.join(', ')} to clear the timing clash.`,
+        text: `Moved ${movedLabels.join(', ')}, so nothing overlaps.`,
       });
       return done('Schedule rebalanced');
     }
     api.emit('text.delta', {
-      text: 'Your schedule already has no flexible stops that need shifting.',
+      text: 'No stop has to move.',
     });
     return done('Schedule looks clear');
   }
@@ -700,7 +711,7 @@ const revise: Scenario = async (api) => {
       },
     ]);
     api.emit('text.delta', {
-      text: `Added "${chosen.label}" on ${targetDay.date} at ${nextTime}.`,
+      text: `It is on Day ${doc.days.indexOf(targetDay) + 1} at ${nextTime}, after your last stop.`,
     });
     return done(`Added ${chosen.label}`);
   }
@@ -743,11 +754,11 @@ const revise: Scenario = async (api) => {
   const stopCount = Object.values(doc.items).filter((i) => i.type !== 'note').length;
   const topFinding = findings[0];
   api.emit('text.delta', {
-    text: `Your trip has ${stopCount} stop(s) across ${doc.days.length} day(s) with an estimated total of ${formatIdr(ledger.projectedIdr)}. `,
+    text: `${stopCount} stops over ${doc.days.length} days come to ${formatIdr(ledger.projectedIdr)}. `,
   });
   api.emit('text.delta', {
     text: topFinding
-      ? `One thing to check: ${topFinding.message}.`
+      ? `One thing to check: ${topFinding.message.replace(/\.$/, '')}.`
       : 'Timing and budget look healthy right now.',
   });
   return done('Checked your trip');

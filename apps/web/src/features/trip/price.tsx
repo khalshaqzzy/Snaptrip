@@ -39,6 +39,7 @@ export function sourceText(booking: Booking, now: string): string {
     case 'ai_estimate':
       return 'Estimate';
     case 'kiwi_quote':
+      if (booking.paymentStatus !== 'unbooked') return 'Fare you picked';
       return booking.capturedAt
         ? `Live fare, ${ago(booking.capturedAt, Date.parse(now))}`
         : 'Live fare';

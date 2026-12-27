@@ -3,8 +3,8 @@
 An AI-first trip planner where the traveler and an assistant edit the same living trip: schedule,
 transport, budget and bookings.
 
-The shared trip engine, data contracts and a mock data provider are in place. The user interface,
-API and database are not built yet.
+The shared trip engine, the data contracts and the whole user interface are in place. The interface runs
+on a mock data provider in the browser. The API, database and live providers are not built yet.
 
 ## Setup
 
@@ -23,8 +23,21 @@ pnpm db:wait && pnpm db:test:reset && pnpm db:test:migrate && pnpm test:integrat
 pnpm db:down
 ```
 
-`pnpm --filter @snaptrip/shared build && pnpm --filter @snaptrip/web dev` serves a placeholder page
-backed by the mock provider at http://localhost:5173.
+Run the app on the mock provider at http://localhost:5173:
+
+```sh
+pnpm --filter @snaptrip/shared build && pnpm --filter @snaptrip/web dev
+```
+
+The four main journeys in a real browser, at laptop and phone size, with accessibility checks (once:
+`pnpm --filter @snaptrip/web exec playwright install chromium`):
+
+```sh
+pnpm test:e2e
+```
+
+To try the booking file check, drop a file from `content/samples` on a trip. `node scripts/samples.mjs`
+makes them again.
 
 ## Layout
 
@@ -33,5 +46,6 @@ backed by the mock provider at http://localhost:5173.
 | `packages/shared` | Trip schemas, `applyOps`, undo, budget, diagnostics, stream codec, endpoint contracts |
 | `apps/web` | Vite + React app, data provider and mock |
 | `apps/api` | NestJS API (health check only) and SQL migrations |
+| `content` | Curated trips, their photos and sample booking files |
 | `scripts/spikes` | Opt-in checks against live providers |
 | `docs` | Decisions (`adr`) and provider findings (`spikes`) |

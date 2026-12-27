@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildStorySnapshot,
+  chooseOfferOps,
   itemsInDay,
   proofConfirmOps,
+  proofItems,
   type ExtractedBooking,
+  type Offer,
 } from '../src/index.js';
 import { applied, newId, NOW, trip } from './helpers.js';
 
@@ -91,6 +94,62 @@ describe('proofConfirmOps', () => {
   });
 });
 
+describe('chooseOfferOps', () => {
+  const offer = (offerRef: string, depart: string, amountIdr: number): Offer => {
+    const { sourcePage: _a, ...out } = segment('2027-02-12', depart, 'CGK', 'SUB');
+    const { sourcePage: _b, ...on } = segment('2027-02-12', '15:00', 'SUB', 'DPS');
+    const { sourcePage: _c, ...back } = segment('2027-02-15', '18:00', 'DPS', 'CGK');
+    return {
+      offerRef,
+      amountIdr,
+      travelers: 2,
+      outbound: [out, on],
+      inbound: [back],
+      checkedBags: 0,
+      bookingUrl: 'https://example.com/f',
+      capturedAt: NOW,
+      outdated: false,
+    };
+  };
+  const found = (doc: ReturnType<typeof trip>, ...offers: Offer[]) =>
+    applied(doc, [{ type: 'put_offers', offers }], { actor: 'system' }).doc;
+  const flightsOf = (doc: ReturnType<typeof trip>) =>
+    Object.values(doc.items).filter((i) => i.type === 'flight');
+
+  it('adds one stop per direction, in order, under one price', () => {
+    const base = found(withStops(), offer('o1', '09:00', 3_000_000));
+    const { doc } = applied(base, chooseOfferOps(base, base.offers.o1!, newId));
+    const [out, back] = flightsOf(doc);
+    expect(out).toMatchObject({ startTime: '09:00', endTime: '16:00', endZone: 'Asia/Makassar' });
+    expect(out!.flight).toMatchObject({ from: 'CGK', to: 'DPS' });
+    expect(itemsInDay(doc, doc.days[0]!.id)[0]!.id).toBe(out!.id);
+    expect(back!.bookingId).toBe(out!.bookingId);
+    expect(doc.bookings[out!.bookingId!]).toMatchObject({
+      amountIdr: 3_000_000,
+      priceSource: 'kiwi_quote',
+      offerRef: 'o1',
+    });
+  });
+
+  it('replaces the fare chosen before and moves the flight to its new time', () => {
+    const offers = [offer('o1', '09:00', 3_000_000), offer('o2', '14:00', 2_500_000)];
+    const base = found(withStops(), ...offers);
+    const first = applied(base, chooseOfferOps(base, base.offers.o1!, newId)).doc;
+    const { doc } = applied(first, chooseOfferOps(first, first.offers.o2!, newId));
+    expect(flightsOf(doc)).toHaveLength(2);
+    expect(Object.keys(doc.bookings)).toHaveLength(1);
+    expect(itemsInDay(doc, doc.days[0]!.id).map((i) => i.label)[0]).toBe('Lunch');
+  });
+
+  it('leaves a booked flight alone', () => {
+    const doc = confirm(
+      found(withStops(), offer('o1', '09:00', 1)),
+      flights(segment('2027-02-12', '07:00', 'CGK', 'DPS')),
+    );
+    expect(() => chooseOfferOps(doc, doc.offers.o1!, newId)).toThrow('already booked');
+  });
+});
+
 describe('buildStorySnapshot', () => {
   it('publishes both the total and the categories per person', () => {
     const doc = confirm(withStops(), flights(segment('2027-02-12', '07:50', 'CGK', 'DPS')));
@@ -130,5 +189,35 @@ describe('buildStorySnapshot', () => {
     expect(story.days[1]!.stops.at(-1)!.label).toBe('Flight home');
     expect(JSON.stringify(story)).not.toContain('CGK');
     expect(story.days[0]!.stops.map((s) => s.startTime)).toEqual(['07:50', '13:00', '19:00', null]);
+  });
+});
+
+describe('stops of a booking file', () => {
+  const there = segment('2027-02-12', '08:00', 'CGK', 'DPS');
+  const back = segment('2027-02-15', '18:00', 'DPS', 'CGK');
+  const planned = () => {
+    const doc = trip({ destinations: ['Bali'] });
+    const flight = (itemId: string, day: number, from: string, to: string) => ({
+      type: 'add_item' as const,
+      itemId,
+      dayId: doc.days[day]!.id,
+      item: {
+        type: 'flight' as const,
+        label: `${from} to ${to}`,
+        flight: { from, to, number: null, international: false },
+      },
+    });
+    return applied(doc, [flight('out', 0, 'CGK', 'DPS'), flight('in', 3, 'DPS', 'CGK')]).doc;
+  };
+
+  it('gives every flight its own stop, in the order of the file', () => {
+    expect(proofItems(planned(), flights(back, there), ['out', 'in'])).toEqual(['in', 'out']);
+  });
+
+  it('adds the booking as new when one flight has no stop', () => {
+    const doc = planned();
+    expect(proofItems(doc, flights(there, back), ['out'])).toBeNull();
+    expect(proofItems(doc, flights(there, there), ['out', 'in'])).toBeNull();
+    expect(proofItems(doc, flights(), [])).toBeNull();
   });
 });

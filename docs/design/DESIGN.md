@@ -140,6 +140,29 @@ The suitcase (Indonesian: *koper*) is the brand mark and the face of the assista
 | `asking` | You need to answer or approve |
 | `worried` | Something failed or does not fit |
 
+### The conversation
+
+- Koper opens beside the plan from 1240 px and over it below that. Closed, its latest word waits in the
+  attention slot, and a dot on its face says there is news.
+- While it plans, its steps and what it looked up are listed as they happen, and the days it still has to
+  fill say so on the plan itself.
+- Each answer ends with what changed: stops first, a stop and its price as one line, one Undo for all of
+  it. Undo says how much it took back and what it kept because the traveler edited it.
+- A question comes with choices and can also be answered in words. A change that needs approval shows
+  what would be different and why it asks.
+- Stop is always in reach. Writing during a run turns the button into “Stop and send”.
+
+### Choosing and booking
+
+- Flights and stays are compared in a dialog of `ChoiceCard`s. The chosen one says what it changes in the
+  budget and in the day before anything is saved.
+- A booking site opens with the trip filled in. Coming back asks once whether it was booked; nothing is
+  marked paid without an answer.
+- A booking file is checked next to its pages. What differs from the plan is on `warn-wash` with the old
+  value struck through, each value links to its page, and what matches stays quiet. Values that are hard
+  to read are open fields.
+- A copied trip lists what Koper changed first, each with “Put back”, then what stayed the same.
+
 ## 8. Motion
 
 - Answers to an action take 150–280 ms on `ease-settle`.
@@ -197,7 +220,8 @@ button. Anything that can be taken back offers Undo instead of asking first.
 ### The trip page
 
 - One attention slot under the trip details shows the single thing that needs the traveler now: unsaved
-  edits, a clash with another tab, travel times that could not be checked. Never two at once.
+  edits, a clash with another tab, Koper at work or asking, a booking to confirm, a file to check, travel
+  times that could not be checked. Never two at once, in that order.
 - A stop opens in place: time, price, place, lock, notes and every way to move it. Details that need a
   comparison (a ride, a price that counts for several nights) open in a dialog.
 - A whole stop can be dragged, at once with a mouse and after a short hold with a finger. It can be

@@ -97,7 +97,12 @@ function replay(doc: TripDocument, queue: readonly Edit[]): TripDocument {
 export function useTripQuery(tripId: string) {
   return useQuery({
     queryKey: tripKey(tripId),
-    queryFn: () => data().trips.get({ tripId }),
+    queryFn: async () => {
+      const trip = await data().trips.get({ tripId });
+      // An answer that was on its way while an edit was saved is already out of date.
+      const known = savedDoc(tripId);
+      return known && known.version > trip.version ? known : trip;
+    },
     refetchOnMount: 'always',
   });
 }

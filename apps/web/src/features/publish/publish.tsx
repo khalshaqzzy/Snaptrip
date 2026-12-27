@@ -355,6 +355,7 @@ function Editor({ doc }: { doc: TripDocument }) {
 
         <section
           aria-label="Public page preview"
+          tabIndex={0}
           className={cx(
             'min-w-0 lg:sticky lg:top-20 lg:max-h-[calc(100dvh-6rem)] lg:-m-2 lg:overflow-y-auto lg:overscroll-contain lg:p-2',
             !live && side === 'edit' && 'max-lg:hidden',

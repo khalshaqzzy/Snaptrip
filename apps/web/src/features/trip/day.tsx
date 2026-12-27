@@ -19,7 +19,7 @@ import {
   type TripDocument,
 } from '@snaptrip/shared';
 import { CheckIcon, DotsThreeIcon, PlusIcon } from '@phosphor-icons/react';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { dayMonthLong, formatIdr, minutes, weekdayLong } from '../../lib/format.js';
 import { Button, IconButton } from '../../ui/button.js';
 import { cx, dayClass } from '../../ui/cx.js';
@@ -67,7 +67,7 @@ function pointer(event: DragMoveEvent | DragEndEvent): { x: number; y: number } 
 
 export function DayPanel() {
   const trip = useTrip();
-  const { live, findings, checking } = trip;
+  const { live, findings, checking, planning } = trip;
   const chosen = useDesk((s) => s.day);
   const [dragged, setDragged] = useState<{ id: string; doc: TripDocument } | null>(null);
   const [dropDay, setDropDay] = useState<number | null>(null);
@@ -91,6 +91,13 @@ export function DayPanel() {
     const booking = item.type === 'flight' || item.type === 'stay' ? null : bookingOf(doc, item);
     return sum + (booking?.amountIdr ?? 0);
   }, 0);
+  // Stops that Koper adds while the traveler is watching come in one after the other.
+  const known = useRef<Map<string, number> | null>(null);
+  known.current ??= new Map(Object.keys(doc.items).map((id) => [id, -1]));
+  let arriving = 0;
+  for (const { item } of stops) {
+    if (!known.current.has(item.id)) known.current.set(item.id, planning.size ? arriving++ : -1);
+  }
   const visits = stops.filter(({ item }) => item.type !== 'note' && item.type !== 'stay').length;
   const facts: Fact[] = [
     ...(rides.length
@@ -185,7 +192,7 @@ export function DayPanel() {
           value={number}
           target={dropDay}
           onChange={(day) => setDesk({ day, open: null })}
-          days={stripDays(doc)}
+          days={stripDays(doc, planning)}
         />
         {day &&
           dayFindings(findings, day.id)
@@ -200,8 +207,13 @@ export function DayPanel() {
             <ol className={cx('flex flex-col', !number && 'gap-1')}>
               {stops.map(({ item, number: n }) => {
                 const next = rides.find((r) => r.leg.kind === 'stop' && r.leg.from.id === item.id);
+                const order = known.current!.get(item.id) ?? -1;
                 return (
-                  <li key={item.id}>
+                  <li
+                    key={item.id}
+                    className={cx(order >= 0 && 'animate-rise')}
+                    style={order > 0 ? { animationDelay: `${order * 80}ms` } : undefined}
+                  >
                     <DragStop item={item} number={n} />
                     {line(next) ?? (number ? <span className="block h-1" /> : null)}
                   </li>
@@ -210,7 +222,18 @@ export function DayPanel() {
             </ol>
           </SortableContext>
           {line(back)}
-          {visits === 0 && number > 0 && (
+          {planning.has(number) && (
+            <div
+              role="status"
+              aria-label={`Planning Day ${number}`}
+              className="flex flex-col gap-1"
+            >
+              {[0, 1, 2].slice(Math.min(2, stops.length)).map((i) => (
+                <PlannedSoon key={i} />
+              ))}
+            </div>
+          )}
+          {visits === 0 && number > 0 && !planning.has(number) && (
             <p className="px-1 pt-1 pb-2.5 font-medium text-deep">
               Nothing planned yet. Add a stop, or ask Koper to fill the day.
             </p>
@@ -225,7 +248,7 @@ export function DayPanel() {
           >
             Add a stop
           </Button>
-          {number > 0 && visits < 2 && (
+          {number > 0 && visits < 2 && !planning.has(number) && (
             <Button
               size="sm"
               variant="secondary"
@@ -257,6 +280,19 @@ export function DayPanel() {
         )}
       </DragOverlay>
     </DndContext>
+  );
+}
+
+/** Holds the place of a stop that is on its way. */
+export function PlannedSoon() {
+  return (
+    <div className="flex animate-breathe items-center gap-2.5 rounded-lg bg-white/60 p-1.5">
+      <span className="size-10 shrink-0 rounded-sm bg-tint" />
+      <span className="flex flex-1 flex-col gap-1.5">
+        <span className="h-3 w-2/5 rounded-xs bg-deep/15" />
+        <span className="h-2.5 w-1/5 rounded-xs bg-deep/10" />
+      </span>
+    </div>
   );
 }
 

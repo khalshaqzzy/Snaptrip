@@ -35,12 +35,20 @@ export const SessionSchema = z.strictObject({
 });
 export type Session = z.infer<typeof SessionSchema>;
 
+/** What a message is about, when it was sent from a stop or a day. */
+export const RunScopeSchema = z.strictObject({
+  dayId: IdSchema.nullable(),
+  itemId: IdSchema.nullable(),
+});
+export type RunScope = z.infer<typeof RunScopeSchema>;
+
 export const RunSchema = z.strictObject({
   id: IdSchema,
   tripId: IdSchema,
   turnId: IdSchema,
   status: z.enum(['queued', 'running', 'completed', 'stopped', 'interrupted', 'failed']),
   prompt: z.string(),
+  scope: RunScopeSchema.nullable(),
   lastSeq: z.int().min(0),
   createdAt: IsoInstantSchema,
 });
@@ -275,9 +283,7 @@ export const EndpointRegistry = {
       '/api/trips/:tripId/runs',
       TripId.extend({
         prompt: z.string().min(1).max(4000),
-        scope: z
-          .strictObject({ dayId: IdSchema.nullable(), itemId: IdSchema.nullable() })
-          .nullable(),
+        scope: RunScopeSchema.nullable(),
       }),
       RunSchema,
     ),
@@ -293,7 +299,11 @@ export const EndpointRegistry = {
       'user',
       'POST',
       '/api/runs/:runId/stop-and-send',
-      z.strictObject({ runId: IdSchema, prompt: z.string().min(1).max(4000) }),
+      z.strictObject({
+        runId: IdSchema,
+        prompt: z.string().min(1).max(4000),
+        scope: RunScopeSchema.nullable(),
+      }),
       RunSchema,
     ),
     resume: endpoint(
@@ -593,6 +603,7 @@ export const EndpointRegistry = {
       z.strictObject({ slug: SlugSchema, setup: RemixSetupSchema }),
       z.strictObject({ trip: TripDocumentSchema, run: RunSchema }),
     ),
+    /** Every stop of the original trip; empty for a trip that was not copied. */
     diff: endpoint('user', 'GET', '/api/trips/:tripId/remix-diff', TripId, RemixDiffSchema),
     restore: endpoint(
       'user',

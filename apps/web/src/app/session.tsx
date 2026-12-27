@@ -54,14 +54,21 @@ const useGateStore = create<{ request: GateRequest | null }>(() => ({ request: n
 export const askToSignIn = (request: GateRequest) => useGateStore.setState({ request });
 const closeGate = () => useGateStore.setState({ request: null });
 
+const sessionQuery = { queryKey: ['session'], queryFn: () => data().session.get({}) };
 export function useSession() {
-  return useQuery({ queryKey: ['session'], queryFn: () => data().session.get({}) });
+  return useQuery(sessionQuery);
 }
 
 /** Runs the action for a signed-in traveler, or explains why signing in is needed first. */
 export function useGate(): (request: GateRequest, run: () => void) => void {
-  const { data: session } = useSession();
-  return (request, run) => (session ? run() : askToSignIn(request));
+  const { data: session, isPending } = useSession();
+  return (request, run) => {
+    const decide = (known: Session | null) => (known ? run() : askToSignIn(request));
+    // A quick press can come before the page knows who is here.
+    if (isPending) {
+      queryClient.fetchQuery(sessionQuery).then(decide, () => askToSignIn(request));
+    } else decide(session ?? null);
+  };
 }
 
 /** Google refuses to sign in inside the browsers built into social apps. */

@@ -61,13 +61,15 @@ export function RideLine({ ride, finding }: { ride: Ride; finding?: Diagnostic |
         <button
           type="button"
           onClick={() => openDialog({ kind: 'ride', legId: leg.id })}
-          aria-label={`${time}, from ${leg.from.label} to ${leg.to.label}. Change transport`}
           className="hit -mx-1.5 flex min-h-6 max-w-full flex-wrap items-center gap-x-2 rounded-sm px-1.5 text-left transition-colors hover:bg-white/50"
         >
           <span className={cx('font-semibold', updating && 'animate-breathe')}>{time}</span>
           {leaveAt && leg.kind !== 'to_stay' && <span>Leave by {leaveAt}</span>}
           {cost && <span className="opacity-85 max-sm:hidden">about {cost}</span>}
           {lead && <span className="truncate opacity-85 max-sm:hidden">{lead}</span>}
+          <span className="sr-only">
+            , from {leg.from.label} to {leg.to.label}. Change transport
+          </span>
         </button>
         {problem && ride.minutes === null && <p className="pr-2 pb-0.5 font-normal">{problem}</p>}
         {finding && (

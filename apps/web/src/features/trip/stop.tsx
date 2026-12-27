@@ -1,10 +1,8 @@
 import {
   bookingOf,
-  fromInstant,
   hoursAt,
   isBooked,
   itemDurationMin,
-  itemEnd,
   itemStart,
   retimeOps,
   type HoursState,
@@ -25,15 +23,7 @@ import {
 } from '@phosphor-icons/react';
 import { useState, type HTMLAttributes, type KeyboardEvent, type ReactNode } from 'react';
 import { newId } from '../../lib/data/client.js';
-import {
-  dayMonth,
-  formatIdr,
-  minutes,
-  nightsOf,
-  plural,
-  weekday,
-  zoneName,
-} from '../../lib/format.js';
+import { dayMonth, formatIdr, minutes, weekday } from '../../lib/format.js';
 import { Button, IconButton } from '../../ui/button.js';
 import { cx } from '../../ui/cx.js';
 import { StopNumber } from '../../ui/day.js';
@@ -45,6 +35,7 @@ import { openDialog, setDesk, useDesk, useTrip } from './context.js';
 import { askKoper } from './ask.js';
 import { FindingLine, stopFindings } from './findings.js';
 import { useMove } from './move.js';
+import { timeText } from './when.js';
 import { PlaceSearch } from './place.js';
 import { PriceButton, sourceText, STATUS_LABELS } from './price.js';
 
@@ -55,27 +46,6 @@ const HOURS: Record<HoursState, string> = {
   after_close: 'Closes before you arrive',
   unverified: 'Opening hours not verified',
 };
-
-/** "08:30 – 10:30", with the date or zone when it is not the obvious one. */
-export function timeText(item: Item, dayDate: string | null): string | null {
-  if (item.type === 'stay') {
-    const nights = nightsOf(item);
-    const from = item.startTime ? `Check in from ${item.startTime}` : null;
-    return [from, nights ? plural(nights, 'night') : null].filter(Boolean).join(', ') || null;
-  }
-  if (!item.startTime) return null;
-  const end = itemEnd(item);
-  const zones = item.startZone !== item.endZone && item.startDate;
-  const start = zones
-    ? `${item.startTime} ${zoneName(item.startZone, item.startDate!)}`
-    : item.startTime;
-  const off =
-    item.startDate && dayDate && item.startDate !== dayDate ? `${dayMonth(item.startDate)}, ` : '';
-  if (end === null) return off + start;
-  const local = fromInstant(end, item.endZone);
-  const next = item.startDate && local.date !== item.startDate ? ` ${weekday(local.date)}` : '';
-  return `${off}${start} – ${local.time}${zones ? ` ${zoneName(item.endZone, local.date)}` : ''}${next}`;
-}
 
 /** One stop of the plan. Its details open in place. */
 export function Stop({
@@ -391,6 +361,25 @@ function Details({
         {item.type === 'flight' && !isBooked(booking) && (
           <Button size="sm" variant="soft" onClick={() => openDialog({ kind: 'flights' })}>
             Compare flights
+          </Button>
+        )}
+        {booking?.documentId && (
+          <Button
+            size="sm"
+            variant="soft"
+            icon={<PaperclipIcon weight="bold" />}
+            onClick={() => openDialog({ kind: 'proof', proofId: booking.documentId! })}
+          >
+            Booking file
+          </Button>
+        )}
+        {(item.type === 'flight' || item.type === 'stay') && !isBooked(booking) && (
+          <Button
+            size="sm"
+            variant="soft"
+            onClick={() => openDialog({ kind: 'book', itemId: item.id })}
+          >
+            Book
           </Button>
         )}
         <Button

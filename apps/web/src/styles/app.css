@@ -90,7 +90,7 @@
   --animate-look: look 2.4s ease-in-out infinite;
 }
 
-/* Registered so that a panel can glide from one day's colour to the next. */
+/* How far the edges of a sideways row fade. */
 @property --fade-start {
   syntax: '<length>';
   inherits: false;
@@ -101,6 +101,8 @@
   inherits: false;
   initial-value: 0px;
 }
+
+/* Registered so that a panel can glide from one day's colour to the next. */
 @property --day-tint {
   syntax: '<color>';
   inherits: true;

@@ -18,6 +18,7 @@ import { dayOfMonth, weekday } from '../../lib/format.js';
 import { useDebounced, useNow } from '../../lib/hooks.js';
 import type { StripDay } from '../../ui/day.js';
 import { edit } from './edits.js';
+import { dayNumber } from './when.js';
 
 export type View = 'plan' | 'map' | 'budget';
 
@@ -38,6 +39,10 @@ export type Dialogs =
   | { kind: 'add'; dayId: string | null }
   | { kind: 'ride'; legId: string }
   | { kind: 'flights' }
+  | { kind: 'remix' }
+  /** Booking sites for a flight or stay; `fresh` right after it was chosen. */
+  | { kind: 'book'; itemId: string; fresh?: true }
+  | { kind: 'booked'; itemId: string; checkId?: string }
   | { kind: 'stays'; itemId: string }
   | { kind: 'proof'; proofId?: string; itemId?: string };
 
@@ -63,6 +68,8 @@ export interface Trip {
   liveFailed: boolean;
   findings: Diagnostic[];
   ledger: Ledger;
+  /** Days Koper is about to fill, by number. */
+  planning: ReadonlySet<number>;
   edit: (ops: TripOp[], label: string) => boolean;
 }
 export const TripContext = createContext<Trip | null>(null);
@@ -75,7 +82,12 @@ export function useTrip(): Trip {
 const EMPTY_LIVE = emptyLiveContext('2000-01-01T00:00:00Z');
 
 /** Adds live routes, opening hours and findings to a trip document. */
-export function useTripModel(id: string, doc: TripDocument, savedVersion: number): Trip {
+export function useTripModel(
+  id: string,
+  doc: TripDocument,
+  savedVersion: number,
+  planning: ReadonlySet<number>,
+): Trip {
   // Routes are asked for once the edits have settled.
   const version = useDebounced(savedVersion, 700);
   const query = useQuery({
@@ -100,9 +112,10 @@ export function useTripModel(id: string, doc: TripDocument, savedVersion: number
       liveFailed: query.isError,
       findings: diagnoseTrip(doc, live),
       ledger: computeLedger(doc),
+      planning,
       edit: (ops, label) => edit(id, ops, label),
     }),
-    [id, doc, live, query.isFetching, query.isError, version, savedVersion],
+    [id, doc, live, query.isFetching, query.isError, version, savedVersion, planning],
   );
 }
 
@@ -120,7 +133,7 @@ export function numbered(
 }
 
 /** Every day for the day strip, and the stops without one at the end. */
-export function stripDays(doc: TripDocument): StripDay[] {
+export function stripDays(doc: TripDocument, planning?: ReadonlySet<number>): StripDay[] {
   const parked = itemsInDay(doc, null).length;
   return [
     ...doc.days.map((d, i) => ({
@@ -128,18 +141,22 @@ export function stripDays(doc: TripDocument): StripDay[] {
       weekday: weekday(d.date),
       date: dayOfMonth(d.date),
       stops: itemsInDay(doc, d.id).filter((s) => s.type !== 'note').length,
+      busy: planning?.has(i + 1) ?? false,
     })),
     ...(parked ? [{ number: 0, weekday: 'Ideas', date: String(parked), stops: 0 }] : []),
   ];
 }
 
-export const dayNumber = (doc: TripDocument, dayId: string | null) =>
-  doc.days.findIndex((d) => d.id === dayId) + 1;
-/** Shows a stop wherever it is and opens its details. */
+/** Shows a stop wherever it is and opens its details. Koper stays open where both fit. */
 export function showItem(doc: TripDocument, itemId: string): void {
   const item = doc.items[itemId];
   if (!item) return;
-  setDesk({ view: 'plan', koper: false, day: dayNumber(doc, item.dayId), open: itemId });
+  setDesk((s) => ({
+    view: 'plan',
+    koper: s.koper && matchMedia('(min-width: 77.5rem)').matches,
+    day: dayNumber(doc, item.dayId),
+    open: itemId,
+  }));
   requestAnimationFrame(() =>
     document.getElementById(`stop-${itemId}`)?.scrollIntoView({ block: 'center' }),
   );

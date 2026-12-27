@@ -74,9 +74,11 @@ Do not reopen these without a reason from the user.
 | `packages/shared/src/placement.ts` | Ops for moving and retiming a stop within and between days |
 | `packages/shared/src/blueprint.ts`, `content/blueprints` | Curated trips, 12 of 26 written |
 | `apps/web/src/ui`, `src/styles` | Design system; the kit page is `/kit.html` |
-| `apps/web/src/features` | One folder per page |
+| `apps/web/src/features` | One folder per page. In `trip/`: `turns.ts` is Koper's conversation as pure functions, `runs.ts` its state, `edits.ts` the save queue |
 | `apps/web/src/lib/data` | Provider loader, `bindEndpoints`, run events; the mock is in `mock/` |
 | `apps/web/test` | Provider contract suite and the 15 scenarios |
+| `apps/web/e2e` | The four journeys in Playwright, with axe; `pnpm test:e2e`, not part of `pnpm verify` |
+| `content/samples` | Booking files for demos, made by `scripts/samples.mjs` |
 | `apps/api` | NestJS health check only, plus `migrations/` (empty) |
 | `scripts` | `verify.mjs`, database helpers, bundle and secret checks, `spikes/` for live providers |
 | `AGENTS.md`, `CLAUDE.md` | Entry points for coding agents; they point to `.agents/` |

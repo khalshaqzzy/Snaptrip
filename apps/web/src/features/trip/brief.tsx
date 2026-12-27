@@ -11,6 +11,7 @@ import {
 import {
   CalendarBlankIcon,
   CarProfileIcon,
+  CopyIcon,
   HeartIcon,
   MapPinIcon,
   NavigationArrowIcon,
@@ -27,6 +28,7 @@ import { Dialog } from '../../ui/overlay.js';
 import { Segmented } from '../../ui/segmented.js';
 import { MODE_LABELS, ORIGINS } from '../remix/setup.js';
 import { closeDialog, openDialog, useDesk, useTrip } from './context.js';
+import { useIsCopy } from './remix.js';
 
 const PACES: Record<BriefValues['pace'], string> = {
   relaxed: 'Relaxed',
@@ -51,6 +53,7 @@ export function travelersText(doc: TripDocument): string {
 export function BriefChips({ className }: { className?: string }) {
   const { doc } = useTrip();
   const { brief } = doc;
+  const copy = useIsCopy(doc.id);
   const chips: { key: BriefKey; icon: ReactNode; text: string | null; missing: string }[] = [
     {
       key: 'destinations',
@@ -104,6 +107,18 @@ export function BriefChips({ className }: { className?: string }) {
         className,
       )}
     >
+      {copy && (
+        <li className="shrink-0">
+          <button
+            type="button"
+            onClick={() => openDialog({ kind: 'remix' })}
+            className="hit flex h-8 items-center gap-1.5 rounded-full bg-paper px-3 text-sm font-medium shadow-card transition-colors hover:bg-well"
+          >
+            <CopyIcon className="size-4 text-slate" aria-hidden />
+            Compare with the original
+          </button>
+        </li>
+      )}
       {chips.map((c) => {
         const guess =
           c.text !== null &&

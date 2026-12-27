@@ -25,6 +25,7 @@ import {
   type Publication,
   type Run,
   type RunEvent,
+  type RunScope,
   type SnaptripDataProvider,
   type StoredReceipt,
   type StoryPhoto,
@@ -62,7 +63,6 @@ import {
   type MockState,
   type MockStorage,
   type PublishRequest,
-  type RunScope,
   type ScenarioKey,
   type StoredPhoto,
   type StoredProof,
@@ -236,7 +236,7 @@ export class MockBackend {
   }
 
   private publicRun(run: StoredRun): Run {
-    const { events: _events, scenario: _scenario, scope: _scope, disconnect: _d, ...rest } = run;
+    const { events: _events, scenario: _scenario, disconnect: _d, ...rest } = run;
     return rest;
   }
 
@@ -1045,9 +1045,9 @@ export class MockBackend {
       },
       start: ({ tripId, prompt, scope }) => this.startRun(tripId, prompt, { scope }),
       stop: ({ runId }) => this.stopRun(runId),
-      stopAndSend: async ({ runId, prompt }) => {
+      stopAndSend: async ({ runId, prompt, scope }) => {
         const { tripId } = await this.stopRun(runId);
-        return this.startRun(tripId, prompt);
+        return this.startRun(tripId, prompt, { scope });
       },
       resume: ({ runId }) => {
         const run = this.owned(this.state.runs[runId]);
@@ -1480,7 +1480,7 @@ export class MockBackend {
       start: ({ slug, setup }) => this.remix(slug, setup),
       diff: ({ tripId }) => {
         const { doc, remix } = this.trip(tripId);
-        if (!remix) throw new SnaptripError('NOT_FOUND', 'This trip is not a remix');
+        if (!remix) return { entries: [] };
         return {
           entries: Object.entries(remix.originals).map(([itemId, original]) => {
             const item = doc.items[itemId];

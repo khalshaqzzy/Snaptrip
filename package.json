@@ -14,6 +14,7 @@
     "typecheck": "pnpm --filter @snaptrip/shared build && pnpm --parallel -r typecheck",
     "test:unit": "vitest run --project shared --project web --project api",
     "test:integration": "vitest run --project integration",
+    "test:e2e": "pnpm --filter @snaptrip/shared build && pnpm --filter @snaptrip/web test:e2e",
     "test:esm": "node scripts/check-api-import.mjs",
     "secrets:scan": "node scripts/secrets-scan.mjs",
     "db:up": "docker compose up -d postgres",
