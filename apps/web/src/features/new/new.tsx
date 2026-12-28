@@ -2,7 +2,7 @@ import { countryIn, KNOWN_PLACES, MAX_SETUP_DAYS, placeName, setupPrompt } from 
 import { ArrowLeftIcon } from '@phosphor-icons/react';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
-import { errorText } from '../../lib/data/client.js';
+import { errorSentence } from '../../lib/data/client.js';
 import { mediaUrl } from '../../lib/data/media.js';
 import { plural, shortIdr } from '../../lib/format.js';
 import { useMediaQuery, useTitle } from '../../lib/hooks.js';
@@ -86,7 +86,7 @@ export default function NewTripPage() {
     <>
       {error && (
         <Notice tone="stop" role="alert" className="mb-2.5">
-          {errorText(error)} Nothing you filled in is lost.
+          {errorSentence(error)} Nothing you filled in is lost.
         </Notice>
       )}
       <Button type="submit" form={FORM} size="lg" busy={busy} className="w-full">

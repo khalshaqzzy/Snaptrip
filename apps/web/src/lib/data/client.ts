@@ -1,11 +1,12 @@
 import { QueryClient } from '@tanstack/react-query';
 import { SnaptripError, type SnaptripDataProvider } from '@snaptrip/shared';
-import { loadDataProvider } from './provider.js';
+import { sentence } from '../format.js';
+import { loadDataProvider, type ProviderHooks } from './provider.js';
 
 let provider: SnaptripDataProvider | null = null;
 
-export async function startDataProvider(): Promise<void> {
-  provider = await loadDataProvider();
+export async function startDataProvider(hooks: ProviderHooks): Promise<void> {
+  provider = await loadDataProvider(hooks);
 }
 
 /** The loaded provider. Only available after `startDataProvider` resolves. */
@@ -16,13 +17,20 @@ export function data(): SnaptripDataProvider {
 
 const FINAL = new Set(['NOT_FOUND', 'GONE', 'UNAUTHORIZED', 'VALIDATION', 'CONFLICT', 'STALE']);
 
+/** Nobody watches a page load for longer than this, so a longer wait is said instead of kept. */
+const SHORT_WAIT_MS = 4000;
+const askedToWait = (error: unknown) =>
+  error instanceof SnaptripError ? (error.retryAfterMs ?? 0) : 0;
+
 export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       staleTime: 30_000,
       gcTime: 30 * 60_000,
-      retry: (count, error) => !FINAL.has(errorCode(error) ?? '') && count < 2,
-      retryDelay: (attempt) => Math.min(500 * 2 ** attempt, 4000),
+      retry: (count, error) =>
+        !FINAL.has(errorCode(error) ?? '') && askedToWait(error) <= SHORT_WAIT_MS && count < 2,
+      retryDelay: (attempt, error) =>
+        Math.max(askedToWait(error), Math.min(500 * 2 ** attempt, 4000)),
       refetchOnWindowFocus: false,
     },
   },
@@ -36,8 +44,10 @@ export function errorCode(error: unknown): SnaptripError['code'] | null {
 export function errorText(error: unknown): string {
   return error instanceof SnaptripError
     ? error.message
-    : 'Something went wrong on our side. Try again.';
+    : 'Something went wrong on our side. Try again';
 }
+/** The same where other sentences stand next to it. */
+export const errorSentence = (error: unknown) => sentence(errorText(error));
 
 export function newId(prefix: string): string {
   return `${prefix}-${crypto.randomUUID()}`;

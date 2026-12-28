@@ -23,7 +23,7 @@ import {
 } from '@phosphor-icons/react';
 import { useMutation } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { data, errorText, newId, queryClient } from '../../lib/data/client.js';
+import { data, errorSentence, errorText, newId, queryClient } from '../../lib/data/client.js';
 import { dayMonth, plural, weekday } from '../../lib/format.js';
 import { Button, IconButton } from '../../ui/button.js';
 import { cx } from '../../ui/cx.js';
@@ -39,6 +39,7 @@ import { closeDialog, openDialog, useDesk, useTrip } from './context.js';
 import { acceptTrip, rememberEdit, savedVersion, undo } from './edits.js';
 import {
   checkFile,
+  isBeingRead,
   keepProof,
   MAX_FILES,
   PROOF_FAILURE,
@@ -90,7 +91,9 @@ const titleOf = (proof: Proof) =>
     ? 'Booking file'
     : proof.status === 'failed'
       ? 'This file could not be read'
-      : 'Check before it goes in your plan';
+      : isBeingRead(proof)
+        ? 'Reading your file'
+        : 'Check before it goes in your plan';
 
 // --- adding files ----------------------------------------------------------------------------------
 
@@ -243,8 +246,8 @@ function Files({ itemId }: { itemId: string | null }) {
         <ProofList />
       )}
       <p className="text-sm text-slate">
-        Google Vertex AI reads the file for you. Passport, ID and card numbers are never kept. Only
-        you can open the file, and you can delete it at any time.
+        DeepSeek reads the file for you. Passport, ID and card numbers are never kept. Only you can
+        open the file, and you can delete it at any time.
       </p>
       {itemId && (
         <Button
@@ -261,7 +264,11 @@ function Files({ itemId }: { itemId: string | null }) {
 
 type Standing = { text: string; tone: 'warn' | 'ok' | 'stop' | 'neutral' };
 const REPLACED: Standing = { text: 'Replaced', tone: 'neutral' };
+const READING: Standing = { text: 'Reading', tone: 'neutral' };
 const STANDING: Record<string, Standing> = {
+  uploaded: READING,
+  validating: READING,
+  extracting: READING,
   pending_confirmation: { text: 'Check it', tone: 'warn' },
   confirmed: { text: 'In your plan', tone: 'ok' },
   failed: { text: 'Not read', tone: 'stop' },
@@ -350,7 +357,12 @@ function Review({ proof, itemId }: { proof: Proof; itemId: string | null }) {
           side === 'file' && 'max-md:hidden',
         )}
       >
-        {proof.status === 'failed' ? (
+        {isBeingRead(proof) ? (
+          <div role="status" className="flex items-center gap-3 rounded-lg bg-signal-wash p-3.5">
+            <Koper mood="busy" className="size-11 shrink-0" />
+            <p>This can take up to half a minute. You can close this and come back.</p>
+          </div>
+        ) : proof.status === 'failed' ? (
           <ByHand proof={proof} itemId={itemId} />
         ) : proof.status === 'confirmed' ? (
           <div className="flex flex-col gap-3">
@@ -826,7 +838,7 @@ function CheckBooking({
       )}
       {confirm.isError && (
         <Notice tone="stop" role="alert">
-          {errorText(confirm.error)}
+          {errorSentence(confirm.error)}
         </Notice>
       )}
       <div className="sticky -bottom-5 -mx-4 -mb-5 flex gap-2 foot bg-paper px-4 pt-3 pb-4 md:bottom-0 md:mx-0 md:mt-auto md:mb-0 md:px-0">

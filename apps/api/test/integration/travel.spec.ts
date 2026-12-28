@@ -39,6 +39,21 @@ beforeEach(async () => {
 const search = () => provider.travel.searchFlights({ tripId: trip.id });
 
 describe('flight search', () => {
+  it('searches again when the traveler changed the trip meanwhile', async () => {
+    const dates = { value: { startDate: '2027-03-12', endDate: '2027-03-15' } };
+    server.web.on('kiwi', async () => {
+      if (server.web.to('kiwi').length === 1) {
+        await apply(provider, trip, [{ type: 'set_meta', patch: { dates } }]);
+      }
+      return kiwiFares(itinerary(2_000_000));
+    });
+    const found = await search();
+    expect(found.status).toBe('live');
+    const asked = server.web.to('kiwi').map(({ body }) => body.params.arguments.departureDate);
+    expect(asked).toEqual(['12/02/2027', '12/03/2027']);
+    expect(Object.values(found.trip.offers)).toMatchObject([{ outdated: false }]);
+  });
+
   it('asks in rupiah for the whole party and keeps fares in the trip', async () => {
     server.web.on('kiwi', () => kiwiFares(itinerary(2_150_000.4), itinerary(1_990_000.6, 'JT18')));
     const found = await search();
@@ -233,7 +248,7 @@ describe('live context', () => {
     ]);
     const { legs } = await live();
     expect(legs['a--b']).toMatchObject({ status: 'unavailable', betaNotice: true });
-    expect(legs['a--b']!.message).toContain('no bicycle times here');
+    expect(legs['a--b']!.message).toBe('No travel time for this here. Check it in Google Maps.');
     expect(legs['b--c']).toMatchObject({ status: 'ok' });
     expect(legs['c--d']!.message).toContain('Location is not known');
   });

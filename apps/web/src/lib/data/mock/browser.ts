@@ -1,5 +1,6 @@
 import type { SnaptripDataProvider } from '@snaptrip/shared';
 import { setMediaResolver } from '../media.js';
+import type { ProviderHooks } from '../provider.js';
 import { MockBackend } from './backend.js';
 import { detectPhotoMimeType, hasExifMetadata } from './photos.js';
 import { bytesToBase64 } from './proofs.js';
@@ -73,7 +74,7 @@ async function browserProcessPhoto(
 }
 
 /** Finishes a mock sign-in after its full page redirect, then returns the provider. */
-export function createBrowserMockProvider(): SnaptripDataProvider {
+export function createBrowserMockProvider(hooks: ProviderHooks): SnaptripDataProvider {
   const backend = new MockBackend(
     {
       read: () => sessionStorage.getItem(STORAGE_KEY),
@@ -84,6 +85,7 @@ export function createBrowserMockProvider(): SnaptripDataProvider {
       flags: sessionFlags(),
       seedDemoTrips: true,
       processPhoto: browserProcessPhoto,
+      ...hooks,
     },
   );
   setMediaResolver((url) => backend.resolveMedia(url));

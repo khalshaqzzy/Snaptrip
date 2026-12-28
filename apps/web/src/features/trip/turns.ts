@@ -24,6 +24,8 @@ export interface Turn {
   steps: Step[];
   tools: ToolUse[];
   text: string;
+  /** The model did not answer, and this try comes next. */
+  retry: { attempt: number; of: number } | null;
   question: EventData<'ask_user'> | null;
   offers: { offers: Offer[]; source: EventData<'flight_offers'>['source'] } | null;
   research: EventData<'research_citations'> | null;
@@ -47,6 +49,7 @@ export const newTurn = (run: Run): Turn => ({
   steps: [],
   tools: [],
   text: '',
+  retry: null,
   question: null,
   offers: null,
   research: null,
@@ -93,7 +96,9 @@ const halted = (tools: readonly ToolUse[]) =>
 /** One event further. Pure, so a replay and a live stream always end in the same place. */
 export function advance(turn: Turn, event: RunEvent): Turn {
   if (event.runId !== turn.run.id || event.seq <= turn.seq) return turn;
-  const next = { ...turn, seq: event.seq };
+  // Whatever comes next says that the model is there again. A heartbeat only says that we are.
+  const retry = event.type === 'heartbeat' ? turn.retry : null;
+  const next = { ...turn, seq: event.seq, retry };
   switch (event.type) {
     case 'plan':
       return { ...next, steps: event.data.steps };
@@ -127,6 +132,10 @@ export function advance(turn: Turn, event: RunEvent): Turn {
       return { ...next, offers: event.data };
     case 'research_citations':
       return { ...next, research: event.data };
+    case 'retrying': {
+      const { state, attempt, of } = event.data;
+      return { ...next, retry: state === 'waiting' ? { attempt, of } : null };
+    }
     case 'text.delta':
       return { ...next, text: turn.text + event.data.text };
     case 'heartbeat':

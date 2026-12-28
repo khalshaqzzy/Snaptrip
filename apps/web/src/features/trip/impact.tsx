@@ -17,7 +17,7 @@ export function Impact({ ops, className }: { ops: TripOp[]; className?: string }
         ...known,
         legs: Object.fromEntries(
           Object.entries(known.legs).filter(
-            ([id]) => !moved.some((item) => id.split('--').includes(item)),
+            ([id]) => !moved.some((item) => id.startsWith(`${item}--`) || id.endsWith(`--${item}`)),
           ),
         ),
       }

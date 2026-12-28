@@ -7,7 +7,7 @@ import {
 } from '@phosphor-icons/react';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
-import { errorText } from '../../lib/data/client.js';
+import { errorSentence } from '../../lib/data/client.js';
 import { plural } from '../../lib/format.js';
 import { useDebounced } from '../../lib/hooks.js';
 import { Button } from '../../ui/button.js';
@@ -367,16 +367,19 @@ export function Feed({ state }: { state: ReturnType<typeof useFeedFilters> }) {
 
   const { destination: place, duration, budget, tag } = state.filters;
   const onlyPlace = Boolean(place) && !duration && !budget && !tag;
-  const only = [place, duration, budget, tag].filter(Boolean).length === 1;
-  const none = !only
-    ? 'No trips match these filters'
-    : place
-      ? `No trips to ${place} yet`
-      : duration
-        ? `No trips of ${LENGTHS[duration]} yet`
-        : budget
-          ? `No trips at ${BUDGETS[budget].toLowerCase().replaceAll('rp', 'Rp')} yet`
-          : 'No trips for this interest yet';
+  const chosen = [place, duration, budget, tag].filter(Boolean).length;
+  const only = chosen === 1;
+  const none = !chosen
+    ? 'No trips here yet'
+    : !only
+      ? 'No trips match these filters'
+      : place
+        ? `No trips to ${place} yet`
+        : duration
+          ? `No trips of ${LENGTHS[duration]} yet`
+          : budget
+            ? `No trips at ${BUDGETS[budget].toLowerCase().replaceAll('rp', 'Rp')} yet`
+            : 'No trips for this interest yet';
   const entries = feed.data?.pages.flatMap((p) => p.entries) ?? [];
   const grid =
     'grid grid-flow-dense grid-cols-2 gap-2 pt-3 transition-opacity duration-150 sm:grid-cols-3 md:pt-4.5 sm:gap-3 lg:grid-cols-4 lg:gap-3.5';
@@ -394,7 +397,7 @@ export function Feed({ state }: { state: ReturnType<typeof useFeedFilters> }) {
     return (
       <LoadFailed
         what="Trips"
-        message={errorText(feed.error)}
+        message={errorSentence(feed.error)}
         onRetry={() => void feed.refetch()}
       />
     );
@@ -405,28 +408,36 @@ export function Feed({ state }: { state: ReturnType<typeof useFeedFilters> }) {
         art={<Koper className="size-16" />}
         title={none}
         action={
-          <>
-            {onlyPlace && <Button onClick={planPlace}>Plan a trip to {place}</Button>}
-            <Button
-              variant={onlyPlace ? 'secondary' : 'primary'}
-              icon={<XIcon weight="bold" />}
-              onClick={state.clear}
-            >
-              {only ? 'Show all trips' : 'Clear filters'}
+          !chosen ? (
+            <Button asChild>
+              <Link to="/new">Plan your own</Link>
             </Button>
-            {place && !onlyPlace && (
-              <Button variant="secondary" onClick={planPlace}>
-                Plan a trip to {place}
+          ) : (
+            <>
+              {onlyPlace && <Button onClick={planPlace}>Plan a trip to {place}</Button>}
+              <Button
+                variant={onlyPlace ? 'secondary' : 'primary'}
+                icon={<XIcon weight="bold" />}
+                onClick={state.clear}
+              >
+                {only ? 'Show all trips' : 'Clear filters'}
               </Button>
-            )}
-          </>
+              {place && !onlyPlace && (
+                <Button variant="secondary" onClick={planPlace}>
+                  Plan a trip to {place}
+                </Button>
+              )}
+            </>
+          )
         }
       >
-        {onlyPlace
-          ? 'Say when and with whom, and Snaptrip plans it from the start.'
-          : only
-            ? 'More are added over time.'
-            : 'Remove one of them to see more.'}
+        {!chosen
+          ? 'Trips that travelers publish appear here.'
+          : onlyPlace
+            ? 'Say when and with whom, and Snaptrip plans it from the start.'
+            : only
+              ? 'More are added over time.'
+              : 'Remove one of them to see more.'}
       </EmptyState>
     );
   }
@@ -445,7 +456,7 @@ export function Feed({ state }: { state: ReturnType<typeof useFeedFilters> }) {
         <div className="mt-4">
           <LoadFailed
             what="More trips"
-            message={errorText(feed.error)}
+            message={errorSentence(feed.error)}
             onRetry={() => void fetchNextPage()}
           />
         </div>

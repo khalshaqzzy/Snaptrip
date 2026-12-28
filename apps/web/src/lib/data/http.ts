@@ -5,7 +5,7 @@ import {
   type SnaptripDataProvider,
 } from '@snaptrip/shared';
 import { bindEndpoints } from './bind.js';
-import { readRunEvents } from './run-events.js';
+import { readRunEvents, type ReadOptions } from './run-events.js';
 
 export interface HttpOptions {
   /** Empty in the browser, where the API has the same origin. */
@@ -13,11 +13,13 @@ export interface HttpOptions {
   fetch?: typeof fetch;
   /** Called when a request was refused because the session ended. */
   onSessionEnded?: () => void;
+  /** See `ReadOptions` of the run events. */
+  onWake?: ReadOptions['onWake'];
 }
 
 /** The provider over HTTP. Paths, methods and shapes come from the endpoint registry (ADR 0004). */
 export function createHttpProvider(options: HttpOptions = {}): SnaptripDataProvider {
-  const { baseUrl = '', onSessionEnded } = options;
+  const { baseUrl = '', onSessionEnded, onWake } = options;
   const send = options.fetch ?? ((...args: Parameters<typeof fetch>) => fetch(...args));
 
   async function request(path: string, init: RequestInit): Promise<Response> {
@@ -36,6 +38,8 @@ export function createHttpProvider(options: HttpOptions = {}): SnaptripDataProvi
         return endpoint.output.parse(await answer.json());
       }
       const mimeType = answer.headers.get('content-type') ?? 'application/octet-stream';
+      // A page where data was expected comes from something in between, such as a hotel's sign-in.
+      if (mimeType.startsWith('text/html')) throw new Error('This answer is not from the API');
       return endpoint.output.parse({ mimeType, bytes: new Uint8Array(await answer.arrayBuffer()) });
     },
     ({ runId, afterSeq, signal }) =>
@@ -43,6 +47,9 @@ export function createHttpProvider(options: HttpOptions = {}): SnaptripDataProvi
         async function* (lastSeq, abort) {
           const path = `/api/runs/${encodeURIComponent(runId)}/events?afterSeq=${lastSeq}`;
           const answer = await request(path, abort ? { signal: abort } : {});
+          if (!answer.headers.get('content-type')?.startsWith('text/event-stream')) {
+            throw new Error('This answer is not a stream of the API');
+          }
           const reader = answer.body!.getReader();
           try {
             for (;;) {
@@ -54,7 +61,7 @@ export function createHttpProvider(options: HttpOptions = {}): SnaptripDataProvi
             void reader.cancel().catch(() => undefined);
           }
         },
-        { afterSeq, ...(signal && { signal }) },
+        { afterSeq, ...(signal && { signal }), ...(onWake && { onWake }) },
       ),
   );
 }

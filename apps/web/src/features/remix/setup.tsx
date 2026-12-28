@@ -2,8 +2,8 @@ import { MAX_SETUP_DAYS, type ModePreference, type PublicStorySnapshot } from '@
 import { useMutation } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { intentText, useGate } from '../../app/session.js';
-import { data, errorCode, errorText, newId, queryClient } from '../../lib/data/client.js';
+import { askAfterRefusal, intentText, useGate } from '../../app/session.js';
+import { data, errorCode, errorSentence, newId, queryClient } from '../../lib/data/client.js';
 import { plural, shortIdr } from '../../lib/format.js';
 import { useDraft } from '../../lib/hooks.js';
 import { Button } from '../../ui/button.js';
@@ -129,14 +129,12 @@ export function RemixSetup({
       transportPreference: draft.mode,
       note: draft.note.trim(),
     };
-    gate(
-      {
-        ...intentText('remix'),
-        action: { kind: 'remix', slug: story.slug, setup },
-        returnTo: location.pathname,
-      },
-      () => start.mutate(setup),
-    );
+    const wish = {
+      ...intentText('remix'),
+      action: { kind: 'remix' as const, slug: story.slug, setup },
+      returnTo: location.pathname,
+    };
+    gate(wish, () => start.mutate(setup, { onError: (error) => askAfterRefusal(error, wish) }));
   };
   const startFresh = () => {
     keepDraft({
@@ -266,6 +264,7 @@ export function RemixSetup({
           )}
         </Field>
         {start.isError &&
+          errorCode(start.error) !== 'UNAUTHORIZED' &&
           (errorCode(start.error) === 'GONE' ? (
             <Notice
               tone="warn"
@@ -281,7 +280,7 @@ export function RemixSetup({
             </Notice>
           ) : (
             <Notice tone="stop" role="alert">
-              {errorText(start.error)}
+              {errorSentence(start.error)}
             </Notice>
           ))}
         <button type="submit" className="sr-only" tabIndex={-1} aria-hidden>

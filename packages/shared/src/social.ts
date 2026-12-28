@@ -185,6 +185,8 @@ export const PublicationSchema = z.strictObject({
   slug: SlugSchema.nullable(),
   /** Why the safety check refused the story, in traveler wording. */
   reason: z.string().nullable(),
+  /** What the reason is about. Null when the check did not come to an end. */
+  about: z.enum(['title', 'stop', 'photo', 'other']).nullable(),
   /** The draft photo the reason is about, if there is one. */
   photoId: IdSchema.nullable(),
 });

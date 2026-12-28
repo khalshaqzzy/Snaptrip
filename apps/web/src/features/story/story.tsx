@@ -12,7 +12,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useSession } from '../../app/session.js';
-import { data, errorCode, errorText, queryClient } from '../../lib/data/client.js';
+import { data, errorCode, errorSentence, queryClient } from '../../lib/data/client.js';
 import { addDays, dayMonth, formatIdr, weekday } from '../../lib/format.js';
 import { useTitle } from '../../lib/hooks.js';
 import { Button, IconButton } from '../../ui/button.js';
@@ -63,7 +63,7 @@ export default function StoryPage() {
       <div className="page pt-6">
         <LoadFailed
           what="This trip"
-          message={errorText(query.error)}
+          message={errorSentence(query.error)}
           onRetry={() => void query.refetch()}
         />
       </div>
@@ -360,7 +360,7 @@ function ReportDialog({
       </Field>
       {send.isError && (
         <Notice tone="stop" role="alert" className="mt-3">
-          {errorText(send.error)}
+          {errorSentence(send.error)}
         </Notice>
       )}
     </Dialog>
@@ -412,7 +412,7 @@ export function TakeDownDialog({
       )}
       {run.isError && (
         <Notice tone="stop" role="alert" className="mt-3">
-          {errorText(run.error)}
+          {errorSentence(run.error)}
         </Notice>
       )}
     </Dialog>

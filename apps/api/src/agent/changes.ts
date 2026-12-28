@@ -1,10 +1,13 @@
 import {
   addDays,
+  airportForCity,
+  airportLocation,
   applyOps,
   bookingOf,
   BRIEF_DEFAULTS,
   chooseOfferOps,
   daysBetween,
+  distanceKm,
   fromInstant,
   itemsInDay,
   itemEnd,
@@ -32,6 +35,8 @@ import type { Names } from './names.js';
 
 /** When nobody said when, a trip starts far enough ahead to find fares and rooms. */
 const AHEAD_DAYS = 45;
+/** The fastest way over land there is, a train that stops nowhere. */
+const FASTEST_KMH = 250;
 
 const Text = z.string().trim().min(1).max(200);
 const Time = z
@@ -382,6 +387,13 @@ export class Draft {
   private addStop(change: Request<'add_stop'>): string {
     const day = this.day(change.day);
     const visit = change.type === 'activity' || change.type === 'food';
+    // It would stand in the plan twice: as a stop, and as the ride to it.
+    if (change.type === 'transfer' && /\b(?:airport|bandara)\b/i.test(change.label)) {
+      if (itemsInDay(this.doc, day?.id ?? null).some((i) => i.type === 'flight')) {
+        no('The app adds the ride to or from the airport itself. Leave it out');
+      }
+    }
+    if (change.type === 'transfer') this.isLongEnough(change.label, change.duration_min);
     if (visit && day && !change.start_time) no('A stop on a day needs a start_time');
     const usual = change.type === 'food' ? 60 : 90;
     if (visit && day && !change.anyway) {
@@ -416,6 +428,20 @@ export class Draft {
     this.price(itemId, change);
     if (day) this.placed.set(itemId, { anyway: change.anyway });
     return `${this.parts.names.stop(itemId)} ${JSON.stringify(change.label)} added${this.unplaced(change.place, placeId)}`;
+  }
+
+  /** The way there is a stop of its own, and its length says when the first day can begin. */
+  private isLongEnough(label: string, durationMin?: number): void {
+    const { origin, destinations } = this.doc.brief;
+    const [from, to] = [origin.value, destinations.value[0]].map((city) =>
+      airportLocation(airportForCity(city ?? undefined) ?? ''),
+    );
+    // A ferry between two islands says nothing about the way from home.
+    const home = origin.value && label.toLowerCase().includes(origin.value.toLowerCase());
+    const least = Math.max(15, home && from && to ? (distanceKm(from, to) / FASTEST_KMH) * 60 : 0);
+    if (durationMin === undefined || durationMin <= least) {
+      no('A transfer needs duration_min: how long the whole way takes, from door to door');
+    }
   }
 
   /** Nobody is there before the landing or after the flight home, whether or not a ride is known. */

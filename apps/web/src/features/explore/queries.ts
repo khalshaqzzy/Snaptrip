@@ -8,7 +8,7 @@ import {
   type InfiniteData,
 } from '@tanstack/react-query';
 import { useMemo } from 'react';
-import { intentText, useGate } from '../../app/session.js';
+import { askAfterRefusal, intentText, useGate } from '../../app/session.js';
 import { data, errorText, queryClient } from '../../lib/data/client.js';
 import { toast } from '../../ui/toast.js';
 import { useSaved } from '../account/queries.js';
@@ -116,19 +116,19 @@ export function useSave() {
     },
     onError: (error, { slug, saved }) => {
       markSaved(slug, !saved);
-      toast({ message: errorText(error), tone: 'problem' });
+      if (!askAfterRefusal(error, saveRequest(slug))) {
+        toast({ message: errorText(error), tone: 'problem' });
+      }
     },
   });
   return (slug: string, saved: boolean) =>
-    gate(
-      {
-        ...intentText('save'),
-        action: { kind: 'save', slug },
-        returnTo: location.pathname + location.search,
-      },
-      () => change.mutate({ slug, saved }),
-    );
+    gate(saveRequest(slug), () => change.mutate({ slug, saved }));
 }
+const saveRequest = (slug: string) => ({
+  ...intentText('save'),
+  action: { kind: 'save' as const, slug },
+  returnTo: location.pathname + location.search,
+});
 
 /** Places with a curated trip and a photo, best first. */
 export function usePopularPlaces(): { name: string; photo: StoryPhoto }[] | undefined {

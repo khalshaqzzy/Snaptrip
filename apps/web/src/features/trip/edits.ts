@@ -9,9 +9,16 @@ import {
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo } from 'react';
 import { create } from 'zustand';
-import { sessionQuery } from '../../app/session.js';
+import { onSessionBack, sessionQuery } from '../../app/session.js';
 import { unsavedTrips } from '../../app/unsaved.js';
-import { data, errorCode, errorText, newId, queryClient } from '../../lib/data/client.js';
+import {
+  data,
+  errorCode,
+  errorSentence,
+  errorText,
+  newId,
+  queryClient,
+} from '../../lib/data/client.js';
 import { dropToast, toast } from '../../ui/toast.js';
 import { lookFor } from './opening.js';
 
@@ -123,7 +130,8 @@ const tripQuery = (tripId: string) => ({
   },
 });
 export const useTripQuery = (tripId: string) =>
-  useQuery({ ...tripQuery(tripId), refetchOnMount: 'always' });
+  // Somebody who comes back to this tab may have changed the trip in another one, or on their phone.
+  useQuery({ ...tripQuery(tripId), refetchOnMount: 'always', refetchOnWindowFocus: 'always' });
 
 /**
  * Gets the trip before its page opens, so the photo that was pressed can grow into it. A slow
@@ -269,11 +277,27 @@ async function send(tripId: string): Promise<void> {
     patch(tripId, { sending: false });
     void queryClient.invalidateQueries({ queryKey: ['trips'] });
   } catch (error) {
+    const code = errorCode(error);
+    if (code === 'NOT_FOUND') {
+      // Deleted in another tab. There is nothing left to save these to, and the page says so.
+      patch(tripId, { sending: false, queue: [], failure: null });
+      void queryClient.invalidateQueries({ queryKey: tripKey(tripId) });
+      return;
+    }
+    if (code === 'VALIDATION') {
+      // Sent again it would be refused again, and hold up every edit after it.
+      const [refused, ...rest] = stateOf(tripId).queue;
+      patch(tripId, { sending: false, queue: rest });
+      toast({ message: `${refused!.label} was not saved. ${errorText(error)}`, tone: 'problem' });
+      void queryClient.invalidateQueries({ queryKey: tripKey(tripId) });
+      void send(tripId);
+      return;
+    }
     patch(tripId, {
       sending: false,
       failure: {
-        signIn: errorCode(error) === 'UNAUTHORIZED',
-        reason: errorCode(error) ? errorText(error) : 'Snaptrip could not be reached.',
+        signIn: code === 'UNAUTHORIZED',
+        reason: code ? errorSentence(error) : 'Snaptrip could not be reached.',
       },
     });
   }
@@ -282,9 +306,12 @@ export const retrySaving = (tripId: string) => {
   patch(tripId, { failure: null });
   void send(tripId);
 };
-addEventListener('online', () => {
-  for (const [id, s] of Object.entries(useEditStore.getState())) if (s.queue.length) void send(id);
-});
+const sendAll = () => {
+  for (const [id, s] of Object.entries(useEditStore.getState()))
+    if (s.queue.length) retrySaving(id);
+};
+addEventListener('online', sendAll);
+onSessionBack(sendAll);
 
 /** Another tab of the same traveler changed the same thing first. */
 export function settleClash(tripId: string, keep: 'mine' | 'theirs'): void {

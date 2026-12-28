@@ -26,6 +26,7 @@ export type ScenarioKey =
   | 'concurrent'
   | 'approval'
   | 'throttled'
+  | 'retry'
   | 'kiwi_down'
   | 'ask'
   | 'research'
@@ -111,6 +112,7 @@ export const defaultPublication = (): PublicationRecord => ({
   state: 'private',
   slug: null,
   reason: null,
+  about: null,
   photoId: null,
   dueAt: null,
   pendingInput: null,
@@ -177,4 +179,6 @@ export interface MockBackendOptions {
   /** Injectable wait function for agent runs (defaults to real/fake setTimeout). */
   delay?: (ms: number, signal?: AbortSignal) => Promise<void>;
   processPhoto?: (bytes: Uint8Array) => Promise<{ dataUrl: string; hadMetadata: boolean }>;
+  /** Called when a request was refused because nobody is signed in. */
+  onSessionEnded?: () => void;
 }

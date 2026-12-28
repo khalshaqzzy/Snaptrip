@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { ToolSpec } from '../ai/deepseek.js';
+import type { ToolSpec } from '../ai/chat-model.js';
 import { ChangeSchema } from './changes.js';
 
 /** What the traveler sees while a call runs. The first idea is from Oh My Pi (ADR 0009). */
@@ -107,6 +107,12 @@ export const TOOLS = {
         )
         .min(2)
         .max(4),
+      suggested: z
+        .int()
+        .optional()
+        .describe(
+          'number of the choice you would take, counted from 1, when their message or plan gives a reason. Put the reason in its detail',
+        ),
     }),
   },
 } as const satisfies Record<string, { description: string; input: z.ZodType }>;

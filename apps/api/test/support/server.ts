@@ -14,8 +14,8 @@ import { Agent, type Finished } from '../../src/runs/agent.js';
 import type { Turn } from '../../src/runs/turn.js';
 import { APP_ORIGIN, TestBrowser } from './browser.js';
 import type { TestDatabase } from './database.js';
-import { FakeGemini } from './gemini.js';
-import { Gemini } from '../../src/ai/gemini.js';
+import { FakeReader } from './reader.js';
+import { Reader } from '../../src/ai/reader.js';
 import { FakeWeb } from './web.js';
 import { Web } from '../../src/core/web.js';
 
@@ -74,7 +74,7 @@ export interface TestServer {
   google: FakeGoogle;
   agent: ScriptedAgent;
   web: FakeWeb;
-  gemini: FakeGemini;
+  reader: FakeReader;
   /** Its folder for files, with `private` and `public` in it. */
   uploads: string;
   /** Everything the API logged. */
@@ -91,13 +91,16 @@ export async function startServer(
     replaced?: FactoryProvider[];
     /** The real agent, on a replaced model. */
     koper?: boolean;
+    /** Another clock than the one of tests, for a browser that has its own. */
+    runtime?: Runtime;
+    port?: number;
   } = {},
 ): Promise<TestServer> {
   const runtime = new TestRuntime();
   const google = new FakeGoogle();
   const agent = new ScriptedAgent();
   const web = new FakeWeb();
-  const gemini = new FakeGemini();
+  const reader = new FakeReader();
   const logs: string[] = [];
   const uploads = await mkdtemp(join(tmpdir(), 'snaptrip-test-'));
   const settings = readConfig({
@@ -111,15 +114,15 @@ export async function startServer(
     ...options.env,
   });
   const app = await createApp(settings, [
-    provideValue(Runtime, runtime),
+    provideValue(Runtime, options.runtime ?? runtime),
     provideValue(IdentityProvider, google),
     ...(options.koper ? [] : [provideValue(Agent, agent)]),
-    provideValue(Gemini, gemini),
+    provideValue(Reader, reader),
     provideValue(Web, web),
     provideValue(Log, new Log((line) => logs.push(line))),
     ...(options.replaced ?? []),
   ]);
-  await app.listen(0, '127.0.0.1');
+  await app.listen(options.port ?? 0, '127.0.0.1');
   const { port } = (app.getHttpServer() as Server).address() as AddressInfo;
   const baseUrl = `http://127.0.0.1:${port}`;
   return {
@@ -128,7 +131,7 @@ export async function startServer(
     google,
     agent,
     web,
-    gemini,
+    reader,
     logs,
     get: (token) => app.get(token),
     browser: () => new TestBrowser(baseUrl),

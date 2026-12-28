@@ -23,6 +23,9 @@ const outbound = {
     Payment: 'Paid',
   },
 };
+// Without "return": a file with one flight that says otherwise contradicts itself.
+const { 'Total for 2, return': total, Payment, ...rest } = outbound.rows;
+const oneWay = { ...outbound, rows: { ...rest, 'Total for 2': total, Payment } };
 const inbound = {
   seller: 'Example Air',
   title: 'E-ticket, return flight',
@@ -52,7 +55,7 @@ const stay = {
 const samples = {
   'sample-flight-return.pdf': [outbound, inbound],
   'sample-hotel.pdf': [stay],
-  'sample-two-bookings.pdf': [outbound, stay],
+  'sample-two-bookings.pdf': [oneWay, stay],
 };
 
 const sheet = ({ seller, title, rows }) => `<section>

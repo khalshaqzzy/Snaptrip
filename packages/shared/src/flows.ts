@@ -546,22 +546,24 @@ export function buildStorySnapshot(
     tags: [...doc.brief.interests.value],
     cover: cover?.photo ?? null,
     photos: photos.filter((p) => p.itemId === null && p !== cover).map((p) => p.photo),
-    costSummary: input.includeCosts
-      ? {
-          perPersonIdr: ledger.perPersonIdr,
-          basis: mostlyUnpriced(doc, scheduled)
-            ? 'partial'
-            : ledger.paidIdr === ledger.projectedIdr && ledger.paidIdr > 0
-              ? 'actual'
-              : 'estimate',
-          byCategory: Object.fromEntries(
-            Object.entries(ledger.byCategory).map(([category, total]) => [
-              category,
-              Math.round(total / countTravelers(doc)),
-            ]),
-          ),
-        }
-      : null,
+    // "Rp 0" would say that the trip is free, when nobody has said what it costs.
+    costSummary:
+      input.includeCosts && ledger.perPersonIdr > 0
+        ? {
+            perPersonIdr: ledger.perPersonIdr,
+            basis: mostlyUnpriced(doc, scheduled)
+              ? 'partial'
+              : ledger.paidIdr === ledger.projectedIdr && ledger.paidIdr > 0
+                ? 'actual'
+                : 'estimate',
+            byCategory: Object.fromEntries(
+              Object.entries(ledger.byCategory).map(([category, total]) => [
+                category,
+                Math.round(total / countTravelers(doc)),
+              ]),
+            ),
+          }
+        : null,
     days,
     publishedAt: input.publishedAt,
   };

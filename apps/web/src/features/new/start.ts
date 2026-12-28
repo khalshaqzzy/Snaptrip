@@ -2,8 +2,8 @@ import type { TripSetup } from '@snaptrip/shared';
 import { useMutation } from '@tanstack/react-query';
 import { useRef } from 'react';
 import { useNavigate } from 'react-router';
-import { intentText, useGate } from '../../app/session.js';
-import { data, newId, queryClient } from '../../lib/data/client.js';
+import { askAfterRefusal, intentText, useGate } from '../../app/session.js';
+import { data, errorCode, newId, queryClient } from '../../lib/data/client.js';
 
 interface Request {
   prompt: string;
@@ -55,18 +55,16 @@ export function useStartTrip({
   });
   return {
     busy: start.isPending || start.isSuccess,
-    error: start.error,
+    error: errorCode(start.error) === 'UNAUTHORIZED' ? null : start.error,
     start: (request: Request) => {
       if (start.isPending) return;
-      gate(
-        {
-          ...intentText('plan_prompt'),
-          action: { kind: 'plan_prompt', ...request },
-          returnTo,
-          ...(onLeave && { onLeave }),
-        },
-        () => start.mutate(request),
-      );
+      const wish = {
+        ...intentText('plan_prompt'),
+        action: { kind: 'plan_prompt' as const, ...request },
+        returnTo,
+        ...(onLeave && { onLeave }),
+      };
+      gate(wish, () => start.mutate(request, { onError: (error) => askAfterRefusal(error, wish) }));
     },
   };
 }

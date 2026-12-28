@@ -11,7 +11,7 @@ import {
   type TripDocument,
 } from '@snaptrip/shared';
 import type { Selectable } from 'kysely';
-import type { Gemini } from '../ai/gemini.js';
+import type { Reader } from '../ai/reader.js';
 import { sha256 } from '../core/crypto.js';
 import { json, type Db } from '../core/db.js';
 import { notFound } from '../core/errors.js';
@@ -40,7 +40,7 @@ export class Proofs implements OnApplicationBootstrap {
     private readonly log: Log,
     private readonly store: TripStore,
     private readonly files: PrivateFiles,
-    private readonly gemini: Gemini,
+    private readonly reader: Reader,
   ) {}
 
   /** A restart ends every reading under way. The file is still there to look at. */
@@ -68,7 +68,7 @@ export class Proofs implements OnApplicationBootstrap {
     await this.store.owned(userId, tripId);
     const type = typeOf(bytes);
     const failure = type ? await problemOf(bytes, type) : 'UNSUPPORTED';
-    if (!failure && !this.gemini.ready) throw cannotRead();
+    if (!failure && !this.reader.ready) throw cannotRead();
     const id = this.runtime.id('proof');
     // What is not a picture or a PDF is not kept at all.
     if (type) await this.files.write('proofs', tripId, id, bytes);
@@ -87,7 +87,7 @@ export class Proofs implements OnApplicationBootstrap {
     if (failure || !type) return toProof(row);
 
     try {
-      const extraction = await readBookings(this.gemini, bytes, type, userId);
+      const extraction = await readBookings(this.reader, bytes, type, userId);
       const { doc } = await this.store.owned(userId, tripId);
       const found = extraction.bookings.length > 0;
       return toProof(

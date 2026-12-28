@@ -71,6 +71,21 @@ describe('a turn with Koper', () => {
     ]);
   });
 
+  it('says that it tries again until anything else is heard', () => {
+    const retrying = (seq: number, state: 'waiting' | 'over', attempt = 2): RunEvent => ({
+      runId: run.id,
+      seq,
+      type: 'retrying',
+      data: { state, attempt, of: 3 },
+    });
+    const beat: RunEvent = { runId: run.id, seq: 2, type: 'heartbeat', data: { at: NOW } };
+    const waits = [retrying(1, 'waiting'), beat].reduce(advance, newTurn(run));
+    expect(waits.retry).toEqual({ attempt: 2, of: 3 });
+    expect(advance(waits, retrying(3, 'waiting', 3)).retry?.attempt).toBe(3);
+    expect(advance(waits, retrying(3, 'over')).retry).toBeNull();
+    expect(advance(waits, text(3, 'Hello')).retry).toBeNull();
+  });
+
   it('ignores another run and ends on an error', () => {
     const turn = newTurn(run);
     expect(advance(turn, { ...text(1, 'x'), runId: 'other' })).toBe(turn);

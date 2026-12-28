@@ -63,22 +63,23 @@ describe('signing in', () => {
     expect(await browser.provider.session.get({})).toBeNull();
   });
 
-  it('leads back to the page with a note when it was cancelled or the link is old', async () => {
+  it('leads back to the page and says whether it was cancelled or went wrong', async () => {
     const browser = server.browser();
     const leave = () =>
       browser.provider.session.signIn({ returnTo: '/new?place=Bali', intentId: null });
     const state = async () => new URL((await leave()).redirectUrl).searchParams.get('state')!;
     const come = async (query: string) =>
       (await browser.get(`/api/auth/google/callback?${query}`)).headers.get('location');
-    const back = '/new?place=Bali&signin=cancelled';
-    expect(await come(`state=${await state()}&error=access_denied`)).toBe(back);
-    expect(await come(`state=unknown&code=code-of-ana`)).toBe('/?signin=cancelled');
+    const back = (how: string) => `/new?place=Bali&signin=${how}`;
+    expect(await come(`state=${await state()}&error=access_denied`)).toBe(back('cancelled'));
+    expect(await come(`state=${await state()}&error=server_error`)).toBe(back('failed'));
+    expect(await come(`state=unknown&code=code-of-ana`)).toBe('/?signin=failed');
     server.google.failing = true;
-    expect(await come(`state=${await state()}&code=code-of-ana`)).toBe(back);
+    expect(await come(`state=${await state()}&code=code-of-ana`)).toBe(back('failed'));
     server.google.failing = false;
     const old = await state();
     server.runtime.skip(16 * 60_000);
-    expect(await come(`state=${old}&code=code-of-ana`)).toBe('/?signin=cancelled');
+    expect(await come(`state=${old}&code=code-of-ana`)).toBe('/?signin=failed');
     expect(await browser.provider.session.get({})).toBeNull();
   });
 
@@ -89,7 +90,7 @@ describe('signing in', () => {
       intentId: null,
     });
     const victim = server.browser();
-    expect(await victim.comeBack(redirectUrl, 'mallory')).toBe('/trips?signin=cancelled');
+    expect(await victim.comeBack(redirectUrl, 'mallory')).toBe('/trips?signin=failed');
     expect(await victim.provider.session.get({})).toBeNull();
   });
 

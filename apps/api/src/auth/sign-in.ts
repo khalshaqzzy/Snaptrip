@@ -82,7 +82,7 @@ export class SignIn {
       res.redirect(303, await this.arrive(req, res));
     } catch (error) {
       this.log.error('sign-in failed', error);
-      res.redirect(303, '/?signin=cancelled');
+      res.redirect(303, '/?signin=failed');
     }
   }
 
@@ -91,6 +91,8 @@ export class SignIn {
     const outcome = await this.outcome(
       typeof state === 'string' ? state : '',
       typeof code === 'string' && !error ? code : null,
+      // Google says so when the traveler pressed Cancel. Anything else went wrong.
+      error === 'access_denied' ? 'cancelled' : 'failed',
       readCookie(req.headers.cookie, this.browser.name),
     );
     if (outcome.userId) {
@@ -109,6 +111,7 @@ export class SignIn {
   private async outcome(
     state: string,
     code: string | null,
+    otherwise: 'cancelled' | 'failed',
     browser: string | undefined,
   ): Promise<Outcome> {
     const stateHash = sha256(state);
@@ -118,18 +121,18 @@ export class SignIn {
       .where('state_hash', '=', stateHash)
       .where('expires_at', '>', this.runtime.now())
       .executeTakeFirst();
-    if (!known) return { path: '/?signin=cancelled', userId: null };
-    const cancelled = { path: withQuery(known.return_to, 'signin', 'cancelled'), userId: null };
-    if (!browser || sha256(browser) !== known.browser_hash) return cancelled;
+    if (!known) return { path: `/?signin=${otherwise}`, userId: null };
+    const guest = { path: withQuery(known.return_to, 'signin', otherwise), userId: null };
+    if (!browser || sha256(browser) !== known.browser_hash) return guest;
     if (known.result_path && known.user_id) {
       return { path: known.result_path, userId: known.user_id };
     }
-    if (!code) return cancelled;
+    if (!code) return guest;
     const running = this.inFlight.get(stateHash);
     if (running) return running;
     const work = this.finish(known, code).catch((error: unknown) => {
       this.log.error('sign-in failed', error);
-      return cancelled;
+      return guest;
     });
     this.inFlight.set(stateHash, work);
     try {

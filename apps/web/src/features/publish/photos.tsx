@@ -11,7 +11,7 @@ import {
 } from '@phosphor-icons/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
-import { data, errorText, newId, queryClient } from '../../lib/data/client.js';
+import { data, errorSentence, errorText, newId, queryClient } from '../../lib/data/client.js';
 import { mediaUrl } from '../../lib/data/media.js';
 import { plural } from '../../lib/format.js';
 import { Button, IconButton } from '../../ui/button.js';
@@ -143,7 +143,7 @@ export function PhotoEditor({
     return (
       <LoadFailed
         what="Your photos"
-        message={errorText(photos.error)}
+        message={errorSentence(photos.error)}
         onRetry={() => void photos.refetch()}
       />
     );

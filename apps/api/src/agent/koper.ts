@@ -1,15 +1,16 @@
 import { SnaptripError, type RemixOrigin, type TripDocument, type TripOp } from '@snaptrip/shared';
-import { unavailable, type ChatMessage, type DeepSeek, type ToolCall } from '../ai/deepseek.js';
+import { unavailable, type ChatMessage, type ChatModel, type ToolCall } from '../ai/chat-model.js';
 import type { Config } from '../config.js';
 import { Keyed } from '../core/crypto.js';
 import { Agent, type Finished } from '../runs/agent.js';
 import type { Turn } from '../runs/turn.js';
+import { unfounded, without } from './amounts.js';
 import { nextSteps, readAnswer } from './answer.js';
 import { freeDays, todayOf } from './changes.js';
 import type { History } from './history.js';
-import { dayOfWeek, quote, stopForModel } from './plan-view.js';
+import { dayOfWeek, moneyForModel, quote, stopForModel } from './plan-view.js';
 import { isEmpty } from './progress.js';
-import { CUT_OFF, FINAL_ROUND, repair, REPEATED, SYSTEM_PROMPT } from './prompt.js';
+import { correct, CUT_OFF, FINAL_ROUND, repair, REPEATED, SYSTEM_PROMPT } from './prompt.js';
 import { Toolbox, type Services } from './toolbox.js';
 import { isTool, READS, TOOL_SPECS } from './tools.js';
 
@@ -20,8 +21,9 @@ const MOST_REPEATS = 3;
 const AT_ONCE = 4;
 /** After this Koper has to answer with what it has. The run itself ends later, by force. */
 const WORK_MS = 3.5 * 60_000;
-const ROUND_TOKENS = 12_000;
-const ANSWER_TOKENS = 4_000;
+/** What it thinks counts as well. */
+const ROUND_TOKENS = 24_000;
+const ANSWER_TOKENS = 10_000;
 
 /**
  * One loop: the model asks for tools, gets their answers, and goes on until it writes to the
@@ -33,7 +35,7 @@ export class Koper extends Agent {
 
   constructor(
     config: Config,
-    private readonly model: DeepSeek,
+    private readonly model: ChatModel,
     private readonly history: History,
     private readonly services: Services,
   ) {
@@ -53,7 +55,7 @@ export class Koper extends Agent {
       { role: 'user', content: await this.opening(turn, tools, start, remix, unfinished) },
     ];
     const answer = await this.loop(turn, tools, messages);
-    return this.finish(turn, tools, start, answer);
+    return this.finish(turn, tools, start, await this.checked(turn, start, messages, answer));
   }
 
   private async loop(turn: Turn, tools: Toolbox, messages: ChatMessage[]): Promise<string> {
@@ -68,20 +70,14 @@ export class Koper extends Agent {
         repeats >= MOST_REPEATS;
       if (forced) messages.push({ role: 'user', content: FINAL_ROUND });
       const last = forced || turn.held;
-      const { message, finish, usage } = await this.model.ask({
-        messages,
-        tools: TOOL_SPECS,
-        mayCall: !last,
-        maxTokens: last ? ANSWER_TOKENS : ROUND_TOKENS,
-        userTag: this.keyed.hash('model', turn.ownerId),
-        signal: turn.signal,
-      });
-      turn.tokens.input += usage.input;
-      turn.tokens.output += usage.output;
+      const { message, finish } = await this.ask(turn, messages, !last);
       if (finish === 'content_filter') {
         throw new SnaptripError('VALIDATION', 'Koper cannot help with this. Try other words');
       }
-      if (last) return message.content;
+      if (last) {
+        messages.push(message);
+        return message.content;
+      }
       if (finish === 'length') {
         // What was cut off is not sent back either: half a call is not a valid message.
         cuts += 1;
@@ -106,6 +102,49 @@ export class Koper extends Agent {
       }
       return message.content;
     }
+  }
+
+  private async ask(turn: Turn, messages: ChatMessage[], mayCall: boolean) {
+    const answer = await this.model.ask({
+      messages,
+      tools: TOOL_SPECS,
+      mayCall,
+      maxTokens: mayCall ? ROUND_TOKENS : ANSWER_TOKENS,
+      userTag: this.keyed.hash('model', turn.ownerId),
+      signal: turn.signal,
+      onRetry: (data) => turn.emit({ type: 'retrying', data }),
+    });
+    turn.tokens.input += answer.usage.input;
+    turn.tokens.output += answer.usage.output;
+    return answer;
+  }
+
+  /** Amounts come from the plan. One that does not is put right, or else left out. */
+  private async checked(
+    turn: Turn,
+    before: TripDocument,
+    messages: ChatMessage[],
+    answer: string,
+  ): Promise<string> {
+    const read = messages.flatMap((m) =>
+      m.role === 'user' || m.role === 'tool' ? [m.content] : [],
+    );
+    const wrongIn = async (text: string) =>
+      unfounded(text, { before, now: (await turn.current()).doc, read });
+    const wrong = await wrongIn(answer);
+    if (!wrong.length) return answer;
+    const { doc } = await turn.current();
+    try {
+      const { message } = await this.ask(
+        turn,
+        [...messages, { role: 'user', content: correct(wrong, moneyForModel(doc)) }],
+        false,
+      );
+      if (message.content.trim()) answer = message.content;
+    } catch (error) {
+      if (turn.signal.aborted) throw error;
+    }
+    return without(answer, await wrongIn(answer));
   }
 
   /** Lookups run next to each other, changes one after the other. Every call gets its answer. */
@@ -200,7 +239,7 @@ export class Koper extends Agent {
   /** Reading a plan checks its rides and hours, which can take a moment, so the page hears of it. */
   private async lookedAt(turn: Turn, tools: Toolbox): Promise<string> {
     const callId = this.services.runtime.id('call');
-    const tool = 'compute_routes';
+    const tool = 'read_trip';
     await turn.emit({
       type: 'tool.started',
       data: { callId, tool, label: 'Looking at your plan' },

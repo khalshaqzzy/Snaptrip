@@ -1,5 +1,6 @@
 import type {
   DraftPhoto,
+  Publication,
   PublicStorySnapshot,
   SnaptripDataProvider,
   TripDocument,
@@ -13,8 +14,8 @@ import {
 import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router';
-import { data, errorCode, errorText, queryClient } from '../../lib/data/client.js';
-import { dateSpan, dayMonthLong, plural } from '../../lib/format.js';
+import { data, errorCode, errorSentence, queryClient } from '../../lib/data/client.js';
+import { dateSpan, dayMonthLong, plural, sentence } from '../../lib/format.js';
 import { useDebounced, useDraft, useTitle } from '../../lib/hooks.js';
 import { Button } from '../../ui/button.js';
 import { cx } from '../../ui/cx.js';
@@ -25,7 +26,8 @@ import { CostPanel } from '../../ui/money.js';
 import { Tag } from '../../ui/tag.js';
 import { Segmented } from '../../ui/segmented.js';
 import { toast } from '../../ui/toast.js';
-import { SignedInOnly } from '../account/gate.js';
+import { SignedInOnly, SignedOut } from '../account/gate.js';
+import { useSessionEnded } from '../../app/session.js';
 import { today } from '../remix/setup.js';
 import { StoryDays, StoryHead } from '../story/parts.js';
 import { TakeDownDialog } from '../story/story.js';
@@ -39,6 +41,7 @@ export default function PublishPage() {
     <SignedInOnly
       title="Sign in to publish this trip"
       text="Only the person who made a trip can publish it."
+      keep
     >
       <Loaded tripId={tripId} />
     </SignedInOnly>
@@ -103,6 +106,7 @@ function Editor({ doc }: { doc: TripDocument }) {
   const [side, setSide] = useState<'edit' | 'preview'>('edit');
   const [takeDown, setTakeDown] = useState(false);
   const [fixed, setFixed] = useState(false);
+  const signedOut = useSessionEnded();
 
   const publication = useQuery({
     queryKey: ['publication', tripId],
@@ -165,9 +169,14 @@ function Editor({ doc }: { doc: TripDocument }) {
   const cannot = preview.isError && errorCode(preview.error) === 'VALIDATION';
   const noTitle = !choices.title.trim();
   // A refusal is about one photo or about the words. Once that changed, it says nothing anymore.
-  const badPhoto = state === 'rejected' ? (publication.data?.photoId ?? null) : null;
-  const badTitle = state === 'rejected' && !badPhoto && (sent === null || sent === choices.title);
-  const refused = badTitle || (!fixed && (photos.data?.some((p) => p.id === badPhoto) ?? false));
+  const about = state === 'rejected' ? (publication.data?.about ?? 'other') : null;
+  const badPhoto = about === 'photo' ? (publication.data?.photoId ?? null) : null;
+  const badTitle = about === 'title' && (sent === null || sent === choices.title);
+  const refused =
+    badTitle ||
+    about === 'stop' ||
+    about === 'other' ||
+    (!fixed && (photos.data?.some((p) => p.id === badPhoto) ?? false));
   const shown = live
     ? page.data?.story
     : preview.data && withDraftPhotos(preview.data.story, photos.data ?? []);
@@ -232,16 +241,18 @@ function Editor({ doc }: { doc: TripDocument }) {
             !live && side === 'preview' && 'max-lg:hidden',
           )}
         >
+          {signedOut && <SignedOut>Sign in to publish. What you wrote here is kept.</SignedOut>}
           <Standing
             state={state === 'rejected' && !refused ? 'private' : state}
             slug={slug}
             reason={publication.data?.reason ?? null}
-            title={badTitle}
+            about={about}
+            tripId={tripId}
             onTakeDown={() => setTakeDown(true)}
           />
-          {publish.isError && (
+          {publish.isError && !signedOut && (
             <Notice tone="stop" role="alert" title="Not published">
-              {errorText(publish.error)}
+              {errorSentence(publish.error)}
             </Notice>
           )}
           {cannot && (
@@ -254,7 +265,7 @@ function Editor({ doc }: { doc: TripDocument }) {
                 </Button>
               }
             >
-              {errorText(preview.error)}.
+              {errorSentence(preview.error)}
             </Notice>
           )}
 
@@ -376,7 +387,7 @@ function Editor({ doc }: { doc: TripDocument }) {
             </>
           ) : (live ? page : preview).isError ? (
             <p className="p-6 text-center text-slate">
-              {errorText((live ? page : preview).error)}.
+              {errorSentence((live ? page : preview).error)}
             </p>
           ) : (
             <Skeleton className="h-96 rounded-2xl" />
@@ -401,34 +412,46 @@ function Editor({ doc }: { doc: TripDocument }) {
   );
 }
 
+const LONG_CHECK_MS = 20_000;
+function Checking() {
+  const [long, setLong] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setLong(true), LONG_CHECK_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  return (
+    <div role="status" className="flex items-center gap-3 rounded-2xl bg-signal-wash p-3.5">
+      <Koper mood="busy" className="size-11 shrink-0" />
+      <div>
+        <p className="font-semibold">Checking photos and text</p>
+        <p className="text-sm text-ink/80">
+          {long
+            ? 'This takes longer than usual. You can leave this page, and the check goes on.'
+            : 'Your trip stays private until this is done. You can leave this page.'}
+        </p>
+      </div>
+    </div>
+  );
+}
+
 /** Where the story stands: being checked, public, refused or taken down. */
 function Standing({
   state,
   slug,
   reason,
-  title,
+  about,
+  tripId,
   onTakeDown,
 }: {
   state: string;
   slug: string | null;
   reason: string | null;
-  /** The refusal is about the title, which says so itself. */
-  title: boolean;
+  /** What a refusal is about. */
+  about: Publication['about'];
+  tripId: string;
   onTakeDown: () => void;
 }) {
-  if (state === 'checking') {
-    return (
-      <div role="status" className="flex items-center gap-3 rounded-2xl bg-signal-wash p-3.5">
-        <Koper mood="busy" className="size-11 shrink-0" />
-        <div>
-          <p className="font-semibold">Checking photos and text</p>
-          <p className="text-sm text-ink/80">
-            Your trip stays private until this is done. You can leave this page.
-          </p>
-        </div>
-      </div>
-    );
-  }
+  if (state === 'checking') return <Checking />;
   if (state === 'published_public' && slug) {
     const url = `${location.origin}/t/${slug}`;
     const copy = async () => {
@@ -477,10 +500,21 @@ function Standing({
   }
   if (state === 'rejected') {
     return (
-      <Notice tone="stop" role="alert" title="Not published yet">
-        {title
+      <Notice
+        tone="stop"
+        role="alert"
+        title="Not published yet"
+        action={
+          about === 'stop' && (
+            <Button asChild size="sm" variant="secondary">
+              <Link to={`/trip/${tripId}`}>Back to the trip</Link>
+            </Button>
+          )
+        }
+      >
+        {about === 'title'
           ? 'The title below needs another wording.'
-          : (reason ?? 'Something in this trip cannot be public.')}{' '}
+          : sentence(reason ?? 'Something in this trip cannot be public')}{' '}
         Everything is still private.
       </Notice>
     );

@@ -15,6 +15,7 @@ import {
 import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { data, errorText, queryClient } from '../../lib/data/client.js';
+import { useSessionEnded } from '../../app/session.js';
 import { useMediaQuery } from '../../lib/hooks.js';
 import { mediaUrl } from '../../lib/data/media.js';
 import { formatIdr, minutes, plural, shortIdr, signedIdr, dateSpan } from '../../lib/format.js';
@@ -41,6 +42,7 @@ import {
   tellingChanges,
   valueText,
 } from './changes.js';
+import { SignedOut } from '../account/gate.js';
 import { usePlacePhoto } from '../explore/queries.js';
 import { openDialog, setDesk, showItem, useDesk, useTrip, type Trip } from './context.js';
 import { DayDot } from './daydot.js';
@@ -72,6 +74,7 @@ export function useApprovals() {
   return useQuery({
     queryKey: ['approvals', id, doc.version],
     queryFn: () => data().approvals.list({ tripId: id }),
+    refetchOnWindowFocus: 'always',
     placeholderData: keepPreviousData,
   });
 }
@@ -307,12 +310,15 @@ function StillOpen({ approval, runId }: { approval: Approval; runId: string }) {
 
 /** Reads progress out once per step instead of word by word. */
 function Announcer({ turn, asks }: { turn: Turn | undefined; asks: boolean }) {
+  const pick = turn?.question?.choices.find((c) => c.id === turn.question!.suggestedId);
   const text = !turn
     ? ''
     : isWorking(turn)
-      ? `Koper: ${activity(turn)}`
+      ? turn.retry
+        ? retryText(turn.retry)
+        : `Koper: ${activity(turn)}`
       : asks
-        ? `Koper is waiting for you. ${turn.question?.question ?? turn.end?.message ?? ''}`
+        ? `Koper is waiting for you. ${turn.question?.question ?? turn.end?.message ?? ''}${pick ? ` Koper’s pick is ${pick.label}.` : ''}`
         : (turn.end?.message ?? '');
   return (
     <p role="status" className="sr-only">
@@ -769,11 +775,17 @@ const CHECKED: Record<string, string> = {
   get_place_details: 'opening hours',
 };
 
+/** Koper reads the plan before every answer. That is no check of anything. */
+const READING = 'read_trip';
+
 /** How long a run took, unless that says nothing: it waited for a computer that was asleep. */
 function secondsOf(from: string, to: string | null): number | null {
   const seconds = to ? Math.round((Date.parse(to) - Date.parse(from)) / 1000) : 0;
   return seconds > 0 && seconds < 3600 ? seconds : null;
 }
+
+export const retryText = ({ attempt, of }: NonNullable<Turn['retry']>) =>
+  `Koper is busy right now. Trying again, ${attempt} of ${of}.`;
 
 /** What is being done while it happens; one line about it afterwards. */
 function Work({ turn, working, last }: { turn: Turn; working: boolean; last: boolean }) {
@@ -800,9 +812,11 @@ function Work({ turn, working, last }: { turn: Turn; working: boolean; last: boo
     setSeen(new Date().toISOString());
     if (!early) setOpen(false);
   }, [busy, early]);
-  const waiting = quiet && (
+  const waiting = working && (turn.retry !== null || quiet) && (
     <p className="mt-2 animate-fade text-sm text-slate">
-      Still working. You can leave this page, and the plan will be here.
+      {turn.retry
+        ? retryText(turn.retry)
+        : 'Still working. You can leave this page, and the plan will be here.'}
     </p>
   );
   // One thing at a time is already in the headline.
@@ -813,7 +827,10 @@ function Work({ turn, working, last }: { turn: Turn; working: boolean; last: boo
   // What did not answer was not checked. The answer says so itself.
   const answered = tools.filter((t) => t.state === 'ok');
   if (end?.status === 'completed' && !answered.length && !steps.length) return waiting || null;
-  const all = [...new Set(answered.map((t) => CHECKED[t.tool] ?? 'details'))];
+  if (!steps.length && tools.every((t) => t.tool === READING)) return waiting || null;
+  const all = [
+    ...new Set(answered.filter((t) => t.tool !== READING).map((t) => CHECKED[t.tool] ?? 'details')),
+  ];
   // Four things do not fit on one line, and the advice is the least of them.
   const names = all.length > 3 ? all.filter((n) => n !== CHECKED.web_research) : all;
   const checked = names.length
@@ -935,7 +952,10 @@ function Choices({ turn, onPage = false }: { turn: Turn; onPage?: boolean }) {
             place={/^(?:where|which area)\b/i.test(turn.question!.question)}
           />
           <span className="min-w-0 flex-1">
-            <span className="block font-semibold">{c.label}</span>
+            <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-semibold">
+              {c.label}
+              {c.id === turn.question!.suggestedId && <Tag>Koper’s pick</Tag>}
+            </span>
             {c.detail && <span className="block text-sm text-slate">{c.detail}</span>}
           </span>
           <CaretRightIcon weight="bold" className="size-3.5 shrink-0 text-slate" aria-hidden />
@@ -1002,33 +1022,42 @@ function OffersCard({ offers: { offers, source } }: { offers: NonNullable<Turn['
   );
 }
 
+const SOURCES_SHOWN = 3;
+
+/** Page titles are written for search engines, so each gets one line and its site stays readable. */
 function Research({ research }: { research: NonNullable<Turn['research']> }) {
+  const [all, setAll] = useState(false);
+  const { citations } = research;
+  const more = citations.length - SOURCES_SHOWN;
   return (
     <div className="rounded-lg bg-mist px-3 py-2.5 text-sm">
       <p className="font-medium">Sources</p>
       <ul className="mt-1 flex flex-col gap-1">
-        {research.citations.map((c) => (
+        {(all || more <= 1 ? citations : citations.slice(0, SOURCES_SHOWN)).map((c) => (
           <li key={c.url}>
             <a
               href={c.url}
               target="_blank"
               rel="noreferrer"
-              className="text-signal hover:underline"
+              title={c.title}
+              className="group flex min-w-0 gap-1.5"
             >
-              {c.title}
-            </a>{' '}
-            <span className="text-slate">{new URL(c.url).hostname.replace(/^www\./, '')}</span>
+              <span className="min-w-0 truncate text-signal group-hover:underline">{c.title}</span>
+              <span className="max-w-[45%] shrink-0 truncate text-slate">
+                {new URL(c.url).hostname.replace(/^www\./, '')}
+              </span>
+            </a>
           </li>
         ))}
       </ul>
-      {research.searchSuggestionsHtml && (
-        // Google asks for this markup unchanged. The sandbox keeps it from touching the page.
-        <iframe
-          title="Google Search suggestions"
-          sandbox="allow-popups allow-popups-to-escape-sandbox"
-          srcDoc={research.searchSuggestionsHtml}
-          className="mt-2 h-14 w-full rounded-sm bg-paper ring-1 ring-rule"
-        />
+      {!all && more > 1 && (
+        <button
+          type="button"
+          onClick={() => setAll(true)}
+          className="hit mt-1 font-medium text-slate transition-colors hover:text-ink"
+        >
+          Show {more} more
+        </button>
       )}
     </div>
   );
@@ -1693,6 +1722,7 @@ function Composer({ koper }: { koper: KoperState }) {
   const approvals = useApprovals().data;
   const { active, sending, problem } = koper;
   const [stopping, setStopping] = useState<string | null>(null);
+  const ended = useSessionEnded();
   const about = scopeName(trip, scope);
 
   const submit = async () => {
@@ -1779,7 +1809,10 @@ function Composer({ koper }: { koper: KoperState }) {
         } else void submit();
       }}
     >
-      {problem && (
+      {ended && (
+        <SignedOut className="mb-2">Sign in to talk to Koper. Your message is kept.</SignedOut>
+      )}
+      {problem && !ended && (
         <div
           role="alert"
           className="mb-2 flex items-start gap-2 rounded-md bg-stop-wash py-2 pr-1.5 pl-3 text-sm"

@@ -194,6 +194,7 @@ export interface Database {
     state: Exclude<Publication['state'], 'private'>;
     slug: Nullable<string>;
     reason: Nullable<string>;
+    about: Nullable<NonNullable<Publication['about']>>;
     photo_id: Nullable<string>;
     pending: JsonOrNull<PendingStory>;
     updated_at: Date;

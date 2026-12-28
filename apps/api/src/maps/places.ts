@@ -149,7 +149,12 @@ export class Places {
   }
 
   /** Places by name, near the trip. */
-  async search(query: string, near: LatLng | null, max = 5): Promise<Found<FoundPlace[]>> {
+  async search(
+    query: string,
+    near: LatLng | null,
+    max = 5,
+    language = 'en',
+  ): Promise<Found<FoundPlace[]>> {
     const answer = await this.maps.call(
       'place_search',
       'https://places.googleapis.com/v1/places:searchText',
@@ -157,7 +162,7 @@ export class Places {
       {
         textQuery: query,
         pageSize: max,
-        languageCode: 'en',
+        languageCode: language,
         ...(near && {
           locationBias: {
             circle: { center: { latitude: near.lat, longitude: near.lng }, radius: 50_000 },
@@ -192,13 +197,17 @@ export class Places {
     return this.named.get(
       `${query.toLowerCase().replace(/\s+/g, ' ').trim()}|${area}`,
       async () => {
-        const answer = await this.search(query, near, 3);
-        if (!answer.ok) return answer;
-        const match = answer.value.find(
-          (place) =>
-            isMeant(query, place) && (!near || distanceKm(near, place.location) < FAR_AWAY_KM),
-        );
-        return { ok: true, value: match?.placeId ?? null };
+        // In English, Kawah Putih is the White Crater. A traveler may use either name.
+        for (const language of near && isAroundIndonesia(near) ? ['en', 'id'] : ['en']) {
+          const answer = await this.search(query, near, 3, language);
+          if (!answer.ok) return answer;
+          const match = answer.value.find(
+            (place) =>
+              isMeant(query, place) && (!near || distanceKm(near, place.location) < FAR_AWAY_KM),
+          );
+          if (match) return { ok: true, value: match.placeId };
+        }
+        return { ok: true, value: null };
       },
       (found) => (found.ok ? DAY_MS : RETRY_MS),
     );
@@ -262,6 +271,7 @@ const bare = (location: LatLng): LivePlace => ({
 });
 
 const FAR_AWAY_KM = 200;
+const isAroundIndonesia = ({ lat, lng }: LatLng) => lat > -11 && lat < 6 && lng > 95 && lng < 141;
 /** Words that many places share say little about which one is meant. */
 const COMMON = new Set(
   'the and for with near visit walk lunch dinner breakfast brunch morning evening sunset sunrise coffee cafe restaurant warung temple beach museum market park garden hotel resort villa guesthouse homestay hostel bar shop street jalan city central old town tour view viewpoint pura pantai candi pasar taman rumah makan kopi masjid'.split(
@@ -275,7 +285,10 @@ const words = (text: string) =>
     .toLowerCase()
     .match(/[\p{L}\p{N}]+/gu) ?? [];
 
-/** At least half of what makes the name special is in the name or address that was found. */
+/**
+ * At least two words or half of what makes the name special are in the name that was found, or all
+ * that makes the found name special was asked for: “Prambanan temple complex before dusk” means Prambanan Temple.
+ */
 function isMeant(query: string, place: FoundPlace): boolean {
   // "Tirta Empul, Tampaksiring": the part after the comma only says where.
   const all = words(query.split(',')[0]!);
@@ -283,9 +296,12 @@ function isMeant(query: string, place: FoundPlace): boolean {
   // "Ku De Ta" is made of short words only. "The beach" is no name at all.
   const special = rare.length ? rare : all.filter((word) => !COMMON.has(word));
   if (!special.length) return false;
-  const name = words(place.displayName).join(' ');
+  const found = words(place.displayName);
+  const name = found.join(' ');
   const hits = special.filter((word) => name.includes(word)).length;
-  return hits * 2 >= special.length;
+  if (hits >= 2 || hits * 2 >= special.length) return true;
+  const named = found.filter((word) => word.length > 2 && !COMMON.has(word));
+  return named.length > 0 && named.every((word) => special.some((asked) => asked.includes(word)));
 }
 
 const DAY_MIN = 1440;

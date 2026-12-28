@@ -8,7 +8,7 @@ import { defineConfig, loadEnv, type Plugin } from 'vite';
 const envDir = '../..';
 const seedDir = fileURLToPath(new URL('../../content/media/seed/', import.meta.url));
 
-/** Serves curated photos in development. In production Caddy serves `/uploads/*`. */
+/** Serves curated photos to the mock. With the API they come from its folder, as from Caddy later. */
 function seedMedia(): Plugin {
   return {
     name: 'snaptrip-seed-media',
@@ -30,17 +30,21 @@ function seedMedia(): Plugin {
 
 export default defineConfig(({ command, mode }) => {
   const provider = loadEnv(mode, envDir).VITE_DATA_PROVIDER ?? 'mock';
+  const api = { target: `http://127.0.0.1:${process.env.API_PORT ?? 3000}`, xfwd: true };
   if (command === 'build' && provider !== 'http') {
     throw new Error('Production builds require VITE_DATA_PROVIDER=http');
   }
   return {
     envDir,
-    plugins: [react(), tailwindcss(), seedMedia()],
+    cacheDir: `node_modules/.vite/${provider}`,
+    plugins: [react(), tailwindcss(), ...(provider === 'mock' ? [seedMedia()] : [])],
     define: { 'import.meta.env.VITE_DATA_PROVIDER': JSON.stringify(provider) },
     server: {
       port: Number(process.env.WEB_PORT ?? 5173),
       strictPort: true,
       fs: { allow: ['../..'] },
+      // One origin for the page and the API, as behind Caddy: the session cookie depends on it.
+      ...(provider === 'http' && { proxy: { '/api': api, '/uploads': api } }),
     },
   };
 });

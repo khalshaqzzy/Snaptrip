@@ -18,7 +18,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams, useViewTransitionState } from 'react-router';
 import { AccountMenu, dockItem, TabDock } from '../../app/shell.js';
 import { useMediaQuery, useTitle } from '../../lib/hooks.js';
-import { GoogleMark, useSignIn } from '../../app/session.js';
+import { GoogleMark, useSessionEnded, useSignIn } from '../../app/session.js';
 import { Button, IconButton } from '../../ui/button.js';
 import { cx } from '../../ui/cx.js';
 import { EmptyState, Notice } from '../../ui/feedback.js';
@@ -27,9 +27,10 @@ import { MoneyStrip } from '../../ui/money.js';
 import { leaving, Swap } from '../../ui/motion.js';
 import { Menu, MenuItem } from '../../ui/overlay.js';
 import { Segmented } from '../../ui/segmented.js';
+import { errorCode } from '../../lib/data/client.js';
 import { mediaUrl } from '../../lib/data/media.js';
 import { usePlacePhoto } from '../explore/queries.js';
-import { SignedInOnly } from '../account/gate.js';
+import { SignedInOnly, SignedOut } from '../account/gate.js';
 import { AddDialog } from './add.js';
 import { askKoper } from './ask.js';
 import { BriefLine, BriefDialog } from './brief.js';
@@ -57,6 +58,7 @@ import {
   openTurn,
   ReadingRequest,
   useApprovals,
+  retryText,
   waiting,
 } from './koper.js';
 import { MapSoon, TripMap } from './map.js';
@@ -67,6 +69,7 @@ import { RideDialog } from './ride.js';
 import { pathColor, ToolDot } from './route.js';
 import {
   markSeen,
+  reconnect,
   resumeRun,
   useConversationRead,
   useKoper,
@@ -82,6 +85,7 @@ export default function TripPage() {
     <SignedInOnly
       title="Sign in to open this trip"
       text="Trips are private. Only the person who made one can open it."
+      keep
       loading={<TripSkeleton />}
     >
       <Loaded key={tripId} tripId={tripId} />
@@ -112,6 +116,9 @@ function Loaded({ tripId }: { tripId: string }) {
       dialog: null,
     }),
   );
+  // Deleted in another tab, so what is still in memory is no trip any more.
+  if (errorCode(query.error) === 'NOT_FOUND')
+    return <TripUnavailable error={query.error} onRetry={() => void query.refetch()} />;
   if (doc && query.data && (talked || !again))
     return (
       <Desk tripId={tripId} doc={doc} version={query.data.version} scroll={was?.scroll ?? 0} />
@@ -780,6 +787,7 @@ function Cost({
 function Attention({ tripId, koper }: { tripId: string; koper: KoperState }) {
   const { doc, liveFailed } = useTrip();
   const talking = useDesk((s) => s.koper);
+  const ended = useSessionEnded();
   const last = koper.turns.at(-1);
   const approvals = useApprovals().data;
   // An open proposal comes before newer news.
@@ -840,6 +848,13 @@ function Attention({ tripId, koper }: { tripId: string; koper: KoperState }) {
       </Notice>
     );
   }
+  if (ended) {
+    return (
+      <SignedOut className="mt-2.5">
+        Sign in to carry on. What you write here stays in this tab.
+      </SignedOut>
+    );
+  }
   // The strip has its place from the start, so the plan does not move down when it has news.
   const blank = !Object.keys(doc.items).length;
   if (!talking && (koper.sending ? !last || blank : koper.loading && !last && blank)) {
@@ -855,6 +870,7 @@ function Attention({ tripId, koper }: { tripId: string; koper: KoperState }) {
           first={koper.turns.length === 1}
           pending={pending}
           asks={asks}
+          lost={koper.lost}
           onDismiss={asks || cut || koper.active ? null : () => markSeen(tripId, last.run.id)}
         />
       );
@@ -910,6 +926,7 @@ function KoperNews({
   first,
   pending,
   asks,
+  lost,
   onDismiss,
 }: {
   turn: Turn;
@@ -917,6 +934,8 @@ function KoperNews({
   first: boolean;
   pending: Approval | undefined;
   asks: boolean;
+  /** The connection to it is gone, and it goes on by itself. */
+  lost: boolean;
   onDismiss: (() => void) | null;
 }) {
   const { doc } = useTrip();
@@ -925,13 +944,15 @@ function KoperNews({
   const looking = turn.tools.findLast((t) => t.step === step?.id);
   const failed = turn.end?.status === 'failed';
   const cut = turn.end?.status === 'interrupted';
-  const text = working
-    ? // The lookup stands below it then.
-      (step?.label ?? activity(turn))
-    : asks
-      ? (turn.question?.question ??
-        (pending ? approvalTitle(doc, pending) : 'Koper has a question'))
-      : (turn.end?.message ?? 'Koper is done');
+  const text = lost
+    ? 'The connection was lost'
+    : working
+      ? // The lookup stands below it then.
+        (step?.label ?? activity(turn))
+      : asks
+        ? (turn.question?.question ??
+          (pending ? approvalTitle(doc, pending) : 'Koper has a question'))
+        : (turn.end?.message ?? 'Koper is done');
   const changed = turn.receipt !== null && turn.receipt.changes.length > 0;
   // A copied trip is measured against its original, not against an empty page.
   const compare = useIsCopy(doc.id) && first && !working && !asks && !failed && !cut;
@@ -945,23 +966,40 @@ function KoperNews({
       )}
     >
       <Koper
-        mood={working ? 'busy' : asks ? 'asking' : failed || cut ? 'worried' : 'happy'}
+        mood={
+          lost
+            ? 'worried'
+            : working
+              ? 'busy'
+              : asks
+                ? 'asking'
+                : failed || cut
+                  ? 'worried'
+                  : 'happy'
+        }
         className="size-7 shrink-0"
       />
       <p role="status" className={cx('min-w-0 flex-1 font-medium', !working && 'line-clamp-2')}>
         {working ? (
           <>
             <span className="block truncate leading-5">{text}</span>
-            {step && (
-              <span
-                aria-hidden
-                className="flex items-center gap-1.5 text-xs leading-4.5 text-slate"
-              >
-                {looking && <ToolDot state={looking.state} />}
-                <Swap className="truncate">
-                  {looking?.text ?? (/^day/i.test(step.label) ? 'Choosing stops' : 'Working on it')}
-                </Swap>
+            {lost || turn.retry ? (
+              <span className="block truncate text-xs leading-4.5 text-slate">
+                {turn.retry && !lost ? retryText(turn.retry) : 'Koper keeps working'}
               </span>
+            ) : (
+              step && (
+                <span
+                  aria-hidden
+                  className="flex items-center gap-1.5 text-xs leading-4.5 text-slate"
+                >
+                  {looking && <ToolDot state={looking.state} />}
+                  <Swap className="truncate">
+                    {looking?.text ??
+                      (/^day/i.test(step.label) ? 'Choosing stops' : 'Working on it')}
+                  </Swap>
+                </span>
+              )
             )}
           </>
         ) : (
@@ -973,12 +1011,15 @@ function KoperNews({
         data-opens-koper
         variant={asks ? 'primary' : 'soft'}
         onClick={() => {
+          if (lost) return reconnect(doc.id);
           if (cut) void resumeRun(doc.id, turn.run);
           if (compare) openDialog({ kind: 'remix' });
           else setDesk({ koper: true });
         }}
       >
-        {asks ? (
+        {lost ? (
+          'Connect again'
+        ) : asks ? (
           'Answer'
         ) : cut ? (
           'Continue'

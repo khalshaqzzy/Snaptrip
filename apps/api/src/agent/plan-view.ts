@@ -40,18 +40,6 @@ export function planForModel(doc: TripDocument, names: Names, now: string): stri
     `getting around: ${brief.transportPreference.value} (${how('transportPreference')})`,
     `time zone: ${brief.timeZone.value}`,
   ];
-  const ledger = computeLedger(doc);
-  const money = [
-    `planned ${formatIdr(ledger.projectedIdr)}`,
-    `paid ${formatIdr(ledger.paidIdr)}`,
-    ...(ledger.remainingIdr === null
-      ? []
-      : ledger.remainingIdr < 0
-        ? [`${formatIdr(-ledger.remainingIdr)} over the budget`]
-        : [`${formatIdr(ledger.remainingIdr)} left`]),
-    `${formatIdr(ledger.perPersonIdr)} per person`,
-    ...Object.entries(ledger.byCategory).map(([name, idr]) => `${name} ${formatIdr(idr)}`),
-  ];
   const days = doc.days.map((day, i) => {
     const mode = day.transportMode ? `, by ${day.transportMode}` : '';
     const stops = itemsInDay(doc, day.id).map((item) => `  ${stopForModel(doc, item, names)}`);
@@ -71,7 +59,7 @@ export function planForModel(doc: TripDocument, names: Names, now: string): stri
   const offers = Object.values(doc.offers).filter((o) => !o.outdated && !isOfferStale(o, now));
   return [
     ...facts,
-    `money: ${money.join(', ')}`,
+    `money: ${moneyForModel(doc)}`,
     ...days,
     ...(ideas.length ? ['Ideas without a day:', ...ideas] : []),
     ...(rides.length ? ['Rides with a chosen way:', ...rides] : []),
@@ -79,6 +67,22 @@ export function planForModel(doc: TripDocument, names: Names, now: string): stri
       ? ['Fares found lately:', ...offers.map((o) => `  ${offerForModel(o, names)}`)]
       : []),
   ].join('\n');
+}
+
+/** What the plan costs, in the words Koper may repeat. */
+export function moneyForModel(doc: TripDocument): string {
+  const ledger = computeLedger(doc);
+  return [
+    `planned ${formatIdr(ledger.projectedIdr)}`,
+    `paid ${formatIdr(ledger.paidIdr)}`,
+    ...(ledger.remainingIdr === null
+      ? []
+      : ledger.remainingIdr < 0
+        ? [`${formatIdr(-ledger.remainingIdr)} over the budget`]
+        : [`${formatIdr(ledger.remainingIdr)} left`]),
+    `${formatIdr(ledger.perPersonIdr)} per person`,
+    ...Object.entries(ledger.byCategory).map(([name, idr]) => `${name} ${formatIdr(idr)}`),
+  ].join(', ');
 }
 
 export function stopForModel(doc: TripDocument, item: Item, names: Names): string {

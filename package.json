@@ -7,6 +7,8 @@
     "node": ">=22.12 <23"
   },
   "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "dev:mock": "pnpm --filter @snaptrip/shared build && VITE_DATA_PROVIDER=mock pnpm --filter @snaptrip/web dev",
     "build": "pnpm --filter @snaptrip/shared build && pnpm --parallel --filter \"./apps/*\" build",
     "build:api": "pnpm --filter @snaptrip/shared build && pnpm --filter @snaptrip/api build",
     "start:api": "node --env-file-if-exists=.env apps/api/dist/main.js",
@@ -30,7 +32,6 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "@google/genai": "^3.12.0",
     "@types/node": "^22.20.8",
     "@types/pg": "^8.23.1",
     "eslint": "^10.17.0",

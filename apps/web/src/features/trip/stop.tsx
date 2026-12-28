@@ -24,7 +24,7 @@ import {
   TrashIcon,
 } from '@phosphor-icons/react';
 import { useState, type HTMLAttributes, type KeyboardEvent, type ReactNode } from 'react';
-import { dayMonth, formatIdr, minutes, shortIdr, weekday } from '../../lib/format.js';
+import { dayMonth, minutes, priceText, shortIdr, weekday } from '../../lib/format.js';
 import { Button, IconButton } from '../../ui/button.js';
 import { cx } from '../../ui/cx.js';
 import { StopNumber } from '../../ui/day.js';
@@ -190,9 +190,9 @@ export function Stop({
           <span className="shrink-0 text-right text-xs">
             {price !== null && !shared && (
               <span className="block font-semibold text-ink">
-                <span className="max-[24rem]:hidden">{formatIdr(price)}</span>
+                <span className="max-[24rem]:hidden">{priceText(price)}</span>
                 <span aria-hidden className="min-[24rem]:hidden">
-                  {shortIdr(price)}
+                  {price === 0 ? 'Free' : shortIdr(price)}
                 </span>
               </span>
             )}
@@ -248,7 +248,7 @@ export function Stop({
               booking={booking}
               className="flex h-9.5 items-center gap-2 rounded-md px-3 ring-1 ring-edge/45 ring-inset"
             >
-              {price === null ? <span className="text-signal">Add price</span> : formatIdr(price)}
+              {price === null ? <span className="text-signal">Add price</span> : priceText(price)}
               <PencilSimpleIcon className="size-4 text-slate" aria-hidden />
             </PriceButton>
           </div>

@@ -13,7 +13,7 @@ import {
 } from '@snaptrip/shared';
 import { useState, type ReactNode } from 'react';
 import { newId } from '../../lib/data/client.js';
-import { ago, formatIdr, nightsOf, plural } from '../../lib/format.js';
+import { ago, formatIdr, nightsOf, plural, priceText } from '../../lib/format.js';
 import { Button } from '../../ui/button.js';
 import { cx } from '../../ui/cx.js';
 import { Field, Input } from '../../ui/fields.js';
@@ -336,14 +336,14 @@ export function PriceButton({
         <button
           type="button"
           aria-label={
-            amount === null ? `Add a price for ${name}` : `Change price: ${formatIdr(amount)}`
+            amount === null ? `Add a price for ${name}` : `Change price: ${priceText(amount)}`
           }
           className={cx(
             'hit rounded-sm px-1.5 py-1 font-semibold whitespace-nowrap transition-colors hover:bg-well data-[state=open]:bg-well',
             className,
           )}
         >
-          {children ?? (amount === null ? 'Add price' : formatIdr(amount))}
+          {children ?? (amount === null ? 'Add price' : priceText(amount))}
         </button>
       }
     >

@@ -11,7 +11,7 @@ import {
 import { ArrowsClockwiseIcon, BriefcaseIcon, WarningIcon } from '@phosphor-icons/react';
 import { useMutation } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
-import { data, errorText, newId } from '../../lib/data/client.js';
+import { data, errorSentence, errorText, newId } from '../../lib/data/client.js';
 import { ago, dayMonth, formatIdr, minutes, plural, weekday } from '../../lib/format.js';
 import { Button } from '../../ui/button.js';
 import { cx } from '../../ui/cx.js';
@@ -57,8 +57,9 @@ function Flights() {
   const ready = Boolean(origin.value && dates.value && destinations.value.length);
   const search = useMutation({
     mutationFn: async () => {
+      const before = lastSearch(doc.offers)[0]?.capturedAt;
       await savedVersion(id);
-      return data().travel.searchFlights({ tripId: id });
+      return { ...(await data().travel.searchFlights({ tripId: id })), before };
     },
     onSuccess: ({ trip }) => acceptTrip(trip),
   });
@@ -117,6 +118,9 @@ function Flights() {
     );
   }
   const status = search.data?.status;
+  // Fares that were found minutes ago are not asked for again.
+  const same =
+    search.isSuccess && status === 'live' && search.data.before === offers[0]?.capturedAt;
   if (status === 'not_needed') {
     return (
       <Notice title="No flight needed">
@@ -147,7 +151,7 @@ function Flights() {
           </>
         }
       >
-        {search.isError ? `${errorText(search.error)} ` : ''}Your plan keeps its estimate.
+        {search.isError ? `${errorSentence(search.error)} ` : ''}Your plan keeps its estimate.
       </Notice>
     );
   }
@@ -168,7 +172,11 @@ function Flights() {
             : stale
               ? `Checked ${ago(offers[0]!.capturedAt, Date.parse(live.now))}, so they may have changed`
               : `Checked ${ago(offers[0]!.capturedAt, Date.parse(live.now))}`}
-          {status === 'unavailable' && '. A new check is not possible right now'}
+          {search.isError
+            ? `. ${errorText(search.error)}`
+            : status === 'unavailable' || status === 'cached'
+              ? '. A new check is not possible right now'
+              : same && !stale && '. No newer fares yet'}
         </p>
         <Button
           size="sm"

@@ -25,7 +25,7 @@ import { Menu, MenuItem, MenuLabel } from '../ui/overlay.js';
 import { ObjectLight } from '../ui/objects.js';
 import { useSlider } from '../ui/slider.js';
 import { Toaster, toast } from '../ui/toast.js';
-import { askToSignIn, IntentResume, SignInDialog, useSession } from './session.js';
+import { askToSignIn, IntentResume, SignInDialog, useSession, useSessionEnded } from './session.js';
 import { unsavedTrips } from './unsaved.js';
 
 export function Root() {
@@ -200,6 +200,7 @@ export function Avatar({ name, className }: { name: string; className?: string }
 
 export function AccountMenu() {
   const { data: session, isPending } = useSession();
+  const ended = useSessionEnded();
   const navigate = useNavigate();
   const signOut = useMutation({
     mutationFn: () => data().session.signOut({}),
@@ -216,7 +217,7 @@ export function AccountMenu() {
   });
 
   if (isPending) return <span className="block size-8.5 rounded-full bg-well" />;
-  if (!session) {
+  if (!session || ended) {
     return (
       <Button
         size="sm"

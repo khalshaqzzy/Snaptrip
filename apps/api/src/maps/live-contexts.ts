@@ -37,13 +37,6 @@ export interface LiveOptions {
   for?: string | undefined;
 }
 
-const NAMES: Record<RoutedMode, string> = {
-  DRIVE: 'car',
-  TRANSIT: 'public transit',
-  TWO_WHEELER: 'motorbike',
-  WALK: 'walking',
-  BICYCLE: 'bicycle',
-};
 const REASONS: Record<Refusal, string> = {
   off: 'Travel times are not available right now.',
   used_up: 'Travel times are used up for now. Check this ride in Google Maps.',
@@ -52,6 +45,7 @@ const REASONS: Record<Refusal, string> = {
 };
 /** Places and requests for routes. A long trip needs about a hundred, and most edits one. */
 const DAILY = { max: 250, perMs: DAY_MS };
+const NOT_HERE = 'No travel time for this here. Check it in Google Maps.';
 const NO_PLACE = 'Location is not known for one of these stops yet.';
 /** Without a time in the plan, a ride is looked up for the morning. */
 const MORNING = '09:00';
@@ -144,7 +138,7 @@ export class LiveContexts {
       const mode = only ?? this.mode(doc, leg, region, from, to);
       if (mode === 'CUSTOM') return [leg.id, missing(mode, null)];
       if (supportsMode(region, mode) === false) {
-        return [leg.id, missing(mode, notHere(mode, region!))];
+        return [leg.id, missing(mode, NOT_HERE)];
       }
       if (!from || !to) {
         // A stop with a place that Google could not be asked about has one all the same.
@@ -222,9 +216,3 @@ const missing = (mode: TravelMode, message: string | null): LiveLeg => ({
   betaNotice: mode !== 'CUSTOM' && isBeta(mode),
   message,
 });
-
-function notHere(mode: RoutedMode, region: KnownRegion): string {
-  const works = REGION_MODES[region].map((m) => NAMES[m]);
-  const list = works.length > 1 ? `${works.slice(0, -1).join(', ')} and ${works.at(-1)}` : works[0];
-  return `Google Maps has no ${NAMES[mode]} times here. It has ${list}.`;
-}

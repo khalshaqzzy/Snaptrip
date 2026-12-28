@@ -42,24 +42,30 @@ export class Flights {
   ) {}
 
   /** For the page: searches and keeps the fares in the trip. */
-  async search(userId: string, tripId: string): Promise<FlightSearch & { trip: TripDocument }> {
+  async search(
+    userId: string,
+    tripId: string,
+    again = false,
+  ): Promise<FlightSearch & { trip: TripDocument }> {
     const { doc } = await this.store.owned(userId, tripId);
     const found = await this.find(doc);
     const ops = this.keep(found);
     if (!ops.length) return { ...found, trip: doc };
-    const trip = await this.units.run(async ({ tx }) => {
+    const { trip, kept } = await this.units.run(async ({ tx }) => {
       const locked = await this.store.lock(tx, userId, tripId);
       // The traveler changed dates or people while Kiwi was asked: these fares are for the old ones.
-      if (!isFor(locked.doc, doc)) return locked.doc;
+      if (!isFor(locked.doc, doc)) return { trip: locked.doc, kept: false };
       const { result } = await this.store.apply(tx, locked, ops, {
         actor: 'system',
         mutationId: this.runtime.id('fares'),
         baseVersion: locked.doc.version,
       });
       if (result.status !== 'applied') throw new Error(`Fares not kept: ${result.status}`);
-      return locked.doc;
+      return { trip: locked.doc, kept: true };
     });
-    return { ...found, trip };
+    if (kept) return { ...found, trip };
+    // Once more with what the trip says now. Whoever keeps changing it searches again themselves.
+    return again ? { status: 'unavailable', offers: [], trip } : this.search(userId, tripId, true);
   }
 
   /** The operation that records fares in a trip, so that a price can only come from them. */

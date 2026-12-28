@@ -169,7 +169,8 @@ export class MockBackend {
           this.state.session = null;
           this.flags.write({ ...flags, expireSession: false });
           this.save();
-          throw new SnaptripError('UNAUTHORIZED', 'Your session expired. Sign in again.');
+          this.options.onSessionEnded?.();
+          throw new SnaptripError('UNAUTHORIZED', 'Sign in to continue');
         }
         if (name === 'trips.applyOps' && (flags.failSave ?? 0) > 0) {
           this.flags.write({ ...flags, failSave: flags.failSave! - 1 });
@@ -185,6 +186,7 @@ export class MockBackend {
         }
         const { session } = this.state;
         if (endpoint.access !== 'public' && !session) {
+          this.options.onSessionEnded?.();
           throw new SnaptripError('UNAUTHORIZED', 'Sign in to continue');
         }
         if (endpoint.access === 'operator' && !session!.isOperator) {
@@ -928,8 +930,9 @@ export class MockBackend {
         state: 'rejected',
         slug: null,
         reason: rejectedPhoto
-          ? 'A photo caption did not pass the community safety check.'
-          : 'This story title did not pass the community safety check.',
+          ? 'A photo caption did not pass the community safety check'
+          : 'This story title did not pass the community safety check',
+        about: rejectedPhoto ? 'photo' : 'title',
         photoId: rejectedPhoto?.id ?? null,
         dueAt: null,
         pendingInput: null,
@@ -950,6 +953,7 @@ export class MockBackend {
       state: 'published_public',
       slug,
       reason: null,
+      about: null,
       photoId: null,
       dueAt: null,
       pendingInput: null,
@@ -1460,6 +1464,7 @@ export class MockBackend {
           state: 'checking',
           slug: null,
           reason: null,
+          about: null,
           photoId: null,
           dueAt: Date.now() + (slowCheck ? SLOW_CHECK_MS : PUBLISH_CHECK_MS),
           pendingInput: {
@@ -1487,6 +1492,7 @@ export class MockBackend {
               state: 'unpublished',
               slug: null,
               reason: null,
+              about: null,
               photoId: null,
               dueAt: null,
               pendingInput: null,
@@ -1509,6 +1515,7 @@ export class MockBackend {
               state: 'hidden_by_operator',
               slug: null,
               reason: 'Removed by a moderator.',
+              about: null,
               photoId: null,
               dueAt: null,
               pendingInput: null,

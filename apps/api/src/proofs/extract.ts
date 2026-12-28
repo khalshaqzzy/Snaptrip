@@ -6,7 +6,7 @@ import {
 } from '@snaptrip/shared';
 import sharp from 'sharp';
 import { z } from 'zod';
-import type { Gemini } from '../ai/gemini.js';
+import { Refused, type Reader } from '../ai/reader.js';
 import { MAX_PIXELS, type FileType } from '../media/inspect.js';
 
 const TIMEOUT_MS = 60_000;
@@ -26,40 +26,38 @@ Return every separate booking once. A round trip under one booking code is ONE b
 - segments: airports as IATA codes, dates as YYYY-MM-DD, local times as HH:MM, and the page they are on, counted from 1.
 - stay: check-in and check-out dates and their page; null for everything that is not a place to stay.
 - confidence: from 0 to 1, how sure you are about the whole booking.
-- unsure: names of the fields that are hard to read or not clear: total, passengers, provider, segments, stay.
+- unsure: names of the fields that are blurred, cut off or contradict each other in the file: total, passengers, provider, segments, stay. Empty when everything can be read. Something the file does not say is null, not unsure.
 NEVER return passport, identity card (NIK, KTP), driving licence, loyalty or payment card numbers, birth dates, or the names, addresses, e-mail addresses or phone numbers of people, in any field.
-When the file is not a booking, return an empty list.`;
+A sample or demo confirmation counts as a booking. Only when nothing in the file is a booking, return an empty list.`;
 
 const RawSchema = z.object({
-  bookings: z
-    .array(
-      z.object({
-        category: z.enum(['flight', 'stay', 'activity', 'food', 'transport', 'other']),
-        provider: z.string(),
-        confirmation_code: z.string().nullable(),
-        total: z.number().nullable(),
-        currency: z.string().nullable(),
-        payment_status: z.enum(['paid', 'booked_pay_later', 'unpaid', 'unknown']),
-        passengers: z.int().nullable(),
-        segments: z.array(
-          z.object({
-            from: z.string(),
-            to: z.string(),
-            depart_date: z.string(),
-            depart_time: z.string(),
-            arrive_date: z.string(),
-            arrive_time: z.string(),
-            carrier: z.string(),
-            number: z.string(),
-            page: z.int(),
-          }),
-        ),
-        stay: z.object({ check_in: z.string(), check_out: z.string(), page: z.int() }).nullable(),
-        confidence: z.number(),
-        unsure: z.array(z.string()),
-      }),
-    )
-    .max(50),
+  bookings: z.array(
+    z.object({
+      category: z.enum(['flight', 'stay', 'activity', 'food', 'transport', 'other']),
+      provider: z.string(),
+      confirmation_code: z.string().nullable(),
+      total: z.number().nullable(),
+      currency: z.string().nullable(),
+      payment_status: z.enum(['paid', 'booked_pay_later', 'unpaid', 'unknown']),
+      passengers: z.int().nullable(),
+      segments: z.array(
+        z.object({
+          from: z.string(),
+          to: z.string(),
+          depart_date: z.string(),
+          depart_time: z.string(),
+          arrive_date: z.string(),
+          arrive_time: z.string(),
+          carrier: z.string(),
+          number: z.string(),
+          page: z.int(),
+        }),
+      ),
+      stay: z.object({ check_in: z.string(), check_out: z.string(), page: z.int() }).nullable(),
+      confidence: z.number(),
+      unsure: z.array(z.string()),
+    }),
+  ),
 });
 type Raw = z.infer<typeof RawSchema>['bookings'][number];
 
@@ -67,19 +65,24 @@ const { $schema: _, ...ANSWER_SHAPE } = z.toJSONSchema(RawSchema);
 
 /** Reads the bookings out of a file. The model gets the file and no tools: it can only answer. */
 export async function readBookings(
-  gemini: Gemini,
+  reader: Reader,
   bytes: Uint8Array,
   type: FileType,
   userId: string,
 ): Promise<ExtractedBookingsPayload> {
-  const answer = await gemini.ask({
-    system: PROMPT,
-    parts: [await prepared(bytes, type), { text: 'Read the bookings in this file.' }],
-    schema: ANSWER_SHAPE,
-    maxTokens: 8_000,
-    userId,
-    signal: AbortSignal.timeout(TIMEOUT_MS),
-  });
+  const answer = await reader
+    .ask({
+      system: PROMPT,
+      parts: [await prepared(bytes, type), { text: 'Read the bookings in this file.' }],
+      schema: ANSWER_SHAPE,
+      maxTokens: 20_000,
+      userId,
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    })
+    .catch((error: unknown) => {
+      if (error instanceof Refused) return { text: '' };
+      throw error;
+    });
   const parsed = RawSchema.safeParse(parseJson(answer.text));
   if (!parsed.success) return { bookings: [] };
   const found = parsed.data.bookings;

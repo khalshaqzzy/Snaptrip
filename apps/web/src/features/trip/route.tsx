@@ -32,14 +32,14 @@ const QUIET_MS = 8000;
 /** True after a while without news, so waiting does not look like a page that hangs. */
 export function useQuiet(turn: Turn, working: boolean): boolean {
   const [quiet, setQuiet] = useState(false);
-  const { steps, tools, text, version, offers } = turn;
+  const { steps, tools, text, version, offers, retry } = turn;
   useEffect(() => {
     setQuiet(false);
     if (!working) return;
     const timer = setTimeout(() => setQuiet(true), QUIET_MS);
     return () => clearTimeout(timer);
     // A heartbeat only says that the connection is alive.
-  }, [steps, tools, text, version, offers, working]);
+  }, [steps, tools, text, version, offers, retry, working]);
   return quiet;
 }
 

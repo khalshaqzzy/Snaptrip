@@ -9,6 +9,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 import { create } from 'zustand';
 import { data, errorCode, errorText, newId, queryClient } from '../../lib/data/client.js';
+import { onSessionBack } from '../../app/session.js';
 import { toast } from '../../ui/toast.js';
 import {
   acceptTrip,
@@ -124,8 +125,13 @@ async function follow(tripId: string, runId: string): Promise<void> {
       patchTurn(tripId, runId, (t) => advance(t, event));
       react(tripId, event);
     }
-  } catch {
-    if (!control.signal.aborted) setWire(tripId, { lost: true });
+  } catch (error) {
+    if (control.signal.aborted) return;
+    const code = errorCode(error);
+    // The run or its trip is gone, so there is nothing to connect to. The page finds out which.
+    if (code === 'NOT_FOUND' || code === 'GONE') {
+      refresh([...tripKey(tripId)], [...key(tripId)]);
+    } else setWire(tripId, { lost: true });
   } finally {
     if (following.get(runId) === control) following.delete(runId);
   }
@@ -133,6 +139,29 @@ async function follow(tripId: string, runId: string): Promise<void> {
 export function reconnect(tripId: string): void {
   const last = read(tripId)?.turns.at(-1);
   if (last && isWorking(last)) void follow(tripId, last.run.id);
+}
+/** What was lost while the network, the page or the session was away comes back by itself. */
+const reconnectAll = () => {
+  for (const [tripId, wire] of Object.entries(useWire.getState())) if (wire.lost) reconnect(tripId);
+};
+addEventListener('online', reconnectAll);
+document.addEventListener(
+  'visibilitychange',
+  () => document.visibilityState === 'visible' && reconnectAll(),
+);
+onSessionBack(reconnectAll);
+
+/** Brings in what was said to Koper on another device while this page was in the background. */
+async function catchUp(tripId: string): Promise<void> {
+  const last = read(tripId)?.turns.at(-1);
+  if (!read(tripId) || (last && isWorking(last)) || wireOf(tripId).sending) return;
+  const runs = await data()
+    .runs.list({ tripId })
+    .catch(() => []);
+  const missed = runs.slice(runs.findIndex((r) => r.id === last?.run.id) + 1);
+  // Meanwhile a message can have been sent from here.
+  if (!missed.length || read(tripId)?.turns.at(-1) !== last) return;
+  await queryClient.invalidateQueries({ queryKey: key(tripId) });
 }
 
 function addRun(tripId: string, run: Run): void {
@@ -181,6 +210,11 @@ export function useKoper(tripId: string): Koper {
   useEffect(() => {
     if (running) void follow(tripId, running);
   }, [tripId, running]);
+  useEffect(() => {
+    const onBack = () => document.visibilityState === 'visible' && void catchUp(tripId);
+    document.addEventListener('visibilitychange', onBack);
+    return () => document.removeEventListener('visibilitychange', onBack);
+  }, [tripId]);
   // Leaving the trip ends the connection, not the run. Coming back continues after the last event.
   useEffect(
     () => () => {

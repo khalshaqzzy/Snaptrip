@@ -525,6 +525,7 @@ export function seedDemoAccount(
       state: 'published_public',
       slug: jogjaSlug,
       reason: null,
+      about: null,
       photoId: null,
       dueAt: null,
       pendingInput: null,

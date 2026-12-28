@@ -7,7 +7,7 @@ import {
 } from '@snaptrip/shared';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { data, newId } from '../../lib/data/client.js';
+import { data, newId, errorSentence } from '../../lib/data/client.js';
 import { formatIdr, idrRange, nightsOf, plural, shortIdr } from '../../lib/format.js';
 import { Button } from '../../ui/button.js';
 import { cx } from '../../ui/cx.js';
@@ -54,7 +54,15 @@ function Stays({ itemId }: { itemId: string }) {
       </div>
     );
   }
-  if (query.isError) return <LoadFailed what="Stays" onRetry={() => void query.refetch()} />;
+  if (query.isError) {
+    return (
+      <LoadFailed
+        what="Stays"
+        message={errorSentence(query.error)}
+        onRetry={() => void query.refetch()}
+      />
+    );
+  }
   const nights = Math.max(1, nightsOf(item));
   const options = [...query.data].sort((a, b) => a.nightlyMinIdr - b.nightlyMinIdr);
   const rooms = roomsFor(doc);

@@ -15,7 +15,11 @@ export default defineConfig({
       { extends: true, test: { name: 'api', include: ['apps/api/test/unit/**/*.spec.ts'] } },
       {
         extends: true,
-        test: { name: 'integration', include: ['apps/api/test/integration/**/*.spec.ts'] },
+        test: {
+          name: 'integration',
+          include: ['apps/api/test/integration/**/*.spec.ts'],
+          hookTimeout: 30_000,
+        },
       },
     ],
   },

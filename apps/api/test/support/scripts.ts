@@ -25,9 +25,15 @@ export const contractAgent: ScriptedAgent['script'] = async (turn) => {
           { id: 'bali', label: 'Bali', detail: null },
           { id: 'lombok', label: 'Lombok', detail: null },
         ],
+        suggestedId: 'bali',
       },
     });
     return { headline: 'One question first' };
+  }
+  if (turn.prompt.includes('[retry]')) {
+    await turn.emit({ type: 'retrying', data: { state: 'waiting', attempt: 2, of: 3 } });
+    await turn.emit({ type: 'retrying', data: { state: 'over', attempt: 2, of: 3 } });
+    return { headline: 'Here I am' };
   }
   const { doc } = await turn.read();
   if (turn.prompt.includes('[approval]')) {

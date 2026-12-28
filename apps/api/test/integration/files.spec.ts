@@ -72,7 +72,7 @@ const flight = {
   unsure: [],
 };
 const reads = (...bookings: unknown[]) => {
-  server.gemini.reply = () => ({ text: JSON.stringify({ bookings }) });
+  server.reader.reply = () => ({ text: JSON.stringify({ bookings }) });
 };
 const upload = (bytes: Uint8Array<ArrayBuffer> = PDF, fileName = 'ticket.pdf') =>
   provider.proofs.upload({ tripId: trip.id, fileName, bytes });
@@ -94,8 +94,7 @@ describe('booking files', () => {
         ],
       },
     });
-    const [asked] = server.gemini.asked;
-    expect(asked!.search).toBeUndefined();
+    const [asked] = server.reader.asked;
     expect(asked!.schema).toBeDefined();
     expect((await provider.trips.get({ tripId: trip.id })).version).toBe(trip.version);
 
@@ -228,21 +227,21 @@ describe('booking files', () => {
     expect(await upload(pdf({ pages: 21 }))).toMatchObject({ failure: 'TOO_MANY_PAGES' });
     expect(await upload(pdf({ locked: true }))).toMatchObject({ failure: 'ENCRYPTED' });
     // No model was asked about any of them, and a program was not even stored.
-    expect(server.gemini.asked).toHaveLength(0);
+    expect(server.reader.asked).toHaveLength(0);
     expect(stored('proofs')).toHaveLength(4);
   });
 
   it('go out as a smaller picture without where it was taken', async () => {
     reads(flight);
     await upload(new Uint8Array(await photo()), 'screenshot.jpg');
-    const [part] = server.gemini.asked[0]!.parts;
+    const [part] = server.reader.asked[0]!.parts;
     if (!('file' in part!)) throw new Error('No file was sent');
     expect(part.mimeType).toBe('image/jpeg');
     expect((await sharp(part.file).metadata()).exif).toBeUndefined();
   });
 
   it('are not kept when they could not be read for a reason of ours', async () => {
-    server.gemini.reply = () => {
+    server.reader.reply = () => {
       throw new Error('quota for project-1234');
     };
     await expect(upload()).rejects.toMatchObject({

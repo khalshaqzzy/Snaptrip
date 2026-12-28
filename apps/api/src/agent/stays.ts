@@ -10,7 +10,7 @@ import {
   type TripDocument,
 } from '@snaptrip/shared';
 import { z } from 'zod';
-import type { DeepSeek } from '../ai/deepseek.js';
+import type { ChatModel } from '../ai/chat-model.js';
 import type { Config } from '../config.js';
 import { Keyed } from '../core/crypto.js';
 import { notFound } from '../core/errors.js';
@@ -53,7 +53,7 @@ export class Stays {
     config: Config,
     private readonly runtime: Runtime,
     private readonly store: TripStore,
-    private readonly model: DeepSeek,
+    private readonly model: ChatModel,
     private readonly places: Places,
   ) {
     this.known = new Memo(runtime, 500);
@@ -104,7 +104,7 @@ export class Stays {
         { role: 'user', content: lines.join('\n') },
       ],
       json: true,
-      maxTokens: 4_000,
+      maxTokens: 12_000,
       userTag: this.keyed.hash('model', userId),
       // Not the caller's: whoever asks the same meanwhile waits for this answer too.
       signal: AbortSignal.timeout(TIMEOUT_MS),
