@@ -95,7 +95,8 @@ A receipt is stored with the run. It must stay true when the plan changes again.
 - `run.finished.message` is also a headline of two short lines on a phone, so it uses short amounts (“14 days drafted,
   Rp 3,1 jt over”). The answer itself has the exact ones.
 - A trip of one day has no stay. Its stops go between the two flights, and nothing in the answer mentions a hotel.
-- `run.error.retryable` decides if “Try again” is offered. It is false when the same message would be refused again.
+- `run.error.retryable` decides if “Try again” is offered. It is false when the same message would be refused again, also when the model
+  provider refuses every request (`ModelRefused`).
 - A run that was stopped says what is there: “Everything already added is saved” only when a stop was added.
 - `run.finished.version` is the version of the trip the answer is about. The page stops showing the headline above the plan once the
   trip has changed since.

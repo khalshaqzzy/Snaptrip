@@ -24,7 +24,7 @@
 | **Phase 4** | Backend Core — PostgreSQL 17 Migrations, Google OAuth, Guest Intents, Trips, `applyOps`, Approvals & Undo | Dec 31 | — | `done` | Phase 0 |
 | **Phase 5** | Backend External Adapters & ReAct Harness — Kiwi MCP, Google Maps Platform, DeepSeek SSE Loop & PDF Proof Extraction | Jan 1 – Jan 2 AM | — | `done`, live checks open | Phase 4 |
 | **Phase 6** | Backend Social, 26 Blueprints Importer, Live Remix Orchestration, Publishing/Moderation & TOS/Quota Audit | Jan 2 PM | `G-BE` | `done`, live checks open | Phase 5 |
-| **Phase 7** | Full-Stack Frontend ↔ Backend Integration, Real SSE/OAuth/Maps Wiring & Live Provider Verification | Jan 3 *(P0 Feature Freeze)* | `G-INT` | `not_started` | Phase 3, Phase 6 |
+| **Phase 7** | Full-Stack Frontend ↔ Backend Integration, Real SSE/OAuth/Maps Wiring & Live Provider Verification | Jan 3 *(P0 Feature Freeze)* | `G-INT` | `done` | Phase 3, Phase 6 |
 | **Phase 8** | Containerization (`api`/`edge` Non-Root Dockerfiles), Two-Volume Caddy 2 Edge & Local Production Parity | Jan 4 AM | `G-CONTAINER` | `not_started` | Phase 7 |
 | **Phase 9** | GitHub Actions CI/CD, GCP Provisioning, Live Production Deployment, Smoke Checks & 10× Demo Rehearsal | Jan 4 PM – Jan 5 | `G-DEPLOY` | `not_started` | Phase 8 |
 | **Phase 10** | Selective P1 Polish (`optimize_day`, Full Mode Comparison, Steering, `along_route`, AI Cover, PNR HMAC) & Submission | Jan 5 PM – Jan 6 *(submit ≤18:00 WIB)* | `G-P1` | `not_started` | Phase 9 (10/10 green) |
@@ -291,7 +291,7 @@ Because the entire frontend is built before the backend, these six safeguards pr
 ---
 
 ### Phase 7 — Full-Stack Integration & Live End-to-End Verification
-**Status:** `in_progress`: built and checked live, reviews open | **Gate:** `G-INT` | **Target:** Jan 3 *(P0 Feature Freeze)* | **Dependencies:** Phase 3, Phase 6
+**Status:** `done` 29 Dec 2026, reviewed seven times. Open: a sign-in with a real Google account, and a last live run once DeepSeek has a balance | **Gate:** `G-INT` | **Target:** Jan 3 *(P0 Feature Freeze)* | **Dependencies:** Phase 3, Phase 6
 
 #### 7.1 `HttpDataProvider` Switch, Vite Dev Proxy & Real Google OAuth Flow
 **Status:** `done` 29 Dec 2026. A sign-in with a real Google account still needs a person in front of the browser
@@ -301,7 +301,7 @@ Because the entire frontend is built before the backend, these six safeguards pr
 - **Acceptance Checks:** Auth, CRUD, and Playwright core flows pass against live NestJS without mock code in the production bundle (`FR-01`–`FR-05`).
 
 #### 7.2 Live ReAct SSE, Kiwi MCP, Google Maps Platform & Proof/Social E2E
-**Status:** `in_progress`: the journeys ran live, numbers in `docs/integration.md`; reviews on the live environment open
+**Status:** `done` 29 Dec 2026: the journeys ran live, numbers in `docs/integration.md`. The last fixes were checked live only where no model is needed
 - **Deliverables:**
   - Execute **Journeys 1, 2, 3, and 4 live** against real DeepSeek, Kiwi MCP, Google Places New, and Google Routes v2 (with real browser Maps JS key).
   - Measure and record actual p95 timings against `NFR-01` (first SSE event ≤2s, 8s heartbeats, Stop ≤2s) and `NFR-02` (edit persist ≤500ms, feed/trip reads ≤500ms).

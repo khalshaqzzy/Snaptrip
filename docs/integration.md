@@ -311,3 +311,44 @@ Checked live after the round: “Jakarta to Bali 4 days for 2” (35 s, flights 
 places in Karimunjawa, Nara, Ella and Tokyo with Kyoto and Osaka. **Not checked live:** a whole plan of ten days, a plan with a ferry and the
 booking file after the merge. The balance of DeepSeek was used up during the check (402). Koper then said that it is not available and left
 the plan as it was.
+
+### Round 7
+
+Done without the real DeepSeek, whose balance was empty. The reviewers used the API with a replaced model, the mock, and the real API for
+everything that needs no model (Google Maps, Explore, trips edited by hand). What Koper says and plans was therefore not reviewed again.
+
+**A, planning.** Changed:
+
+- The form and the first message count friends, couples, parents and other company, read “I live in Bandung”, and take the first of several
+  cities (“Nara, Kyoto and Osaka”) as where the trip starts. Dates such as 25/12/2027 and “Feb 5th” are read.
+- What the form cannot read stays in the note: “budget $2000”, “12 people in all”, a range of dates without a year.
+- When the model fails on a new trip, the places, dates and people of the first sentence are kept, so the traveler can go on by hand.
+- In a plan with several cities a place is looked up in the cities as they are after the same edit. Check-in follows the last ride of the way
+  there, not only a flight. A place whose city has no known point counts only when its address names the city.
+
+Declined: a warning for lunch at 19:00. It came from a run that was stopped halfway.
+
+**B, booking, publishing and copying.** Changed:
+
+- Check-in goes back to 14:00 when an earlier fare is chosen or the flight there is deleted. It used to stay at 23:30. An hour the traveler
+  chose is kept.
+- There is no ride any more from a dinner at the destination to the airport at home, on the day of the flight there. The page and the list
+  of fares say that the dinner is before the landing instead.
+- A hotel from a booking file gets its pin when Google knows it in one of the cities of the trip. The place of a stay can also be set by hand.
+- A run that failed is told on the plan page. Its message was hidden, and with it “Compare with the original” of a copy.
+- A stop that only got a pin is not listed as a change. Deleting one of two flights says that the other one keeps the price of both.
+- A refusal of a caption names the caption, and goes once the caption or the plan has changed.
+- Explore finds “liburan ke bali 3 hari”, “Bali, Indonesia” and “Indonesia”.
+- “Compare stays with a pool” goes to Koper. Only the bare request opens the list.
+
+Declined: a button to cancel the check before publishing. The case that never ended is solved below, and a check takes seconds otherwise.
+Open: the booking sites open without a filled search until somebody has tried their links (`OTA_PREFILLED_LINKS`).
+
+**C, the connection.** Changed:
+
+- A refusal of the model that will not change by itself (no balance, a wrong key, a request it does not take) ends a check before publishing at
+  once, instead of being tried for a day. For Koper it is an error without “Try again”.
+- A trip saved by signing in shows up on Saved and Explore without a reload.
+
+Checked live after the round, in a browser at 390 and 1440 px: a new trip while the model refuses, both flights and the hotel of a trip to
+Seoul, the searches above. **Not checked live:** everything listed as such in round 6, and the pin of a hotel from a file.

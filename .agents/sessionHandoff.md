@@ -1,7 +1,7 @@
 # Session Handoff — Snaptrip
 
 **Updated:** 29 December 2026 · **Branch:** `feat/connect-web-and-api`, from `main` (pull requests 1 to 3 are merged) ·
-**Scope of session:** Phase 7, the web app on the real API with the real providers, and six reviews of it
+**Scope of session:** Phase 7, the web app on the real API with the real providers, and seven reviews of it
 
 ## State
 
@@ -29,12 +29,12 @@ Nothing is deployed and there is no CI workflow.
 
 ## Verification (29 December 2026)
 
-- `pnpm verify`: all 10 checks pass, 700 unit tests.
-- `pnpm test:integration`: 176 tests pass on PostgreSQL 17.
+- `pnpm verify`: all 10 checks pass, 721 unit tests.
+- `pnpm test:integration`: 182 tests pass on PostgreSQL 17.
 - `pnpm test:e2e`: 100 passed, 2 skipped (keyboard only is checked at the laptop size), on the mock and on the API, at 1440 and 390 px.
 - Live, with the keys of `.env`: planning, changing, research, a booking file, publishing, refusing a photo of a ticket, copying.
   Numbers in `docs/integration.md`.
-- Reviews of the connected app: six rounds are done and applied. The owner asked for a seventh, which runs without DeepSeek.
+- Reviews of the connected app: seven rounds are done and applied. The seventh ran without the real DeepSeek, as the owner asked.
 
 ## Where things are written down
 
@@ -56,7 +56,7 @@ Nothing is deployed and there is no CI workflow.
 5. **Cost of Google Maps.** The daily limits were raised on 29 December (Text Search from 300 to 2,000, ADR 0002) and the monthly counters
    allow more than the free part, as the owner asked. The Cloud budget alert is still at IDR 400,000 a month.
 6. **Balance of DeepSeek: used up on 29 December.** Everything a model does runs on it, so planning, files and publishing stand still until it is
-   topped up. Afterwards check live: a plan of ten days in Tokyo, Kyoto and Osaka, a plan for Karimunjawa with its ferry, a booking file.
+   topped up. Afterwards check live: a plan of ten days in Tokyo, Kyoto and Osaka, a plan for Karimunjawa with its ferry, a booking file with a hotel (it should get a pin).
 
 ## Read before continuing
 

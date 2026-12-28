@@ -158,6 +158,10 @@ Do not reopen these without a reason from the user.
 - An unsettled clash counts as not saved (`notSaved` in `edits.ts`), like an edit in the queue.
 - Solo is a city and a way to travel. `SOLO_CITY` in `understand.ts` tells them apart by the words around it.
 - A day is free when it has nothing but a bed (`freeDays`). The mock has the same rule.
+- `ModelRefused` is a refusal that does not pass by itself. Never retry it: Koper ends without “Try again”, a check before publishing ends at once.
+- A stay waits for the landing by changing its check-in. `ownCheckIn` (`flows.ts`) finds the usual hour again; delete a stop in the page with
+  `removeOps`, not with a bare `remove_item`.
+- `placement.ts` may import `flows.ts`, never the other way: `diagnose.ts` stands between them, and its constants would still be undefined.
 - Error messages reach the traveler word for word.
 - `parseOrigin` reads “A to B” as origin and destination, but only for cities people live in (`HOMES`, `ROUTE` in `understand.ts`).
 - Prices of stops in Ideas are not counted (`countedBookings`), and airport rides do not count towards the

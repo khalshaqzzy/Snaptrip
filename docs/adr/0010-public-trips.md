@@ -43,7 +43,7 @@ show. Visitors without an account read these pages, so they must cost nothing an
 - The model gets the texts in one question and the photos in another, so words cannot vouch for photos. It names a kind of problem and a photo; the
   sentence the traveler reads is ours.
 - When the model, the disk or the database fails, the trip waits in `checking` and is tried again after 3 seconds, 15 seconds, a minute, then every
-  5 minutes, for a day. A verdict is remembered between tries. A restart takes up what waits.
+  5 minutes, for a day. When the model refuses for a reason that does not pass (no balance, a wrong key), the check ends at once. A verdict is remembered between tries. A restart takes up what waits.
 - Photos are written first, then story, card and state in one transaction, which asks once more whether this very check is still wanted. When a
   step fails, an hourly sweep removes photos that belong to no open page.
 - The first and last flight, and ways over land that name the home city, get a neutral label.
