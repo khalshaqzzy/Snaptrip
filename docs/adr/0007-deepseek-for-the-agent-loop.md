@@ -1,6 +1,6 @@
 # ADR 0007: DeepSeek for the agent loop
 
-- **Status:** Accepted, not yet checked against the live service
+- **Status:** Accepted and in use. What it says about Vertex AI and about the effort is replaced by [ADR 0011](0011-one-model-provider.md)
 - **Date:** 28 December 2026
 
 ## Context
@@ -33,7 +33,7 @@ there too, because it is a short call that uses the same reader.
 ## Alternatives considered
 
 - **Stay on Gemini for everything:** rejected by the product owner.
-- **DeepSeek for everything:** not possible. It does not accept PDF files, and its web search cannot be combined with tools.
+- **DeepSeek for everything:** thought impossible when this was written. ADR 0011 does it.
 - **An agent framework:** rejected. The rules of a trip are enforced by our own engine on every edit, and a framework would add a
   second place for limits, retries and history.
 - **`deepseek-v4-pro`:** slower and dearer than a planner needs.
@@ -68,9 +68,8 @@ there too, because it is a short call that uses the same reader.
 
 ## Risks
 
-- Nothing was measured yet. Speed and the quality of plans in Indonesian and English are unknown.
 - One provider for the loop. When it is down, planning stops and everything done by hand keeps working.
 
 ## Follow-up work
 
-Run the live check, record it in `docs/spikes/provider-findings.md`, and compare the efforts `low` and `high` on a first draft.
+None. The live results are in ADR 0011 and `docs/spikes/provider-findings.md`.

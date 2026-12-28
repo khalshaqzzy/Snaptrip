@@ -3,6 +3,9 @@
 - **Status:** Accepted for development
 - **Date:** 27 December 2026
 
+> Vertex AI is no longer used, so the service account and its key are not needed any more
+> ([ADR 0011](0011-one-model-provider.md)). What is said about Maps still holds.
+
 ## Context
 
 Snaptrip needs Vertex AI and three Google Maps services. The repository is public, the browser key is
