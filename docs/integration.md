@@ -101,7 +101,8 @@ traveler who plans, **B** the traveler who books, publishes and copies, **C** th
 - An answer of Koper that is older than the last edit is not shown as if it described the plan (`run.finished.version`).
 
 Declined: searching every place before the first edit (it made the first draft twice as slow), and raising the daily limit of Google
-searches in Google Cloud, which is a matter of money and stays with the owner. At 300 a day it is enough for about a dozen new plans.
+searches in Google Cloud, which is a matter of money and stays with the owner. At 300 a day it is enough for about a dozen new plans. (The
+owner had it raised after round 3.)
 
 ### Round 2
 
@@ -189,3 +190,7 @@ their own (the answer they take back says so).
 Checked live after the round: Yogyakarta and Solo for three with “6 jutaan” (48 s, two stays, said to be over the budget), Bandung by train
 “sama istri” (45 s), one person more (11 s, two rooms), a cheaper way than flying (16 s). A trip with two photos was published, opened as a
 guest, found in Explore and taken down again: 410 for the page, 404 for its photos.
+
+The daily limits of Google Maps were raised after this round (ADR 0002), so new plans have pins, rides and opening hours again. A train that
+arrives after 14:00 now moves the check-in behind it, as a flight does. Of 56 stops of five curated trips, 47 are found by their name; the
+others are descriptions such as “Grilled fish lunch by the sand”, which name no place.

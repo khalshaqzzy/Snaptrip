@@ -53,8 +53,8 @@ Nothing is deployed and there is no CI workflow.
 3. **Domain.** None is recorded. Needed before 9.1.
 4. **Google account.** The Cloud project belongs to the account active in `gcloud`, which differs from the repository owner's. Confirm
    that this account should own and pay for it. The service account for Vertex AI is not needed any more and can be deleted.
-5. **Daily limit of Google Text Search.** It is 300 a day for all travelers together, about a dozen new plans. Raise it in Google Cloud
-   before the judging (our own monthly counter stops at 4,750, before anything costs money).
+5. **Cost of Google Maps.** The daily limits were raised on 29 December (Text Search from 300 to 2,000, ADR 0002) and the monthly counters
+   allow more than the free part, as the owner asked. The Cloud budget alert is still at IDR 400,000 a month.
 6. **Balance of DeepSeek.** Everything a model does runs on it. An empty balance stops planning, files and publishing.
 
 ## Read before continuing

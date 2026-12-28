@@ -171,8 +171,9 @@ Full results: `docs/spikes/provider-findings.md`.
   whole party.
 - **Google Routes** has no bicycle routes in Indonesia, only transit in Seoul, no transit or
   two-wheeler in Tokyo, and no two-wheeler in Paris.
-- **Google Text Search** has our own cap of 300 a day for the whole project (ADR 0002), about a dozen new plans. It resets at 15:00 WIB.
-  Afterwards plans go on without pins. `place_names` remembers the id of a name. Raising the cap before judging is the owner's decision.
+- **Google Text Search** has our own cap of 2,000 a day for the whole project (ADR 0002), about 80 new plans, and 10,000 a month
+  (`core/usage.ts`). The owner accepts costs above the free part. The day ends at 15:00 WIB. Afterwards plans go on without pins.
+  `place_names` remembers the id of a name.
 - **OTA links** are not verified. The sites block scripts, so check them by hand in a browser.
 
 ## 7. Local environment

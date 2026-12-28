@@ -573,6 +573,7 @@ describe('changing a plan', () => {
         stay('Homestay near Malioboro', { check_in_day: 1, check_out_day: 3 }),
         stay('Homestay in Laweyan', { check_in_day: 3, check_out_day: 4 }),
         ...[1, 2, 3, 4].map((day) => add(`Walk ${day}`, day, '10:00')),
+        add('Train to Solo', 3, '13:00', { type: 'transfer', duration_min: 100 }),
       ),
       { text: 'Two cities' },
       edit({ do: 'set_trip', destination: 'yogyakarta', days: 5 }),
@@ -586,6 +587,8 @@ describe('changing a plan', () => {
     expect(trip.brief.title.value).toBe('4 days in Yogyakarta and Solo');
     const stays = Object.values(trip.items).filter((i) => i.type === 'stay');
     expect(stays.map((i) => trip.bookings[i.bookingId!]!.amountIdr)).toEqual([1_000_000, 500_000]);
+    // The room in Solo waits for the train, which was planned after it.
+    expect(stays.map((i) => i.startTime)).toEqual(['14:00', '15:00']);
     await say('Tambah sehari');
     expect(trip.brief.destinations.value).toContain('Solo');
     expect(trip.brief.title.value).toBe('5 days in Yogyakarta and Solo');

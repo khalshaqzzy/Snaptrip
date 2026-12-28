@@ -4,6 +4,7 @@ import {
   airportLocation,
   applyOps,
   bookingOf,
+  isBooked,
   BRIEF_DEFAULTS,
   checkInAfter,
   chooseOfferOps,
@@ -453,6 +454,7 @@ export class Draft {
     ]);
     this.price(itemId, change);
     if (day) this.placed.set(itemId, { anyway: change.anyway });
+    if (day && change.type === 'transfer') this.settleIn(day.date);
     return `${this.parts.names.stop(itemId)} ${JSON.stringify(change.label)} added${this.unplaced(change.place, placeId)}`;
   }
 
@@ -575,12 +577,37 @@ export class Draft {
     return `${this.parts.names.stop(itemId)} ${done}${kept}${this.unplaced(change.place, item.placeId)}`;
   }
 
-  /** Rooms are ready from two, but nobody checks in before the landing. */
+  /** Rooms are ready from two, but nobody checks in before the landing or before the train is there. */
   private checkIn(date: string, usual: string): string {
-    const day = this.doc.days[0];
-    const flight = itemsInDay(this.doc, day?.id ?? null).find((i) => i.type === 'flight');
-    if (!flight?.endDate || !flight.endTime) return usual;
-    return checkInAfter({ arriveDate: flight.endDate, arriveTime: flight.endTime }, date, usual);
+    const there = this.waysOn(date)[0];
+    const end = there && itemEnd(there);
+    const arrives = end ? fromInstant(Math.ceil(end / HALF_HOUR) * HALF_HOUR, there.endZone) : null;
+    const from = arrives?.date === date && arrives.time > usual ? arrives.time : usual;
+    const flight = itemsInDay(this.doc, this.doc.days[0]?.id ?? null).find(
+      (i) => i.type === 'flight',
+    );
+    if (!flight?.endDate || !flight.endTime) return from;
+    return checkInAfter({ arriveDate: flight.endDate, arriveTime: flight.endTime }, date, from);
+  }
+
+  /** The trains, ferries and drives of a day, the first one first. A later one is the way back. */
+  private waysOn(date: string): Item[] {
+    const day = this.doc.days.find((d) => d.date === date);
+    return itemsInDay(this.doc, day?.id ?? null)
+      .filter((i) => i.type === 'transfer' && i.startTime)
+      .sort((a, b) => itemStart(a)! - itemStart(b)!);
+  }
+
+  /** The stay is often planned before the way to it, so it waits for that now. */
+  private settleIn(date: string): void {
+    for (const stay of Object.values(this.doc.items)) {
+      if (stay.type !== 'stay' || stay.startDate !== date || !stay.startTime) continue;
+      if (stay.locked || isBooked(bookingOf(this.doc, stay))) continue;
+      const startTime = this.checkIn(date, stay.startTime);
+      if (startTime === stay.startTime) continue;
+      const op = { type: 'update_item', itemId: stay.id, patch: { startTime } } as const;
+      this.use(retimeOps(this.doc, op, this.parts.now));
+    }
   }
 
   private changeStop(change: Request<'change_stop'>): string {
@@ -723,6 +750,7 @@ export class Draft {
 /** The date for the traveler. In UTC it is still yesterday until seven in the morning. */
 export const todayOf = (now: string): string => fromInstant(Date.parse(now), 'Asia/Jakarta').date;
 
+const HALF_HOUR = 30 * 60_000;
 const plain = (label: string) =>
   label
     .toLowerCase()
