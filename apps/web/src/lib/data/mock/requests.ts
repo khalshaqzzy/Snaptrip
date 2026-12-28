@@ -9,7 +9,9 @@ const SPOKEN: Record<string, string> = {
   ...{ ganti: 'ganti', cari: 'carikan', buat: 'buatkan', pesan: 'pesan', geser: 'geser' },
   ...{ kurang: 'kurangi', turun: 'turunkan', kosong: 'kosongkan', isi: 'isi', tukar: 'tukar' },
   ...{ pesen: 'pesan', pesankan: 'pesan', booking: 'pesan' },
+  ...{ batal: 'batalkan', balik: 'balikkan', jadi: 'jadikan' },
 };
+const ORDINALS: Record<string, number> = { pertama: 1, kedua: 2, ketiga: 3, keempat: 4, kelima: 5 };
 /**
  * Everyday Indonesian as the rules below know it: "tambahin" is "tambahkan", and "hotelnya" is the
  * hotel. What the traveler wrote stays as it is on the page.
@@ -18,6 +20,13 @@ export const plainWords = (words: string) =>
   words
     .replace(/\b(\p{L}+?)in\b/giu, (said, verb: string) => SPOKEN[verb.toLowerCase()] ?? said)
     .replace(/\bpesen\b/gi, 'pesan')
+    .replace(/\bngopi\b/gi, 'kopi')
+    // "Hari ke 2", "hari ke-2" and "hari kedua" are one day.
+    .replace(/\b(hari)\s+ke[-\s]*(\d+)\b/gi, '$1 $2')
+    .replace(
+      /\b(hari)\s+(pertama|kedua|ketiga|keempat|kelima)\b/gi,
+      (_, day: string, nth: string) => `${day} ${ORDINALS[nth.toLowerCase()]}`,
+    )
     .replace(/\b(\p{Ll}{3,})nya\b/gu, '$1');
 
 const PARTS: [RegExp, string, Window][] = [
@@ -92,6 +101,13 @@ const WANTS: Want[] = [
     fits: /museum|gallery/i,
   },
   {
+    one: 'shopping stop',
+    many: 'shopping stops',
+    said: /\b(?:shopping|souvenirs?|belanja|oleh-oleh)\b/i,
+    fits: /market|bazaar|pasar|\bmall\b|shopp|arcade/i,
+    type: 'activity',
+  },
+  {
     one: 'market',
     many: 'markets',
     said: /\b(?:markets?|pasar)\b/i,
@@ -126,6 +142,13 @@ const WANTS: Want[] = [
   },
 ];
 export const wantIn = (words: string) => WANTS.find((w) => w.said.test(words)) ?? null;
+/** What else is asked for in the same breath: "add shopping and dinner" also wants dinner. */
+export function alsoIn(words: string, want: Want): Want | null {
+  if (!/\b(?:and|plus|then|dan|sama|terus)\b|[,&]/i.test(words)) return null;
+  // "Dinner at the market" is one stop, so both sides of the "and" need a wish of their own.
+  const parts = words.split(/\b(?:and|plus|then|dan|sama|terus)\b|[,&]/i).map(wantIn);
+  return parts.find((w) => w && w !== want && w.one !== 'place to eat') ?? null;
+}
 
 const NUMBERS: Record<string, number> = { two: 2, dua: 2, three: 3, tiga: 3, both: 2 };
 /** How many stops are asked for, three at most in one go. */
@@ -189,7 +212,7 @@ export const asksCost = (words: string) =>
     words.replace(/\bmuch (?:travel(?:l?ing)?|driving|riding|walking|time)\b/gi, ' '),
   );
 export const asksWeather = (words: string) =>
-  /\b(?:weather|forecast|temperature|cuaca|suhu|(?:will|does|is|would) it (?:going to )?(?:be )?rain(?:ing|y)?|rainy season|(?:akan|bakal) hujan)\b/i.test(
+  /\b(?:weather|forecast|temperature|cuaca|suhu|(?:will|does|is|would) it (?:going to )?(?:be )?rain(?:ing|y)?|rainy season|(?:akan|bakal) hujan|hujan (?:ga|gak|nggak|enggak|tidak|apa))\b/i.test(
     words,
   );
 /** Whether the trip itself can answer a question. */
@@ -241,12 +264,14 @@ const TELLS = new RegExp(
   'i',
 );
 const ASKS =
-  /\?\s*$|\b(?:ada )?apa (?:saja|aja)\b|^(?:check|how|what|which|when|where|who|why|is|are|am|was|do|does|did|can|could|will|would|should|have|has|cek|berapa|apa|apakah|kapan|di ?mana|mana|kenapa|siapa|bagaimana|gimana)\b/i;
+  /\?\s*$|\b(?:ga|gak|nggak|enggak)(?: ya)?\s*[.!]*$|\b(?:ada )?apa (?:saja|aja)\b|^(?:check|how|what|which|when|where|who|why|is|are|am|was|do|does|did|can|could|will|would|should|have|has|cek|berapa|apa|apakah|kapan|di ?mana|mana|kenapa|siapa|bagaimana|gimana)\b/i;
 /** Names a stop to put somewhere else, even when it does not say where. */
 export const asksToMove = (words: string) =>
   /^(?:(?:please|tolong|can you|could you) )?(?:move|shift|put|pindah(?:kan)?|geser)\b/i.test(
     words.trim(),
   );
+/** Asks for something to be done. */
+export const tells = (words: string) => TELLS.test(words.trim());
 /** Wants an answer, so nothing in the plan may change. */
 export const isQuestion = (words: string) => ASKS.test(words.trim()) && !TELLS.test(words.trim());
 
@@ -325,6 +350,22 @@ const ENDS =
 const THE_TRIP =
   /\b(?:trip|dates?|holiday|vacation|whole (?:plan|thing)|everything|perjalanan|liburan|tanggal(?:nya)?|semuanya)\b/i;
 
+/** Without a month, "the 13th" and "tanggal 13" are in the month of the trip. */
+export const withMonth = (words: string, tripStart: string | undefined) =>
+  tripStart
+    ? words.replace(
+        /\b(?:the (\d{1,2})(?:st|nd|rd|th)|(?:tanggal|tgl) (\d{1,2}))\b(?!\s*(?:of\b|jan|feb|mar|apr|ma[yi]|jun|jul|a[ug]|sep|o[ck]t|nov|de[cs]|\d))/gi,
+        (_, a?: string, b?: string) =>
+          `${b ? 'tanggal ' : ''}${a ?? b} ${MONTH_NAMES[Number(tripStart.slice(5, 7)) - 1]}`,
+      )
+    : words;
+const MONTH_NAMES = [
+  ...['January', 'February', 'March', 'April', 'May', 'June', 'July'],
+  ...['August', 'September', 'October', 'November', 'December'],
+];
+/** Says when the traveler goes: "we want to leave on 11 March instead". */
+const LEAVES = /\b(?:leave|leaving|set off|depart(?:ing)?|fly out|berangkat)\b/i;
+
 /** "Set the budget to 10 juta", "add one more day", "we are 3 people now", "move the trip a week later". */
 export function tripFact(message: string, nowMs: number): TripFact | null {
   // "Stay 2 more nights" is about time, not about the hotel.
@@ -391,7 +432,7 @@ export function tripFact(message: string, nowMs: number): TripFact | null {
       days: inDays(count(n), unit!) * (/earlier|awal|cepat/i.test(way) ? -1 : 1),
     };
   }
-  if (THE_TRIP.test(words) || /^(?:start|begin|leave|mulai|berangkat)\b/i.test(words)) {
+  if (THE_TRIP.test(words) || LEAVES.test(words) || /^(?:start|begin|mulai)\b/i.test(words)) {
     const date = dayIn(words, nowMs);
     const both = /\d\s*(?:-|–|to|sampai|s\/d)\s*\d/i.test(words);
     // One date on its own only says where the trip starts.
@@ -471,7 +512,8 @@ export function needIn(words: string): { what: string; diet: string | null } | n
     .exec(words)?.[1]
     ?.toLowerCase();
   if (diet) return { what: `${diet} food`, diet };
-  if (/\b(?:allerg\w+|alergi)\b/i.test(words)) return { what: 'what is in the food', diet: null };
+  if (/\b(?:allerg\w+|alergi|pork|babi)\b/i.test(words))
+    return { what: 'what is in the food', diet: null };
   if (/\b(?:wheelchairs?|accessib\w+|step[- ]free|kursi roda|disabilitas)\b/i.test(words))
     return { what: 'wheelchair access', diet: null };
   if (/\b(?:strollers?|prams?|kid[- ]friendly|child[- ]friendly|ramah anak)\b/i.test(words))

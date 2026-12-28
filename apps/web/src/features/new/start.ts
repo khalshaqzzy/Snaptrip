@@ -39,7 +39,12 @@ export function useStartTrip({
       // The trip opens with what is known, instead of an empty page that asks for it again.
       queryClient.setQueryData(['trip', trip.id], trip);
       void queryClient.invalidateQueries({ queryKey: ['trips'] });
-      await navigate(`/trip/${trip.id}`, { viewTransition: true, state: { prompt } });
+      await navigate(`/trip/${trip.id}`, {
+        viewTransition: true,
+        state: { prompt },
+        // The form did its work. Going back to it would look as if the trip was lost.
+        replace: returnTo === '/new',
+      });
       onStarted();
     },
   });

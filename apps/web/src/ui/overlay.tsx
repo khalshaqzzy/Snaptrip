@@ -1,4 +1,4 @@
-import { CheckIcon, XIcon } from '@phosphor-icons/react';
+import { CaretDownIcon, CheckIcon, XIcon } from '@phosphor-icons/react';
 import { Dialog as RDialog, DropdownMenu, Popover as RPopover } from 'radix-ui';
 import {
   cloneElement,
@@ -227,6 +227,38 @@ export function MenuSub({
   label: string;
   children: ReactNode;
 }) {
+  const narrow = useMediaQuery('(max-width: 47.99rem)');
+  const [open, setOpen] = useState(false);
+  // Beside the menu there is no room on a phone, so there it opens in the menu itself.
+  if (narrow)
+    return (
+      <>
+        <DropdownMenu.Item
+          aria-expanded={open}
+          className={menuItem}
+          onSelect={(e) => {
+            e.preventDefault();
+            setOpen(!open);
+          }}
+        >
+          {icon}
+          {label}
+          <CaretDownIcon
+            weight="bold"
+            aria-hidden
+            className={cx(
+              'ml-auto size-3! text-slate transition-transform duration-180',
+              open && 'rotate-180',
+            )}
+          />
+        </DropdownMenu.Item>
+        {open && (
+          <DropdownMenu.Group aria-label={label} className="mb-1 animate-fade rounded-md bg-mist">
+            {children}
+          </DropdownMenu.Group>
+        )}
+      </>
+    );
   return (
     <DropdownMenu.Sub>
       <DropdownMenu.SubTrigger className={cx(menuItem, 'data-[state=open]:bg-well')}>
@@ -288,6 +320,15 @@ export function Popover({
           aria-label={label}
           align={align}
           sideOffset={8}
+          // A calendar starts on its day, so the arrow keys work at once.
+          onOpenAutoFocus={(e) => {
+            const day = (e.currentTarget as HTMLElement).querySelector<HTMLElement>(
+              '[data-date][tabindex="0"]',
+            );
+            if (!day) return;
+            e.preventDefault();
+            day.focus({ preventScroll: true });
+          }}
           // Clear of a bar with the main button at the bottom of the screen.
           collisionPadding={{ top: 12, left: 12, right: 12, bottom: foot ? 112 : 12 }}
           className={cx(

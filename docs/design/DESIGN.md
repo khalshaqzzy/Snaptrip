@@ -339,7 +339,8 @@ button. Anything that can be taken back offers Undo instead of asking first.
 - “New trip” has its own page, `/new`, apart from Home and Explore. Home sells the idea and takes one sentence. Explore
   is for finding trips. `/new` is for someone who knows where to go.
 - Only the place is needed, and the page says so once instead of marking every other field as optional. What is left
-  open says what Koper does about it.
+  open says what Koper does about it. Trip details and Remix follow the same rule: “(optional)” stands only in a form
+  where another field has to be filled in by hand.
 - The form stands beside an outline that holds only what was chosen, so it never looks like a plan that does not exist.
   Its button names the trip: “Plan 4 days in Bali”. On phones the outline is a small card on top and the button stays at
   the bottom.

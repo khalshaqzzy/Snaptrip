@@ -80,7 +80,9 @@ export function draftFromPrompt(prompt: string): Partial<Draft> {
     ...(said.origin && { origin: said.origin }),
     ...(said.budgetIdr && { budget: formatIdr(said.budgetIdr) }),
     note:
-      said.destination || country ? [month, wishesIn(prompt)].filter(Boolean).join(', ') : prompt,
+      said.destination || country
+        ? [month, wishesIn(month ? prompt.replace(month, ' ') : prompt)].filter(Boolean).join(', ')
+        : prompt,
   };
 }
 

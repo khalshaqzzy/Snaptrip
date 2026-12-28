@@ -37,6 +37,7 @@ import {
   differences,
   newDates,
   outcomeText,
+  plannedText,
   tellingChanges,
   valueText,
 } from './changes.js';
@@ -59,7 +60,7 @@ import {
   type Koper as KoperState,
 } from './runs.js';
 import { LeftBar } from './leftbar.js';
-import { replyIn } from './reply.js';
+import { isClear, replyIn } from './reply.js';
 import { Elapsed, Route, ToolDot, useQuiet } from './route.js';
 import { activity, daysIn, isWorking, type Turn } from './turns.js';
 import { dayNumber, daysToFill } from './when.js';
@@ -522,7 +523,7 @@ function TurnView({
                   ? answered.status === 'approved' && !turn.undone
                     ? approvedTitle(trip.doc, answered)
                     : answered.status === 'rejected' || turn.undone
-                      ? 'Your plan stays as it was'
+                      ? `Your plan ${turn.undone ? 'is' : 'stays'} as it was`
                       : approvalTitle(trip.doc, answered).replace(/\?$/, '')
                   : (end?.message ?? 'Done')))}
         </Headline>
@@ -864,6 +865,25 @@ export function FirstQuestion({ turn }: { turn: Turn }) {
           Plan it
         </Button>
       </form>
+    </section>
+  );
+}
+
+/** The same page while Koper reads a request without a place, so the question lands in its frame. */
+export function ReadingRequest({ words }: { words: string }) {
+  return (
+    <section role="status" className="mx-auto mt-4 max-w-md md:mt-10">
+      <p className="display flex items-center gap-2.5 text-2xl">
+        <Koper mood="busy" className="size-8 shrink-0" />
+        <span className="shimmer">Reading your request</span>
+      </p>
+      <p className="mt-1 mb-4 text-slate">You said: {words}</p>
+      <div aria-hidden className="flex flex-col gap-1.5">
+        {[0, 1, 2, 3].map((i) => (
+          <Skeleton key={i} className="h-14.5 rounded-lg" />
+        ))}
+        <Skeleton className="mt-0.5 h-10 rounded-md" />
+      </div>
     </section>
   );
 }
@@ -1331,10 +1351,20 @@ function keptText(doc: TripDocument, approval: Approval): string {
 async function decideOn(tripId: string, turn: Turn, approvalId: string, how: 'approve' | 'reject') {
   await savedVersion(tripId);
   const { approval, trip } = await data().approvals[how]({ approvalId });
+  const asked = turn.approvals.find((a) => a.id === approvalId);
+  // The answer and the changed plan arrive together, or the card would show the plan of afterwards as
+  // a proposal without any change.
+  queryClient.setQueryData<Approval[]>(
+    ['approvals', tripId, trip.version],
+    queryClient
+      .getQueriesData<Approval[]>({ queryKey: ['approvals', tripId] })
+      .at(-1)?.[1]
+      ?.map((a) => (a.id === approvalId ? approval : a)),
+  );
   acceptTrip(trip);
   if (approval.status === 'approved') {
     // The same way back as on the card, so both say the same afterwards.
-    rememberEdit(tripId, turn.run.turnId, outcomeText(trip, approval), () =>
+    rememberEdit(tripId, turn.run.turnId, outcomeText(trip, approval, asked?.receipt), () =>
       undoTurn(tripId, turn),
     );
   }
@@ -1378,8 +1408,8 @@ function ApprovalCard({
           <span className="block font-semibold">
             {approved
               ? turn.undone
-                ? 'Taken back. Your plan is as it was'
-                : outcomeText(doc, approval)
+                ? 'Taken back'
+                : outcomeText(doc, approval, asked.receipt)
               : approval.status === 'rejected'
                 ? keptText(doc, approval)
                 : approval.status === 'stale'
@@ -1556,7 +1586,7 @@ function ApprovalCard({
               </span>
             ))}
             {(!ok || !differences(doc, ok.doc, row).length) && (
-              <span className="block text-ink/80">{ACTION[row.action]}</span>
+              <span className="block text-ink/80">{plannedText(doc, ok?.doc ?? null, row)}</span>
             )}
           </li>
         ))}
@@ -1616,16 +1646,19 @@ function Composer({ koper }: { koper: KoperState }) {
     if (!message || sending) return;
     useCompose.setState({ text: '', scope: null, send: false });
     // "Undo that" is the Undo button of the last answer, said in words.
-    const back = turnToUndo(trip.id, message);
-    if (back) return undoTurn(trip.id, back, true);
-    // So is "yes" to a proposal. An older one has to be named, or "ok" could mean anything.
+    const back = turnToUndo(trip.id, message, approvals);
+    // Further up, its card is out of sight, so a message says what happened.
+    if (back) return undoTurn(trip.id, back, back === koper.turns.at(-1));
+    // So is "yes" to a proposal, also after a question in between. A bare "ok" only right below it.
     const open = openTurn(koper.turns, approvals);
     const proposal = waiting(open, approvals);
     const reply = proposal && replyIn(message);
     if (
       open &&
       reply &&
-      (open === koper.turns.at(-1) || /approve|my (?:plan|dates)|around/i.test(message)) &&
+      (open === koper.turns.at(-1) ||
+        (isClear(message) && !koper.turns.at(-1)?.question) ||
+        /approve|my (?:plan|dates)|around/i.test(message)) &&
       !(reply === 'adapt' && newDates(proposal))
     ) {
       if (reply === 'adapt') return void adaptApproval(trip.id, proposal.id);

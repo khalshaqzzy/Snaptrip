@@ -35,7 +35,7 @@ export default function TripsPage() {
     <div className="page pt-4 md:pt-7">
       <div className="flex items-center justify-between gap-3">
         <h1 className="display text-3xl">My trips</h1>
-        <Button asChild>
+        <Button asChild className="-my-1">
           <Link to="/new">
             <PlusIcon weight="bold" />
             New trip
@@ -154,7 +154,7 @@ function NextTrip({
   const pictured = photo !== null;
   const first = trip.stopsPerDay.findIndex((count) => count > 0) + 1;
   return (
-    <article className="relative mt-4 flex gap-1.5 max-sm:flex-col rounded-2xl bg-paper p-1.5 shadow-card transition-shadow hover:shadow-raised has-[a:focus-visible]:outline-2 has-[a:focus-visible]:outline-offset-2 has-[a:focus-visible]:outline-ink">
+    <article className="relative mt-4 flex gap-1.5 max-sm:flex-col rounded-2xl bg-paper p-1.5 shadow-card transition-[box-shadow,scale] duration-150 ease-settle hover:shadow-raised has-[h2_a:active]:scale-[0.99] has-[a:focus-visible]:outline-2 has-[a:focus-visible]:outline-offset-2 has-[a:focus-visible]:outline-ink">
       <div
         className={cx(
           'relative isolate flex shrink-0 overflow-hidden rounded-[1.125rem] p-3 sm:w-32 sm:flex-col',
@@ -282,7 +282,7 @@ function TripRow({ trip, onDelete }: { trip: TripSummary; onDelete: (trip: TripS
   const to = `/trip/${trip.id}`;
   const opening = useViewTransitionState(to);
   return (
-    <li className="relative flex items-center gap-3 p-2.5 transition-colors first:rounded-t-2xl last:rounded-b-2xl hover:bg-mist has-[a:focus-visible]:outline-2 has-[a:focus-visible]:-outline-offset-2 has-[a:focus-visible]:outline-ink sm:pr-3">
+    <li className="relative flex items-center gap-3 p-2.5 transition-colors first:rounded-t-2xl last:rounded-b-2xl hover:bg-mist has-[a:active]:bg-well/70 has-[a:focus-visible]:outline-2 has-[a:focus-visible]:-outline-offset-2 has-[a:focus-visible]:outline-ink sm:pr-3">
       <span
         aria-hidden
         style={opening ? { viewTransitionName: 'cover' } : undefined}

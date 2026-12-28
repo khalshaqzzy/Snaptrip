@@ -79,6 +79,8 @@ A receipt is stored with the run. It must stay true when the plan changes again.
   send no more steps after it.
 - `runs.resume` goes on with a first draft: days that have stops stay as they are, and no stop is planned twice.
 - A fact sent with `stopAndSend` while the first draft is under way changes that draft, and the rest of it is planned.
+- When the first draft was stopped early and the next message asks for something else, that request is carried out and
+  the days that are left are planned in the same run. The answer names both.
 - “Check times and budget” is what the app sends when a draft was stopped after its last day.
 - `Run.scope` and `runs.stopAndSend.scope` keep which stop or day a message was about.
 - `Run.endedAt` is set when a run ends in any way. After a reload the page says from it how long the work took.
@@ -142,6 +144,11 @@ belongs in the agent's instructions and its tests.
 - A question about a plan that is still empty gets an answer. It does not start one.
 - Read hours by what they are for: “dinner at 8” and “makan malam jam 8” are at 20:00.
 - A dish or place that was named goes in under that name.
+- When a message holds two wishes and only one is carried out, name the other and offer it.
+- Read days the way people say them: “hari ke-2”, “hari kedua”, “the 13th” and “tanggal 13” within the trip, and “next
+  Saturday”, “mulai Jumat” or “first week of March” for a new one.
+- “Undo that” takes back the last turn that changed something, not the last message.
+- Nothing goes in on the first day before the landing.
 - “Add a free day” is a question about the days, not a stop: ask which day becomes free, or whether the trip gets
   one more.
 - A named day is part of the request. When the stop is on another day, say so instead of changing that one.

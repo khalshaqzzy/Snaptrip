@@ -116,7 +116,7 @@ function Price({
   className?: string;
 }) {
   return (
-    <p className={cx('text-sm whitespace-nowrap text-slate', className)}>
+    <p className={cx('text-sm whitespace-nowrap text-slate max-[24rem]:text-xs', className)}>
       {entry.perPersonIdr !== null ? (
         <>
           {whole

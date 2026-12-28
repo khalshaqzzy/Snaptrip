@@ -267,7 +267,7 @@ function OfferRow({
           {offer.checkedBags ? plural(offer.checkedBags, 'checked bag') : 'Hand luggage only'}
         </span>
         {difference !== null && difference !== 0 && !inPlan && (
-          <span className={cx('ml-auto font-medium', difference < 0 && 'text-ok')}>
+          <span className={cx('ml-auto font-medium', difference < 0 && !problem && 'text-ok')}>
             {formatIdr(Math.abs(difference))} {difference > 0 ? 'more' : 'less'} than now
           </span>
         )}

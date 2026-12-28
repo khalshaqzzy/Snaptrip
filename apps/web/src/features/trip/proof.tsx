@@ -821,6 +821,13 @@ function CheckBooking({
       )}
       <div className="sticky -bottom-5 -mx-4 -mb-5 flex gap-2 foot bg-paper px-4 pt-3 pb-4 md:bottom-0 md:mx-0 md:mt-auto md:mb-0 md:px-0">
         <Button
+          variant={proof.duplicateOf ? 'primary' : 'soft'}
+          busy={discard.isPending}
+          onClick={() => discard.mutate()}
+        >
+          {index ? 'Leave this one out' : 'Do not use it'}
+        </Button>
+        <Button
           className="flex-1"
           variant={proof.duplicateOf ? 'soft' : 'primary'}
           disabled={!!unknown}
@@ -828,13 +835,6 @@ function CheckBooking({
           onClick={save}
         >
           {itemIds ? 'Update my plan' : 'Add to my plan'}
-        </Button>
-        <Button
-          variant={proof.duplicateOf ? 'primary' : 'soft'}
-          busy={discard.isPending}
-          onClick={() => discard.mutate()}
-        >
-          {index ? 'Leave this one out' : 'Do not use it'}
         </Button>
       </div>
     </div>

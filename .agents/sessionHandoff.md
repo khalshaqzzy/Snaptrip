@@ -2,7 +2,7 @@
 
 **Updated:** 28 December 2026 · **Branch:** `feat/new-trip-and-motion`, on top of
 `feat/web-frontend` (pull request 1 to `main`, open), with a pull request of its own to `main` · **Scope of session:**
-the start of a trip, Koper's states and motion, on the mock provider, and four rounds of design review (passes 9 to 12)
+the start of a trip, Koper's states and motion, on the mock provider, and five rounds of design review (passes 9 to 13)
 
 ## State
 
@@ -21,7 +21,7 @@ They were checked by eye in headless Chromium at 1440, 1024, 768, 390 and 360 px
 
 ## Verification (28 December 2026)
 
-- `pnpm verify`: all 10 checks pass, 479 unit tests.
+- `pnpm verify`: all 10 checks pass, 494 unit tests.
 - `pnpm test:e2e`: 21 pass, 1 skipped (keyboard test on the phone size). Journeys 1–4, a new trip filled in as a guest, and recovery from
   failed saves, expired sessions, lost connections and a visit to a booking site, at 1440 and 390 px, with axe (WCAG 2.2 A and AA) on each main screen. Google Maps is blocked there; the map was checked by
   eye.

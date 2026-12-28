@@ -1,4 +1,10 @@
-import { isTerminal, type Run, type RunEvent, type RunScope } from '@snaptrip/shared';
+import {
+  isTerminal,
+  type Approval,
+  type Run,
+  type RunEvent,
+  type RunScope,
+} from '@snaptrip/shared';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 import { create } from 'zustand';
@@ -247,12 +253,24 @@ export async function stopRun(runId: string): Promise<void> {
 }
 
 const UNDO =
-  /^(?:please |tolong )?(?:undo|revert|batalkan|balikin|kembalikan|take (?:it|that) back)(?: (?:that|it|this|please|yang tadi|itu|the last (?:change|one)|(?:your|the) (?:last )?changes?))*[.!]?$/i;
-/** The turn a message like "undo that" is about: the last one, while it can still be taken back. */
-export function turnToUndo(tripId: string, prompt: string): Turn | null {
+  /^(?:(?:eh|oh|no|wait|ga|gak|nggak)[\s,]+)*(?:please |tolong )?(?:undo|revert|batal(?:kan|in)|balik(?:in|kan)|kembali(?:in|kan)|(?:ga|gak|nggak|enggak|tidak) ?jadi|take (?:it|that) back)(?:[\s,]+(?:that|it|this|please|(?:yang )?tadi|itu|aja|saja|deh|dong|ya|balik(?:in|kan)|kembalikan|the last (?:change|one)|(?:your|the) (?:last )?changes?))*[.!]?$/i;
+/**
+ * The turn a message like "undo that" is about: the last one that changed something, while it can
+ * still be taken back. A question in between changed nothing, so it does not count.
+ */
+export function turnToUndo(
+  tripId: string,
+  prompt: string,
+  approvals: readonly Approval[] = [],
+): Turn | null {
   if (!UNDO.test(prompt.trim())) return null;
-  const last = read(tripId)?.turns.at(-1);
-  return last && !isWorking(last) && last.receipt?.changes.length && !last.undone ? last : null;
+  const turns = read(tripId)?.turns ?? [];
+  if (isWorking(turns.at(-1))) return null;
+  // What the traveler approved belongs to the answer that proposed it.
+  const approved = (t: Turn) =>
+    t.approvals.some((x) => approvals.some((a) => a.id === x.id && a.status === 'approved'));
+  const last = turns.findLast((t) => t.receipt?.changes.length || approved(t));
+  return last && !last.undone ? last : null;
 }
 
 /** Takes back what is left of a turn. Whatever the traveler changed since stays. */

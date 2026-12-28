@@ -400,7 +400,6 @@ function BriefForm() {
       <div className="grid gap-3 sm:grid-cols-2">
         <Field
           label="Budget for everyone"
-          optional
           hint={budget.ok ? budget.interpretation : assumed('targetBudgetIdr')}
           error={errors.budget}
         >
@@ -428,7 +427,7 @@ function BriefForm() {
             </Select>
           )}
         </Field>
-        <Field label="Interests" optional hint={assumed('interests')}>
+        <Field label="Interests" hint={assumed('interests')}>
           {(p) => (
             <Input
               {...p}

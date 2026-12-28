@@ -305,7 +305,8 @@ function parseLoosely(
     const start = isoDate(year, month, day)!;
     return start > today ? start : isoDate(year + 1, month, day)!;
   };
-  if (/\b(?:weekend|akhir pekan)\b/i.test(prompt)) {
+  // "A weekend, next Saturday" names its day further down.
+  if (/\b(?:weekend|akhir pekan)\b/i.test(prompt) && !WEEKDAY.test(prompt)) {
     const long = /\blong weekend\b/i.test(prompt);
     const start = (date: string) => (long ? addDays(date, -1) : date);
     const coming = saturday(addDays(today, 1));
@@ -317,8 +318,31 @@ function parseLoosely(
     }
     return { dates: null, around: start(saturday(name ? inMonth(5) : addDays(today, 14))) };
   }
+  // "From Friday", "next Saturday": a day of the week, which is a date once the length is known.
+  const [, next, weekday, after] = WEEKDAY.exec(prompt) ?? [];
+  if (weekday && !name) {
+    const at = WEEKDAYS.findIndex((names) => names.includes(weekday.toLowerCase()));
+    const soon = addDays(today, 1);
+    const wait = (at - new Date(`${soon}T00:00:00Z`).getUTCDay() + 7) % 7;
+    const day = addDays(soon, wait + (/next/i.test(next ?? '') || after ? 7 : 0));
+    return days ? from(day, days) : { dates: null, around: day };
+  }
   return { dates: null, around: name ? inMonth(10) : null };
 }
+const WEEKDAYS = [
+  ['sunday'],
+  ['monday', 'senin'],
+  ['tuesday', 'selasa'],
+  ['wednesday', 'rabu'],
+  ['thursday', 'kamis'],
+  ['friday', 'jumat'],
+  ['saturday', 'sabtu'],
+];
+/** With a word that makes it a start: "Sunday market" and "Friday prayers" are no dates. */
+const WEEKDAY = new RegExp(
+  `\\b(?:from|on|this|coming|(next)|starting|leaving|mulai|hari|dari)\\s+(${WEEKDAYS.flat().join('|')})\\b(?!\\s*(?:markets?|brunch|prayers?|mass|night)\\b)(?:\\s+(depan))?`,
+  'i',
+);
 
 const NUMBER = '(\\d|an?|one|two|three|four|five|six|satu|dua|tiga|empat|lima|enam)';
 const NUMBERS: Record<string, number> = {
@@ -419,7 +443,9 @@ export function parseTripPrompt(prompt: string, nowMs = Date.now()): ParsedPromp
 /** "In March" or "early March": when a message names a month but no day, so no field can hold it. */
 export const monthIn = (prompt: string): string | null =>
   new RegExp(
-    `\\b(?:(?:in|early|mid|late|di|bulan)\\s+)?(?:${Object.keys(MONTHS)
+    `\\b(?:(?:in|early|mid|late|di|bulan|awal|akhir|pertengahan|(?:the )?(?:first|second|third|last) (?:week|half) of)\\s+)?(?:${Object.keys(
+      MONTHS,
+    )
       .filter((m) => m.length > 3 || m === 'may' || m === 'mei')
       .join('|')})\\b`,
     'i',
@@ -431,9 +457,10 @@ const CARRIERS = new RegExp(
     'i|we|me|us|our|my|the|a|an|to|in|on|at|for|from|of|and|with|by|around|about|per|each|all|everyone|together',
     'want|wants|like|would|love|go|going|visit|see|plan|planning|make|please|can|you|help|need|starting|start|starts|leave|leaving',
     'trip|holiday|vacation|getaway|days?|nights?|weeks?|weekend|long|next|this|coming|early|mid|late|tomorrow',
+    ...WEEKDAYS.flat(),
     'people|persons?|pax|adults?|travell?ers?|orang|dewasa|kids?|child|children|toddlers?|infants?|baby|babies|anak|balita|bayi|family|couple|solo|alone|small|young|little',
     'budget|max|maximum|under|maks|anggaran|rp|idr|rupiah|million|mil|juta|jt|m',
-    'ke|di|dari|untuk|buat|dan|dengan|mau|ingin|liburan|jalan|hari|malam|minggu|seminggu|akhir|pekan|depan|ini|besok|berdua|sendiri|keluarga|bulan|sampai',
+    'mulai|berangkat|ke|di|dari|untuk|buat|dan|dengan|mau|ingin|liburan|jalan|hari|malam|minggu|seminggu|akhir|pekan|depan|ini|besok|berdua|sendiri|keluarga|bulan|sampai',
     ...Object.keys(NUMBERS),
     ...Object.keys(MONTHS),
     ...KNOWN_PLACES.flatMap((p) => `${p.name} ${p.country}`.toLowerCase().split(' ')),

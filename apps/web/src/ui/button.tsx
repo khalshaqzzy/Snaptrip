@@ -77,13 +77,17 @@ export interface IconButtonProps extends ComponentProps<'button'> {
   label: string;
   size?: 'sm' | 'md';
   tone?: 'plain' | 'paper' | 'photo';
+  /** Nothing to do right now. It keeps the focus, which a disabled button would drop. */
+  idle?: boolean;
 }
 
 export function IconButton({
   label,
   size = 'md',
   tone = 'plain',
+  idle = false,
   className,
+  onClick,
   ...rest
 }: IconButtonProps) {
   return (
@@ -91,9 +95,12 @@ export function IconButton({
       type="button"
       aria-label={label}
       title={label}
+      aria-disabled={idle || undefined}
+      onClick={idle ? undefined : onClick}
       className={cx(
         'hit inline-grid shrink-0 place-items-center rounded-full transition-[background-color,transform] duration-150 ease-settle active:scale-95',
         'disabled:pointer-events-none disabled:opacity-40',
+        idle && 'cursor-default opacity-40 hover:bg-transparent! active:scale-100!',
         size === 'sm' ? 'size-8 text-[1rem]' : 'size-9.5 text-[1.125rem]',
         tone === 'plain' && 'hover:bg-ink/6 active:bg-ink/10',
         tone === 'paper' && 'bg-paper shadow-card hover:bg-mist',

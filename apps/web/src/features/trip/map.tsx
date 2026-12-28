@@ -100,30 +100,28 @@ function LiveMap({ full = false, size, className }: MapProps) {
   );
 }
 
-/** Holds the place of the map while nothing on it has a place yet. */
-export function MapSoon({
-  idle = false,
-  loading = false,
-  unknown = false,
-}: {
+interface Waiting {
   idle?: boolean;
   /** There are places, and where they are is on its way. */
   loading?: boolean;
   /** There are places, but Google did not say where they are. */
   unknown?: boolean;
-}) {
+}
+
+function says({ idle, loading, unknown }: Waiting): string {
+  if (loading) return 'Finding your stops on the map';
+  if (!idle) return 'The map fills in as stops get their place';
+  return unknown
+    ? 'These stops have no location on the map yet'
+    : 'Stops with a place show up here';
+}
+
+/** Holds the place of the map while nothing on it has a place yet. */
+export function MapSoon({ idle = false, loading = false, unknown = false }: Waiting) {
   return (
     <div className="absolute inset-0 flex flex-col items-center justify-center gap-2.5 bg-well px-6 text-center">
       <Obj name="map" className="size-16" />
-      <p className="max-w-56 text-sm font-medium text-slate">
-        {loading
-          ? 'Finding your stops on the map'
-          : idle
-            ? unknown
-              ? 'These stops have no location on the map yet'
-              : 'Stops with a place show up here'
-            : 'The map fills in as stops get their place'}
-      </p>
+      <p className="max-w-56 text-sm font-medium text-slate">{says({ idle, loading, unknown })}</p>
     </div>
   );
 }
@@ -158,6 +156,11 @@ function Loaded({ full, mapId, onFail }: { full: boolean; mapId: string; onFail:
   const chosen = open ? doc.items[open] : undefined;
   const mine = pins.filter((p) => p.day === day);
   const center = (mine[0] ?? pins[0])?.at ?? { lat: -2.5, lng: 117.5 };
+  const placed = Object.values(doc.items).some((i) => i.placeId && i.dayId);
+  const waiting: Waiting = { idle: !settling, loading: checking && placed, unknown: placed };
+  // While it fades it goes on saying what it said, so the last thing read is not a false alarm.
+  const [shown, setShown] = useState(waiting);
+  if (!pins.length && says(shown) !== says(waiting)) setShown(waiting);
   useEffect(() => {
     if (status === 'FAILED') onFail();
   }, [status]);
@@ -186,11 +189,7 @@ function Loaded({ full, mapId, onFail }: { full: boolean; mapId: string; onFail:
       </GoogleMap>
       {/* Until the first stop has a place there is only a continent to see. */}
       <Fading on={!pins.length}>
-        <MapSoon
-          idle={!settling}
-          loading={checking && Object.values(doc.items).some((i) => i.placeId && i.dayId)}
-          unknown={Object.values(doc.items).some((i) => i.placeId && i.dayId)}
-        />
+        <MapSoon {...shown} />
       </Fading>
       <div className="pointer-events-none absolute inset-x-2.5 top-2.5 flex flex-col items-start gap-2 *:pointer-events-auto">
         {full && doc.days.length > 1 && (

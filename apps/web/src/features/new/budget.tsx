@@ -10,7 +10,6 @@ export function BudgetField({
   people,
   hint,
   placeholder,
-  optional = false,
   tried = false,
   onChange,
 }: {
@@ -19,7 +18,6 @@ export function BudgetField({
   /** Said while there is no amount yet. */
   hint?: string | undefined;
   placeholder: string;
-  optional?: boolean;
   /** The form was sent with it, so what is wrong with it is said while it is corrected too. */
   tried?: boolean;
   onChange: (value: string) => void;
@@ -30,7 +28,6 @@ export function BudgetField({
   return (
     <Field
       label="Budget for everyone"
-      optional={optional}
       error={typing && !tried ? undefined : error}
       action={
         (tried || !typing) && suggestion ? (

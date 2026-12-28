@@ -159,6 +159,26 @@ describe('what is left for the traveler', () => {
   });
 });
 
+describe('a day of the week', () => {
+  const weekdayOf = (date: string) => new Date(`${date}T00:00:00Z`).getUTCDay();
+  it.each([
+    ['Weekend in Bandung next Saturday', 6, 2],
+    ['3 days in Bali from Friday', 5, 3],
+    ['4 hari di Bali mulai Jumat', 5, 4],
+  ])('%s', (words, weekday, days) => {
+    const said = parseTripPrompt(words, Date.parse(NOW));
+    expect(weekdayOf(said.dates!.startDate)).toBe(weekday);
+    expect(said.days).toBe(days);
+    expect(said.dates!.startDate > NOW.slice(0, 10)).toBe(true);
+    expect(wishesIn(words)).toBe('');
+  });
+
+  it('is no date in the name of something else', () => {
+    const said = parseTripPrompt('3 days in Bali with a stop on Sunday market', Date.parse(NOW));
+    expect(said.dates).toBeNull();
+  });
+});
+
 describe('who goes and when, from a sentence', () => {
   it.each([
     ['5 days in Bali for 2 adults and 2 kids, vegetarian', [2, 2, 0], 'vegetarian'],

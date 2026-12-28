@@ -1,4 +1,4 @@
-import type { Approval, TripDocument } from '@snaptrip/shared';
+import { parseTripPrompt, type Approval, type TripDocument } from '@snaptrip/shared';
 import {
   ArrowCounterClockwiseIcon,
   ArrowLeftIcon,
@@ -50,7 +50,15 @@ import { FlightsDialog } from './flights.js';
 import { StaysDialog } from './stays.js';
 import { DayPanel } from './day.js';
 import { retrySaving, settleClash, undo, useEdits, useShownTrip, useTripQuery } from './edits.js';
-import { FirstQuestion, KoperPanel, moodOf, openTurn, useApprovals, waiting } from './koper.js';
+import {
+  FirstQuestion,
+  KoperPanel,
+  moodOf,
+  openTurn,
+  ReadingRequest,
+  useApprovals,
+  waiting,
+} from './koper.js';
 import { MapSoon, TripMap } from './map.js';
 import { COLUMNS, keepLook, lookFor, opened, PlannedSoon, TripSkeleton, wasAt } from './opening.js';
 import { ProofDialog } from './proof.js';
@@ -136,9 +144,13 @@ function Desk({
   );
   // A copy is fitted to its new dates in one go. Later requests leave the other days as they are.
   const copied = useIsCopy(tripId);
+  // After a lost connection the answer can be here before the plan it is about.
+  const last = koper.turns.at(-1);
+  const behind = last !== undefined && daysIn(last) && last.version > version;
   // Until a first plan is finished, its gaps and clashes are still being worked on.
   const settling =
     opening ||
+    behind ||
     (koper.active !== null &&
       (daysIn(koper.active) || (copied && koper.active.run.id === koper.turns[0]?.run.id)));
   const trip = useTripModel(tripId, doc, version, planning, settling);
@@ -149,7 +161,18 @@ function Desk({
     empty && !koper.active && !koper.sending && koper.turns.at(-1)?.question
       ? koper.turns.at(-1)
       : null;
-  const talking = useDesk((s) => s.koper) && !question;
+  // What the traveler asked for stays in view until there is a day to show.
+  const said = koper.sending?.prompt ?? koper.active?.run.prompt ?? null;
+  // The page that led here knows the words before the conversation has been read.
+  const from = (useLocation().state as { prompt?: string } | null)?.prompt;
+  const known = doc.brief.destinations.value.length > 0;
+  // Without a place Koper asks for one first, so no plan is announced that does not come.
+  const heard = said ?? (koper.loading ? from : undefined);
+  const reading =
+    empty && !known && heard !== undefined && parseTripPrompt(heard).destination === null
+      ? heard
+      : null;
+  const talking = useDesk((s) => s.koper) && !question && reading === null;
   // Plan, map and Koper need a large screen to stand side by side. On a laptop the map steps back.
   const wide = useMediaQuery(talking ? '(min-width: 90rem)' : '(min-width: 64rem)');
   const covered = useMediaQuery('(max-width: 47.99rem)') && talking;
@@ -186,14 +209,9 @@ function Desk({
     if (greet && matchMedia('(min-width: 64rem)').matches) setDesk({ koper: true });
   }, [greet]);
   useFresh(koper, doc);
-  // What the traveler asked for stays in view until there is a day to show.
-  const said = koper.sending?.prompt ?? koper.active?.run.prompt ?? null;
   const asking = koper.turns.findLast((t) => t.question && t !== koper.active);
-  // The page that led here knows the words before the conversation has been read.
-  const from = (useLocation().state as { prompt?: string } | null)?.prompt;
   const wish = said ? (asking?.run.prompt ?? said) : koper.loading ? (from ?? null) : null;
   const coming = empty && (koper.loading || wish !== null);
-  const known = doc.brief.destinations.value.length > 0;
   // The name is on the photo first, and in the bar once that has scrolled away.
   const [onPhoto, setOnPhoto] = useState(true);
   const planned = !empty || coming;
@@ -241,10 +259,13 @@ function Desk({
               onTitle={setOnPhoto}
             />
           )}
-          {!question && <Attention tripId={tripId} koper={koper} />}
+          {coming && !known && reading === null && <RequestHead wish={wish} wide={wide} />}
+          {!question && reading === null && <Attention tripId={tripId} koper={koper} />}
           {empty || coming ? (
-            coming ? (
-              <PlanComing wish={wish} wide={wide} known={known} />
+            reading !== null ? (
+              <ReadingRequest words={asking?.run.prompt ?? reading} />
+            ) : coming ? (
+              <PlanComing wide={wide} />
             ) : question ? (
               <FirstQuestion turn={question} />
             ) : (
@@ -445,7 +466,7 @@ function Bar({
   return (
     <header
       inert={inert}
-      className="sticky top-0 z-30 border-b border-ink/6 bg-mist/90 backdrop-blur-lg"
+      className="sticky top-0 z-30 border-b border-ink/6 bg-mist md:bg-mist/90 md:backdrop-blur-lg"
     >
       <div className="page flex h-13 items-center gap-1 md:h-15 md:gap-2">
         <Link
@@ -487,7 +508,7 @@ function Bar({
           <IconButton
             label={undoLabel}
             className={cx(bare && 'hidden!')}
-            disabled={!last || undoing}
+            idle={!last || undoing}
             onClick={() => void undo(tripId)}
           >
             <ArrowCounterClockwiseIcon weight="bold" />
@@ -728,26 +749,28 @@ function Cost({
     <button
       type="button"
       onClick={() => setDesk({ view: 'budget' })}
-      style={moving && flat ? leaving('words-cost') : undefined}
       className={cx(
         'group block w-full text-left',
         flat
-          ? 'focus-visible:-outline-offset-2 focus-visible:outline-white!'
+          ? // Its ground comes with the page, so there is no hole under the photo on its way here.
+            '-mt-px bg-ink focus-visible:-outline-offset-2 focus-visible:outline-white!'
           : 'rounded-xl transition-transform duration-150 ease-settle active:scale-[0.99]',
         className,
       )}
     >
       <span className="sr-only">Open the budget. Trip cost </span>
-      <MoneyStrip
-        {...moneyOf(trip)}
-        unpriced={unpricedStops(trip.doc).length}
-        pending={trip.planning.size > 0 || trip.settling}
-        inside
-        ticks={ticks}
-        flush={flat}
-        tall={!flat}
-        className={cx(!flat && 'flex h-full flex-col justify-center')}
-      />
+      <span className="block h-full" style={moving && flat ? leaving('words-cost') : undefined}>
+        <MoneyStrip
+          {...moneyOf(trip)}
+          unpriced={unpricedStops(trip.doc).length}
+          pending={trip.planning.size > 0 || trip.settling}
+          inside
+          ticks={ticks}
+          flush={flat}
+          tall={!flat}
+          className={cx(flat ? 'rounded-b-xl' : 'flex h-full flex-col justify-center')}
+        />
+      </span>
     </button>
   );
 }
@@ -817,7 +840,8 @@ function Attention({ tripId, koper }: { tripId: string; koper: KoperState }) {
     );
   }
   // The strip has its place from the start, so the plan does not move down when it has news.
-  if (!talking && !last && (koper.sending || (koper.loading && !Object.keys(doc.items).length))) {
+  const blank = !Object.keys(doc.items).length;
+  if (!talking && (koper.sending ? !last || blank : koper.loading && !last && blank)) {
     return <KoperSoon />;
   }
   if (!talking && last) {
@@ -1002,48 +1026,49 @@ function KoperNews({
 }
 
 /** The first days are on their way. Nobody knows yet how many there are, or when. */
-function PlanComing({ wish, wide, known }: { wish: string | null; wide: boolean; known: boolean }) {
-  const row = cx('grid gap-3', wide && COLUMNS);
+function PlanComing({ wide }: { wide: boolean }) {
   return (
-    <>
-      {/* Where it goes is not known either, so the request itself heads the page. */}
-      {!known && (
-        <div className={cx('overflow-hidden rounded-xl', wide && `grid gap-3 ${COLUMNS}`)}>
-          <div
-            className={cx(
-              'flex flex-col justify-end bg-ink bg-[radial-gradient(120%_120%_at_0%_0%,#2b2e37,#16181d_62%)] px-3.5 text-white',
-              wide ? 'min-h-34 rounded-xl py-3.5' : 'min-h-26 pt-4 pb-2.5',
-            )}
-          >
-            <p className="text-sm text-white/75">You asked for</p>
-            <p className={cx('display line-clamp-2', wide ? 'text-2xl' : 'text-xl')}>
-              {wish ?? 'A new trip'}
-            </p>
-          </div>
-          <Cost ticks={wide ? 84 : 48} flat={!wide} />
+    <div className={cx('mt-2.5 grid items-start gap-3 md:mt-3', wide && COLUMNS)}>
+      <section
+        role="status"
+        aria-label="Setting up your trip"
+        className="day-1 tinted rounded-2xl p-2.5 text-deep sm:p-3"
+      >
+        <p className="px-1 text-sm font-medium">Day 1</p>
+        <h2 className="display px-1 pb-3 text-xl sm:text-2xl">Setting up your days</h2>
+        <div className="flex flex-col gap-1.5">
+          {[0, 1, 2, 3].map((i) => (
+            <PlannedSoon key={i} />
+          ))}
+        </div>
+      </section>
+      {wide && (
+        <div className="relative h-[calc(100dvh-15rem)] max-h-240 min-h-100 overflow-hidden rounded-2xl shadow-card">
+          <MapSoon />
         </div>
       )}
-      <div className={cx(row, 'mt-2.5 items-start md:mt-3')}>
-        <section
-          role="status"
-          aria-label="Setting up your trip"
-          className="day-1 tinted rounded-2xl p-2.5 text-deep sm:p-3"
-        >
-          <p className="px-1 text-sm font-medium">Day 1</p>
-          <h2 className="display px-1 pb-3 text-xl sm:text-2xl">Setting up your days</h2>
-          <div className="flex flex-col gap-1.5">
-            {[0, 1, 2, 3].map((i) => (
-              <PlannedSoon key={i} />
-            ))}
-          </div>
-        </section>
-        {wide && (
-          <div className="relative h-[calc(100dvh-15rem)] max-h-240 min-h-100 overflow-hidden rounded-2xl shadow-card">
-            <MapSoon />
-          </div>
+    </div>
+  );
+}
+
+/** While the name of the place is on its way, the request itself heads the page. */
+function RequestHead({ wish, wide }: { wish: string | null; wide: boolean }) {
+  return (
+    <div className={cx('overflow-hidden rounded-xl', wide && `grid gap-3 ${COLUMNS}`)}>
+      <div
+        className={cx(
+          'flex flex-col justify-end bg-ink bg-[radial-gradient(120%_120%_at_0%_0%,#2b2e37,#16181d_62%)] px-3.5 text-white',
+          // As high as the head with its photo, so nothing moves when that one comes.
+          wide ? 'min-h-34 rounded-xl py-3.5' : 'min-h-36 pt-4 pb-2.5',
         )}
+      >
+        <p className="text-sm text-white/75">You asked for</p>
+        <p className={cx('display line-clamp-2', wide ? 'text-2xl' : 'text-xl')}>
+          {wish ?? 'A new trip'}
+        </p>
       </div>
-    </>
+      <Cost ticks={wide ? 84 : 48} flat={!wide} />
+    </div>
   );
 }
 

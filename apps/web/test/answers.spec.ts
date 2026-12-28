@@ -373,3 +373,74 @@ it('offers every day of a short trip as the free one', async () => {
   }
   expect.hasAssertions();
 });
+
+describe('everyday requests', () => {
+  let made = 0;
+  const drafted = async () => {
+    const { id } = await p.trips.create({ clientMutationId: `every-${made++}`, setup: null });
+    await say('4 days in Yogyakarta, 10-13 March 2027', id);
+    return id;
+  };
+  it('finds other flights as long as none is booked', async () => {
+    const { title, suggestions } = await say('find a cheaper flight', await drafted());
+    expect(title).toBe('Pick the flight that suits you');
+    expect(suggestions).toEqual(['Compare flights']);
+  });
+
+  it.each(['hari ke 3', 'hari ke-3', 'hari ketiga'])('reads "%s" as Day 3', async (day) => {
+    const { title } = await say(`tambahin tempat ngopi sore ${day}`);
+    expect(title).toMatch(/^Added .*(?:coffee|roast)/i);
+    expect((await plan())[2]!.join()).toMatch(/coffee|roast/i);
+  });
+
+  it.each(['hari ke 2 kebanyakan, kurangin dong', 'kurangi kegiatan hari ke 2'])(
+    'makes the day lighter for "%s"',
+    async (words) => {
+      const { title } = await say(words, await drafted());
+      expect(title).toMatch(/^Day 2 is (?:more relaxed|calm already)$/);
+    },
+  );
+
+  it('moves the trip when another day to leave is named', async () => {
+    const id = await drafted();
+    for (const words of ['we want to leave on 11 March instead', 'berangkatnya tanggal 11 aja'])
+      expect((await say(words, id)).title).toMatch(/approval|11 (?:to|March)/);
+  });
+
+  it('answers a question about the rain', async () => {
+    expect((await say('besok hujan ga ya?')).title).toBe('I cannot check the weather yet');
+  });
+
+  it('never claims to know what is in the food', async () => {
+    const before = await plan();
+    expect((await say("we don't eat pork")).title).toContain('what is in the food');
+    expect(await plan()).toEqual(before);
+  });
+
+  it('names the wish it left out', async () => {
+    const { title, text, suggestions } = await say('add shopping and dinner on day 3');
+    expect(title).toMatch(/^Added/);
+    expect(text).toContain('is not in yet');
+    expect(suggestions[0]).toMatch(/^Add a .+ on Day 3$/);
+  });
+
+  it('puts in what the first request after an early stop asked for', async () => {
+    const { id } = await p.trips.create({ clientMutationId: 'early', setup: null });
+    const run = await p.runs.start({
+      tripId: id,
+      prompt: '4 days in Yogyakarta, 10-13 March 2027',
+      scope: null,
+    });
+    await h.advance(1500);
+    await p.runs.stop({ runId: run.id });
+    await h.advance(500);
+    const { title } = await say('add a museum on day 2', id);
+    expect(title).toMatch(/^Added .*(?:museum|gallery).* The other days are planned too$/i);
+    const doc = await p.trips.get({ tripId: id });
+    expect(
+      itemsInDay(doc, doc.days[1]!.id)
+        .map((i) => i.label)
+        .join(),
+    ).toMatch(/museum|gallery/i);
+  });
+});

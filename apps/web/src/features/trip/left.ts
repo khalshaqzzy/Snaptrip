@@ -88,6 +88,8 @@ export function keepSettled(
     if (t.at.kind !== 'fill' || here.has(t.id)) return [];
     const { dayId } = t.at;
     const number = doc.days.findIndex((d) => d.id === dayId) + 1;
+    // A day that only got its flight home is no gap any more, but nobody planned it either.
+    if (daysToFill(doc).includes(`Day ${number}`)) return [];
     // The day itself may be gone, or have another number.
     return number ? [{ ...t, settled: `Day ${number} planned`, done: true }] : [];
   });

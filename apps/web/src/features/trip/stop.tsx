@@ -24,7 +24,6 @@ import {
   TrashIcon,
 } from '@phosphor-icons/react';
 import { useState, type HTMLAttributes, type KeyboardEvent, type ReactNode } from 'react';
-import { newId } from '../../lib/data/client.js';
 import { dayMonth, formatIdr, minutes, shortIdr, weekday } from '../../lib/format.js';
 import { Button, IconButton } from '../../ui/button.js';
 import { cx } from '../../ui/cx.js';
@@ -37,7 +36,7 @@ import { Menu, MenuItem, MenuRule, MenuSub } from '../../ui/overlay.js';
 import { openDialog, setDesk, useDesk, useTrip } from './context.js';
 import { askKoper } from './ask.js';
 import { FindingLine, stopFindings } from './findings.js';
-import { useMove } from './move.js';
+import { copyStop, removeStop, useMove } from './move.js';
 import { timeText } from './when.js';
 import { PlaceSearch } from './place.js';
 import { PriceButton, sourceText, STATUS_LABELS } from './price.js';
@@ -539,15 +538,9 @@ function Committed({
 }
 
 function StopMenu({ item }: { item: Item }) {
-  const { doc, edit } = useTrip();
+  const trip = useTrip();
+  const { doc } = trip;
   const move = useMove(item);
-  const duplicate = () => {
-    const { id: _id, stamps: _s, order: _o, dayId, bookingId: _b, locked: _l, ...copy } = item;
-    edit(
-      [{ type: 'add_item', itemId: newId('item'), dayId, afterItemId: item.id, item: copy }],
-      `Copy of ${item.label}`,
-    );
-  };
   return (
     <Menu
       trigger={
@@ -591,14 +584,10 @@ function StopMenu({ item }: { item: Item }) {
           Attach a booking
         </MenuItem>
       )}
-      <MenuItem icon={<CopyIcon />} onSelect={duplicate}>
+      <MenuItem icon={<CopyIcon />} onSelect={() => copyStop(trip, item)}>
         Duplicate
       </MenuItem>
-      <MenuItem
-        icon={<TrashIcon />}
-        danger
-        onSelect={() => edit([{ type: 'remove_item', itemId: item.id }], `Deleted ${item.label}`)}
-      >
+      <MenuItem icon={<TrashIcon />} danger onSelect={() => removeStop(trip, item)}>
         Delete
       </MenuItem>
     </Menu>

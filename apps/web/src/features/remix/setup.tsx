@@ -242,7 +242,6 @@ export function RemixSetup({
         </div>
         <div className="grid gap-x-3 gap-y-4 sm:grid-cols-2">
           <BudgetField
-            optional
             value={draft.budget}
             people={people}
             hint={
@@ -269,7 +268,7 @@ export function RemixSetup({
             )}
           </Field>
         </div>
-        <Field label="Anything to change?" optional>
+        <Field label="Anything to change?">
           {(p) => (
             <Textarea
               {...p}

@@ -327,6 +327,7 @@ export function DayPanel() {
                 variant="day"
                 size="sm"
                 icon={<PlusIcon weight="bold" />}
+                data-add-stop=""
                 onClick={() => openDialog({ kind: 'add', dayId })}
               >
                 Add a stop

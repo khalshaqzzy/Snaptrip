@@ -76,7 +76,7 @@ export function TripCalendar({
           <IconButton
             size="sm"
             label="Previous month"
-            disabled={month <= firstOf(min)}
+            idle={month <= firstOf(min)}
             onClick={() => turn(-1)}
           >
             <CaretLeftIcon weight="bold" className="size-4" />

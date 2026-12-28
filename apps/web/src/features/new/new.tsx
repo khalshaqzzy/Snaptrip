@@ -114,7 +114,7 @@ export default function NewTripPage() {
   );
 
   return (
-    <div className="page pt-3 md:pt-6">
+    <div className="page pt-4 md:pt-7">
       <header className="flex items-start gap-1.5 md:gap-2.5">
         <Back />
         <div className="min-w-0">
