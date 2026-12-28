@@ -26,7 +26,8 @@ export function TripBar({ stops, className }: { stops: readonly number[]; classN
       aria-label={`${stops.length} ${stops.length === 1 ? 'day' : 'days'}, ${total} ${total === 1 ? 'stop' : 'stops'}`}
       className={cx(
         'flex h-1.5 overflow-hidden',
-        stops.length > 7 ? 'gap-px' : 'gap-0.5',
+        // Many days on a short line read as one band. Gaps would leave slivers of them.
+        stops.length > 7 ? 'rounded-full' : 'gap-0.5',
         className,
       )}
     >
@@ -35,9 +36,8 @@ export function TripBar({ stops, className }: { stops: readonly number[]; classN
           key={i}
           className={cx(
             dayClass(i + 1),
-            // Many days share a short line, so none of them may ask for more than its part.
-            stops.length > 7 ? 'min-w-0' : 'min-w-1.5',
-            'rounded-full bg-[color-mix(in_oklab,var(--day-tint),var(--day-line)_38%)]',
+            stops.length > 7 ? 'min-w-0' : 'min-w-1.5 rounded-full',
+            'bg-[color-mix(in_oklab,var(--day-tint),var(--day-line)_38%)]',
           )}
           style={{ flex: `${Math.max(1, count)} 1 0` }}
         />

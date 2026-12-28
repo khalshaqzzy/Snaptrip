@@ -529,6 +529,7 @@ function Bar({
             // An open panel has its own way to close, and the title needs the room.
             className={cx('pl-2.5 max-md:hidden', (koper || bare) && 'hidden!')}
             aria-expanded={koper}
+            data-opens-koper
             icon={<KoperFace koper={state} />}
             onClick={() => askKoper('')}
           >
@@ -671,7 +672,7 @@ function TripHead({
         {photo && (
           <div
             style={moving ? { viewTransitionName: 'cover' } : undefined}
-            data-cover={moving && !wide ? 'head' : undefined}
+            data-cover={moving ? (wide ? 'wide' : 'head') : undefined}
             className="absolute inset-0 -z-10 bg-ink"
           >
             <img
@@ -896,7 +897,7 @@ function KoperSoon() {
       <p role="status" className="min-w-0 flex-1 font-medium">
         Thinking
       </p>
-      <Button size="sm" variant="soft" onClick={() => setDesk({ koper: true })}>
+      <Button size="sm" variant="soft" data-opens-koper onClick={() => setDesk({ koper: true })}>
         Follow
       </Button>
     </div>
@@ -969,6 +970,7 @@ function KoperNews({
       </p>
       <Button
         size="sm"
+        data-opens-koper
         variant={asks ? 'primary' : 'soft'}
         onClick={() => {
           if (cut) void resumeRun(doc.id, turn.run);
@@ -1074,13 +1076,17 @@ function RequestHead({ wish, wide }: { wish: string | null; wide: boolean }) {
 
 /** A trip without a plan yet. */
 function NewTrip() {
+  const { doc } = useTrip();
+  const place = doc.brief.destinations.value[0];
   return (
     <EmptyState
-      art={<Koper mood="asking" className="size-16" />}
+      art={<Koper className="size-16" />}
       title="Nothing planned yet"
       action={
         <>
-          <Button onClick={() => askKoper('')}>Ask Koper to plan it</Button>
+          <Button onClick={() => askKoper('')}>
+            {place ? `Plan ${place}` : 'Describe your trip'}
+          </Button>
           <Button
             variant="secondary"
             icon={<PlusIcon weight="bold" />}
@@ -1091,7 +1097,9 @@ function NewTrip() {
         </>
       }
     >
-      Say where you want to go and for how long, or fill in the trip details.
+      {place
+        ? `Tell Koper what you like, and it plans ${place} day by day. You can also fill in the details.`
+        : 'Say where you want to go and for how long, or fill in the trip details.'}
     </EmptyState>
   );
 }

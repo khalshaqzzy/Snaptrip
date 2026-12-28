@@ -45,7 +45,7 @@ import { usePlacePhoto } from '../explore/queries.js';
 import { openDialog, setDesk, showItem, useDesk, useTrip, type Trip } from './context.js';
 import { DayDot } from './daydot.js';
 import { clashesWith, fixRequest, FixButton } from './findings.js';
-import { acceptTrip, rememberEdit, savedVersion } from './edits.js';
+import { acceptTrip, rememberEdit, savedVersion, undo } from './edits.js';
 import {
   adaptApproval,
   clearProblem,
@@ -55,7 +55,7 @@ import {
   resumeRun,
   sendMessage,
   stopRun,
-  turnToUndo,
+  toUndo,
   undoTurn,
   type Koper as KoperState,
 } from './runs.js';
@@ -163,21 +163,32 @@ export function KoperPanel({ koper }: { koper: KoperState }) {
 
   // Closing gives the focus back to whatever opened the panel.
   const opener = useRef<HTMLElement | null>(null);
+  const panel = useRef<HTMLElement>(null);
   const wasOpen = useRef(false);
   useEffect(() => {
     if (shown && !wasOpen.current) {
       opener.current = document.activeElement as HTMLElement | null;
     }
-    if (!shown && wasOpen.current && opener.current?.isConnected) {
-      opener.current.focus({ preventScroll: true });
+    if (shown && !matchMedia('(pointer: fine)').matches)
+      panel.current?.focus({ preventScroll: true });
+    if (!shown && wasOpen.current) {
+      const usable = (e: HTMLElement | null | undefined) =>
+        e && e !== document.body && e.isConnected && e.offsetParent ? e : undefined;
+      // It opened by itself, or what opened it is gone. Then its button takes over.
+      const back =
+        usable(opener.current) ??
+        [...document.querySelectorAll<HTMLElement>('[data-opens-koper]')].find(usable);
+      back?.focus({ preventScroll: true });
     }
     wasOpen.current = shown;
   }, [shown]);
 
   return (
     <aside
+      ref={panel}
+      tabIndex={-1}
       aria-label="Koper"
-      className="flex h-full flex-col bg-paper"
+      className="flex h-full focus:outline-none flex-col bg-paper"
       onKeyDown={(e) => e.key === 'Escape' && !e.defaultPrevented && setDesk({ koper: false })}
     >
       <header className="flex h-13 shrink-0 items-center gap-2 border-b border-rule pr-2 pl-3 md:h-15 md:pl-4">
@@ -324,6 +335,18 @@ const OUTDOORS =
 
 function ideas({ doc, findings, ledger }: Trip): Idea[] {
   if (!Object.keys(doc.items).length) {
+    const place = doc.brief.destinations.value[0];
+    if (place) {
+      const days = doc.days.length ? plural(doc.days.length, 'day') : '4 days';
+      const { value: party, provenance } = doc.brief.travelers;
+      const people = party.adults + party.children + party.infants;
+      const who = provenance === 'assumed' ? '' : ` for ${plural(people, 'person', 'people')}`;
+      return [
+        { icon: 'gate', text: `Plan ${days} in ${place}${who}` },
+        { icon: 'cup', text: `${days} in ${place} with local food and an easy pace` },
+        { icon: 'camera', text: `The best of ${place} in ${days}, with one free afternoon` },
+      ];
+    }
     return [
       { icon: 'gate', text: '4 days in Bali for 2 from Jakarta, budget 8jt, temples and coffee' },
       { icon: 'candi', text: 'A long weekend in Yogyakarta with street food, budget 3jt' },
@@ -376,9 +399,16 @@ const openStay = (doc: TripDocument) =>
 function Start() {
   const trip = useTrip();
   const empty = !Object.keys(trip.doc.items).length;
+  const place = trip.doc.brief.destinations.value[0];
   return (
     <div className="pt-1">
-      <p className="display text-xl">{empty ? 'Where are you going?' : 'What should change?'}</p>
+      <p className="display text-xl">
+        {!empty
+          ? 'What should change?'
+          : place
+            ? `What should ${place} be like?`
+            : 'Where are you going?'}
+      </p>
       <p className="mt-1 text-slate">
         {empty
           ? 'Say it in one message. I set up the days, rides and costs, and you change what you like.'
@@ -1267,12 +1297,15 @@ function Receipt({ turn }: { turn: Turn }) {
                 ? 'Trip details filled in'
                 : `${about.label} changed`
             : draft
-              ? `${plural(added, 'stop')} over ${plural(stopsPerDay.length, 'day')}`
+              ? // Days that were there before are not this answer's work.
+                stopsPerDay.reduce((sum, n) => sum + n, 0) > added
+                ? `${plural(added, 'stop')} added`
+                : `${plural(added, 'stop')} over ${plural(stopsPerDay.length, 'day')}`
               : sentence(countText(rows))}
         </h3>
         {receipt.projectedDeltaIdr !== 0 && (
           <span className="text-sm font-semibold whitespace-nowrap">
-            {draft || receipt.projectedIdr === receipt.projectedDeltaIdr
+            {receipt.projectedIdr === receipt.projectedDeltaIdr
               ? `${formatIdr(receipt.projectedDeltaIdr)} in all`
               : signedIdr(receipt.projectedDeltaIdr)}
           </span>
@@ -1384,6 +1417,16 @@ function ApprovalCard({
   onAgain: () => void;
 }) {
   const { id, doc, live } = useTrip();
+  const approvals = useApprovals().data;
+  // Asked again for the same thing, in other words.
+  const newer =
+    approval !== undefined &&
+    (approvals?.some(
+      (a) =>
+        a.createdAt > approval.createdAt &&
+        a.targets.some((t) => approval.targets.some((o) => o.id === t.id && o.group === t.group)),
+    ) ??
+      false);
   const decide = useMutation({
     mutationFn: (how: 'approve' | 'reject') => decideOn(id, turn, asked.id, how),
     onError: (error) => toast({ message: errorText(error), tone: 'problem' }),
@@ -1393,6 +1436,7 @@ function ApprovalCard({
   if (approval.status !== 'pending') {
     const outdated = approval.status === 'stale' || approval.status === 'expired';
     const approved = approval.status === 'approved';
+    const replaced = approval.status === 'stale' && newer;
     const flown = approval.ops.some((op) => {
       const item = 'itemId' in op ? doc.items[op.itemId] : undefined;
       return item?.type === 'flight' && isBooked(bookingOf(doc, item));
@@ -1412,9 +1456,11 @@ function ApprovalCard({
                 : outcomeText(doc, approval, asked.receipt)
               : approval.status === 'rejected'
                 ? keptText(doc, approval)
-                : approval.status === 'stale'
-                  ? 'Your plan changed since, so this no longer fits'
-                  : 'This proposal has expired'}
+                : replaced
+                  ? 'A newer proposal took its place'
+                  : approval.status === 'stale'
+                    ? 'Your plan changed since, so this no longer fits'
+                    : 'This proposal has expired'}
           </span>
           {approved && !turn.undone && (parked.length > 0 || flown) && (
             <span className="block text-slate">
@@ -1442,7 +1488,7 @@ function ApprovalCard({
             Undo
           </Button>
         )}
-        {outdated && (
+        {outdated && !replaced && (
           <Button size="sm" variant="secondary" onClick={onAgain}>
             Ask again
           </Button>
@@ -1461,6 +1507,7 @@ function ApprovalCard({
   const effects = ok?.receipt.live;
   const rows = tellingChanges(receipt);
   const clashes = effects?.introduced.filter((d) => d.severity !== 'info') ?? [];
+  const nights = clashes.filter((d) => d.code === 'NO_LODGING_NIGHT');
   // One cause can push many stops. They are named together instead of explained one by one.
   const pushed = [
     ...new Set(clashes.flatMap((d) => doc.items[d.itemIds.at(-1) ?? '']?.label ?? [])),
@@ -1468,7 +1515,10 @@ function ApprovalCard({
   const warnings =
     pushed.length > 1
       ? [`${pushed.length} stops would no longer fit: ${NAMES.format(pushed)}`]
-      : clashes.map((d) => d.message);
+      : [
+          ...clashes.filter((d) => nights.length < 2 || !nights.includes(d)).map((d) => d.message),
+          ...(nights.length > 1 ? [`No stay for ${nights.length} nights`] : []),
+        ];
   const dates = newDates(approval) !== undefined;
   const effect = dates && ok ? dateEffects(doc, ok.doc) : null;
   // New dates are what the traveler asked for, unless something booked cannot come along.
@@ -1476,6 +1526,8 @@ function ApprovalCard({
   const ticket = rows
     .map((row) => doc.items[row.id])
     .find((i) => i && i.type === 'flight' && isBooked(bookingOf(doc, i)));
+  // Nothing stands in for a stop that goes, nor for new dates, so there is no way around them.
+  const evadable = !dates && !approval.ops.every((op) => op.type === 'remove_item');
   const approve = (
     <Button
       size="sm"
@@ -1489,15 +1541,14 @@ function ApprovalCard({
   const keep = (
     <Button
       size="sm"
-      variant={dates && risky ? 'primary' : 'secondary'}
+      variant={!evadable && risky ? 'primary' : 'secondary'}
       busy={decide.isPending && decide.variables === 'reject'}
       onClick={() => !decide.isPending && decide.mutate('reject')}
     >
       Keep my plan
     </Button>
   );
-  // There is no other way to have new dates, so that choice is not offered for them.
-  const around = !dates && (
+  const around = evadable && (
     <Button
       size="sm"
       variant={risky ? 'primary' : 'secondary'}
@@ -1618,7 +1669,7 @@ function ApprovalCard({
       <div
         className={cx(
           'mt-3 gap-1.5',
-          risky ? 'grid grid-cols-2 *:first:col-span-2' : 'flex flex-wrap',
+          risky && around ? 'grid grid-cols-2 *:first:col-span-2' : 'flex flex-wrap',
         )}
       >
         {risky ? around : approve}
@@ -1645,19 +1696,32 @@ function Composer({ koper }: { koper: KoperState }) {
     const message = text.trim();
     if (!message || sending) return;
     useCompose.setState({ text: '', scope: null, send: false });
-    // "Undo that" is the Undo button of the last answer, said in words.
-    const back = turnToUndo(trip.id, message, approvals);
-    // Further up, its card is out of sight, so a message says what happened.
-    if (back) return undoTurn(trip.id, back, back === koper.turns.at(-1));
-    // So is "yes" to a proposal, also after a question in between. A bare "ok" only right below it.
+    const last = koper.turns.at(-1);
+    // "Yes" answers a proposal, also after a question in between. A bare "ok" only right below it.
     const open = openTurn(koper.turns, approvals);
     const proposal = waiting(open, approvals);
     const reply = proposal && replyIn(message);
+    // "Undo that" is the Undo button of the last change, said in words. Right below a proposal,
+    // "cancel that" is about the proposal.
+    const back = reply === 'reject' && open === last ? null : toUndo(trip.id, message, approvals);
+    if (back === 'by hand') return undo(trip.id);
+    if (back?.whole) {
+      // Every stop would go, and two words are too few to be sure of that.
+      document.getElementById(`turn-${back.turn.run.id}`)?.scrollIntoView({ block: 'end' });
+      toast({
+        message: 'Undo below the plan takes all of it back',
+        tone: 'info',
+        key: 'trip',
+      });
+      return;
+    }
+    // Further up, its card is out of sight, so a message says what happened.
+    if (back) return undoTurn(trip.id, back.turn, back.turn === last);
     if (
       open &&
       reply &&
-      (open === koper.turns.at(-1) ||
-        (isClear(message) && !koper.turns.at(-1)?.question) ||
+      (open === last ||
+        (isClear(message) && !last?.question) ||
         /approve|my (?:plan|dates)|around/i.test(message)) &&
       !(reply === 'adapt' && newDates(proposal))
     ) {
@@ -1689,6 +1753,17 @@ function Composer({ koper }: { koper: KoperState }) {
     // Asking about another stop while the panel is open moves the cursor there too.
   }, [open, scope, send]);
 
+  // The button that was pressed is gone or off a moment later, and the next thing to do is here. On
+  // touch screens the keyboard would come up with it.
+  const keepFocus = () => {
+    const fine = matchMedia('(pointer: fine)').matches;
+    (fine ? box.current : box.current?.closest('aside'))?.focus({ preventScroll: true });
+  };
+  const busy = sending !== null || active !== null;
+  useEffect(() => {
+    if (open && busy && document.activeElement === document.body) keepFocus();
+  }, [open, busy]);
+
   return (
     <form
       className="pb-safe shrink-0 border-t border-rule px-3 pt-2.5 md:px-4"
@@ -1697,6 +1772,7 @@ function Composer({ koper }: { koper: KoperState }) {
         if (active && !text.trim()) {
           setStopping(active.run.id);
           void stopRun(active.run.id);
+          keepFocus();
         } else void submit();
       }}
     >
@@ -1737,13 +1813,16 @@ function Composer({ koper }: { koper: KoperState }) {
             value={text}
             maxLength={4000}
             enterKeyHint="send"
+            data-composer
             aria-label="Message to Koper"
             placeholder={
               active
                 ? 'Write the next message'
                 : koper.turns.at(-1)?.question
                   ? 'Write your answer'
-                  : 'Ask for a change'
+                  : Object.keys(trip.doc.items).length
+                    ? 'Ask for a change'
+                    : 'Describe your trip'
             }
             onChange={(e) => useCompose.setState({ text: e.target.value })}
             onKeyDown={(e) => {

@@ -20,7 +20,7 @@ import { data } from '../../lib/data/client.js';
 import { distance, minutes, plural } from '../../lib/format.js';
 import { Button } from '../../ui/button.js';
 import { cx } from '../../ui/cx.js';
-import { Checkbox, Field, Input, Stepper } from '../../ui/fields.js';
+import { Checkbox, CountField, Field, Input } from '../../ui/fields.js';
 import { Skeleton } from '../../ui/feedback.js';
 import { Obj } from '../../ui/objects.js';
 import { Dialog } from '../../ui/overlay.js';
@@ -313,7 +313,8 @@ function RideForm({ legId }: { legId: string }) {
       )}
       {route && <Steps route={route} />}
 
-      <Stepper
+      <CountField
+        row
         label="Extra minutes"
         hint="Parking, queues, a slow start"
         value={buffer}

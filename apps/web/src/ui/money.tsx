@@ -37,12 +37,7 @@ const spoken = ({ paid, later, open }: Pick<Money, 'paid' | 'later' | 'open'>) =
   `Paid ${formatIdr(paid)}, booked to pay later ${formatIdr(later)}, still to book ${formatIdr(open)}`;
 
 /** "Rp 1.550.000 left before rides", or what it is over by. */
-export function budgetLine(
-  total: number,
-  budget: number | null,
-  rides?: Money['rides'],
-  amount = formatIdr,
-): string {
+export function budgetLine(total: number, budget: number | null, rides?: Money['rides']): string {
   if (budget === null) return 'No budget set';
   // Without a cost there is nothing left over yet.
   if (total === 0) return `Budget ${formatIdr(budget)}`;
@@ -50,7 +45,7 @@ export function budgetLine(
   if (left < 0) return `${formatIdr(-left)} over your budget`;
   if (left === 0) return 'Exactly on budget';
   if (rides && left < rides.maxIdr)
-    return `${amount(left)} left, rides up to ${shortIdr(rides.maxIdr)}`;
+    return `${shortIdr(left)} left, rides up to ${shortIdr(rides.maxIdr)}`;
   return `${formatIdr(left)} left ${rides ? 'before rides' : `of ${formatIdr(budget)}`}`;
 }
 /** Money left that the rides may use up is not green. */

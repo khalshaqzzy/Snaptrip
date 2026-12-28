@@ -102,7 +102,9 @@ Sentence case everywhere.
 - The place decides, not the screen: with Koper open a laptop gives the budget the room of a tablet, so its columns are
   container queries.
 - `Picker` sets the value of a field: beside the field from 768 px, as a sheet under it. Both end with “Done”.
-- Touch targets are at least 44 px. `hit` extends a smaller control without changing how it looks.
+- Touch targets are at least 44 px. `hit` extends a smaller control without changing how it looks. Fields are 40 px
+  high, and 44 px on touch screens.
+- `CountField` is the only stepper, `WhoField` the only field for the group and `WhenField` the only one for dates.
 
 ## 5. Signature parts
 
@@ -111,7 +113,7 @@ Sentence case everywhere.
 | `DayStrip` | On a day panel | Every day with its date, and dots for stops when some days are fuller than others. The selection slides and the panel takes the day's colour |
 | `EstimatePanel`, `EstimateStrip` | Home | The same ticks for a plan with nothing booked, one colour per kind of cost |
 | `CostPanel` | Story, publish | The cost per person in the same ticks, and how far to trust it: paid, estimate, or at least |
-| `TripBar` | Remix setup, trip lists on phones | A segment per day in its colour, as wide as the day is full |
+| `TripBar` | Remix setup, trip lists on phones | A segment per day in its colour, as wide as the day is full. Above 7 days one band without gaps |
 | `DayBlocks` | Trip lists, stories without photos | Days as equal numbered blocks; dots say how full each one is |
 | `MoneyPanel`, `MoneyStrip` | Trip, home | Ticks of equal value for paid, payable later, still to book and what is left. A line marks the budget when it is exceeded |
 | `Outline` | New trip | The trip as chosen so far: its photo, name and one tile per day in the day colours. It becomes the head of the trip |
@@ -185,7 +187,7 @@ The suitcase (Indonesian: *koper*) is the brand mark and the face of the assista
   (“Budget Rp 8.500.000 → Rp 5.000.000”). Stops that only went along with new dates are not listed. The unit is written once: “3 → 4 nights”.
 - New dates are a question with the old and new ones on top, then what moves along, then the bookings that stay
   on the old dates. When a booking would be left behind, “Keep my plan” is the main button. “Work around it” is
-  not offered, because there is no other way to have new dates. A day that would come after the flight home is
+  not offered for new dates or for a stop that only goes, because there is no way around them. A day that would come after the flight home is
   named before approving, and the answer offers to fill a day that was added.
 - A proposal can be answered with its buttons or in words: “yes”, “no”, “keep my plan”, “work around it”. The page
   does what the button does; the words never go to Koper as a new request.

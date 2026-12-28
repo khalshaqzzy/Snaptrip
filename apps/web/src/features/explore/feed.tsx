@@ -402,7 +402,7 @@ export function Feed({ state }: { state: ReturnType<typeof useFeedFilters> }) {
   if (!entries.length) {
     return (
       <EmptyState
-        art={<Koper mood="asking" className="size-16" />}
+        art={<Koper className="size-16" />}
         title={none}
         action={
           <>

@@ -110,6 +110,9 @@ Do not reopen these without a reason from the user.
   (`mock/requests.ts` reads the message, `mock/scenarios.ts` acts on it).
 - `ask_user.choices` takes 2 to 4 entries and `run.finished.suggestions` at most 2. Anything else fails the
   event schema and leaves the conversation hanging.
+- In the mock, `requestsIn` splits a message, `plainRequest` strips what makes it polite and `unwantedIn` reads what should
+  go. A message with something unwanted never reaches the code that adds stops.
+- A typed “undo that” (`toUndo` in `runs.ts`) takes back the last change, by hand too, and never a whole plan.
 - A typed answer to an open proposal (`reply.ts`) calls the approval endpoints; it never starts a new run.
 - A fare belongs to its dates and people. After either changes it is outdated until it is priced again.
 - Receipts are stored as they were. Never compute an old answer from the plan of today.

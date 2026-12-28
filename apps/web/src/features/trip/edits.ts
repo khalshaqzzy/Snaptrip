@@ -24,10 +24,13 @@ export interface Edit {
   ops: TripOp[];
   /** What it did, for the undo message: "Moved Lunch". */
   label: string;
+  /** When it was made, to tell it from what Koper did before or after it. */
+  at?: number;
 }
 interface Saved {
   id: string;
   label: string;
+  at: number;
   undo?: () => Promise<void>;
   /** What it changed, so taking it back shows at once. */
   changes?: Change[];
@@ -170,7 +173,7 @@ export function edit(tripId: string, ops: TripOp[], label: string): boolean {
   const saved = savedDoc(tripId);
   if (!saved || !ops.length) return false;
   const { queue } = stateOf(tripId);
-  const entry: Edit = { id: newId('edit'), ops, label };
+  const entry: Edit = { id: newId('edit'), ops, label, at: Date.now() };
   const result = withEdit(replay(saved, queue), entry);
   if (result.status !== 'applied') {
     if (result.status === 'error') toast({ message: result.error.message, tone: 'problem' });
@@ -256,6 +259,7 @@ async function send(tripId: string): Promise<void> {
           {
             id: entry.id,
             label: entry.label,
+            at: entry.at ?? 0,
             ...(shown.status === 'applied' && { changes: shown.changes }),
           },
         ].slice(-50),
@@ -373,6 +377,13 @@ export async function undo(tripId: string): Promise<void> {
   }
 }
 
+/** When the last change was made by hand, or null when Koper made it or there is none. */
+export function lastByHand(tripId: string): number | null {
+  const { queue, history } = stateOf(tripId);
+  const last = queue.at(-1) ?? history.at(-1);
+  return last && !('undo' in last) ? (last.at ?? 0) : null;
+}
+
 /** Lets the traveler undo something another endpoint saved, such as a confirmed booking. */
 export function rememberEdit(
   tripId: string,
@@ -380,7 +391,9 @@ export function rememberEdit(
   label: string,
   undo?: () => Promise<void>,
 ): void {
-  patch(tripId, { history: [...stateOf(tripId).history, { id, label, ...(undo && { undo }) }] });
+  patch(tripId, {
+    history: [...stateOf(tripId).history, { id, label, at: Date.now(), ...(undo && { undo }) }],
+  });
 }
 export const forgetEdit = (tripId: string, id: string) =>
   patch(tripId, { history: stateOf(tripId).history.filter((h) => h.id !== id) });

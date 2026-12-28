@@ -487,6 +487,10 @@ html:has([data-cover='row']) {
   --cover-to: var(--radius-lg);
   --page-wait: 110ms;
 }
+/* From the new trip page it crosses the cost beside the cover. */
+html:has([data-cover='wide']) {
+  --page-wait: 170ms;
+}
 /* On a phone the cost hangs under the photo of a trip, so its lower corners are square there. */
 @media (width < 64rem) {
   html:has([data-cover='row']) {

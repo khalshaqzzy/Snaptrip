@@ -638,6 +638,13 @@ export class MockBackend {
       createdAt: this.now(),
       expiresAt: new Date(Date.now() + 24 * HOUR_MS).toISOString(),
     };
+    // Two open proposals about the same thing would leave it unclear which one a “yes” answers.
+    const about = (a: Approval) => new Set(a.targets.map((t) => `${t.entity}:${t.id}:${t.group}`));
+    const mine = about(approval);
+    for (const older of Object.values(this.state.approvals)) {
+      if (older.tripId !== approval.tripId || older.status !== 'pending') continue;
+      if ([...about(older)].some((t) => mine.has(t))) older.status = 'stale';
+    }
     this.state.approvals[approval.id] = approval;
     return approval;
   }

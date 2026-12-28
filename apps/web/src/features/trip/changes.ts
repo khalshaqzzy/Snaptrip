@@ -76,11 +76,16 @@ export function tellingChanges(receipt: StoredReceipt): Row[] {
       !(dated && c.action === 'changed' && !c.from && !c.was && !c.value),
   );
   const named = new Set(items.map((c) => c.label));
+  // "Hotel" and its booking "Hotel (3 nights)" go together.
+  const gone = items.filter((c) => c.action === 'removed').map((c) => c.label);
   const newStops = items.some((c) => c.action === 'added');
   const others = receipt.changes.filter(
     (c) =>
       (c.entity === 'leg' && c.action !== 'removed') ||
-      (c.entity === 'booking' && !named.has(c.label) && !(newStops && c.action === 'added')),
+      (c.entity === 'booking' &&
+        !named.has(c.label) &&
+        !gone.some((label) => c.label.startsWith(label)) &&
+        !(newStops && c.action === 'added')),
   );
   const brief = receipt.changes.filter((c) => c.entity === 'brief');
   const about = brief.length > 1 ? brief.filter((c) => c.id !== 'title') : brief;

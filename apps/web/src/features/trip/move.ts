@@ -51,27 +51,39 @@ export function removeStop({ id, doc, edit }: Trip, item: Item): void {
 export function copyStop({ id, doc, live, edit }: Trip, item: Item): void {
   const { id: _id, stamps: _s, order: _o, dayId, bookingId: _b, locked: _l, ...copy } = item;
   const itemId = newId('item');
-  const add: TripOp = { type: 'add_item', itemId, dayId, afterItemId: item.id, item: copy };
   const options = { actor: 'user' as const, baseVersion: doc.version, now: live.now };
-  const added = previewOps(doc, [add], options, live);
-  const ops =
-    added.status === 'ok'
-      ? [
-          add,
-          ...moveOps(added.doc, live, {
-            type: 'move_item',
-            itemId,
-            dayId,
-            afterItemId: item.id,
-          }).filter((op) => op.type !== 'move_item'),
-        ]
-      : [add];
+  const known = new Set(diagnoseTrip(doc, live).map((d) => d.id));
+  /** The copy after that stop, or null when something else would have to give way for it. */
+  const after = (afterItemId: string): TripOp[] | null => {
+    const add: TripOp = { type: 'add_item', itemId, dayId, afterItemId, item: copy };
+    const added = previewOps(doc, [add], options, live);
+    if (added.status !== 'ok') return null;
+    const move = { type: 'move_item' as const, itemId, dayId, afterItemId };
+    const ops = [add, ...moveOps(added.doc, live, move).filter((op) => op.type !== 'move_item')];
+    if (ops.some((op) => op.type === 'update_item' && op.itemId !== itemId)) return null;
+    const result = previewOps(doc, ops, options, live);
+    if (result.status !== 'ok') return null;
+    const clash = diagnoseTrip(result.doc, live).some(
+      (d) => d.severity === 'error' && !known.has(d.id),
+    );
+    return clash ? null : ops;
+  };
+  const day = itemsInDay(doc, dayId);
+  const later = dayId ? day.slice(day.findIndex((i) => i.id === item.id)) : [];
+  const fitting = later.map((i) => after(i.id)).find((ops) => ops !== null);
+  const ops: TripOp[] = fitting ?? [{ type: 'add_item', itemId, dayId: null, item: copy }];
   if (!edit(ops, `Copy of ${item.label}`)) return;
   const placed = ops.find((op) => op.type === 'update_item' && op.itemId === itemId);
   const at = placed?.type === 'update_item' ? placed.patch.startTime : null;
   focusStop(itemId);
   toast({
-    message: at ? `Copy added at ${at}` : 'Copy added',
+    message: fitting
+      ? at
+        ? `Copy added at ${at}`
+        : 'Copy added'
+      : dayId
+        ? `Day ${dayNumber(doc, dayId)} has no time for a copy, so it is in Ideas`
+        : 'Copy added to Ideas',
     key: 'trip',
     action: { label: 'Undo', run: () => void undo(id) },
   });

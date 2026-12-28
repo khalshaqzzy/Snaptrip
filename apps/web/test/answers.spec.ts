@@ -127,7 +127,7 @@ describe('requests that leave the plan alone', () => {
     ['What do I still need to book?', 'Your flights and stay need nothing more'],
     ['How much on food?', 'Rp\u00a0770.000 for food'],
     ['Berapa total biaya?', 'Rp\u00a06.900.000 for the whole trip'],
-    ['Hapus sarapan di Sanur', 'I do not know which stop you mean'],
+    ['Hapus sarapan di Sanur', 'Your plan has no breakfast'],
     ['Pindahkan makan malam', 'Where should Balinese garden dinner go?'],
     ['Plan Kyoto on day 3', 'Kyoto needs a trip of its own'],
     ['Who is the president?', 'I cannot answer that yet'],
@@ -442,5 +442,152 @@ describe('everyday requests', () => {
         .map((i) => i.label)
         .join(),
     ).toMatch(/museum|gallery/i);
+  });
+});
+
+describe('several things in one message', () => {
+  it('changes every fact and names them', async () => {
+    const { title } = await say('make it 3 days and we are 4 people');
+    const doc = await p.trips.get({ tripId });
+    if (/approval/.test(title!)) expect(title).toContain('4 people');
+    else expect(doc.days).toHaveLength(3);
+    expect(doc.brief.travelers.value.adults).toBe(4);
+  });
+  const own = async (id: string) => {
+    const trip = await p.trips.create({ clientMutationId: id, setup: null });
+    await say('4 days in Yogyakarta', trip.id);
+    return trip.id;
+  };
+  it('does the same for a budget and a length', async () => {
+    const id = await own('two-facts');
+    const { title, text } = await say('budget 9 jt and make it 5 days', id);
+    const doc = await p.trips.get({ tripId: id });
+    expect(doc.days).toHaveLength(5);
+    expect(doc.brief.targetBudgetIdr.value).toBe(9_000_000);
+    expect(title).toMatch(/^Your plan is for 5 days and a budget of Rp\s9\sjt now$/);
+    expect(text.match(/The estimate is/g)).toHaveLength(1);
+  });
+  it.each([
+    ['extend to a week', 7],
+    ['make it five days', 5],
+    ['two days longer', 6],
+    ['extend it by a week', 11],
+  ])('knows how long the trip is after "%s"', async (words, days) => {
+    const id = await own(words.replaceAll(' ', '-'));
+    await say(words, id);
+    expect((await p.trips.get({ tripId: id })).days).toHaveLength(days);
+  });
+  it('carries out a change of days and a stop', async () => {
+    const id = await own('fact-and-stop');
+    const { title } = await say('make it 5 days and add a museum on day 2', id);
+    expect((await p.trips.get({ tripId: id })).days).toHaveLength(5);
+    expect(title).toMatch(/^Your trip is 5 days now.*\. Added /);
+  });
+  it('carries out two requests one after the other', async () => {
+    const { title } = await say('add a coffee stop on day 3 and make day 2 lighter');
+    expect(title).toMatch(/^Added .+\. .*Day 2/);
+  });
+  it('replaces an open proposal about the same thing', async () => {
+    const trip = await p.trips.create({ clientMutationId: 'twice', setup: null });
+    await say('Yogyakarta, 10-13 March 2027', trip.id);
+    await say('change the dates to 20-23 March', trip.id);
+    await say('change the dates to 1-4 April', trip.id);
+    const approvals = await p.approvals.list({ tripId: trip.id });
+    expect(approvals.map((a) => a.status).sort()).toEqual(['pending', 'stale']);
+  });
+});
+
+describe('a place that is not on the list', () => {
+  it('is planned under its own name', async () => {
+    const trip = await p.trips.create({ clientMutationId: 'hanoi', setup: null });
+    await say('4 days in Hanoi, love coffee', trip.id);
+    const doc = await p.trips.get({ tripId: trip.id });
+    expect(doc.brief.destinations.value).toEqual(['Hanoi']);
+    expect(doc.days).toHaveLength(4);
+    await say('add a walk in Sapa', trip.id);
+    expect((await p.trips.get({ tripId: trip.id })).brief.destinations.value).toEqual(['Hanoi']);
+  });
+  it('can be the answer to where', async () => {
+    const trip = await p.trips.create({ clientMutationId: 'answer', setup: null });
+    await say('a trip with friends for 3 days', trip.id);
+    await say('hanoi', trip.id);
+    const doc = await p.trips.get({ tripId: trip.id });
+    expect(doc.brief.destinations.value).toEqual(['Hanoi']);
+    expect(doc.days).toHaveLength(3);
+  });
+});
+
+it.each([
+  ['6 days in Singapore', 'make it 4 days'],
+  ['4 days in Bali', 'make it 3 days'],
+])('leaves time for the flight home when %s get shorter', async (first, words) => {
+  const { id } = await p.trips.create({ clientMutationId: 'shorter', setup: null });
+  await say(first, id);
+  await say(words, id);
+  const doc = await p.trips.get({ tripId: id });
+  const live = await p.trips.getLiveContext({ tripId: id });
+  expect(diagnoseTrip(doc, live).filter((f) => f.severity === 'error' && f.dayId)).toEqual([]);
+});
+
+describe('taking out and moving a stop in everyday words', () => {
+  const drafted = async () => {
+    const { id } = await p.trips.create({ clientMutationId: 'out', setup: null });
+    await say('4 days in Bali for 2 from Jakarta, temples and coffee', id);
+    await say('add a dinner on day 1', id);
+    return id;
+  };
+  const dinners = async (id: string) =>
+    (await plan(id)).flatMap((day, i) =>
+      day.filter((s) => /grill|dinner/i.test(s)).map((s) => `${i + 1} ${s.slice(0, 5)}`),
+    );
+
+  it.each([
+    'can you please remove dinner',
+    'bisa hapus dinner hari 1 ga?',
+    'coba hapus makan malam dong',
+    'dinnernya dihapus aja',
+    'ga usah dinner deh',
+    "I don't want the dinner anymore",
+    'get rid of dinner',
+    'batalin dinner',
+  ])('takes it out for "%s"', async (words) => {
+    const id = await drafted();
+    const before = (await plan(id)).flat().length;
+    const { title } = await say(words, id);
+    expect(title).toBe('Removed Jimbaran sunset seafood grill');
+    expect((await plan(id)).flat()).toHaveLength(before - 1);
+  });
+
+  it.each([
+    ['mundurin dinner sejam', '20:30'],
+    ['undurin dinner setengah jam', '20:00'],
+    ['push dinner back to 8', '20:00'],
+    ['dinner jam 8 aja', '20:00'],
+    ['I want to have dinner at 8', '20:00'],
+    ['pindahin dinner hari pertama jadi jam 8 malam', '20:00'],
+  ])('gives the dinner that is there another hour for "%s"', async (words, time) => {
+    const id = await drafted();
+    expect(await dinners(id)).toEqual(['1 19:30']);
+    await say(words, id);
+    expect(await dinners(id)).toEqual([`1 ${time}`]);
+  });
+
+  it('says so when the plan has no such stop, and adds nothing', async () => {
+    const id = await drafted();
+    const before = await plan(id);
+    expect((await say('hapus museumnya dong', id)).title).toBe(
+      'Your plan has no museum or gallery',
+    );
+    expect((await say('mundurin sarapan sejam', id)).title).toBe('Your plan has no breakfast');
+    expect(await plan(id)).toEqual(before);
+  });
+
+  it('leaves a stop where it is when the other day has no time for it', async () => {
+    const id = await drafted();
+    const before = await plan(id);
+    const { title, suggestions } = await say('move dinner to day 4', id);
+    expect(title).toBe('Day 4 has no time left for Jimbaran sunset seafood grill');
+    expect(suggestions).toEqual(['Move Jimbaran sunset seafood grill to Day 2']);
+    expect(await plan(id)).toEqual(before);
   });
 });

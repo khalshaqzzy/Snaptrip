@@ -316,7 +316,14 @@ function Review({ proof, itemId }: { proof: Proof; itemId: string | null }) {
   };
   return (
     // Beside each other the file and the details scroll on their own, and the buttons stay below them.
-    <div className="grid items-start gap-4 md:-mb-6 md:h-[calc(88dvh-5.75rem)] md:max-h-208 md:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] md:gap-4">
+    <div
+      className={cx(
+        'grid items-start gap-4 md:-mb-6 md:h-[calc(88dvh-5.75rem)] md:max-h-208 md:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] md:gap-4',
+        // With little to say about it, a file that cannot be shown needs no tall window.
+        proof.status !== 'pending_confirmation' &&
+          'md:has-data-unshown:mb-0 md:has-data-unshown:h-auto',
+      )}
+    >
       <Segmented
         label="Show"
         fill
@@ -332,7 +339,10 @@ function Review({ proof, itemId }: { proof: Proof; itemId: string | null }) {
         proofId={proof.id}
         name={proof.fileName}
         page={page}
-        className={cx('h-[56dvh] md:h-[calc(100%-1.5rem)]', side === 'details' && 'max-md:hidden')}
+        className={cx(
+          'h-[56dvh] has-data-unshown:h-auto md:h-[calc(100%-1.5rem)]',
+          side === 'details' && 'max-md:hidden',
+        )}
       />
       <div
         className={cx(

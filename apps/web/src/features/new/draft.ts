@@ -81,7 +81,14 @@ export function draftFromPrompt(prompt: string): Partial<Draft> {
     ...(said.budgetIdr && { budget: formatIdr(said.budgetIdr) }),
     note:
       said.destination || country
-        ? [month, wishesIn(month ? prompt.replace(month, ' ') : prompt)].filter(Boolean).join(', ')
+        ? [
+            month,
+            // The form stops at the longest trip, so what was asked for is kept in words.
+            said.tooLong && `${said.tooLong} days in all`,
+            wishesIn(month ? prompt.replace(month, ' ') : prompt),
+          ]
+            .filter(Boolean)
+            .join(', ')
         : prompt,
   };
 }

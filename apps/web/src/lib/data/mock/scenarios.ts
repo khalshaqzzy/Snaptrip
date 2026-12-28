@@ -74,12 +74,14 @@ import {
   namesCost,
   ownWords,
   partOfDay,
+  plainRequest,
   plainWords,
   shiftBy,
+  unwantedIn,
   swapIn,
   timeIn,
   tells,
-  tripFact,
+  requestsIn,
   mealWish,
   needIn,
   wishIn,
@@ -656,6 +658,7 @@ const coldStart: Scenario = async (api) => {
         ...answer,
         destination: chosen.destinations.value[0] ?? null,
         others: [],
+        tooLong: null,
         dates: chosen.dates.value ?? null,
         party: null,
         budgetIdr: chosen.targetBudgetIdr.value,
@@ -671,12 +674,24 @@ const coldStart: Scenario = async (api) => {
           origin: answer.origin ?? before.origin,
           days: answer.days ?? before.days,
           dates: answer.dates ?? before.dates,
+          tooLong: answer.tooLong ?? before.tooLong,
           around: answer.around ?? before.around,
           party: answer.party ?? before.party,
           budgetIdr: answer.budgetIdr ?? before.budgetIdr,
         }
       : answer;
-  const destination = parsed.destination ?? existing.brief.destinations.value[0] ?? null;
+  const settled = existing.brief.destinations.value[0] ?? null;
+  // "Add a walk in Sayan" does not move a trip that is about Bali already.
+  const heard =
+    parsed.destination && settled && !chosen && !placesIn(api.prompt).includes(parsed.destination)
+      ? null
+      : parsed.destination;
+  // A short answer to "Where?" is a place, also one that is not on the list.
+  const named =
+    !heard && before && !countryIn(api.prompt) && /^[\p{L}\s'’.-]{3,40}$/u.test(api.prompt.trim())
+      ? parseTripPrompt(`Trip to ${api.prompt.trim()}`, Date.now()).destination
+      : null;
+  const destination = heard ?? named ?? settled;
 
   if (!destination) {
     await api.wait(250);
@@ -751,7 +766,7 @@ const coldStart: Scenario = async (api) => {
         },
         destinations: {
           value: [destination],
-          provenance: parsed.destination ? 'stated' : existing.brief.destinations.provenance,
+          provenance: heard || named ? 'stated' : existing.brief.destinations.provenance,
         },
         origin: { value: origin, provenance: originProvenance },
         dates: { value: dates, provenance: datesProvenance },
@@ -939,6 +954,11 @@ const coldStart: Scenario = async (api) => {
       text: `I assumed ${new Intl.ListFormat('en-GB').format(assumptions)}. Change that in the trip details. `,
     });
   }
+  if (parsed.tooLong) {
+    api.emit('text.delta', {
+      text: `I plan up to ${MOST_DAYS} days, so this is the first part of your ${parsed.tooLong}. `,
+    });
+  }
   const single = finalDoc.days.length === 1;
   const landsLate =
     !groundOnly && !visitsOn(finalDoc, finalDoc.days[0]!.id).some((i) => VISITS.has(i.type));
@@ -992,8 +1012,19 @@ const coldStart: Scenario = async (api) => {
 };
 
 /** Leaves enough time for the flight home, and takes a car where a walk would eat the day. */
-function settle(api: ScenarioApi, mayRemove: boolean): void {
-  for (let round = 0; round < 3; round++) {
+function settle(api: ScenarioApi, mayRemove: boolean, start?: TripDocument): void {
+  // What does not fit waits in Ideas, once the plan is the traveler's. Never so much of it at once
+  // that it would need their word first.
+  const park = (item: Item | undefined): boolean => {
+    if (!start || !item || !mayMove(api.read(), item)) return false;
+    const { items } = api.read();
+    const ids = Object.keys(start.items);
+    const gone = ids.filter((id) => start.items[id]!.dayId && !items[id]?.dayId).length;
+    if (gone + 1 > ids.length * 0.4) return false;
+    const ops: TripOp[] = [{ type: 'move_item', itemId: item.id, dayId: null, afterItemId: null }];
+    return api.edit(ops).status === 'applied';
+  };
+  for (let round = 0; round < (start ? 8 : 3); round++) {
     const doc = api.read();
     const missed = diagnoseTrip(doc, api.live()).find(
       (f) => f.code === 'FLIGHT_BUFFER_MISSED' && doc.items[f.itemIds[1]!]?.type === 'flight',
@@ -1008,7 +1039,10 @@ function settle(api: ScenarioApi, mayRemove: boolean): void {
     const first = visits[0]?.startTime;
     if (!first) break;
     const earlier = visits.every((i) => !i.locked) && addMinutes(first, -by) >= '08:00';
-    if (!earlier && !mayRemove) break;
+    if (!earlier && !mayRemove) {
+      if (park(visits.at(-1))) continue;
+      break;
+    }
     api.edit(
       earlier
         ? visits.map((i) => ({
@@ -1039,7 +1073,10 @@ function settle(api: ScenarioApi, mayRemove: boolean): void {
     }
     const loose = clash.itemIds.map((id) => doc.items[id]!).filter((i) => !i.locked);
     const stop = loose.findLast((i) => i.type !== 'flight' && i.type !== 'stay');
-    if (!stop || !mayRemove) break;
+    if (!stop || !mayRemove) {
+      if (park(stop)) continue;
+      break;
+    }
     api.edit([{ type: 'remove_item', itemId: stop.id }]);
   }
   // A first plan leaves no day with a ride that only just works.
@@ -1922,7 +1959,13 @@ function namedStops(doc: TripDocument, words: string): Item[] {
     const there = found.filter((i) => i.dayId === day?.id);
     return there.length ? there : found;
   };
-  const heard = new Set(said.split(/[^\p{L}\d]+/u).filter((w) => w.length > 3 && !ASKING.test(w)));
+  const kind = wantIn(words);
+  const heard = new Set(
+    said
+      .split(/[^\p{L}\d]+/u)
+      // "Kopi" means any coffee, not the one stop that has the word in its name.
+      .filter((w) => w.length > 3 && !ASKING.test(w) && !(w === 'kopi' && kind)),
+  );
   const hits = (item: Item) =>
     new Set(
       item.label
@@ -1948,7 +1991,6 @@ function namedStops(doc: TripDocument, words: string): Item[] {
     }
     return onDay(ofType);
   }
-  const kind = wantIn(words);
   const alike = kind
     ? stops.filter((i) => (!kind.type || i.type === kind.type) && kind.fits.test(i.label))
     : [];
@@ -2053,6 +2095,10 @@ async function swapDays(api: ScenarioApi, [a, b]: [number, number]): Promise<Out
 const LIGHTER =
   /\b(relax(?:ed|ing)?|slower|calmer|easier|light(?:er|en)|less (?:packed|busy|travel(?:l?ing)?|driving|walking|time on the road)|fewer stops|too (?:full|busy|much|long|tiring)|santai|ringan|terlalu (?:padat|jauh|lama|capek|banyak|penuh)|kebanyakan|too many (?:stops|things|activities|places)|(?:fewer|less) (?:things|activities|places)|kurangi (?:kegiatan|aktivitas|acara|jadwal|tempat|isi))\b/i;
 
+/** Wants one more, not the one that is there. */
+const NEW_ONE =
+  /\b(?:add|another|include|extra|book|reserve|find|look for|fill|swap|replace|tambah(?:kan)?|lagi|pesan|cari(?:kan)?|isi|ganti|tukar)\b/i;
+
 async function directRequest(
   api: ScenarioApi,
   askedItem: Item | undefined,
@@ -2073,13 +2119,21 @@ async function directRequest(
   const dayName = (id: string | null) =>
     id ? `Day ${doc.days.findIndex((d) => d.id === id) + 1}` : 'Ideas';
   const unknown = () => {
+    const kind = wantIn(prompt);
+    if (kind) return done(`Your plan has no ${kind.one}`);
     api.emit('text.delta', { text: 'Name it as it is written in the plan, and I do it.' });
     return done('I do not know which stop you mean');
   };
   const isOutcome = (found: Item | Outcome): found is Outcome => 'message' in found;
 
+  // What the traveler does not want any more is never added, however it is said.
+  const unwanted = unwantedIn(prompt);
+  const goes = unwanted === null ? [] : namedStops(doc, unwanted);
+
   // The page takes back the last answer itself. This is for when nothing of it is left.
   if (
+    !goes.length &&
+    !(unwanted && wantIn(unwanted)) &&
     /^(?:(?:eh|oh|no|wait)[\s,]+)*(?:please )?(?:undo|revert|batalkan|balikkan|kembalikan|(?:ga|gak|nggak|enggak|tidak)\s?jadi)\b/i.test(
       prompt,
     )
@@ -2091,13 +2145,28 @@ async function directRequest(
   const swap = swapIn(prompt);
   if (swap) return swapDays(api, swap);
 
+  const by = shiftBy(prompt);
+  // "Dinner at 8" is about the dinner in the plan. Only a day without one gets another.
+  const meal = wantIn(prompt);
+  const mealAt =
+    by === null && meal?.type === 'food' && meal.window && !NEW_ONE.test(prompt)
+      ? timeIn(prompt)
+      : null;
+  const meals = mealAt
+    ? namedStops(doc, prompt).filter((i) => !askedDay || i.dayId === askedDay.id)
+    : [];
   // "Move the walk on Day 1 to Day 2" goes by the last "to". Without one, "on" says where.
   const move =
-    /\b(?:move|shift|put|change|pindah(?:kan)?|geser)\b(.*)\b(?:to|until|ke(?!-))\b(.+)$/i.exec(
+    /\b(?:move|shift|put|change|push|delay|bring|pindah(?:kan)?|geser|ubah|ganti|mundurkan|majukan)\b(.*)\b(?:to|until|ke(?!-)|jadi|menjadi)\b(.+)$/i.exec(
       prompt,
-    ) ?? /\b(?:move|shift|put|pindah(?:kan)?|geser)\b(.*?)\b(?:on|in|at|di)\b(.+)$/i.exec(prompt);
+    ) ??
+    (by === null
+      ? /\b(?:move|shift|put|push|delay|bring|pindah(?:kan)?|geser|mundurkan|majukan)\b(.*?)\b(?:on|in|at|di|jam|pukul)\b(.+)$/i.exec(
+          prompt,
+        )
+      : null) ??
+    (meals.length ? [prompt, prompt, mealAt!] : null);
   const to = move ? namedDay(doc, move[2]!) : undefined;
-  const by = shiftBy(prompt);
   const shifted = by && !move && (chosen ?? namedStops(doc, prompt)[0] ?? askedItem);
   const time = shifted
     ? shifted.startTime && addMinutes(shifted.startTime, by)
@@ -2166,13 +2235,37 @@ async function directRequest(
     if (api.edit(ops).status === 'needs_approval') {
       return done('This change needs your approval');
     }
-    // An hour the traveler named stays. Any other has to work.
     const wrong = () =>
       diagnoseTrip(api.read(), api.live()).find(
         (f) => f.severity === 'error' && f.itemIds.includes(item.id),
       );
+    // A stop is not left where it cannot work, unless the traveler named the hour. It looks for
+    // another time on that day, and otherwise stays where it was.
     if (!time && there && mayMove(doc, item) && wrong()) {
-      findRoom(api, api.read().items[item.id]!, [there]);
+      const home = itemsInDay(doc, item.dayId);
+      const before = home[home.findIndex((i) => i.id === item.id) - 1];
+      api.edit([
+        { type: 'move_item', itemId: item.id, dayId: item.dayId, afterItemId: before?.id ?? null },
+        ...Object.values(doc.items)
+          .filter((i) => i.startTime !== api.read().items[i.id]?.startTime)
+          .map((i): TripOp => ({
+            type: 'update_item',
+            itemId: i.id,
+            patch: { startTime: i.startTime },
+          })),
+      ]);
+      if (!findRoom(api, item, [there])) {
+        const calm = doc.days
+          .filter((d) => d.id !== dayId && d.id !== item.dayId)
+          .sort((a, b) => visitsOn(doc, a.id).length - visitsOn(doc, b.id).length)[0];
+        api.emit('text.delta', {
+          text: `It stays ${item.dayId ? `on ${dayName(item.dayId)}` : 'in Ideas'}. Take something out of ${dayName(dayId)}, or name another day.`,
+        });
+        return done(
+          `${dayName(dayId)} has no time left for ${item.label}`,
+          calm ? [`Move ${item.label} to ${dayName(calm.id)}`] : [],
+        );
+      }
     }
     const now = api.read();
     const moved = now.items[item.id]!;
@@ -2197,12 +2290,19 @@ async function directRequest(
     return done(`${item.label} is ${moved.dayId ? 'on' : 'in'} ${dayName(moved.dayId)}${at}`);
   }
 
-  if (asksToMove(prompt) && (chosen || askedItem || namedStops(doc, prompt).length)) {
+  if (
+    asksToMove(prompt) &&
+    !asksForLess(prompt) &&
+    (chosen || askedItem || namedStops(doc, prompt).length)
+  ) {
     const item = stopIn(prompt);
     if (isOutcome(item)) return item;
     api.emit('text.delta', { text: 'Say a day or a time, such as “to Day 2” or “at 19:00”.' });
     return done(`Where should ${item.label} go?`);
   }
+
+  // "Push dinner back an hour" without a dinner is no wish for a later day.
+  if (by && !shifted && asksToMove(prompt) && wantIn(prompt)) return unknown();
 
   // "Add a free day" is a day without plans, never a stop with that name.
   if (askedDay === undefined && FREE_DAY.test(prompt) && doc.days.length > 1) {
@@ -2274,12 +2374,9 @@ async function directRequest(
     );
   }
 
-  if (
-    /^(?:(?:please|tolong|can you|could you) )?(?:remove|delete|drop|skip|hapus|buang)\b/i.test(
-      prompt,
-    )
-  ) {
-    const item = stopIn(prompt);
+  const told = unwanted !== null && tells(prompt);
+  if (unwanted && (told || (goes.length > 0 && !LIGHTER.test(prompt)))) {
+    const item = stopIn(unwanted);
     if (isOutcome(item)) return item;
     await api.wait(300);
     if (askedDay && !chosen && !askedItem && item.dayId !== askedDay.id) {
@@ -2449,7 +2546,19 @@ async function requote(api: ScenarioApi): Promise<string> {
   return `The same flights are ${formatIdr(same.amountIdr)} now. `;
 }
 
-async function changeDetails(api: ScenarioApi, fact: TripFact): Promise<Outcome> {
+/** Facts that change together are priced once, at the end. */
+interface Together {
+  /** Another fact follows, which prices everything again. */
+  more?: boolean;
+  /** Days are planned after this, so a total would not be the last word. */
+  open?: boolean;
+}
+
+async function changeDetails(
+  api: ScenarioApi,
+  fact: TripFact,
+  { more = false, open = false }: Together = {},
+): Promise<Outcome> {
   const doc = api.read();
   const say = (text: string) => api.emit('text.delta', { text });
   const { travelers, dates } = doc.brief;
@@ -2463,7 +2572,7 @@ async function changeDetails(api: ScenarioApi, fact: TripFact): Promise<Outcome>
     const value = fact.amountIdr * (fact.each ? travelersOf(doc) : 1);
     api.edit([{ type: 'set_meta', patch: { targetBudgetIdr: { value, provenance: 'stated' } } }]);
     const money = budgetWords(api.read(), api.live());
-    say(money.text);
+    if (!more && !open) say(money.text);
     return done(
       `Your budget is ${formatIdr(value)} now`,
       money.over ? ['Bring it under budget'] : [],
@@ -2502,14 +2611,14 @@ async function changeDetails(api: ScenarioApi, fact: TripFact): Promise<Outcome>
         },
       })),
     ]);
-    const fare = await requote(api);
+    const fare = more ? '' : await requote(api);
     const after = api.read();
     const flights = Object.values(after.items).some(
       (i) => i.type === 'flight' && !isBooked(bookingOf(after, i)),
     );
     const money = budgetWords(after);
     say(
-      `${fare}${estimates.length ? 'My estimates count everyone now. Prices you entered or paid stay as they are. ' : ''}${money.text}`,
+      `${fare}${estimates.length ? 'My estimates count everyone now. Prices you entered or paid stay as they are. ' : ''}${more || open ? '' : money.text}`,
     );
     return done(
       `Your plan is for ${people(now)} now`,
@@ -2595,9 +2704,9 @@ async function changeDetails(api: ScenarioApi, fact: TripFact): Promise<Outcome>
       })),
   ];
   if (api.edit(ops).status === 'needs_approval') return done('This change needs your approval');
-  say(await requote(api));
+  if (!more) say(await requote(api));
+  settle(api, false, doc);
   const now = api.read();
-  settle(api, false);
   const parked = itemsInDay(now, null).filter((i) => doc.items[i.id]?.dayId).length;
   if (parked) say(`${parked === 1 ? '1 stop waits' : `${parked} stops wait`} in Ideas. `);
   // More days in Koper's own draft are days to plan. The old last day has its afternoon back.
@@ -2614,7 +2723,7 @@ async function changeDetails(api: ScenarioApi, fact: TripFact): Promise<Outcome>
   if (said.length) {
     await tool(api, 'compute_routes', 'Checking the rides', 500, 'Checked the rides');
     settle(api, false);
-    say(`I planned the new time too.\n${said.join('\n')}`);
+    say(`I planned the new time too.\n${said.join('\n')}${more ? '\n' : ''}`);
   }
   const free = freeDays(api.read());
   return done(
@@ -2632,7 +2741,8 @@ function ownName(wish: string, target: Item | undefined): string {
   return `${wish.charAt(0).toUpperCase()}${wish.slice(1)}${kind}`;
 }
 
-const revise: Scenario = async (api) => {
+/** One request about a plan that is there. */
+const reviseOne: Scenario = async (api) => {
   const doc = api.read();
   const prompt = api.prompt.trim();
   const destination = doc.brief.destinations.value[0] ?? 'Bali';
@@ -2653,7 +2763,7 @@ const revise: Scenario = async (api) => {
     const asked = api.lastQuestion();
     const meant = Object.values(doc.items).find((i) => i.label === nextLabel);
     if (asked?.question === WHICH && meant) {
-      const again = { ...api, prompt: asked.prompt };
+      const again = { ...api, prompt: plainRequest(asked.prompt.trim()) };
       const day = namedDay(doc, asked.prompt);
       return (await directRequest(again, undefined, day, meant)) ?? done('Nothing changed');
     }
@@ -2681,24 +2791,6 @@ const revise: Scenario = async (api) => {
   }
 
   if (isThanks(prompt)) return done('Glad it helps. Tell me when something should change.');
-  const fact = isQuestion(prompt)
-    ? null
-    : tripFact(withMonth(prompt, doc.brief.dates.value?.startDate), Date.parse(api.live().now));
-  if (fact) {
-    const outcome = await changeDetails(api, fact);
-    // A fact given while the first draft was under way changes that draft. The rest of it goes on.
-    const open = api.unfinished() ? api.read().days : [];
-    const said = open.flatMap((day, i) => {
-      const planned = itemsInDay(api.read(), day.id).some((item) => VISITS.has(item.type));
-      const added = planned ? [] : addIdeas(api, day, destination);
-      return added.length ? [`Day ${i + 1}: ${added.join(' and ')}`] : [];
-    });
-    if (!said.length) return outcome;
-    await tool(api, 'compute_routes', 'Checking the rides', 500, 'Checked the rides');
-    settle(api, false);
-    api.emit('text.delta', { text: `\nI went on with your plan.\n${said.join('\n')}` });
-    return done(outcome.message, ['Compare flights', 'Compare stays']);
-  }
   if (/^check times and budget/i.test(prompt)) {
     await tool(
       api,
@@ -2754,7 +2846,10 @@ const revise: Scenario = async (api) => {
   const direct = await directRequest(api, askedItem, askedDay);
   if (direct) return direct;
 
-  if (!askedItem && (asksForLess(prompt) || asksForOther(prompt))) {
+  if (
+    !askedItem &&
+    (asksForLess(prompt) || asksForOther(prompt) || /\b(?:swap|replace|tukar)\b/i.test(prompt))
+  ) {
     if (asksForStay(prompt)) return otherStay(api);
     if (asksForFlight(prompt)) return otherFlight(api);
   }
@@ -2788,6 +2883,7 @@ const revise: Scenario = async (api) => {
   const want = wantIn(prompt);
   if (
     !instead &&
+    unwantedIn(prompt) === null &&
     (/\b(?:add|tambah(?:kan)?|include)\b/i.test(prompt) || (want && !asksToMove(prompt)))
   ) {
     return addStops(api, want, askedDay, destination);
@@ -2876,13 +2972,114 @@ const revise: Scenario = async (api) => {
   if (namesCost(prompt)) return answer(api, askedItem, askedDay);
   await api.wait(300);
   api.emit('text.delta', {
-    text: 'I can move, add, swap or remove a stop, make a day lighter, fix the timing or cut the cost. Name the stop or the day, and I do it.',
+    text: 'I can move, add, swap or remove a stop, make a day lighter, fix the timing, cut the cost, or change the dates, people or budget. Name the stop or the day, and I do it.',
   });
   const busiest = askedDay ?? busiestDay(doc);
   return done('I cannot do that yet', [
     ...(busiest ? [`Make Day ${doc.days.indexOf(busiest) + 1} more relaxed`] : []),
     'Make it cheaper',
   ]);
+};
+
+/** What a fact made of the trip: "4 people", "3 days", "a budget of Rp 9.000.000". */
+function factText(fact: TripFact, doc: TripDocument): string {
+  if (fact.about === 'budget')
+    return `a budget of ${shortAmount(doc.brief.targetBudgetIdr.value!)}`;
+  if (fact.about === 'travelers') return people(travelersOf(doc));
+  const days = doc.days.length === 1 ? '1 day' : `${doc.days.length} days`;
+  return fact.about === 'length' || fact.about === 'dropDay'
+    ? days
+    : `${days}, ${datesText(doc.brief.dates.value!)}`;
+}
+/** The people before the days, because both are priced together, and the budget last. */
+const factOrder = ({ about }: TripFact) => (about === 'travelers' ? 0 : about === 'budget' ? 2 : 1);
+
+/** Applies every fact of one message and goes on with a first draft that was under way. */
+async function changeFacts(api: ScenarioApi, facts: TripFact[]): Promise<Outcome> {
+  const destination = api.read().brief.destinations.value[0] ?? 'Bali';
+  const ordered = [...facts].sort((a, b) => factOrder(a) - factOrder(b));
+  const changed: string[] = [];
+  const other: string[] = [];
+  let outcome = done('Nothing changed');
+  for (const [i, fact] of ordered.entries()) {
+    const before = api.read();
+    outcome = await changeDetails(api, fact, {
+      more: i < ordered.length - 1,
+      open: api.unfinished(),
+    });
+    if (api.read().version !== before.version) changed.push(factText(fact, api.read()));
+    else other.push(outcome.message);
+  }
+  const message =
+    ordered.length === 1 || !changed.length
+      ? (other[0] ?? outcome.message)
+      : [`Your plan is for ${list(changed)} now`, ...other].join('. ');
+  // A fact given while the first draft was under way changes that draft. The rest of it goes on.
+  const open = api.unfinished() ? api.read().days : [];
+  const said = open.flatMap((day, i) => {
+    const planned = itemsInDay(api.read(), day.id).some((item) => VISITS.has(item.type));
+    const added = planned ? [] : addIdeas(api, day, destination);
+    return added.length ? [`Day ${i + 1}: ${added.join(' and ')}`] : [];
+  });
+  const total = () => budgetWords(api.read(), api.live());
+  if (!said.length) {
+    const priced = !api.unfinished() && (ordered.length < 2 || ordered.at(-1)!.about === 'budget');
+    if (changed.length && !priced) api.emit('text.delta', { text: total().text });
+    return done(message, outcome.suggestions);
+  }
+  await tool(api, 'compute_routes', 'Checking the rides', 500, 'Checked the rides');
+  settle(api, false);
+  api.emit('text.delta', {
+    text: `\nI went on with your plan.\n${said.join('\n')}\n${total().text}`,
+  });
+  return done(message, ['Compare flights', 'Compare stays']);
+}
+
+/** Several requests in one message are carried out one after the other. */
+const revise: Scenario = async (api) => {
+  const doc = api.read();
+  const prompt = plainRequest(api.prompt.trim());
+  const said = withMonth(prompt, doc.brief.dates.value?.startDate);
+  const { facts, rest } =
+    isQuestion(prompt) || /^use\s/i.test(prompt) || isThanks(prompt)
+      ? { facts: [], rest: [] }
+      : requestsIn(said, Date.parse(api.live().now));
+  if (!facts.length && !rest.length) return reviseOne({ ...api, prompt });
+  const messages: string[] = [];
+  let suggestions: string[] = [];
+  let asked = false;
+  const each: ScenarioApi = {
+    ...api,
+    emit: (type: RunEventType, data: unknown) => {
+      if (type === 'ask_user') asked = true;
+      (api.emit as (type: RunEventType, data: unknown) => void)(type, data);
+    },
+    edit: (ops) => {
+      const result = api.edit(ops);
+      if (result.status === 'needs_approval') asked = true;
+      return result;
+    },
+  };
+  const steps = [
+    ...(facts.length ? [() => changeFacts(each, facts)] : []),
+    ...rest.map((words) => () => reviseOne({ ...each, prompt: plainRequest(words) })),
+  ];
+  const names = [...(facts.length ? [''] : []), ...rest];
+  for (const [i, step] of steps.entries()) {
+    if (i) api.emit('text.delta', { text: '\n' });
+    const outcome = await step();
+    messages.push(outcome.message.replace(/\.$/, ''));
+    suggestions = [...(outcome.suggestions ?? []), ...suggestions];
+    const left = names.slice(i + 1);
+    if (asked && left.length) {
+      // One question at a time. What waits for it is offered again.
+      api.emit('text.delta', {
+        text: `\nAnswer this first. Then ask me again to ${list(left.map((w) => w.replace(/^./, (c) => c.toLowerCase())))}.`,
+      });
+      return done(outcome.message);
+    }
+  }
+  return done(messages.join('. '), [...new Set(suggestions)].slice(0, 2));
 };
 
 const list = (names: string[]) => new Intl.ListFormat('en-GB').format(names);

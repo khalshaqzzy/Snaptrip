@@ -1004,3 +1004,52 @@ describe('mock provider richness', () => {
     expect(await fp.session.get({})).toBeNull();
   });
 });
+
+describe('facts that are easy to lose from a sentence', () => {
+  const at = (prompt: string) => parseTripPrompt(prompt, Date.parse('2026-12-28T03:00:00Z'));
+  it.each([
+    ['Bali 30 January - 5 February for 2', '2027-01-30', '2027-02-05'],
+    ['Bali Jan 30 to Feb 5', '2027-01-30', '2027-02-05'],
+    ['Tokyo 28 December 2027 - 3 January 2028', '2027-12-28', '2028-01-03'],
+    ['Bali Friday to Sunday', '2027-01-01', '2027-01-03'],
+    ['Bandung Jumat sampai Minggu', '2027-01-01', '2027-01-03'],
+  ])('reads both ends of "%s"', (prompt, startDate, endDate) =>
+    expect(at(prompt).dates).toEqual({ startDate, endDate }),
+  );
+  it.each([
+    ['three days in Tokyo', 3],
+    ['ten days in Japan', 10],
+    ['3D2N Bali', 3],
+    ['3H2M ke Bali', 3],
+    ['3 nights in Bali', 4],
+    ['seminggu di Lombok', 7],
+    ['Bali for a week, with a day at the beach', 7],
+  ])('knows how long "%s" is', (prompt, days) => expect(at(prompt).days).toBe(days));
+  it('says when a trip is longer than it can be', () => {
+    expect(at('20 days in Bali')).toMatchObject({ days: 14, tooLong: 20 });
+    expect(at('Bali 1 - 30 March')).toMatchObject({
+      dates: { startDate: '2027-03-01', endDate: '2027-03-14' },
+      tooLong: 30,
+    });
+  });
+  it.each([
+    ['2.000.000 per person, 3 people, Bali', 6_000_000],
+    ['Bali budget 2jt per orang untuk 4 orang', 8_000_000],
+    ['Bali, budget 6 juta for 3 people', 6_000_000],
+  ])('counts the budget of "%s" for everyone', (prompt, budgetIdr) =>
+    expect(at(prompt).budgetIdr).toBe(budgetIdr),
+  );
+  it.each([
+    ['Ho Chi Minh City for 4 days', 'Ho Chi Minh City'],
+    ['4 days in Hanoi, love coffee', 'Hanoi'],
+    ['I want to go to New York for a week', 'New York'],
+    ['mau ke Dieng 2 hari', 'Dieng'],
+    ['a trip with friends', null],
+    ['trip to somewhere warm in July', null],
+    ['Honeymoon for 5 days', null],
+    ['liburan ke pantai 3 hari', null],
+    ['Trip to Vietnam', null],
+  ])('finds the place in "%s"', (prompt, destination) =>
+    expect(at(prompt).destination).toBe(destination),
+  );
+});

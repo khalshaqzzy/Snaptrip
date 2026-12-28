@@ -1,5 +1,5 @@
 import { countryIn, KNOWN_PLACES, MAX_SETUP_DAYS, placeName, setupPrompt } from '@snaptrip/shared';
-import { ArrowLeftIcon, CaretDownIcon, UsersIcon } from '@phosphor-icons/react';
+import { ArrowLeftIcon } from '@phosphor-icons/react';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { errorText } from '../../lib/data/client.js';
@@ -9,14 +9,13 @@ import { useMediaQuery, useTitle } from '../../lib/hooks.js';
 import { Button } from '../../ui/button.js';
 import { Combobox } from '../../ui/combobox.js';
 import { cx } from '../../ui/cx.js';
-import { Fit } from '../../ui/fit.js';
 import { Notice } from '../../ui/feedback.js';
 import { CountField, Field, Select, Textarea } from '../../ui/fields.js';
 import { Reveal } from '../../ui/motion.js';
 import { Obj } from '../../ui/objects.js';
-import { Picker } from '../../ui/overlay.js';
 import { Segmented } from '../../ui/segmented.js';
-import { opener, WhenField } from '../../ui/when.js';
+import { WhenField } from '../../ui/when.js';
+import { WhoField } from '../../ui/who.js';
 import { INTERESTS } from '../explore/interests.js';
 import { usePlacePhoto, usePopularPlaces } from '../explore/queries.js';
 import { MODE_LABELS, ORIGINS, today } from '../remix/setup.js';
@@ -118,9 +117,7 @@ export default function NewTripPage() {
       <header className="flex items-start gap-1.5 md:gap-2.5">
         <Back />
         <div className="min-w-0">
-          <h1 className="display text-2xl leading-9 md:text-3xl md:leading-9.5">
-            Where are you going?
-          </h1>
+          <h1 className="display text-3xl leading-9 md:leading-9.5">Where are you going?</h1>
           <p className="text-slate">
             Only the place is needed. Koper works out what you leave open.
           </p>
@@ -179,7 +176,7 @@ export default function NewTripPage() {
               text={plural(shown.days, 'day')}
               onChange={(days) => set({ days })}
             />
-            <Who draft={shown} onChange={set} />
+            <WhoField value={shown} foot={!wide} onChange={set} className="max-sm:col-span-2" />
           </div>
           <div className="grid gap-x-3 gap-y-4 sm:grid-cols-2">
             <BudgetField
@@ -422,76 +419,6 @@ function Where({
               </button>
             ))}
       </div>
-    </div>
-  );
-}
-
-/** One field for the whole group. Most trips never have to open it. */
-function Who({ draft, onChange }: { draft: Draft; onChange: (patch: Partial<Draft>) => void }) {
-  const wide = useMediaQuery(WIDE);
-  const [open, setOpen] = useState(false);
-  const { adults, children, infants } = draft;
-  const text = [
-    plural(adults, 'adult'),
-    children > 0 && plural(children, 'child', 'children'),
-    infants > 0 && plural(infants, 'infant'),
-  ]
-    .filter(Boolean)
-    .join(', ');
-  const all = plural(peopleIn(draft), 'person', 'people');
-  return (
-    <div className="max-sm:col-span-2">
-      <Field label="Who">
-        {(p) => (
-          <Picker
-            open={open}
-            onOpenChange={setOpen}
-            label="Who is going"
-            align="end"
-            foot={!wide}
-            trigger={
-              <button
-                id={p.id}
-                type="button"
-                aria-label={`Who: ${children || infants ? `${all}, ` : ''}${text}`}
-                className={opener}
-              >
-                <UsersIcon className="size-4 shrink-0 text-slate max-[24rem]:hidden" aria-hidden />
-                <Fit texts={[text, all]} className="flex-1" />
-                <CaretDownIcon weight="bold" className="size-3 shrink-0 text-slate" aria-hidden />
-              </button>
-            }
-          >
-            <CountField
-              row
-              label="Adults"
-              hint="12 and older"
-              min={1}
-              max={9}
-              value={adults}
-              onChange={(adults) => onChange({ adults })}
-            />
-            <CountField
-              row
-              label="Children"
-              hint="2 to 11"
-              min={0}
-              max={8}
-              value={children}
-              onChange={(children) => onChange({ children })}
-            />
-            <CountField
-              row
-              label="Infants"
-              hint="Under 2, on a lap"
-              min={0}
-              max={4}
-              value={infants}
-              onChange={(infants) => onChange({ infants })}
-            />
-          </Picker>
-        )}
-      </Field>
     </div>
   );
 }

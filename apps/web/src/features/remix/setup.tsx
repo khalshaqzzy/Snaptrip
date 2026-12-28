@@ -9,9 +9,10 @@ import { useDraft } from '../../lib/hooks.js';
 import { Button } from '../../ui/button.js';
 import { TripBar } from '../../ui/day.js';
 import { Notice } from '../../ui/feedback.js';
-import { CountField, Field, Input, Select, Textarea } from '../../ui/fields.js';
+import { Field, Input, Select, Textarea } from '../../ui/fields.js';
 import { Dialog } from '../../ui/overlay.js';
 import { WhenField } from '../../ui/when.js';
+import { WhoField } from '../../ui/who.js';
 import { BudgetField } from '../new/budget.js';
 import { budgetOf, keepDraft } from '../new/draft.js';
 
@@ -217,41 +218,8 @@ export function RemixSetup({
             onChange={(startDate) => set({ startDate })}
           />
         </div>
-        <div className="grid grid-cols-3 gap-3">
-          <CountField
-            label="Adults"
-            min={1}
-            max={9}
-            value={draft.adults}
-            onChange={(adults) => set({ adults })}
-          />
-          <CountField
-            label="Children"
-            min={0}
-            max={8}
-            value={draft.children}
-            onChange={(children) => set({ children })}
-          />
-          <CountField
-            label="Infants"
-            min={0}
-            max={4}
-            value={draft.infants}
-            onChange={(infants) => set({ infants })}
-          />
-        </div>
         <div className="grid gap-x-3 gap-y-4 sm:grid-cols-2">
-          <BudgetField
-            value={draft.budget}
-            people={people}
-            hint={
-              cost
-                ? `${COST_WAS[cost.basis]} ${shortIdr(cost.perPersonIdr * paying)} for ${plural(paying, 'traveler')}${cost.byCategory.transport ? ', rides included' : ''}${draft.infants ? ', infants not included' : ''}`
-                : undefined
-            }
-            placeholder={`e.g. ${budgetExample((cost?.perPersonIdr ?? 2_500_000) * paying)}`}
-            onChange={(next) => set({ budget: next })}
-          />
+          <WhoField value={draft} onChange={set} />
           <Field label="Getting around">
             {(p) => (
               <Select
@@ -268,6 +236,17 @@ export function RemixSetup({
             )}
           </Field>
         </div>
+        <BudgetField
+          value={draft.budget}
+          people={people}
+          hint={
+            cost
+              ? `${COST_WAS[cost.basis]} ${shortIdr(cost.perPersonIdr * paying)} for ${plural(paying, 'traveler')}${cost.byCategory.transport ? ', rides included' : ''}${draft.infants ? ', infants not included' : ''}`
+              : undefined
+          }
+          placeholder={`e.g. ${budgetExample((cost?.perPersonIdr ?? 2_500_000) * paying)}`}
+          onChange={(next) => set({ budget: next })}
+        />
         <Field label="Anything to change?">
           {(p) => (
             <Textarea

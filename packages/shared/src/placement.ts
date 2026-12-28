@@ -194,14 +194,21 @@ export function retimeOps(doc: TripDocument, update: OpOf<'update_item'>, now: s
   ];
 }
 
-/** Where a stop belongs in a day by its time: the stop it follows, null for first. */
+/** Where a stop belongs in a day by its time: the stop it follows, null for first. Never after the flight home. */
 export function slotInDay(
   doc: TripDocument,
   itemId: string,
   dayId: string,
 ): string | null | undefined {
   const time = doc.items[itemId]?.startTime;
-  const others = itemsInDay(doc, dayId).filter((i) => i.id !== itemId);
   if (!time) return undefined;
+  const all = itemsInDay(doc, dayId).filter((i) => i.id !== itemId);
+  // The flight on the first day brings the traveler there, so only a second one leads home.
+  const flights = all.filter((i) => i.type === 'flight');
+  const leaves =
+    doc.days.at(-1)?.id === dayId && flights.length > (doc.days.length > 1 ? 0 : 1)
+      ? flights.at(-1)!
+      : null;
+  const others = leaves ? all.slice(0, all.indexOf(leaves)) : all;
   return others.filter((i) => i.startTime !== null && i.startTime <= time).at(-1)?.id ?? null;
 }

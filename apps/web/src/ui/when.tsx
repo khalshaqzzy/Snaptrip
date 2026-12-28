@@ -10,7 +10,7 @@ import { Picker } from './overlay.js';
 
 /** A field that opens a picker instead of a keyboard. */
 export const opener =
-  'flex h-10 w-full items-center gap-2 rounded-md bg-paper px-3 text-left ring-1 ring-edge transition-[box-shadow] duration-150 ring-inset hover:ring-slate aria-expanded:ring-2 aria-expanded:ring-ink aria-invalid:ring-2 aria-invalid:ring-stop';
+  'flex h-10 w-full pointer-coarse:h-11 items-center gap-2 rounded-md bg-paper px-3 text-left ring-1 ring-edge transition-[box-shadow] duration-150 ring-inset hover:ring-slate aria-expanded:ring-2 aria-expanded:ring-ink aria-invalid:ring-2 aria-invalid:ring-stop';
 
 /** When a trip is: its first day is chosen, and the days after it follow from its length. */
 export function WhenField({

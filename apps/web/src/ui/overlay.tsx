@@ -15,11 +15,23 @@ import { cx } from './cx.js';
 import { passToasts } from './toast.js';
 
 /** What opened a dialog. A menu item is gone by the time it closes, so its menu button stands in. */
-function openedBy(): HTMLElement | null {
+function openedBy(): Opener {
   const active = document.activeElement as HTMLElement | null;
+  // A dialog that leads to the next one is gone when that closes. What opened the first one counts.
+  if (active?.closest('[role=dialog]')) return { ...outer, step: active };
   const menu = active?.closest('[role=menu]')?.getAttribute('aria-labelledby');
-  return menu ? document.getElementById(menu) : active;
+  const element = menu ? document.getElementById(menu) : active;
+  outer = { element, home: element?.closest('[data-home]') ?? null };
+  return outer;
 }
+interface Opener {
+  /** What was pressed inside another dialog that is still there. */
+  step?: HTMLElement;
+  element: HTMLElement | null;
+  home: Element | null;
+}
+const NOWHERE: Opener = { element: null, home: null };
+let outer = NOWHERE;
 
 /** Where the keyboard goes on when the button that was pressed is gone: its group's first choice. */
 export function focusHome(home: Element | null | undefined) {
@@ -48,18 +60,13 @@ export function Dialog({
   onOpenAutoFocus?: (event: Event) => void;
 }) {
   // Noted before a field inside takes the focus, so closing leads back to what opened it.
-  const [opener, setOpener] = useState<{
-    open: boolean;
-    element: HTMLElement | null;
-    home?: Element | null | undefined;
-  }>({ open: false, element: null });
+  const [opener, setOpener] = useState<Opener & { open: boolean }>({ ...NOWHERE, open: false });
   // What it says stays as it was while it closes, even when the thing it was about is gone.
   const kept = useRef({ title, description, children, footer });
   if (open) kept.current = { title, description, children, footer };
   const shown = kept.current;
   if (open !== opener.open) {
-    const element = open ? openedBy() : opener.element;
-    setOpener({ open, element, home: open ? element?.closest('[data-home]') : opener.home });
+    setOpener({ ...(open ? openedBy() : opener), open });
   }
   const began = useRef(open);
   useEffect(() => {
@@ -86,7 +93,8 @@ export function Dialog({
           }}
           onCloseAutoFocus={(e) => {
             e.preventDefault();
-            if (opener.element?.isConnected) opener.element.focus({ preventScroll: true });
+            const back = [opener.step, opener.element].find((e) => e?.isConnected);
+            if (back) back.focus({ preventScroll: true });
             else focusHome(opener.home);
           }}
           className={cx(

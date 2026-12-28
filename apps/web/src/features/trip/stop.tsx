@@ -584,9 +584,12 @@ function StopMenu({ item }: { item: Item }) {
           Attach a booking
         </MenuItem>
       )}
-      <MenuItem icon={<CopyIcon />} onSelect={() => copyStop(trip, item)}>
-        Duplicate
-      </MenuItem>
+      {/* Nobody takes the same flight twice. */}
+      {item.type !== 'flight' && (
+        <MenuItem icon={<CopyIcon />} onSelect={() => copyStop(trip, item)}>
+          Duplicate
+        </MenuItem>
+      )}
       <MenuItem icon={<TrashIcon />} danger onSelect={() => removeStop(trip, item)}>
         Delete
       </MenuItem>

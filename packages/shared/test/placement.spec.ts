@@ -176,4 +176,18 @@ describe('changing a time', () => {
     expect(slotInDay(moved, 'b', dayId)).toBe('a');
     expect(slotInDay(moved, 'a', other)).toBeNull();
   });
+
+  it('never puts a stop after the flight home', () => {
+    const { doc, dayId } = day();
+    const lastDay = doc.days.at(-1)!.id;
+    const flight = {
+      type: 'add_item' as const,
+      itemId: 'home',
+      dayId: lastDay,
+      item: { type: 'flight' as const, label: 'Home', startTime: '08:00', endTime: '10:00' },
+    };
+    const last = applied(doc, [flight]).doc;
+    expect(slotInDay(last, 'a', lastDay)).toBeNull();
+    expect(slotInDay(last, 'c', dayId)).toBe('b');
+  });
 });

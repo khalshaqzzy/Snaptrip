@@ -9,7 +9,7 @@ const control =
   'aria-invalid:ring-2 aria-invalid:ring-stop disabled:bg-well disabled:text-slate';
 
 export function Input({ className, ...rest }: ComponentProps<'input'>) {
-  return <input className={cx(control, 'h-10 px-3', className)} {...rest} />;
+  return <input className={cx(control, 'h-10 px-3 pointer-coarse:h-11', className)} {...rest} />;
 }
 export function Textarea({ className, ...rest }: ComponentProps<'textarea'>) {
   return <textarea className={cx(control, 'min-h-20 px-3 py-2.5', className)} {...rest} />;
@@ -19,7 +19,7 @@ export function Select({ className, children, ...rest }: ComponentProps<'select'
     <select
       className={cx(
         control,
-        'h-10 appearance-none bg-[url("data:image/svg+xml,%3Csvg%20xmlns=%27http://www.w3.org/2000/svg%27%20viewBox=%270%200%2016%2016%27%20fill=%27none%27%20stroke=%27%235e6470%27%20stroke-width=%272%27%20stroke-linecap=%27round%27%20stroke-linejoin=%27round%27%3E%3Cpath%20d=%27m4%206%204%204%204-4%27/%3E%3C/svg%3E")] bg-[length:13px] bg-[position:right_12px_center] bg-no-repeat pr-9 pl-3',
+        'h-10 pointer-coarse:h-11 appearance-none bg-[url("data:image/svg+xml,%3Csvg%20xmlns=%27http://www.w3.org/2000/svg%27%20viewBox=%270%200%2016%2016%27%20fill=%27none%27%20stroke=%27%235e6470%27%20stroke-width=%272%27%20stroke-linecap=%27round%27%20stroke-linejoin=%27round%27%3E%3Cpath%20d=%27m4%206%204%204%204-4%27/%3E%3C/svg%3E")] bg-[length:13px] bg-[position:right_12px_center] bg-no-repeat pr-9 pl-3',
         className,
       )}
       {...rest}
@@ -75,58 +75,6 @@ export function Field({
         </p>
       )}
       {action && <div>{action}</div>}
-    </div>
-  );
-}
-
-export function Stepper({
-  label,
-  hint,
-  value,
-  min,
-  max,
-  step: by = 1,
-  onChange,
-}: {
-  label: string;
-  hint?: string;
-  value: number;
-  min: number;
-  max: number;
-  step?: number;
-  onChange: (value: number) => void;
-}) {
-  const step =
-    'hit grid size-8 place-items-center rounded-full bg-well transition-colors hover:bg-rule disabled:opacity-35 disabled:pointer-events-none';
-  return (
-    <div className="flex items-center justify-between gap-4 py-1.5" role="group" aria-label={label}>
-      <div>
-        <div className="font-semibold">{label}</div>
-        {hint && <div className="text-sm text-slate">{hint}</div>}
-      </div>
-      <div className="flex items-center gap-1">
-        <button
-          type="button"
-          className={step}
-          disabled={value <= min}
-          onClick={() => onChange(Math.max(min, value - by))}
-          aria-label={`Fewer ${label.toLowerCase()}`}
-        >
-          <MinusIcon weight="bold" />
-        </button>
-        <output className="display w-8 text-center text-lg" aria-live="polite">
-          {value}
-        </output>
-        <button
-          type="button"
-          className={step}
-          disabled={value >= max}
-          onClick={() => onChange(Math.min(max, value + by))}
-          aria-label={`More ${label.toLowerCase()}`}
-        >
-          <PlusIcon weight="bold" />
-        </button>
-      </div>
     </div>
   );
 }
@@ -248,6 +196,7 @@ export function CountField({
   value,
   min,
   max,
+  step: by = 1,
   onChange,
   text,
   unit = label.toLowerCase(),
@@ -258,6 +207,7 @@ export function CountField({
   value: number;
   min: number;
   max: number;
+  step?: number;
   onChange: (value: number) => void;
   /** The value with its unit, such as "4 days". */
   text?: string;
@@ -285,7 +235,7 @@ export function CountField({
       <div
         className={cx(
           row && 'w-30 shrink-0',
-          'flex h-10 items-center justify-between rounded-md bg-paper ring-1 ring-edge ring-inset',
+          'flex h-10 items-center justify-between rounded-md pointer-coarse:h-11 bg-paper ring-1 ring-edge ring-inset',
         )}
       >
         <button
@@ -293,7 +243,7 @@ export function CountField({
           className={step}
           // Not `disabled`, which would take the focus away at the last step.
           aria-disabled={value <= min}
-          onClick={() => value > min && onChange(value - 1)}
+          onClick={() => value > min && onChange(Math.max(min, value - by))}
           aria-label={`Fewer ${unit}`}
         >
           <MinusIcon weight="bold" className="size-3.5" />
@@ -305,7 +255,7 @@ export function CountField({
           type="button"
           className={step}
           aria-disabled={value >= max}
-          onClick={() => value < max && onChange(value + 1)}
+          onClick={() => value < max && onChange(Math.min(max, value + by))}
           aria-label={`More ${unit}`}
         >
           <PlusIcon weight="bold" className="size-3.5" />

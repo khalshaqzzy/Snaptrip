@@ -22,6 +22,7 @@ import { Notice } from '../../ui/feedback.js';
 import { Dialog } from '../../ui/overlay.js';
 import { Segmented } from '../../ui/segmented.js';
 import { WhenField } from '../../ui/when.js';
+import { WhoField } from '../../ui/who.js';
 import { usePlacePhoto } from '../explore/queries.js';
 import { MODE_LABELS, ORIGINS, today } from '../remix/setup.js';
 import { closeDialog, openDialog, useDesk, useTrip } from './context.js';
@@ -374,30 +375,8 @@ function BriefForm() {
           )}
         </Field>
       </div>
-      <div className="grid grid-cols-3 gap-3">
-        <CountField
-          label="Adults"
-          value={form.adults}
-          min={1}
-          max={9}
-          onChange={(adults) => set({ adults })}
-        />
-        <CountField
-          label="Children"
-          value={form.children}
-          min={0}
-          max={8}
-          onChange={(children) => set({ children })}
-        />
-        <CountField
-          label="Infants"
-          value={form.infants}
-          min={0}
-          max={4}
-          onChange={(infants) => set({ infants })}
-        />
-      </div>
       <div className="grid gap-3 sm:grid-cols-2">
+        <WhoField value={form} onChange={set} />
         <Field
           label="Budget for everyone"
           hint={budget.ok ? budget.interpretation : assumed('targetBudgetIdr')}
@@ -427,16 +406,6 @@ function BriefForm() {
             </Select>
           )}
         </Field>
-        <Field label="Interests" hint={assumed('interests')}>
-          {(p) => (
-            <Input
-              {...p}
-              placeholder="Coffee, beaches, history"
-              value={form.interests}
-              onChange={(e) => set({ interests: e.target.value })}
-            />
-          )}
-        </Field>
         <div className="flex flex-col gap-1.5">
           <span className="text-sm font-semibold">Pace</span>
           <Segmented
@@ -450,6 +419,16 @@ function BriefForm() {
             onChange={(pace) => set({ pace })}
           />
         </div>
+        <Field label="Interests" hint={assumed('interests')} className="sm:col-span-2">
+          {(p) => (
+            <Input
+              {...p}
+              placeholder="Coffee, beaches, history"
+              value={form.interests}
+              onChange={(e) => set({ interests: e.target.value })}
+            />
+          )}
+        </Field>
       </div>
       {preview?.status === 'error' && <Notice tone="stop">{preview.error.message}</Notice>}
       {(parked || outdated || (changed.includes('travelers') && ledger.projectedIdr > 0)) && (

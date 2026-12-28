@@ -14,10 +14,10 @@ import { EmptyState, LoadFailed, Notice, Skeleton } from '../../ui/feedback.js';
 import {
   Checkbox,
   ChoiceCard,
+  CountField,
   Field,
   Input,
   Select,
-  Stepper,
   Switch,
   Textarea,
 } from '../../ui/fields.js';
@@ -229,7 +229,7 @@ export default function KitPage() {
           <Field label="Anything to change?" optional>
             {(p) => <Textarea {...p} placeholder="Fewer temples, more beach" />}
           </Field>
-          <Stepper label="Adults" value={adults} min={1} max={9} onChange={setAdults} />
+          <CountField row label="Adults" value={adults} min={1} max={9} onChange={setAdults} />
           <div>
             <Switch
               label="Show the cost"
@@ -275,7 +275,7 @@ export default function KitPage() {
         <EmptyState
           title="No trips yet"
           action={<Button>Plan a trip</Button>}
-          art={<Koper mood="asking" className="size-16" />}
+          art={<Koper className="size-16" />}
         >
           Describe a trip and the days, rides and budget appear here.
         </EmptyState>

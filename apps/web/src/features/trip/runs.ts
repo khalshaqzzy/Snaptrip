@@ -10,7 +10,14 @@ import { useEffect, useMemo, useState } from 'react';
 import { create } from 'zustand';
 import { data, errorCode, errorText, newId, queryClient } from '../../lib/data/client.js';
 import { toast } from '../../ui/toast.js';
-import { acceptTrip, forgetEdit, rememberEdit, savedVersion, tripKey } from './edits.js';
+import {
+  acceptTrip,
+  forgetEdit,
+  lastByHand,
+  rememberEdit,
+  savedVersion,
+  tripKey,
+} from './edits.js';
 import { changedStops } from './changes.js';
 import { advance, isWorking, newTurn, type Turn } from './turns.js';
 
@@ -77,8 +84,11 @@ function react(tripId: string, event: RunEvent): void {
   }
 }
 /** A change to the plan. A whole new plan is only taken back from its own message. */
+const MOST_BACK = 6;
 const canUndo = (turn: Turn) =>
-  turn.receipt !== null && turn.receipt.changes.length > 0 && changedStops(turn.receipt) <= 6;
+  turn.receipt !== null &&
+  turn.receipt.changes.length > 0 &&
+  changedStops(turn.receipt) <= MOST_BACK;
 
 interface Wire {
   /** Connection to a run that could not be restored. */
@@ -253,16 +263,16 @@ export async function stopRun(runId: string): Promise<void> {
 }
 
 const UNDO =
-  /^(?:(?:eh|oh|no|wait|ga|gak|nggak)[\s,]+)*(?:please |tolong )?(?:undo|revert|batal(?:kan|in)|balik(?:in|kan)|kembali(?:in|kan)|(?:ga|gak|nggak|enggak|tidak) ?jadi|take (?:it|that) back)(?:[\s,]+(?:that|it|this|please|(?:yang )?tadi|itu|aja|saja|deh|dong|ya|balik(?:in|kan)|kembalikan|the last (?:change|one)|(?:your|the) (?:last )?changes?))*[.!]?$/i;
+  /^(?:(?:eh|oh|no|wait|ga|gak|nggak)[\s,]+)*(?:please |tolong )?(?:undo|revert|cancel(?= (?:that|it|this|the last|your))|batal(?:kan|in)|balik(?:in|kan)|kembali(?:in|kan)|(?:ga|gak|nggak|enggak|tidak) ?jadi|take (?:it|that) back)(?:[\s,]+(?:that|it|this|please|(?:yang )?tadi|itu|aja|saja|deh|dong|ya|balik(?:in|kan)|kembalikan|the last (?:change|one)|(?:your|the) (?:last )?changes?))*[.!]?$/i;
 /**
- * The turn a message like "undo that" is about: the last one that changed something, while it can
- * still be taken back. A question in between changed nothing, so it does not count.
+ * What a message like "undo that" is about: the last change, by hand or by Koper, while it can still
+ * be taken back. A question in between changed nothing, so it does not count.
  */
-export function turnToUndo(
+export function toUndo(
   tripId: string,
   prompt: string,
   approvals: readonly Approval[] = [],
-): Turn | null {
+): { turn: Turn; whole: boolean } | 'by hand' | null {
   if (!UNDO.test(prompt.trim())) return null;
   const turns = read(tripId)?.turns ?? [];
   if (isWorking(turns.at(-1))) return null;
@@ -270,7 +280,10 @@ export function turnToUndo(
   const approved = (t: Turn) =>
     t.approvals.some((x) => approvals.some((a) => a.id === x.id && a.status === 'approved'));
   const last = turns.findLast((t) => t.receipt?.changes.length || approved(t));
-  return last && !last.undone ? last : null;
+  const byHand = lastByHand(tripId);
+  if (byHand !== null && (!last || byHand > Date.parse(last.run.createdAt))) return 'by hand';
+  if (!last || last.undone) return null;
+  return { turn: last, whole: last.receipt !== null && changedStops(last.receipt) > MOST_BACK };
 }
 
 /** Takes back what is left of a turn. Whatever the traveler changed since stays. */
