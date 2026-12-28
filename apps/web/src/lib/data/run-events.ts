@@ -17,6 +17,8 @@ export interface ReadOptions {
   afterSeq: number;
   signal?: AbortSignal;
   retryMs?: number;
+  /** The run is over and only read again. Then a failure is said soon instead of waited out. */
+  ended?: boolean;
   /** Calls back when the network or the page is back, and returns how to stop listening. */
   onWake?: (awake: () => void) => () => void;
 }
@@ -37,6 +39,7 @@ export async function* readRunEvents(
 ): AsyncGenerator<RunEvent> {
   const { signal, retryMs = 500, onWake } = options;
   const cursor = new RunCursor(options.afterSeq);
+  const most = options.ended ? 1 : MAX_FAILURES;
   let failures = 0;
   let awake: () => void = () => undefined;
   const stopListening = onWake?.(() => awake());
@@ -63,15 +66,14 @@ export async function* readRunEvents(
       } catch (error) {
         if (signal?.aborted) return;
         if (error instanceof SnaptripError) {
-          if (FINAL.has(error.code)) throw error;
+          if (FINAL.has(error.code) || (options.ended && error.retryAfterMs)) throw error;
           waitMs = Math.min(error.retryAfterMs ?? 0, MAX_WAIT_MS);
         }
-        if (failures >= MAX_FAILURES) throw error;
+        if (failures >= most) throw error;
       } finally {
         signal?.removeEventListener('abort', drop);
       }
-      if (++failures > MAX_FAILURES)
-        throw new Error('The run stream ended before the run finished');
+      if (++failures > most) throw new Error('The run stream ended before the run finished');
       await new Promise<void>((resolve) => {
         const go = () => {
           clearTimeout(timer);

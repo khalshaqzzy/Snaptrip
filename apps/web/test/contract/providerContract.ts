@@ -743,9 +743,11 @@ export function describeProviderContract(name: string, create: () => Promise<Pro
       const { entries, original } = await p.remix.diff({ tripId: trip.id });
       expect(original).toMatchObject({ slug: 'bali-temples-and-coffee' });
       expect(original?.costs?.perPersonIdr).toBeGreaterThan(0);
-      const adapted = entries.filter((e) => e.state === 'adapted');
+      // One stop became another. The others stay, some at an hour that fits the new flights.
+      const adapted = entries.filter((e) => e.originalLabel !== null);
       expect(adapted).toHaveLength(1);
-      expect(entries.filter((e) => e.state === 'kept')).toHaveLength(entries.length - 1);
+      const others = entries.filter((e) => e !== adapted[0]);
+      expect(others.every((e) => e.state === (e.was ? 'adapted' : 'kept'))).toBe(true);
       const restored = await p.remix.restore({
         tripId: trip.id,
         itemId: adapted[0]!.itemId,

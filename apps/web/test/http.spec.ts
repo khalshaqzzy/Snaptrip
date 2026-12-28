@@ -68,6 +68,20 @@ describe('the events of a run', () => {
     expect(seen).toEqual([1, 2, 3]);
   });
 
+  it('gives up soon on a run that is over', async () => {
+    const busy = new SnaptripError('RATE_LIMITED', 'Slow down', undefined, 60_000);
+    for (const [error, times] of [
+      [new Error('503'), 2],
+      [busy, 1],
+    ] as const) {
+      const connect = vi.fn(refuses(error));
+      const { done } = read(connect, { ended: true });
+      await vi.advanceTimersByTimeAsync(1_000);
+      await expect(done).rejects.toBe(error);
+      expect(connect).toHaveBeenCalledTimes(times);
+    }
+  });
+
   it('doubts an old connection when the page wakes up, and not a fresh one', async () => {
     let wake = () => {};
     const onWake = (awake: () => void) => {

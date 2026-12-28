@@ -1,4 +1,5 @@
 import {
+  lacksFlight,
   bookingOf,
   computeLedger,
   daysBetween,
@@ -81,7 +82,9 @@ export function moneyForModel(doc: TripDocument): string {
       ? []
       : ledger.remainingIdr < 0
         ? [`${formatIdr(-ledger.remainingIdr)} over the budget`]
-        : [`${formatIdr(ledger.remainingIdr)} left`]),
+        : [
+            `${formatIdr(ledger.remainingIdr)} left${lacksFlight(doc) ? ' before flights: none is in the plan, so never name what is left without saying that flights come on top' : ''}`,
+          ]),
     `${formatIdr(ledger.perPersonIdr)} per person`,
     ...Object.entries(ledger.byCategory).map(([name, idr]) => `${name} ${formatIdr(idr)}`),
   ].join(', ');

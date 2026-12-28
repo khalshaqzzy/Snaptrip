@@ -118,7 +118,7 @@ const services = (settings: Config): FactoryProvider[] => [
   provide(Handoff, db, Units, Runtime, config, TripStore),
   provide(GoogleMaps, Web, config, Usage, Log),
   provide(Places, db, Runtime, GoogleMaps),
-  provide(Routes, Runtime, GoogleMaps),
+  provide(Routes, Runtime, GoogleMaps, Log),
   provide(LiveContexts, Runtime, Limits, Places, Routes),
   provide(RunLog, db, Runtime),
   provide(Spend, db, Runtime, config),

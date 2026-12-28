@@ -1,4 +1,5 @@
 import {
+  lacksFlight,
   countedBookings,
   isBooked,
   itemsInDay,
@@ -35,6 +36,7 @@ export function moneyOf({ doc, live, ledger }: Pick<Trip, 'doc' | 'live' | 'ledg
     budget: doc.brief.targetBudgetIdr.value,
     people: ledger.travelers,
     rides: ridesCost(doc, live, ledger.travelers),
+    noFlight: lacksFlight(doc),
     kinds: countedBookings(doc).reduce<NonNullable<Money['kinds']>>(
       (all, b) => ({ ...all, [b.category]: (all[b.category] ?? 0) + (b.amountIdr ?? 0) }),
       {},
@@ -104,6 +106,7 @@ export function BudgetView() {
                       : 'Rides between stops are not included. Their prices are not known here'}
                   </p>
                 )}
+                {money.noFlight && <p>Flights are not in the plan yet, so they are not counted</p>}
                 {ledger.unpricedBookingIds.length > 0 && (
                   <p>
                     {plural(ledger.unpricedBookingIds.length, 'booking')} without a rupiah price{' '}

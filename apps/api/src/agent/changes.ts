@@ -1,4 +1,7 @@
 import {
+  REGION_MODES,
+  regionForCity,
+  supportsMode,
   addDays,
   airportForCity,
   airportLocation,
@@ -73,7 +76,9 @@ export const ChangeSchema = z.discriminatedUnion('do', [
   z
     .object({
       do: z.literal('set_trip'),
-      title: Text.optional(),
+      title: Text.optional().describe(
+        'at most 30 characters, such as “Coffee and temples in Bali”; no dates, people or origin, which stand beside it',
+      ),
       origin: Text.optional(),
       destination: Text.optional().describe('one city or island; of several, the first one'),
       and_then: z
@@ -310,6 +315,7 @@ export class Draft {
     if (change.getting_around) {
       set('transportPreference', change.getting_around, 'getting_around');
     }
+    const ways = this.waysAround(change);
     if (change.budget_idr !== undefined) set('targetBudgetIdr', change.budget_idr, 'budget_idr');
     const { adults, children, infants } = change;
     if (adults !== undefined || children !== undefined || infants !== undefined) {
@@ -342,6 +348,7 @@ export class Draft {
     const recounted = this.recount(before);
     return [
       `trip facts saved${cut}`,
+      ...(ways ? [ways] : []),
       ...(recounted.length
         ? [
             `the estimates of ${recounted.join(', ')} were recounted for the new people or nights; correct the ones that are a price for the whole group`,
@@ -353,6 +360,15 @@ export class Draft {
           ]
         : []),
     ].join('; ');
+  }
+
+  /** In some countries Google has no routes for a car, or none for trains. */
+  private waysAround(change: Request<'set_trip'>): string | null {
+    const mode = change.getting_around;
+    const region = regionForCity(change.destination ?? this.doc.brief.destinations.value[0]);
+    if (!region || !mode || mode === 'AUTO') return null;
+    if (supportsMode(region, mode) !== false) return null;
+    return `there are no routes for ${mode} in that country, only for ${REGION_MODES[region].join(', ')}: use one of those or AUTO`;
   }
 
   private dates(
@@ -426,6 +442,8 @@ export class Draft {
     if (visit && day && !change.anyway) {
       this.duringStay(day.id, change.start_time!, change.duration_min ?? usual);
     }
+    const late = change.start_time && offHour(change.label, change.start_time);
+    if (late && day && !change.anyway) no(`${late}. Find an hour for it there, or leave it out`);
     const placeId = this.placeId(change.place);
     const twin = Object.values(this.doc.items).find(
       (i) =>
@@ -514,12 +532,17 @@ export class Draft {
     };
     if (old) {
       const renamed = change.label !== undefined && change.label !== old.label;
+      const booking = bookingOf(this.doc, old);
       const patch = {
         ...fields,
         ...(change.label && { label: change.label }),
         ...((change.place || renamed) && { placeId: placeId ?? this.kept(old, change) }),
       };
       this.use([{ type: 'update_item', itemId, patch }]);
+      if (renamed && booking) {
+        const op = { bookingId: booking.id, patch: { title: change.label! } };
+        this.use([{ type: 'upsert_booking', ...op }]);
+      }
       // The time decides where it stands in the day, so a check-in can go behind the landing.
       if (change.check_in_time) {
         const { startTime } = this.doc.items[itemId]!;
@@ -587,7 +610,9 @@ export class Draft {
       (i) => i.type === 'flight',
     );
     if (!flight?.endDate || !flight.endTime) return from;
-    return checkInAfter({ arriveDate: flight.endDate, arriveTime: flight.endTime }, date, from);
+    const { endDate: arriveDate, endTime: arriveTime } = flight;
+    const international = flight.flight?.international;
+    return checkInAfter({ arriveDate, arriveTime, international }, date, from);
   }
 
   /** The trains, ferries and drives of a day, the first one first. A later one is the way back. */
@@ -636,13 +661,15 @@ export class Draft {
       } as const;
       this.use(retimeOps(this.doc, op, this.parts.now));
     }
+    const { label, startTime } = this.doc.items[item.id]!;
+    const late = change.start_time && startTime && offHour(label, startTime);
     this.price(item.id, change);
     if (renamed && item.bookingId && this.doc.bookings[item.bookingId]) {
       const { bookingId } = item;
       this.use([{ type: 'upsert_booking', bookingId, patch: { title: change.label! } }]);
     }
     if (change.why) this.reasons[item.id] = change.why;
-    return `${change.stop} changed${this.unplaced(change.place, this.doc.items[item.id]!.placeId)}`;
+    return `${change.stop} changed${late ? `; ${late}` : ''}${this.unplaced(change.place, this.doc.items[item.id]!.placeId)}`;
   }
 
   private moveStop(change: Request<'move_stop'>): string {
@@ -669,8 +696,9 @@ export class Draft {
       this.duringStay(day.id, moved.startTime, moved.durationMin ?? 0);
     }
     if (day) this.placed.set(item.id, { anyway: change.anyway });
-    const { startTime } = this.doc.items[item.id]!;
-    return `${change.stop} moved to ${day ? `Day ${change.day}` : 'Ideas'}${startTime ? ` at ${startTime}` : ''}`;
+    const { label, startTime } = this.doc.items[item.id]!;
+    const late = day && startTime && offHour(label, startTime);
+    return `${change.stop} moved to ${day ? `Day ${change.day}` : 'Ideas'}${startTime ? ` at ${startTime}` : ''}${late ? `; ${late}` : ''}`;
   }
 
   private useFare({ fare }: Request<'use_fare'>): string {
@@ -749,6 +777,18 @@ export class Draft {
 
 /** The date for the traveler. In UTC it is still yesterday until seven in the morning. */
 export const todayOf = (now: string): string => fromInstant(Date.parse(now), 'Asia/Jakarta').date;
+
+const MEALS: [RegExp, name: string, from: string, to: string][] = [
+  [/\b(?:breakfast|sarapan)\b/i, 'Breakfast', '05:00', '11:00'],
+  [/\b(?:lunch|makan siang)\b/i, 'Lunch', '10:30', '15:00'],
+  [/\b(?:dinner|makan malam)\b/i, 'Dinner', '16:30', '23:30'],
+];
+/** A meal that ended up at an hour when nobody has it. */
+function offHour(label: string, time: string): string | null {
+  const meal = MEALS.find(([name]) => name.test(label));
+  if (!meal || (time >= meal[2] && time <= meal[3])) return null;
+  return `${meal[1]} at ${time} is not a usual hour: ${meal[2]} to ${meal[3]}`;
+}
 
 const HALF_HOUR = 30 * 60_000;
 const plain = (label: string) =>

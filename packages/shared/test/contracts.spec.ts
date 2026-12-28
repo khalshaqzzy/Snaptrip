@@ -192,6 +192,12 @@ describe('change receipt', () => {
     const actionOf = (r: { stored: StoredReceipt }) =>
       r.stored.changes.find((c) => c.entity === 'item')?.action;
     expect(actionOf(buildReceipt(before, priced.doc, priced.changes, live))).toBe('priced');
+    // Finding a copied stop on the map is nothing a traveler would call a change.
+    const pinned = applied(priced.doc, [
+      { type: 'update_item', itemId: 'a', patch: { placeId: 'place-a' } },
+    ]);
+    const all = [...priced.changes, ...pinned.changes];
+    expect(actionOf(buildReceipt(before, pinned.doc, all, live))).toBe('priced');
     const renamed = applied(priced.doc, [
       { type: 'update_item', itemId: 'a', patch: { label: 'Another stop' } },
     ]);

@@ -160,6 +160,23 @@ test('follows a run through a lost connection and a reload', async ({ page }) =>
   await expect(page.getByRole('article', { name: /Afternoon coffee/ })).toHaveCount(1);
 });
 
+test('opens the plan when what was said before cannot be read', async ({ page }) => {
+  await openTrip(page);
+  await tell(page, 'Please check my stops');
+  await expect(koper(page).getByText('Checked your stops').first()).toBeVisible();
+  let asked = 0;
+  await page.route('**/api/runs/*/events**', (route) => {
+    asked += 1;
+    return route.fulfill({ status: 503, body: '' });
+  });
+  await closeKoper(page);
+  await page.reload();
+  await expect(page.getByRole('article').nth(2)).toBeVisible({ timeout: 6000 });
+  await tell(page, '');
+  await expect(koper(page).getByText(/could not be loaded/)).toBeVisible();
+  expect(asked).toBeLessThanOrEqual(6);
+});
+
 test('shows an edit and a message of another tab', async ({ page }) => {
   await openTrip(page);
   const other = await page.context().newPage();
@@ -185,6 +202,8 @@ test('hides trips of others, and says when a page is gone', async ({ page, brows
   const theirs = await stranger.newPage();
   await theirs.goto(address);
   await expect(theirs.getByText(/Sign in/).first()).toBeVisible();
+  await expect(theirs.getByRole('main').getByText('Trips are private')).toBeVisible();
+  await expect(theirs.getByRole('link', { name: 'Home' })).toBeVisible();
   await stranger.close();
   await page.goto('/t/there-is-no-such-trip');
   await expect(page.getByRole('heading', { name: 'There is no trip here' })).toBeVisible();
@@ -289,6 +308,11 @@ test('shows both sides of a clash, also after a reload', async ({ page }) => {
   page.on('dialog', (d) => void d.accept());
   await page.reload();
   await expect(notice).toBeVisible();
+  // Koper would work on a plan that is not the one on screen.
+  await tell(page, 'Add a coffee stop');
+  await expect(koper(page).getByText(/One of your changes clashes/)).toBeVisible();
+  await expect(page.getByLabel('Message to Koper')).toHaveValue('Add a coffee stop');
+  await closeKoper(page);
   await button(notice, 'Use this change').click();
   await expect(notice).toBeHidden();
   await expect(page.getByRole('article', { name: /Tanah Lot at sunset/ })).toBeVisible();
@@ -425,7 +449,9 @@ test('opens the trip when Koper cannot start on it', async ({ page }) => {
   await page.getByLabel('Describe your trip').fill('4 days in Solo');
   await button(page, 'Plan this trip').click();
   await page.waitForURL(/\/trip\//);
-  await expect(page.getByText('Koper needs a rest').first()).toBeVisible();
+  await expect(
+    page.getByText('Koper needs a rest').filter({ visible: true }).first(),
+  ).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Nothing planned yet' })).toBeVisible();
 });
 

@@ -183,7 +183,11 @@ export function DayPanel() {
   const line = (ride: (typeof rides)[number] | undefined) =>
     ride && (
       <div className={cx('transition-opacity duration-150', dragged && 'opacity-30')}>
-        <RideLine ride={ride} finding={rideFinding(findings, ride.leg.from.id, ride.leg.to.id)} />
+        <RideLine
+          ride={ride}
+          finding={rideFinding(findings, ride.leg.from.id, ride.leg.to.id)}
+          told={rides.find((r) => r.problem === ride.problem) !== ride}
+        />
       </div>
     );
 

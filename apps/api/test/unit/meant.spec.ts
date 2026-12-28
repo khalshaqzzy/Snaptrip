@@ -27,6 +27,8 @@ describe('the place that was asked for', () => {
     ['Nasi Tempong Indra', 'Nasi Tempong Mbok Nah', 'Banyuwangi'],
     ['Banyuwangi Kota station', 'Stasiun Banyuwangi Lama', 'Banyuwangi'],
     ['Ubud Coffee Roasters', 'Ubud Monkey Forest', 'Ubud'],
+    ["O'sulloc Tea House Insadong", 'Osulloc Tea House Bukchon', 'Seoul'],
+    ['Bebek Tepi Sawah Ubud', 'Bebek Tepi Sawah Kuta', 'Bali'],
     ['The beach', 'Kuta Beach'],
     ['Lunch at a warung', 'Warung Biah Biah'],
   ])('does not take %s to be %s', (asked, found, city?: string) => {

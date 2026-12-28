@@ -24,6 +24,8 @@ export interface Money {
    * never in the total.
    */
   rides?: { minIdr: number; maxIdr: number; unknown?: number } | null;
+  /** The trip needs a flight and has none, so what is left has to pay for it too. */
+  noFlight?: boolean;
   /** The same total by kind of cost. */
   kinds?: Partial<Record<Category, number>>;
 }
@@ -37,26 +39,37 @@ const spoken = ({ paid, later, open }: Pick<Money, 'paid' | 'later' | 'open'>) =
   `Paid ${formatIdr(paid)}, booked to pay later ${formatIdr(later)}, still to book ${formatIdr(open)}`;
 
 /** "Rp 1.550.000 left before rides", or what it is over by. */
-export function budgetLine(total: number, budget: number | null, rides?: Money['rides']): string {
+export function budgetLine(
+  total: number,
+  budget: number | null,
+  rides?: Money['rides'],
+  noFlight = false,
+): string {
   if (budget === null) return 'No budget set';
   // Without a cost there is nothing left over yet.
   if (total === 0) return `Budget ${formatIdr(budget)}`;
   const left = budget - total;
   if (left < 0) return `${formatIdr(-left)} over your budget`;
   if (left === 0) return 'Exactly on budget';
+  if (noFlight) return `${formatIdr(left)} left before flights${rides ? ' and rides' : ''}`;
   if (rides && left < rides.maxIdr)
     return `${shortIdr(left)} left, rides up to ${shortIdr(rides.maxIdr)}`;
   return `${formatIdr(left)} left ${rides ? 'before rides' : `of ${formatIdr(budget)}`}`;
 }
 /** Money left that the rides may use up is not green, and neither is it while some have no price. */
-const budgetTone = (total: number, budget: number | null, rides?: Money['rides']) =>
+const budgetTone = (
+  total: number,
+  budget: number | null,
+  rides?: Money['rides'],
+  noFlight = false,
+) =>
   budget === null || total === 0
     ? 'text-white/70'
     : total > budget
       ? 'text-[#ffa391]'
       : rides && budget - total < rides.maxIdr
         ? 'text-[#ffb35c]'
-        : rides?.unknown
+        : rides?.unknown || noFlight
           ? 'text-white/75'
           : 'text-[#b8e86f]';
 const ground =
@@ -169,19 +182,19 @@ export function MoneyStrip({
           className={cx(
             'truncate text-xs font-medium transition-colors duration-280',
             // Whether it fits is only known once every day has its costs.
-            pending ? 'text-white/75' : budgetTone(total, m.budget, m.rides),
+            pending ? 'text-white/75' : budgetTone(total, m.budget, m.rides, m.noFlight),
           )}
         >
           <span className="@max-[27rem]:hidden">
             {early
               ? m.budget !== null && `Your budget is ${formatIdr(m.budget)}`
-              : budgetLine(total, m.budget, m.rides)}
+              : budgetLine(total, m.budget, m.rides, m.noFlight)}
           </span>
           <span className="@min-[27rem]:hidden">
             {early
               ? ''
               : total > 0 && (left > 0 || over)
-                ? `${shortIdr(Math.abs(left))} ${over ? 'over' : m.rides && !tight && !guess ? 'left before rides' : 'left'}`
+                ? `${shortIdr(Math.abs(left))} ${over ? 'over' : m.noFlight ? 'left before flights' : m.rides && !tight && !guess ? 'left before rides' : 'left'}`
                 : budgetLine(total, m.budget)}
           </span>
         </p>

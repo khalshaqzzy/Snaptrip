@@ -14,7 +14,7 @@ import { toast } from '../../ui/toast.js';
 import {
   acceptTrip,
   changedByHandSince,
-  everythingSaved,
+  notSaved,
   forgetEdit,
   lastByHand,
   rememberEdit,
@@ -52,7 +52,7 @@ export const patchTurn = (tripId: string, runId: string, change: (t: Turn) => Tu
 async function replay(run: Run): Promise<Turn> {
   let turn = newTurn(run);
   if (run.status === 'running' || run.status === 'queued') return turn;
-  for await (const event of data().runs.events({ runId: run.id, afterSeq: 0 })) {
+  for await (const event of data().runs.events({ runId: run.id, afterSeq: 0, ended: true })) {
     turn = advance(turn, event);
   }
   return turn;
@@ -160,6 +160,8 @@ const reconnectAll = () => {
   for (const [tripId, wire] of Object.entries(useWire.getState())) if (wire.lost) reconnect(tripId);
 };
 addEventListener('online', reconnectAll);
+// Two windows side by side are both visible all the time.
+addEventListener('focus', reconnectAll);
 document.addEventListener(
   'visibilitychange',
   () => document.visibilityState === 'visible' && reconnectAll(),
@@ -290,10 +292,9 @@ async function begin(tripId: string, prompt: string, start: () => Promise<Run>):
   setWire(tripId, { sending: { prompt }, problem: null });
   try {
     // Koper has to see the plan the way it is on screen.
-    if (!(await everythingSaved(tripId))) {
-      setWire(tripId, {
-        problem: 'Your last changes are not saved yet. Save them first, then send this again',
-      });
+    const problem = await notSaved(tripId);
+    if (problem) {
+      setWire(tripId, { problem });
       return false;
     }
     addRun(tripId, await start());

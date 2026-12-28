@@ -90,9 +90,10 @@ export const openTurn = (turns: readonly Turn[], approvals: readonly Approval[] 
 
 export function moodOf(koper: KoperState, asks: boolean): KoperMood {
   const last = koper.turns.at(-1);
+  if (koper.lost) return 'worried';
   if (koper.active || koper.sending) return 'busy';
   if (asks) return 'asking';
-  if (last?.end?.status === 'failed' || koper.lost) return 'worried';
+  if (last?.end?.status === 'failed') return 'worried';
   return 'ready';
 }
 
@@ -1741,6 +1742,8 @@ function Composer({ koper }: { koper: KoperState }) {
   const { active, sending, problem } = koper;
   const [stopping, setStopping] = useState<string | null>(null);
   const ended = useSessionEnded();
+  // On wide screens the page beside it says so, but it can be scrolled away from there.
+  const [refused, setRefused] = useState(false);
   const about = scopeName(trip, scope);
 
   const submit = async () => {
@@ -1808,9 +1811,9 @@ function Composer({ koper }: { koper: KoperState }) {
       return;
     }
     // Whatever goes wrong, the words come back.
-    if (!(await sendMessage(trip.id, message, scope)) && !useCompose.getState().text) {
-      useCompose.setState({ text: message, scope });
-    }
+    const sent = await sendMessage(trip.id, message, scope);
+    setRefused(!sent);
+    if (!sent && !useCompose.getState().text) useCompose.setState({ text: message, scope });
   };
   // A button elsewhere already said everything. During a run it waits for the traveler's word.
   useEffect(() => {
@@ -1852,8 +1855,7 @@ function Composer({ koper }: { koper: KoperState }) {
       }}
     >
       {ended && (
-        // On wide screens the page beside it says so.
-        <SignedOut className="mb-2 lg:hidden">
+        <SignedOut className={cx('mb-2', !refused && 'lg:hidden')}>
           Sign in to talk to Koper. Your message is kept.
         </SignedOut>
       )}

@@ -107,7 +107,8 @@ export function LoadFailed({
         </Button>
       }
     >
-      {message ?? 'Check your connection and try again.'}
+      {/* The button says the rest. */}
+      {message?.replace(/(?<=\. )Try again\.?$/, '').trim() ?? 'Check your connection.'}
     </Notice>
   );
 }

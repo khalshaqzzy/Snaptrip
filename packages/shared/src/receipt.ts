@@ -102,11 +102,13 @@ function travelMinutes(doc: TripDocument, live: EphemeralLiveContext): number | 
   return total;
 }
 
-/** The stop itself is as it was; only what it costs is new. */
+/** The stop itself is as it was, apart from its pin on the map. Only what it costs is new. */
 const onlyMoney = (was: Entity, is: Entity) =>
-  groupsOf('item').every(
-    ([group, fields]) => group === 'money' || deepEqual(pick(was, fields), pick(is, fields)),
-  );
+  groupsOf('item').every(([group, all]) => {
+    if (group === 'money') return !deepEqual(pick(was, all), pick(is, all));
+    const fields = all.filter((f) => f !== 'placeId');
+    return deepEqual(pick(was, fields), pick(is, fields));
+  });
 
 /** Another hour of the same day. */
 const onlyTime = (was: Entity, is: Entity) =>

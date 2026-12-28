@@ -31,7 +31,7 @@ import { useSessionEnded } from '../../app/session.js';
 import { today } from '../remix/setup.js';
 import { StoryDays, StoryHead } from '../story/parts.js';
 import { TakeDownDialog } from '../story/story.js';
-import { TripUnavailable } from '../trip/unavailable.js';
+import { TripForGuests, TripUnavailable } from '../trip/unavailable.js';
 import { PhotoEditor, photosQuery, photosSaved } from './photos.js';
 
 export default function PublishPage() {
@@ -42,6 +42,7 @@ export default function PublishPage() {
       title="Sign in to publish this trip"
       text="Only the person who made a trip can publish it."
       keep
+      guest={TripForGuests}
     >
       <Loaded tripId={tripId} />
     </SignedInOnly>

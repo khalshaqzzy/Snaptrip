@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { ComponentType, ReactNode } from 'react';
 import { GoogleMark, useSession, useSessionEnded, useSignIn } from '../../app/session.js';
 import { errorSentence } from '../../lib/data/client.js';
 import { Button } from '../../ui/button.js';
@@ -12,6 +12,7 @@ export function SignedInOnly({
   keep = false,
   children,
   loading = <RowsSkeleton />,
+  guest: Guest = SignInFirst,
 }: {
   title: string;
   text: string;
@@ -20,6 +21,8 @@ export function SignedInOnly({
   children: ReactNode;
   /** The outline of the page behind it. */
   loading?: ReactNode;
+  /** The invitation to sign in, for pages without the usual bar around them. */
+  guest?: ComponentType<{ title: string; text: string }>;
 }) {
   const { data: session, isPending, isError, error, refetch } = useSession();
   const ended = useSessionEnded();
@@ -36,7 +39,7 @@ export function SignedInOnly({
       </div>
     );
   }
-  if (!session || (ended && !keep)) return <SignInFirst title={title} text={text} />;
+  if (!session || (ended && !keep)) return <Guest title={title} text={text} />;
   return children;
 }
 

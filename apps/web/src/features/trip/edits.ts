@@ -464,7 +464,8 @@ export async function undo(tripId: string): Promise<void> {
     toast({ message: errorText(error), tone: 'problem', key: 'trip' });
   } finally {
     patch(tripId, { undoing: false });
-    if (!stateOf(tripId).queue.length) unsavedTrips.delete(tripId);
+    const { queue, clash } = stateOf(tripId);
+    if (!queue.length && !clash) unsavedTrips.delete(tripId);
     void send(tripId);
   }
 }
@@ -489,14 +490,19 @@ export function rememberEdit(
 }
 export const forgetEdit = (tripId: string, id: string) =>
   patch(tripId, { history: stateOf(tripId).history.filter((h) => h.id !== id) });
-/** Tries once more to save what is left, and says whether everything on screen is saved now. */
-export async function everythingSaved(tripId: string): Promise<boolean> {
+/** Tries once more to save what is left. Says what the traveler has to do first, or null. */
+export async function notSaved(tripId: string): Promise<string | null> {
   await idle(tripId);
   if (stateOf(tripId).queue.length) {
     retrySaving(tripId);
     await idle(tripId);
   }
-  return !stateOf(tripId).queue.length;
+  const { queue, clash } = stateOf(tripId);
+  if (clash)
+    return 'One of your changes clashes with a newer one. Choose in the plan which to keep, then send this again';
+  return queue.length
+    ? 'Your last changes are not saved yet. Save them first, then send this again'
+    : null;
 }
 /** Resolves once nothing is on its way, so a request can rely on the saved version. */
 export async function savedVersion(tripId: string): Promise<number> {

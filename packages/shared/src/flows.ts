@@ -2,7 +2,7 @@ import type { z } from 'zod';
 import { SnaptripError, type ModePreference, type TravelMode } from './common.js';
 import { createTrip } from './document.js';
 import { applyOps } from './apply.js';
-import { airportForCity, airportZone, isIndonesianZone } from './geography.js';
+import { airportForCity, airportLocation, airportZone, isIndonesianZone } from './geography.js';
 import { computeLedger, countTravelers, formatIdr } from './money.js';
 import type { TripOp } from './ops.js';
 import {
@@ -14,8 +14,8 @@ import {
   timedItems,
   type DerivedLeg,
 } from './schedule.js';
-import { addDays, fromInstant, itemStart, MINUTE_MS } from './time.js';
-import { resolveMode } from './transport.js';
+import { addDays, fromInstant, itemDurationMin, itemStart, MINUTE_MS } from './time.js';
+import { AIRPORT_BUFFERS_MIN, distanceKm, resolveMode } from './transport.js';
 import type {
   ExtractedBookingSchema,
   PublicStorySnapshot,
@@ -188,18 +188,43 @@ export function coveredBooking(
   return { bookingId, left };
 }
 
-/** Bags and the way out of the airport, before anyone can be on the road. */
-const AFTER_LANDING_MS = 60 * MINUTE_MS;
+/** The airports lie apart, but one trip can well use either of them. */
+const SAME_AREA_KM = 350;
+/**
+ * The airport a booking flies to when that is nowhere near the trip, or null. Near means the area of
+ * any of its cities, and a city whose airport is not known may be anywhere.
+ */
+export function flightsElsewhere(doc: TripDocument, booking: ExtractedBooking): string | null {
+  const wanted = doc.brief.destinations.value.map((city) => {
+    const code = airportForCity(city);
+    return code ? airportLocation(code) : null;
+  });
+  const there = booking.segments.map((s) => airportLocation(s.to));
+  // A flight home alone starts where the trip is.
+  const start = booking.segments[0]?.from;
+  if (!start || !wanted.length) return null;
+  const ends = [airportLocation(start), ...there];
+  if ([...ends, ...wanted].some((l) => !l)) return null;
+  const near = ends.some((a) => wanted.some((b) => distanceKm(a!, b!) < SAME_AREA_KM));
+  if (near) return null;
+  const home = airportForCity(doc.brief.origin.value) ?? start;
+  return booking.segments.find((s) => s.to !== home)?.to ?? null;
+}
+
+/** The way into the city, when nothing is known about it yet. */
+const FROM_AIRPORT_MIN = 45;
 
 /** When a room can be entered on the day of a landing: from the usual time on, never before it. */
 export function checkInAfter(
-  landing: { arriveDate: string; arriveTime: string },
+  landing: { arriveDate: string; arriveTime: string; international?: boolean | undefined },
   date: string,
   usual: string,
 ): string {
   if (landing.arriveDate > date) return '23:30';
   if (landing.arriveDate < date) return usual;
-  const at = Date.parse(`${date}T${landing.arriveTime}:00Z`) + AFTER_LANDING_MS;
+  const { arrival } = AIRPORT_BUFFERS_MIN[landing.international ? 'international' : 'domestic'];
+  const at =
+    Date.parse(`${date}T${landing.arriveTime}:00Z`) + (arrival + FROM_AIRPORT_MIN) * MINUTE_MS;
   const step = 30 * MINUTE_MS;
   const from = fromInstant(Math.ceil(at / step) * step, 'UTC');
   if (from.date > date) return '23:30';
@@ -213,7 +238,14 @@ export function checkInAfter(
 function checkInOps(
   doc: TripDocument,
   flightId: string,
-  flight: { departDate: string; departTime: string; arriveDate: string; arriveTime: string },
+  flight: {
+    from: string;
+    to: string;
+    departDate: string;
+    departTime: string;
+    arriveDate: string;
+    arriveTime: string;
+  },
 ): TripOp[] {
   // The flight home has no room behind it.
   const [found] = [flight.arriveDate, flight.departDate].flatMap((date) => {
@@ -227,7 +259,8 @@ function checkInOps(
   const { day, stay } = found;
   const sameDay = day.date === flight.departDate;
   const usual = stay.startTime ?? '14:00';
-  const startTime = checkInAfter(flight, day.date, usual);
+  const international = crossesBorder(flight.from, flight.to);
+  const startTime = checkInAfter({ ...flight, international }, day.date, usual);
   const here = itemsInDay(doc, day.id).map((i) => i.id);
   // By the clock it can be right while the day still lists the room first, from an earlier flight.
   const first = here.includes(flightId) && here.indexOf(stay.id) < here.indexOf(flightId);
@@ -292,6 +325,9 @@ function lastBefore(items: readonly Placed[], dayId: string, start: string): str
   );
 }
 
+const crossesBorder = (...codes: string[]) =>
+  !codes.every((code) => isIndonesianZone(airportZone(code) ?? ''));
+
 type ItemPatch = Extract<TripOp, { type: 'update_item' }>['patch'];
 
 function segmentFields(segment: Offer['outbound'][number], title: string): ItemPatch {
@@ -313,7 +349,7 @@ function segmentFields(segment: Offer['outbound'][number], title: string): ItemP
       from: segment.from,
       to: segment.to,
       number: segment.number || null,
-      international: !(isIndonesianZone(startZone) && isIndonesianZone(endZone)),
+      international: crossesBorder(segment.from, segment.to),
     },
   };
 }
@@ -371,6 +407,7 @@ export function chooseOfferOps(doc: TripDocument, offer: Offer, newId: () => str
       ops.push(
         ...checkInOps(doc, itemId, {
           ...first,
+          to: last.to,
           arriveDate: last.arriveDate,
           arriveTime: last.arriveTime,
         }),
@@ -394,6 +431,8 @@ export function chooseOfferOps(doc: TripDocument, offer: Offer, newId: () => str
   }
   return ops;
 }
+
+const USUAL_MIN: Partial<Record<Item['type'], number>> = { activity: 90, food: 60 };
 
 /** A new private trip from a public story: structure only, no prices, proofs or photos. */
 export function forkStory(
@@ -437,21 +476,26 @@ export function forkStory(
     );
   const ops = story.days.flatMap((day) => {
     const stops = day.stops.map((s) => ({ ...s, itemId: ids.newId() }));
-    const added = stops.map((s): TripOp => ({
-      type: 'add_item',
-      itemId: s.itemId,
-      dayId: doc.days[day.number - 1]?.id ?? null,
-      item: {
-        type: s.type,
-        label: s.label,
-        ...(s.startTime && { startTime: s.startTime }),
-        ...(s.type === 'stay' &&
-          day.number < story.durationDays && {
-            startDate: addDays(setup.startDate, day.number - 1),
-            endDate: checkOut(day.number),
-          }),
-      },
-    }));
+    const added = stops.map((s): TripOp => {
+      // Without a length nothing can say that a stop runs into the next one or into the flight home.
+      const length = s.durationMin ?? USUAL_MIN[s.type] ?? null;
+      return {
+        type: 'add_item',
+        itemId: s.itemId,
+        dayId: doc.days[day.number - 1]?.id ?? null,
+        item: {
+          type: s.type,
+          label: s.label,
+          ...(s.startTime && { startTime: s.startTime }),
+          ...(length !== null && { durationMin: length }),
+          ...(s.type === 'stay' &&
+            day.number < story.durationDays && {
+              startDate: addDays(setup.startDate, day.number - 1),
+              endDate: checkOut(day.number),
+            }),
+        },
+      };
+    });
     // Without a wish of their own, the traveler gets around the way the original did.
     const ways = setup.transportPreference === 'AUTO' ? stops.slice(1) : [];
     return [
@@ -652,6 +696,9 @@ export function buildStorySnapshot(
                 ? transferLabel(doc, scheduled, item)
                 : item.label,
           startTime: item.startTime,
+          // The end of a stay is a date, and the length of a flight belongs to another day's fare.
+          durationMin:
+            item.type === 'stay' || item.type === 'flight' ? null : itemDurationMin(item),
           photos: photos.filter((p) => p.itemId === item.id).map((p) => p.photo),
           onward: leg ? publicMode(doc, leg, input.suggestedMode) : null,
         };

@@ -64,6 +64,8 @@ const LABELS: Partial<Record<ToolName, string>> = {
 };
 const RESEARCH_MS = 40_000;
 const MOST_FIXES = 6;
+/** The traveler waits for a first plan, and every page read makes it later. */
+const MOST_RESEARCH = 2;
 
 /** What a name on the map is: null when it is not there, undefined when nobody could look. */
 export type FoundId = string | null | undefined;
@@ -82,6 +84,7 @@ export class Toolbox {
   /** Goes up whenever the plan is another one than the model last read. */
   news = 0;
   searchedFlights = false;
+  private readonly isFirstPlan: boolean;
 
   get edited(): boolean {
     return this.edits > 0;
@@ -94,6 +97,7 @@ export class Toolbox {
     unfinished: boolean,
   ) {
     this.progress = new Progress(turn, s.runtime, start, unfinished);
+    this.isFirstPlan = turn.kind !== 'remix' && !Object.keys(start.items).length;
   }
 
   /** The plan with its findings, as the first thing the model reads. */
@@ -643,6 +647,9 @@ export class Toolbox {
         summary: 'The web did not answer',
         outcome: 'degraded',
       };
+    }
+    if (this.isFirstPlan && (this.turn.tools.get('web_research') ?? 0) > MOST_RESEARCH) {
+      return { text: 'Enough was looked up for a first plan. Go on with the days.' };
     }
     const { destinations, dates } = (await this.turn.current()).doc.brief;
     const about = [

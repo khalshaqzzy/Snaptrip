@@ -339,6 +339,47 @@ describe('live context', () => {
     ]);
   });
 
+  it('takes a train that has no price', async () => {
+    trip = await apply(provider, trip, [
+      {
+        type: 'set_meta',
+        patch: { destinations: { value: ['Seoul'] } },
+      },
+    ]);
+    // What Singapore and Seoul answer: a fare without a currency or an amount.
+    server.web.on('computeRoutes', () => ({
+      routes: [
+        {
+          travelAdvisory: { transitFare: {} },
+          legs: [{ duration: '1500s', distanceMeters: 9_000 }],
+        },
+      ],
+    }));
+    const { legs } = await live();
+    expect(legs['a--b']).toMatchObject({
+      mode: 'TRANSIT',
+      status: 'ok',
+      durationMin: 25,
+      fare: null,
+    });
+  });
+
+  it('does not count the way of a transfer a second time as a ride', async () => {
+    const drive = { type: 'transfer', label: 'Drive to the coast', startTime: '12:30' } as const;
+    const { dayId } = trip.items.b!;
+    trip = await apply(provider, trip, [
+      { type: 'add_item', itemId: 'move', dayId, item: { ...drive, durationMin: 60 } },
+      place('move', 'beach'),
+    ]);
+    const part = { status: 'ok', durationMin: 0, message: 'Part of “Drive to the coast”' };
+    const there = await live();
+    expect(there.legs['a--b']).toMatchObject({ durationMin: 10 });
+    expect(there.legs['b--move']).toMatchObject(part);
+    // Pinned where it starts, it is the ride away from it that is the drive.
+    trip = await apply(provider, trip, [place('move', 'cafe')]);
+    expect((await live()).legs['move--c']).toMatchObject(part);
+  });
+
   it('previews one ride, and only between neighbours', async () => {
     const at = { tripId: trip.id, fromItemId: 'a' };
     expect(

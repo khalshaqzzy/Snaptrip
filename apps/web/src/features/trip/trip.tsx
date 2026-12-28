@@ -89,7 +89,7 @@ import {
 } from './runs.js';
 import { activity, daysIn, daysToPlan, isWorking, routeOf, type Turn } from './turns.js';
 import { dayNumber } from './when.js';
-import { TripUnavailable } from './unavailable.js';
+import { TripForGuests, TripUnavailable } from './unavailable.js';
 
 export default function TripPage() {
   const { tripId = '' } = useParams();
@@ -99,12 +99,14 @@ export default function TripPage() {
       text="Trips are private. Only the person who made one can open it."
       keep
       loading={<TripSkeleton />}
+      guest={TripForGuests}
     >
       <Loaded key={tripId} tripId={tripId} />
     </SignedInOnly>
   );
 }
 
+const MOST_WAIT_MS = 3000;
 function Loaded({ tripId }: { tripId: string }) {
   const query = useTripQuery(tripId);
   const [again] = useState(opened.again);
@@ -112,6 +114,12 @@ function Loaded({ tripId }: { tripId: string }) {
   useEffect(() => void (opened.again = false), []);
   // What Koper says stands above the plan, so after a reload both come at once.
   const talked = useConversationRead(tripId);
+  // The plan is not kept waiting for long when what was said cannot be read.
+  const [waited, setWaited] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setWaited(true), MOST_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, []);
   const doc = useShownTrip(tripId, query.data);
   // A trip opens where a trip starts, not where the last one was left.
   useState(() =>
@@ -131,7 +139,7 @@ function Loaded({ tripId }: { tripId: string }) {
   // Deleted in another tab, so what is still in memory is no trip any more.
   if (errorCode(query.error) === 'NOT_FOUND')
     return <TripUnavailable error={query.error} onRetry={() => void query.refetch()} />;
-  if (doc && query.data && (talked || !again))
+  if (doc && query.data && (talked || waited || !again))
     return (
       <Desk tripId={tripId} doc={doc} version={query.data.version} scroll={was?.scroll ?? 0} />
     );

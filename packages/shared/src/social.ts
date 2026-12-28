@@ -68,6 +68,8 @@ export const PublicStorySnapshotSchema = z.strictObject({
           type: ItemTypeSchema.exclude(['note']),
           label: Label,
           startTime: z.string().nullable(),
+          /** How long the traveler planned to be there. Stories of before this was kept have none. */
+          durationMin: z.int().min(0).nullable().optional(),
           photos: z.array(StoryPhotoSchema),
           /** Planned way to the next stop. Never a duration, which would be Google's. */
           onward: TravelModeSchema.nullable(),

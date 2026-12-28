@@ -452,7 +452,7 @@ function Details({
       </div>
 
       {visit && !item.placeId && <PlaceSearch item={item} />}
-      {place && (item.type !== 'stay' || place.displayName !== item.label) && (
+      {place?.displayName && (item.type !== 'stay' || place.displayName !== item.label) && (
         <p className="text-sm">
           <span className="font-semibold">{place.displayName}</span>
           <span className="text-slate">

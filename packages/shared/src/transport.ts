@@ -65,9 +65,12 @@ export function resolveMode(
     (d) => d.id === leg.dayId,
   )?.transportMode;
   if (day && day !== 'AUTO') return { mode: day, source: 'day' };
-  const trip = doc.brief.transportPreference.value;
+  const { value: trip, provenance } = doc.brief.transportPreference;
   // An explicit AUTO on a day opts that day out of the trip-wide mode.
-  if (day !== 'AUTO' && trip !== 'AUTO') return { mode: trip, source: 'trip' };
+  if (day !== 'AUTO' && trip !== 'AUTO') {
+    // What Koper assumed is a suggestion, which gives way where there are no such routes.
+    return { mode: trip, source: provenance === 'stated' ? 'trip' : 'auto' };
+  }
   const isAirportLeg = leg.from.type === 'flight' || leg.to.type === 'flight';
   return {
     mode: autoMode({
@@ -254,6 +257,7 @@ export function ridesCost(
     const wanted = resolveMode(doc, leg);
     const mode = wanted.source === 'auto' ? (route?.mode ?? wanted.mode) : wanted.mode;
     if (mode !== 'DRIVE' && mode !== 'TWO_WHEELER' && mode !== 'TRANSIT') continue;
+    if (route?.status === 'ok' && route.distanceM === 0) continue;
     paid = true;
     const fare = rideFare(doc, mode, route, travelers);
     if (!fare) sum.unknown += 1;

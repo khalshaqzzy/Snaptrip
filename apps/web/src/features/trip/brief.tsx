@@ -441,8 +441,8 @@ function BriefForm() {
           <ul className="flex flex-col gap-0.5">
             {parked?.kind === 'PARKED' && (
               <li>
-                {plural(parked.itemIds.length, 'stop')} from the days you remove move to Ideas.
-                Nothing is deleted.
+                {plural(parked.itemIds.length, 'stop')} outside the new dates{' '}
+                {parked.itemIds.length === 1 ? 'moves' : 'move'} to Ideas. Nothing is deleted.
               </li>
             )}
             {outdated && <li>Flight fares were for the old details and need a new search.</li>}

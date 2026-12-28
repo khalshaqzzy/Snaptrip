@@ -3,6 +3,7 @@ import {
   bookingOf,
   computeLedger,
   coveredBooking,
+  flightsElsewhere,
   formatIdr,
   isBooked,
   matchProofItems,
@@ -627,13 +628,22 @@ function CheckBooking({
 
   const items = itemIds?.map((i) => doc.items[i]!).filter(Boolean) ?? null;
   const old = items?.map((i) => bookingOf(doc, i)).find(Boolean) ?? null;
-  const rows = rowsOf(doc, booking, items, { read, plan: old?.amountIdr ?? null });
+  const { left, bookingId: replaced } = coveredBooking(doc, itemIds ?? []);
+  // Booked together with stops that are not in this file, so that booking stays.
+  const shared = old && !replaced ? old : null;
+  const together = Object.values(doc.items).filter(
+    (i) => shared && i.bookingId === shared.id && !itemIds?.includes(i.id),
+  );
+  const elsewhere = flightsElsewhere(doc, booking);
+  const rows = rowsOf(doc, booking, items, {
+    read,
+    plan: shared ? null : (old?.amountIdr ?? null),
+  });
   const differs = (r: Row) => r.values.some((v) => v.plan !== null);
   const differing = rows.filter(differs).length;
   const look = rows.filter((r) => differs(r) || r.unsure);
   const same = rows.filter((r) => !differs(r) && !r.unsure);
   const unsure = booking.lowConfidenceFields.map((f) => UNSURE[f] ?? f);
-  const { left } = coveredBooking(doc, itemIds ?? []);
   const [from, to] = [
     booking.segments[0]?.departDate ?? booking.stay?.checkIn,
     booking.segments.at(-1)?.departDate ?? booking.stay?.checkOut,
@@ -745,7 +755,12 @@ function CheckBooking({
         </Notice>
       )}
 
-      {outside && (
+      {elsewhere && (
+        <Notice tone="warn" title={`These flights go to ${elsewhere}`}>
+          {`Your trip is to ${list.format(doc.brief.destinations.value)}. Check that this is the right file, or leave it out.`}
+        </Notice>
+      )}
+      {outside && !elsewhere && (
         <Notice
           tone="warn"
           title={`This booking is for ${dateSpan(outside.startDate, outside.endDate)}`}
@@ -763,7 +778,12 @@ function CheckBooking({
           It is not in this file, so it needs a price of its own.
         </Notice>
       )}
-      {old && isBooked(old) && old.documentId !== proof.id && (
+      {shared && (
+        <Notice tone="warn" title={`${shared.title} is already booked`}>
+          {`It also pays for ${list.format(together.map((i) => i.label))}, so it stays and this file becomes a booking of its own. If its price is part of ${formatIdr(shared.amountIdr ?? 0)}, enter 0.`}
+        </Notice>
+      )}
+      {old && !shared && isBooked(old) && old.documentId !== proof.id && (
         <Notice
           tone="warn"
           title={`${old.title} is already booked`}

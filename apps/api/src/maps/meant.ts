@@ -56,7 +56,6 @@ export function isMeant(asked: string, found: string, city = ''): boolean {
   const extra = named.filter((word) => isLeft(word, askedAll)).length;
   // A place that shares only the name of its city is any place there.
   if (hits.every((word) => here.includes(word)) && missing + extra > 0) return false;
-  if (!missing || !extra) return true;
-  // Long names are often written a little differently.
-  return missing * 4 <= wanted.length && extra * 4 <= named.length;
+  // Two long names that differ in one word are often two branches of the same shop.
+  return !missing || !extra;
 }

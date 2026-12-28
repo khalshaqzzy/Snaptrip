@@ -1,5 +1,6 @@
 import type { LatLng, LiveLeg, RoutedMode } from '@snaptrip/shared';
 import { z } from 'zod';
+import type { Log } from '../core/log.js';
 import { Memo } from '../core/memo.js';
 import { DAY_MS, MINUTE_MS, type Runtime } from '../core/runtime.js';
 import type { GoogleMaps, Refusal } from './google-maps.js';
@@ -101,7 +102,8 @@ const AnswerSchema = z.object({
           .object({
             transitFare: z
               .object({
-                currencyCode: z.string(),
+                // Singapore and Seoul answer with an empty fare.
+                currencyCode: z.string().optional(),
                 units: z.string().default('0'),
                 nanos: z.number().default(0),
               })
@@ -123,6 +125,7 @@ export class Routes {
   constructor(
     private readonly runtime: Runtime,
     private readonly maps: GoogleMaps,
+    private readonly log: Log,
   ) {
     this.known = new Memo(runtime, 5_000);
   }
@@ -195,7 +198,12 @@ export class Routes {
       },
     );
     const parsed = answer.ok ? AnswerSchema.safeParse(answer.json) : null;
-    if (parsed && !parsed.success) return rides.map(() => ({ ok: false, why: 'down' }));
+    if (parsed && !parsed.success) {
+      // Where it does not fit, never what Google said.
+      const fields = parsed.error.issues.map((issue) => issue.path.join('.')).slice(0, 5);
+      this.log.warn('google routes answered in another form', { mode, fields: fields.join(' ') });
+      return rides.map(() => ({ ok: false, why: 'down' }));
+    }
     const route = parsed?.data.routes[0];
     if (route?.legs.length === rides.length && route.legs.every((l) => l.duration !== undefined)) {
       const { transitFare } = route.travelAdvisory ?? {};
@@ -233,7 +241,7 @@ function measured(
   mode: RoutedMode,
   leg: Partial<z.infer<typeof LegSchema>>,
   shift = 0,
-  fare?: { currencyCode: string; units: string; nanos: number },
+  fare?: { currencyCode?: string | undefined; units: string; nanos: number },
 ): LiveLeg {
   return {
     mode,
@@ -242,7 +250,7 @@ function measured(
     distanceM: leg.distanceMeters ?? 0,
     polyline: leg.polyline?.encodedPolyline ?? null,
     steps: mode === 'TRANSIT' ? steps(leg.steps ?? [], shift) : [],
-    fare: fare
+    fare: fare?.currencyCode
       ? { amount: Number(fare.units) + fare.nanos / 1e9, currency: fare.currencyCode }
       : null,
     betaNotice: isBeta(mode),

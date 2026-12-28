@@ -35,7 +35,7 @@ export function Root() {
     <>
       <a
         href="#main"
-        className="fixed top-2 left-2 z-70 -translate-y-20 rounded-full bg-ink px-4 py-2 font-semibold text-white focus:translate-y-0"
+        className="fixed top-2 left-2 z-70 -translate-y-20 rounded-full bg-ink px-4 py-2 font-semibold text-white focus:translate-y-0 [body:has(#main[inert])_&]:hidden"
       >
         Skip to content
       </a>

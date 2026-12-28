@@ -182,6 +182,9 @@ function CostThen({
           {rest !== 0 && <li className="text-slate">Other prices, {signedIdr(rest)}</li>}
         </ul>
       )}
+      <p className="mt-2 text-sm text-slate">
+        Koper estimated every price again for your dates and group.
+      </p>
       {parked > 0 && (
         <p className="mt-2 text-sm text-slate">
           {plural(parked, 'stop')} of the original {parked === 1 ? 'is' : 'are'} not in your plan,

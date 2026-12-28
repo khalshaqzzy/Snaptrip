@@ -1,4 +1,5 @@
 import {
+  lacksFlight,
   bookingOf,
   computeLedger,
   formatIdr,
@@ -79,11 +80,20 @@ export function draftHeadline(doc: TripDocument, indonesian: boolean): string {
   const n = doc.days.length;
   const amount = short(formatIdr(Math.abs(remainingIdr ?? 0)));
   const over = remainingIdr !== null && remainingIdr < 0;
+  const flights = lacksFlight(doc);
   if (indonesian) {
-    const money = remainingIdr === null ? '' : over ? `, lewat ${amount}` : `, sisa ${amount}`;
+    const money =
+      remainingIdr === null
+        ? ''
+        : over
+          ? `, lewat ${amount}`
+          : `, sisa ${amount}${flights ? ' sebelum tiket' : ''}`;
     return `${n} hari${place ? ` di ${place}` : ''} tersusun${money}`;
   }
-  const money = remainingIdr === null ? '' : `, ${amount} ${over ? 'over' : 'left'}`;
+  const money =
+    remainingIdr === null
+      ? ''
+      : `, ${amount} ${over ? 'over' : flights ? 'left before flights' : 'left'}`;
   return `${n} ${n === 1 ? 'day' : 'days'}${place ? ` in ${place}` : ''} drafted${money}`;
 }
 

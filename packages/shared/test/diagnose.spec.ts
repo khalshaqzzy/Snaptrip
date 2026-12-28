@@ -10,16 +10,18 @@ import {
   itemStart,
   leaveBy,
   leaveFrom,
+  lacksFlight,
   resolveMode,
   rippleDay,
   supportsMode,
+  type BriefValues,
   type EphemeralLiveContext,
   type LiveLeg,
   type LivePlace,
   type TripDocument,
   type TripOp,
 } from '../src/index.js';
-import { applied, booking, NOW, stop, trip } from './helpers.js';
+import { agent, applied, booking, NOW, stop, trip } from './helpers.js';
 
 const leg = (durationMin: number | null, status: LiveLeg['status'] = 'ok'): LiveLeg => ({
   mode: 'DRIVE',
@@ -498,6 +500,13 @@ describe('transport', () => {
     );
     const mode = () => resolveMode(doc, deriveLegs(doc, doc.days[0]!)[0]!);
     expect(mode()).toEqual({ mode: 'DRIVE', source: 'auto' });
+    // What Koper assumed is a suggestion, which may give way to a mode that has routes.
+    doc = applied(
+      doc,
+      [{ type: 'set_meta', patch: { transportPreference: { value: 'WALK' } } }],
+      agent(),
+    ).doc;
+    expect(mode()).toEqual({ mode: 'WALK', source: 'auto' });
     doc = applied(doc, [
       { type: 'set_meta', patch: { transportPreference: { value: 'WALK' } } },
     ]).doc;
@@ -513,6 +522,21 @@ describe('transport', () => {
       },
     ]).doc;
     expect(mode()).toEqual({ mode: 'BICYCLE', source: 'leg' });
+  });
+
+  it('knows when the flights of a trip are missing', () => {
+    const between = (from: string, to: string) =>
+      trip({ origin: from, destinations: [to] } as Partial<BriefValues>);
+    expect(lacksFlight(between('Jakarta', 'Bali'))).toBe(true);
+    expect(lacksFlight(between('Jakarta', 'Bandung'))).toBe(false);
+    const doc = between('Jakarta', 'Bali');
+    const first = doc.days[0]!.id;
+    const by = (type: 'flight' | 'transfer', dayId: string) =>
+      lacksFlight(applied(doc, [stop('x', dayId, '08:00', 60, { type })]).doc);
+    expect(by('flight', first)).toBe(false);
+    // Somebody who comes by train or car has the way there on the first day.
+    expect(by('transfer', first)).toBe(false);
+    expect(by('transfer', doc.days[1]!.id)).toBe(true);
   });
 
   it('counts vehicles for the whole group and knows regional gaps', () => {

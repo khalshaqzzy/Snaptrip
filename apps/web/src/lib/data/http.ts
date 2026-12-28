@@ -67,7 +67,7 @@ export function createHttpProvider(options: HttpOptions = {}): SnaptripDataProvi
       const bytes = new Uint8Array(await answer.arrayBuffer().catch(noAnswer));
       return endpoint.output.parse({ mimeType, bytes });
     },
-    ({ runId, afterSeq, signal }) =>
+    ({ runId, afterSeq, signal, ended }) =>
       readRunEvents(
         async function* (lastSeq, abort) {
           const path = `/api/runs/${encodeURIComponent(runId)}/events?afterSeq=${lastSeq}`;
@@ -86,7 +86,7 @@ export function createHttpProvider(options: HttpOptions = {}): SnaptripDataProvi
             void reader.cancel().catch(() => undefined);
           }
         },
-        { afterSeq, ...(signal && { signal }), ...(onWake && { onWake }) },
+        { afterSeq, ...(signal && { signal }), ...(ended && { ended }), ...(onWake && { onWake }) },
       ),
   );
 }

@@ -24,9 +24,11 @@ export async function loadDataProvider(hooks: ProviderHooks): Promise<SnaptripDa
 function whenBack(awake: () => void): () => void {
   const seen = () => document.visibilityState === 'visible' && awake();
   addEventListener('online', awake);
+  addEventListener('focus', seen);
   document.addEventListener('visibilitychange', seen);
   return () => {
     removeEventListener('online', awake);
+    removeEventListener('focus', seen);
     document.removeEventListener('visibilitychange', seen);
   };
 }

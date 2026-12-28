@@ -78,6 +78,7 @@ function blueprintToStory(
           type: s.type,
           label: s.label,
           startTime: s.startTime,
+          durationMin: s.durationMin,
           photos: photo ? [photo] : [],
           // A transfer already says how it gets there.
           onward: next && next.type !== 'transfer' && s.type !== 'transfer' ? day.mode : null,

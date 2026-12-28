@@ -655,6 +655,8 @@ export type SnaptripDataProvider = {
       runId: string;
       afterSeq: number;
       signal?: AbortSignal;
+      /** The run is over, so nothing is missed by giving up soon. */
+      ended?: boolean;
     }): AsyncIterable<RunEvent>;
   };
 };

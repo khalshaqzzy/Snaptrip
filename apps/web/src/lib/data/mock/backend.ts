@@ -701,10 +701,12 @@ export class MockBackend {
     runId,
     afterSeq,
     signal,
+    ended,
   }: {
     runId: string;
     afterSeq: number;
     signal?: AbortSignal;
+    ended?: boolean;
   }) {
     const run = this.owned(this.state.runs[runId]);
     const changed = () =>
@@ -726,7 +728,7 @@ export class MockBackend {
           // Drops the first connection midway so reconnecting is exercised.
           dropAfter: run.disconnect && connections++ === 0 ? 3 : null,
         }),
-      { afterSeq, ...(signal && { signal }) },
+      { afterSeq, ...(signal && { signal }), ...(ended && { ended }) },
     );
   }
 

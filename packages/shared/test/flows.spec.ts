@@ -5,7 +5,10 @@ import {
   chooseOfferOps,
   coveredBooking,
   deriveLegs,
+  diagnoseTrip,
+  emptyLiveContext,
   feedNeedle,
+  flightsElsewhere,
   forkStory,
   itemsInDay,
   legId,
@@ -230,6 +233,7 @@ describe('buildStorySnapshot', () => {
     expect(story.days[0]!.stops[0]!.label).toBe('Flight to Bali');
     expect(story.days[1]!.stops.at(-1)!.label).toBe('Flight home');
     expect(JSON.stringify(story)).not.toContain('CGK');
+    expect(story.days[0]!.stops[0]!.durationMin).toBeNull();
     expect(story.days[0]!.stops.map((s) => s.startTime)).toEqual(['07:50', '13:00', '19:00', null]);
   });
 });
@@ -285,10 +289,61 @@ describe('forkStory', () => {
     return doc.legs[legId(lunch!.id, dinner!.id)]?.mode;
   };
 
+  it('keeps how long a stop takes, so a copy is checked like any other plan', () => {
+    const copy = (days: typeof story.days) =>
+      forkStory(
+        { ...story, days },
+        {
+          origin: 'Jakarta',
+          startDate: '2027-03-01',
+          travelers: { adults: 1, children: 0, infants: 0 },
+          targetBudgetIdr: null,
+          transportPreference: 'AUTO',
+          note: '',
+        },
+        { tripId: 'trip-2', mutationId: 'fork', newId, now: NOW },
+      );
+    const lengths = (doc: ReturnType<typeof copy>) =>
+      itemsInDay(doc, doc.days[0]!.id).map((i) => i.durationMin);
+    const own = story.days.map((d) => ({
+      ...d,
+      stops: d.stops.map((s) => ({ ...s, durationMin: 45 })),
+    }));
+    expect(lengths(copy(own))).toEqual([45, 45]);
+    // A story of before this was kept gets the usual length of a meal.
+    const old = story.days.map((d) => ({
+      ...d,
+      stops: d.stops.map(({ durationMin: _, ...s }) => ({ ...s, type: 'food' as const })),
+    }));
+    expect(lengths(copy(old))).toEqual([60, 60]);
+    const late = copy(old);
+    const [lunch] = itemsInDay(late, late.days[0]!.id);
+    const clash = applied(late, [
+      { type: 'update_item', itemId: lunch!.id, patch: { startTime: '18:45' } },
+    ]).doc;
+    const diagnostics = diagnoseTrip(clash, emptyLiveContext(NOW));
+    expect(diagnostics.map((d) => d.code)).toContain('TIME_OVERLAP');
+  });
+
   it('gets around the way the original did, unless the traveler has a wish', () => {
     expect(fork('AUTO')).toBe('TWO_WHEELER');
     expect(fork('DRIVE')).toBeUndefined();
   });
+});
+
+it('says where flights go that are not for this trip', () => {
+  const file = flights(
+    segment('2027-02-12', '07:50', 'CGK', 'DPS'),
+    segment('2027-02-15', '18:00', 'DPS', 'CGK'),
+  );
+  const to = (...destinations: string[]) => trip({ origin: 'Jakarta', destinations });
+  expect(flightsElsewhere(to('Singapore'), file)).toBe('DPS');
+  expect(flightsElsewhere(to('Ubud'), file)).toBeNull();
+  // Lombok is a boat away, and nobody knows where an unknown name is.
+  expect(flightsElsewhere(to('Lombok'), file)).toBeNull();
+  expect(flightsElsewhere(to('Somewhere'), file)).toBeNull();
+  const back = flights(segment('2027-02-15', '18:00', 'DPS', 'CGK'));
+  expect(flightsElsewhere(to('Bali'), back)).toBeNull();
 });
 
 describe('a hotel file for a stay in the plan', () => {
@@ -399,9 +454,12 @@ describe('the room of the first night', () => {
     ).doc;
   };
 
-  it('opens an hour after the landing, never before its usual time', () => {
+  it('opens once the traveler can be there, never before its usual time', () => {
     expect(checkInAfter(landing('09:00'), '2027-02-12', '14:00')).toBe('14:00');
-    expect(checkInAfter(landing('19:05'), '2027-02-12', '14:00')).toBe('20:30');
+    expect(checkInAfter(landing('19:05'), '2027-02-12', '14:00')).toBe('21:00');
+    // Passport control takes longer than a belt with bags.
+    const abroad = { ...landing('12:20'), international: true };
+    expect(checkInAfter(abroad, '2027-02-12', '14:00')).toBe('14:30');
     expect(checkInAfter(landing('22:40'), '2027-02-12', '14:00')).toBe('23:30');
     expect(checkInAfter(landing('23:30'), '2027-02-12', '14:00')).toBe('23:30');
     expect(checkInAfter(landing('00:40', '2027-02-13'), '2027-02-12', '14:00')).toBe('23:30');
@@ -413,7 +471,7 @@ describe('the room of the first night', () => {
     const day = itemsInDay(planned, planned.days[0]!.id);
     expect(day.map((i) => [i.type, i.startTime])).toEqual([
       ['flight', '16:10'],
-      ['stay', '20:30'],
+      ['stay', '21:00'],
     ]);
   });
 
@@ -465,7 +523,7 @@ describe('the room of the first night', () => {
     };
     const after = confirm(planned, flights(night));
     expect(itemsInDay(after, after.days[1]!.id).map((i) => [i.id, i.startTime])).toEqual([
-      ['stay', '15:30'],
+      ['stay', '16:30'],
       ['walk', '18:00'],
     ]);
     expect(travelDay(after, 0)).toMatchObject({ type: 'flight' });

@@ -554,6 +554,7 @@ describe('changing a plan', () => {
     expect(toolAnswers(asked[3]!).at(-1)).toContain('its price for a night stays what it was');
     await say('Something cheaper');
     expect(price()).toEqual([2_400_000]);
+    expect(Object.values(trip.bookings).map((b) => b.title)).toEqual(['Hostel in Ubud']);
     await say('It is 300rb a night');
     expect(price()).toEqual([1_800_000]);
   });
@@ -747,6 +748,39 @@ describe('looking things up', () => {
     expect(toolAnswers(asked[1]!)[0]).toContain('A transfer needs duration_min');
     expect(toolAnswers(asked[2]!)[0]).toContain('A transfer needs duration_min');
     expect(Object.values(trip.items)).toMatchObject([{ type: 'transfer', durationMin: 180 }]);
+  });
+
+  it('says when a meal is at an odd hour and when a country has no routes for a car', async () => {
+    const meal = (start_time: string) =>
+      add('Makan siang di warung', 1, start_time, { type: 'food' });
+    const asked = fakeChatModel(
+      server.web,
+      edit(meal('16:05')),
+      edit(meal('12:30'), { do: 'set_trip', destination: 'Seoul', getting_around: 'DRIVE' }),
+      { text: 'Done' },
+      { text: 'Done' },
+    );
+    await say('Lunch please');
+    expect(toolAnswers(asked[1]!)[0]).toContain('Lunch at 16:05 is not a usual hour');
+    expect(toolAnswers(asked[2]!).join()).toContain('no routes for DRIVE in that country');
+  });
+
+  it('looks up two things for a first plan, and then plans', async () => {
+    trip = await provider.trips.create({ clientMutationId: newId('t'), setup: null });
+    const look = (question: string) => ({
+      calls: [['web_research', { doing: 'Reading', question }]] as [string, unknown][],
+    });
+    const asked = fakeChatModel(
+      server.web,
+      look('Holidays in Bali?'),
+      look('Events in Bali?'),
+      look('Prices in Bali?'),
+      { text: 'Done' },
+      { text: 'Done' },
+    );
+    await say('Bali');
+    expect(toolAnswers(asked[2]!).join()).not.toContain('Enough was looked up');
+    expect(toolAnswers(asked[3]!).at(-1)).toContain('Enough was looked up for a first plan');
   });
 
   it('leaves the ride from the airport to the app', async () => {
