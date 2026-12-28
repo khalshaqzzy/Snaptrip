@@ -25,6 +25,7 @@ export {
 } from './apply.js';
 export * from './undo.js';
 export * from './live.js';
+export * from './geography.js';
 export * from './transport.js';
 export * from './diagnose.js';
 export * from './receipt.js';
@@ -35,3 +36,5 @@ export * from './endpoints.js';
 export * from './flows.js';
 export * from './placement.js';
 export * from './understand.js';
+export * from './curated.js';
+export * from './views.js';

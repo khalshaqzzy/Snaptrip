@@ -31,6 +31,8 @@ import {
 export const OFFER_TTL_MS = 30 * 60_000;
 const MAX_RECENT_MUTATIONS = 50;
 const MAX_TOMBSTONES = 100;
+/** Far more than fits a trip of two weeks. */
+const MAX_ENTITIES = 400;
 const MAJOR_REPLACEMENT_MIN_ITEMS = 4;
 const MAJOR_REPLACEMENT_RATIO = 0.4;
 
@@ -108,6 +110,12 @@ class Reducer {
   run(ops: readonly TripOp[]): { changes: Change[]; notices: Notice[] } {
     for (const op of ops) this.apply(op);
     if (this.conflicts.length) throw new ConflictSignal(this.conflicts);
+    for (const all of ['items', 'bookings'] as const) {
+      const count = Object.keys(this.draft[all]).length;
+      if (count > MAX_ENTITIES && count > Object.keys(this.original[all]).length) {
+        fail('This trip is full. Remove something first');
+      }
+    }
     return this.finish();
   }
 
@@ -219,11 +227,24 @@ class Reducer {
         return this.setMeta(op);
       case 'put_offers':
         if (this.ctx.actor !== 'system') fail('Flight offers are recorded by the server');
-        for (const offer of op.offers) this.draft.offers[offer.offerRef] = structuredClone(offer);
-        return;
+        return this.putOffers(op);
       default:
         return assertNever(op);
     }
+  }
+
+  /** Fares nobody chose are dropped once they are too old to choose, or a trip would only grow. */
+  private putOffers(op: OpOf<'put_offers'>): void {
+    const chosen = new Set(Object.values(this.draft.bookings).map((b) => b.offerRef));
+    for (const { value } of Object.values(this.draft.tombstones)) {
+      if ('offerRef' in value) chosen.add(value.offerRef);
+    }
+    for (const offer of Object.values(this.draft.offers)) {
+      if (!chosen.has(offer.offerRef) && isOfferStale(offer, this.ctx.now)) {
+        delete this.draft.offers[offer.offerRef];
+      }
+    }
+    for (const offer of op.offers) this.draft.offers[offer.offerRef] = structuredClone(offer);
   }
 
   private addItem(op: OpOf<'add_item'>): void {
@@ -559,7 +580,8 @@ export function approvalReasons(
     ) {
       const field = before.brief[change.id];
       const isSet = Array.isArray(field.value) ? field.value.length > 0 : field.value !== null;
-      const isEmptyTrip = Object.keys(before.items).length === 0;
+      // Judged from the start of the turn, or emptying the trip first would be a way around this.
+      const isEmptyTrip = Object.keys((ctx.turnStart ?? before).items).length === 0;
       const valueChanged = !deepEqual(field.value, after.brief[change.id].value);
       if (valueChanged && isSet && !isEmptyTrip && (field.provenance === 'stated' || anyBooked)) {
         reasons.add('STATED_TRIP_CHANGE');

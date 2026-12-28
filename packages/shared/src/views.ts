@@ -1,0 +1,185 @@
+import type { EndpointOutput, EndpointRegistry, TripSummary } from './endpoints.js';
+import { computeLedger, countTravelers } from './money.js';
+import type { Approval, TripOp } from './ops.js';
+import { itemsInDay } from './schedule.js';
+import type { CostSummary, FeedEntry, FeedFilters } from './social.js';
+import type { TripDocument } from './trip.js';
+
+// What the lists and comparisons show about a trip or a story, worked out the same way everywhere.
+
+type Attention = TripSummary['attention'];
+type ApprovalTarget = Approval['targets'][number];
+
+const plannedStops = (doc: TripDocument) =>
+  doc.days.map((day) => itemsInDay(doc, day.id).filter((item) => item.type !== 'note'));
+
+export function tripSummary(
+  doc: TripDocument,
+  about: {
+    updatedAt: string;
+    publishedSlug: string | null;
+    proofCount: number;
+    pendingApproval: boolean;
+    pendingProof: boolean;
+    running: boolean;
+  },
+): TripSummary {
+  const days = plannedStops(doc);
+  const attention: Attention = about.pendingApproval
+    ? 'needs_approval'
+    : about.pendingProof
+      ? 'proof_to_review'
+      : about.running
+        ? 'building'
+        : about.publishedSlug
+          ? 'published'
+          : null;
+  return {
+    id: doc.id,
+    title: doc.brief.title.value,
+    destinations: doc.brief.destinations.value,
+    startDate: doc.brief.dates.value?.startDate ?? null,
+    endDate: doc.brief.dates.value?.endDate ?? null,
+    projectedIdr: computeLedger(doc).projectedIdr,
+    travelers: Math.max(1, countTravelers(doc)),
+    opening: (days.find((stops) => stops.length > 0) ?? []).slice(0, 3).map((item) => item.label),
+    attention,
+    stopsPerDay: days.map((stops) => stops.length),
+    publishedSlug: about.publishedSlug,
+    proofCount: about.proofCount,
+    updatedAt: about.updatedAt,
+  };
+}
+
+/** Two open proposals about the same thing would leave it unclear which one a “yes” answers. */
+export function aboutTheSame(a: readonly ApprovalTarget[], b: readonly ApprovalTarget[]): boolean {
+  const key = (t: ApprovalTarget) => `${t.entity}:${t.id}:${t.group}`;
+  const keys = new Set(a.map(key));
+  return b.some((target) => keys.has(key(target)));
+}
+
+// --- a trip made from a story --------------------------------------------------------------------
+
+export interface RemixOrigin {
+  /** Names of the stops as the story had them, by item id. */
+  originals: Record<string, string>;
+  /** Stops that were looked at and kept or changed on purpose. */
+  checked: string[];
+  reasons: Record<string, string>;
+  source: { slug: string; title: string; costs: CostSummary | null };
+}
+
+export type RemixDiff = EndpointOutput<(typeof EndpointRegistry)['remix']['diff']>;
+
+export function remixDiff(
+  doc: TripDocument,
+  remix: RemixOrigin | null,
+  running: boolean,
+): RemixDiff {
+  if (!remix) return { original: null, entries: [] };
+  return {
+    original: remix.source,
+    entries: Object.entries(remix.originals).map(([itemId, original]) => {
+      const item = doc.items[itemId];
+      const adapted = item !== undefined && item.label !== original;
+      const checked = remix.checked.includes(itemId);
+      return {
+        itemId,
+        label: item?.label ?? original,
+        originalLabel: adapted || !item ? original : null,
+        state: !item || (!checked && !adapted) ? 'needs_attention' : adapted ? 'adapted' : 'kept',
+        progress: adapted
+          ? 'adapted'
+          : checked
+            ? 'checked'
+            : running
+              ? 'carried_over'
+              : 'not_checked',
+        reason: remix.reasons[itemId] ?? (item ? null : 'This stop was removed'),
+      };
+    }),
+  };
+}
+
+/** Puts back the name a stop had in the story, or the stop itself as an idea. */
+export function restoreStopOps(doc: TripDocument, itemId: string, original: string): TripOp[] {
+  const item = doc.items[itemId];
+  if (!item) {
+    return [{ type: 'add_item', itemId, dayId: null, item: { type: 'activity', label: original } }];
+  }
+  // A story does not say where its stops are, and the place in the plan is that of the other stop.
+  const patch = { label: original, ...(item.label !== original && { placeId: null }) };
+  const ops: TripOp[] = [{ type: 'update_item', itemId, patch }];
+  // The name of a price follows its stop.
+  if (item.bookingId) {
+    ops.push({ type: 'upsert_booking', bookingId: item.bookingId, patch: { title: original } });
+  }
+  return ops;
+}
+
+/** A booking stays in the trip when its file is deleted, but no longer points to it. */
+export const detachDocumentOps = (doc: TripDocument, documentId: string): TripOp[] =>
+  Object.values(doc.bookings)
+    .filter((booking) => booking.documentId === documentId)
+    .map((booking) => ({
+      type: 'upsert_booking',
+      bookingId: booking.id,
+      patch: { documentId: null },
+    }));
+
+/** What a public story of this trip never shows, counted for the traveler. */
+export const keptPrivate = (doc: TripDocument) => {
+  const bookings = Object.values(doc.bookings);
+  return {
+    proofs: bookings.filter((b) => b.documentId).length,
+    bookingCodes: bookings.filter((b) => b.confirmationMasked).length,
+    privateNotes: Object.values(doc.items).filter((i) => i.notes || i.type === 'note').length,
+  };
+};
+
+// --- the feed ------------------------------------------------------------------------------------
+
+/** What the choices of the filters mean: the least and the most, both included. */
+export const FEED_DAYS = {
+  '1-2': [1, 2],
+  '3-4': [3, 4],
+  '5-7': [5, 7],
+  '8+': [8, 1_000],
+} as const;
+export const FEED_BUDGETS = {
+  lt3: [0, 3e6 - 1],
+  '3-7': [3e6, 7e6 - 1],
+  '7-15': [7e6, 15e6],
+  gt15: [15e6 + 1, Number.MAX_SAFE_INTEGER],
+} as const;
+const within = (value: number, [least, most]: readonly [number, number]) =>
+  value >= least && value <= most;
+
+export function matchesFeedFilters(e: FeedEntry, f: Omit<FeedFilters, 'sort'>): boolean {
+  const cost = e.perPersonIdr;
+  const needle = f.destination?.trim().toLowerCase();
+  // Days and routes are for browsing. A search lists each trip once.
+  const searching = Boolean(needle || f.duration || f.budget || f.tag);
+  return (
+    (!searching || e.kind === 'trip') &&
+    (!needle ||
+      e.destinations.some((d) => d.toLowerCase().includes(needle)) ||
+      e.title.toLowerCase().includes(needle)) &&
+    (!f.duration || within(e.durationDays, FEED_DAYS[f.duration])) &&
+    (!f.budget || (cost !== null && within(cost, FEED_BUDGETS[f.budget]))) &&
+    (!f.tag || e.tags.includes(f.tag))
+  );
+}
+
+/** For `featured` the given order stands. */
+export function feedOrder(sort: FeedFilters['sort']) {
+  return (a: FeedEntry, b: FeedEntry): number => {
+    const primary = {
+      featured: 0,
+      recent: a.publishedAt < b.publishedAt ? 1 : a.publishedAt > b.publishedAt ? -1 : 0,
+      budget: (a.perPersonIdr ?? Infinity) - (b.perPersonIdr ?? Infinity) || 0,
+      remixed: b.remixCount - a.remixCount,
+    }[sort];
+    return primary || (sort === 'featured' ? 0 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  };
+}

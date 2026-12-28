@@ -1,6 +1,6 @@
 # ADR 0003: Edit queue in the browser and replayable agent runs
 
-- **Status:** Accepted for the web app; the API side is not built yet
+- **Status:** Accepted and built
 - **Date:** 27 December 2026
 
 ## Context

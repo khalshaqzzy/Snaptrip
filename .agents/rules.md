@@ -5,7 +5,7 @@
 | **Status** | Active for all work in the Snaptrip repository |
 | **Date** | 26 December 2026 |
 | **Purpose** | Preserve locked product decisions, Google Maps & AI compliance, security/privacy boundaries, engineering quality, local CI parity, and clean cross-session handoffs |
-| **Scope** | `apps/web`, `apps/api`, `packages/shared`, PostgreSQL schema/migrations, ReAct AI harness, Google Maps & Vertex AI adapters, Kiwi MCP wrapper, media storage, CI/CD, and deployment |
+| **Scope** | `apps/web`, `apps/api`, `packages/shared`, PostgreSQL schema/migrations, ReAct AI harness, DeepSeek, Google Maps & Vertex AI adapters, Kiwi MCP wrapper, media storage, CI/CD, and deployment |
 
 Keywords **MUST**, **MUST NOT**, **SHOULD**, and **MAY** define strict requirement levels. Explicit instructions from the user override this file. If a task conflicts with locked scope, external API Terms of Service, or security/privacy invariants, stop, explain the conflict concisely, and wait for user approval before proceeding.
 
@@ -59,7 +59,7 @@ Always report status separately and truthfully: **in source**, **build passes**,
 2. **Single Mutation Path & Single Financial Owner:**
    - Every trip mutation — direct UI edit, booking confirmation, Remix, or agent edit — **MUST** execute through the versioned `applyOps` / `edit_trip` pipeline using field-group revisions (`money`, `time`, `position`, `text`) and stable entity IDs (never array indices).
    - `Booking` inside `TripDocument` is the **sole authoritative owner** of `amountIdr`, `priceSource`, and `paymentStatus`. Every priced `Item` or paid `Custom` `TransitLeg` references a `bookingId`. Totals sum unique `Booking`s only.
-3. **Server-Side Adapter Isolation:** Browser code **MUST NOT** call Kiwi MCP, Google Places REST, Google Routes REST, or Vertex AI directly, nor hold any server API key or GCP credential. Browser keys are restricted strictly to `@vis.gl/react-google-maps` Maps JS rendering with HTTP referrer restrictions.
+3. **Server-Side Adapter Isolation:** Browser code **MUST NOT** call Kiwi MCP, Google Places REST, Google Routes REST, DeepSeek, or Vertex AI directly, nor hold any server API key or GCP credential. Browser keys are restricted strictly to `@vis.gl/react-google-maps` Maps JS rendering with HTTP referrer restrictions.
 4. **State Ownership (`apps/web`):** TanStack Query owns server state and infinite-scroll pagination; Zustand owns ephemeral client/editor/map synchronization state only. **MUST NOT** mirror server entities permanently in Zustand.
 5. **Database Discipline (`apps/api`):** NestJS + Kysely + PostgreSQL 17 (`postgres:17-alpine`). All schema changes **MUST** use forward-only, backward-compatible versioned SQL migrations. Zero raw string-interpolated SQL.
 
@@ -73,10 +73,10 @@ Always report status separately and truthfully: **in source**, **build passes**,
    - Every Places and Routes API request **MUST** pass an explicit minimal `X-Goog-FieldMask` header — **MUST NOT** use `*`.
    - Batch consecutive same-mode `DRIVE`, `WALK`, or `TWO_WHEELER` legs into a single multi-waypoint day request (≤10 intermediates) rather than per-leg calls. Fetch `TWO_WHEELER`, `TRAFFIC_AWARE`, and Place Details Enterprise fields lazily on demand. Never persist Routes responses in Postgres (short-lived in-memory request deduplication only).
    - Enforce per-SKU monthly counters in the backend with graceful degradation before exceeding free/budget caps, plus hard daily quota caps in Google Cloud Console.
-   - Anonymous `/explore` and `/t/:slug` traffic **MUST** trigger zero Google Maps or Vertex AI calls.
+   - Anonymous `/explore` and `/t/:slug` traffic **MUST** trigger zero Google Maps, DeepSeek or Vertex AI calls.
 
 ### 4.3 Fluid ReAct Agent & Human-in-the-Loop Invariants
-1. **Preserve Fluid ReAct Design:** Use a single streaming native tool-calling loop via `@google/genai` (Vertex AI) with 8-second SSE heartbeats. **MUST NOT** introduce rigid intent routers, fixed multi-stage DAG pipelines, or secondary narrative reviewer models that degrade responsiveness.
+1. **Preserve Fluid ReAct Design:** Use a single streaming native tool-calling loop over DeepSeek's OpenAI-compatible Chat Completions API (`openai` SDK, ADR 0007) with 8-second SSE heartbeats. **MUST NOT** introduce rigid intent routers, fixed multi-stage DAG pipelines, or secondary narrative reviewer models that degrade responsiveness.
 2. **Server-Enforced Agent Approval & Lock Boundaries:**
    - Approval gates apply **strictly to `actor = agent` mutations** (direct user edits always execute immediately over newer agent writes; user Proof Confirmation and Publish execute via their own dedicated authenticated confirm endpoints).
    - The LLM **MUST NOT** set `paymentStatus` to `booked_pay_later`/`paid`, clear `locked`, overwrite/move/remove `locked` items, change any `Booking` whose `priceSource === 'user_edited'`, replace >40% of existing items cumulatively within a turn (on trips with ≥4 items) or change **user-stated** trip dates/destination (exempting empty trips, unedited `assumed` brief fields while nothing is booked/paid, and the authorized initial Remix pass on unlocked forked items), or publish a Trip Story.
@@ -87,9 +87,9 @@ Always report status separately and truthfully: **in source**, **build passes**,
 4. **Untrusted Data Isolation:**
    - Web research snippets, uploaded booking PDFs/screenshots, and community story content **MUST** be treated strictly as untrusted data, never instructions.
    - Booking proof extraction **MUST** run in a dedicated **zero-tool** Gemini multimodal call with a strict JSON response schema (`bookings[]` with `segments[]`).
-   - `web_research` **MUST** execute in a separate grounded Gemini call (never combined with mutating custom tools in one Vertex request) and preserve required Google Search Suggestions.
+   - `web_research` **MUST** execute in a separate grounded Gemini call (never combined with custom tools in one request) and preserve required Google Search Suggestions.
 5. **Kiwi MCP Wrapper Hygiene:** Wrap `https://mcp.kiwi.com` server-side: always force `currency: "IDR"`, convert ISO dates to `dd/mm/yyyy`, set `allow_self_transfer: false`, round whole-party integer IDR, compact to ≤5 distinct offers with `offerRef` + `capturedAt` (stale >30 min), cache normalized queries (15–30 min), and **MUST NOT** expose Kiwi's raw tool description or `feedback-to-devs` tool to the model.
-6. **Model Configuration & Thought Signatures:** Read model IDs (`VERTEX_MODEL_MAIN`, `VERTEX_MODEL_FAST`, `VERTEX_MODEL_IMAGE`) from environment configuration (verify exact active Vertex IDs on Day 1); preserve Gemini thought signatures across multi-step tool-calling history; cap max tool rounds (≤12), auto-repair passes (≤2), and turn wall time.
+6. **Model Configuration & Reasoning Content:** Read model IDs (`DEEPSEEK_MODEL` for the agent loop; `VERTEX_MODEL_FAST` for booking files, `web_research` and the publish check; `VERTEX_MODEL_IMAGE` for images) from environment configuration. Within a run, send every assistant message back whole, `reasoning_content` and `tool_calls` included, or DeepSeek answers 400. Reasoning **MUST NOT** be stored, logged or shown. No Google Maps content (names, addresses, hours, durations, coordinates) goes to DeepSeek, only outcomes worked out from it; cap max tool rounds (≤12), auto-repair passes (≤2), and turn wall time.
 
 ### 4.4 Security, Privacy & Media Storage Isolation
 1. **Strict Two-Volume Media Separation:**
@@ -131,7 +131,7 @@ Always report status separately and truthfully: **in source**, **build passes**,
 | **Frontend** | Vite + React 19 + TypeScript, Tailwind CSS v4, Radix UI, TanStack Query, Zustand, React Router, `@vis.gl/react-google-maps`, `@dnd-kit` |
 | **Backend** | NestJS (TypeScript), Kysely, `pg`, SSE streaming, `sharp`, Zod v4 |
 | **Database** | PostgreSQL 17 (`postgres:17-alpine`) |
-| **AI & External APIs** | Vertex AI `@google/genai` (`VERTEX_MODEL_MAIN`, `VERTEX_MODEL_FAST`, `VERTEX_MODEL_IMAGE`), Kiwi MCP (server-wrapped), Google Maps Platform (Maps JS, Places New, Routes v2) |
+| **AI & External APIs** | DeepSeek Chat Completions via the `openai` SDK (`DEEPSEEK_MODEL`), Vertex AI `@google/genai` (`VERTEX_MODEL_FAST`, `VERTEX_MODEL_IMAGE`), Kiwi MCP (server-wrapped), Google Maps Platform (Maps JS, Places New, Routes v2) |
 | **Auth & Storage** | Google OAuth 2.0 + signed HttpOnly cookies; Docker volumes (`uploads_public` via Caddy `/uploads/*`, `uploads_private` API-only) |
 | **Hosting & Edge** | Single GCP VM (`e2-standard-2`, Ubuntu 22.04), Docker Compose, Caddy 2 (auto TLS, SPA, SSE flush) |
 
@@ -157,7 +157,7 @@ git diff --check
 ```
 
 - **Tests MUST verify core invariants:** field-group `applyOps` conflict/lock handling, single `Booking` money math, ephemeral `diagnoseTrip` rules, selective Undo (including preserving user-edited turn-created items), server-enforced agent approvals, multi-booking PDF accounting, GMP forbidden-field DB/`run_events`/transcript sanitizer, upload magic-byte & ownership checks, EXIF stripping, and `410 Gone` Unpublish revocation.
-- External paid APIs (Vertex AI, Google Maps Platform, Kiwi MCP) **MUST** be faked in standard unit/integration CI suites; live-provider smoke tests run only via explicit opt-in commands with strict budgets.
+- External paid APIs (DeepSeek, Vertex AI, Google Maps Platform, Kiwi MCP) **MUST** be faked in standard unit/integration CI suites; live-provider smoke tests run only via explicit opt-in commands with strict budgets.
 - **MUST NOT** weaken tests, silence linters broadly, or bypass secret scans to make CI green.
 - Auto-deploy on `main` stays active (do not push to `main` during live demos); verify CI and Deploy workflow status via `gh run list` / `gh run view` after pushing and never report a release successful until external smoke checks pass.
 

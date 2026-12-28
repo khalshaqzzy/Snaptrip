@@ -56,7 +56,7 @@ Do not reopen these without a reason from the user.
 | `locked` is its own field, apart from `flexibility` | Unlocking keeps the traveler's timing choice |
 | `NEEDS_APPROVAL` is an `applyOps` result, not an error | The run ends normally and waits for the user |
 | The composer offers Stop and Stop and send | PRD FR-06 |
-| `gemini-3.8-flash` is the main model | The user preferred Gemini Helium, which answered 429 on every attempt |
+| DeepSeek-V4.1-Flash (`deepseek-flash`) runs the agent loop, through the OpenAI Chat Completions format | The user asked for it in place of `gemini-3.8-flash` (ADR 0007). Gemini stays for booking files, web research and images |
 | Separate Google Cloud project for Snaptrip | The existing default project runs unrelated production systems (ADR 0002) |
 | New trips start on `/new`, not on Home | Home looked almost the same as Explore, so creating a trip felt odd |
 | No animation library | CSS, view transitions and a few helpers in `ui` do it; see `docs/design/DESIGN.md` §8 |
@@ -77,18 +77,28 @@ Do not reopen these without a reason from the user.
 | `packages/shared/src/flows.ts` | Proof confirmation, Remix fork, public story snapshot |
 | `packages/shared/src/understand.ts` | Reads places, dates, people and budget from a sentence; used by the form and the mock |
 | `packages/shared/src/placement.ts` | Ops for moving and retiming a stop within and between days |
-| `packages/shared/src/blueprint.ts`, `content/blueprints` | Curated trips, 12 of 26 written |
+| `packages/shared/src/blueprint.ts`, `curated.ts`, `content/blueprints` | Curated trips, 12 of 26 written, and the stories and feed cards made from them |
+| `packages/shared/src/geography.ts` | Airports, their zones and places, the airport of a city, pairs nobody flies between, regions |
+| `packages/shared/src/views.ts` | Trip summaries, the list of a copy, feed filters and order |
 | `apps/web/src/ui`, `src/styles` | Design system; the kit page is `/kit.html` |
 | `apps/web/src/features` | One folder per page. In `trip/`: `turns.ts` is Koper's conversation as pure functions, `runs.ts` its state, `reply.ts` answers to a proposal in words, `edits.ts` the save queue, `route.tsx` Koper's steps while it plans, `left.ts` the list “Left for you”, `opening.tsx` the page while it loads and after a reload. `new/` is the page for a new trip |
 | `apps/web/src/lib/data` | Provider loader, `bindEndpoints`, run events; the mock is in `mock/` |
 | `apps/web/test` | Provider contract suite and the 15 scenarios |
 | `apps/web/e2e` | The four journeys (with axe) and recovery from failures, in Playwright; `pnpm test:e2e`, not part of `pnpm verify` |
 | `content/samples` | Booking files for demos, made by `scripts/samples.mjs` |
-| `apps/api` | NestJS health check only, plus `migrations/` (empty) |
+| `apps/api/src/http` | Routes made from the registry (`router.ts`), and `handlers.ts`: one function per endpoint |
+| `apps/api/src/trips`, `approvals`, `runs` | `TripStore` is the only place that writes a trip; `Turn` is all the agent may do; `RunLog` stores and streams events |
+| `apps/api/src/agent` | Koper: the loop (`koper.ts`), instructions (`prompt.ts`), tools (`toolbox.ts`), edits tried on a copy (`changes.ts`) |
+| `apps/api/src/ai`, `kiwi`, `maps`, `handoff` | DeepSeek, Gemini and spending; fares; Google places, routes and live context; booking sites |
+| `apps/api/src/media`, `proofs` | Private files, photos and the PDF worker; booking files |
+| `apps/api/src/feed`, `publish`, `stories`, `remix` | Explore and the importer of curated trips; the check before publishing; public pages; copies |
+| `apps/api/src/core`, `app.module.ts` | Database, transactions with work after the commit (`Units`), clock and ids, limits, log; the wiring of all classes |
+| `apps/api/test/support` | A database per test file, a browser with cookies, replaced Google and a scripted agent |
 | `scripts` | `verify.mjs`, database helpers, bundle and secret checks, `spikes/` for live providers |
 | `AGENTS.md`, `CLAUDE.md` | Entry points for coding agents; they point to `.agents/` |
-| `docs/adr`, `docs/spikes` | Decisions and provider findings. ADRs 0004 to 0006 (HTTP boundary, runs, live Google content) are accepted but not built |
+| `docs/adr`, `docs/spikes` | Decisions and provider findings. 0004 (HTTP boundary), 0005 (runs), 0006 (live Google content), 0008 (structure of the API) and 0009 (agent loop) and 0010 (public trips) are built; 0007 chose DeepSeek |
 | `docs/api-and-agent-notes.md` | What the API and the real agent must do so the web app keeps working. Screen by screen: “Building the backend” in `sessionHandoff.md` |
+| `docs/backend-reviews.md` | What two reviewers per part of the backend changed, and what was declined |
 | `docs/design` | The design (`DESIGN.md`) and what the reviews changed or declined (`reviews.md`) |
 
 `deploy` and `.github/workflows` are still empty.
@@ -123,7 +133,15 @@ Do not reopen these without a reason from the user.
 - `EndpointRegistry` decides paths and methods. Another document that names a different path is wrong.
 - The API answers a refused edit with `status: error`. An HTTP error keeps it in the queue and blocks every later edit.
 - Every ended run needs one stored terminal event, or a reloaded trip page waits over a minute for it.
-- All flight offers of one search share one `capturedAt`; the comparison shows only the newest search.
+- All flight offers of one search share one `capturedAt`; the comparison shows only the newest search. `put_offers` drops fares
+  that nobody chose once they are 30 minutes old.
+- `runs.start`, `runs.stopAndSend` and `remix.start` carry a `clientRequestId`; a repeat answers with the first run.
+- In the API, lock the trip before a run or proposal of it, and never ask a provider or model inside a transaction.
+- Anything that starts because of a change goes through `unit.onCommit`, never right after the statement.
+- Koper hears outcomes only. Anything new it is told about a place or ride goes through `findings.ts`, never as Google's own figures.
+- `LiveContexts.of(doc)` without `for` asks nobody and uses what is in memory. With it, calls count against that person.
+- `publications.pending` holds what was agreed to. Never build a public page from the trip as it is later.
+- A day is free when it has nothing but a bed (`freeDays`). The mock has the same rule.
 - Error messages reach the traveler word for word.
 - Prices of stops in Ideas are not counted (`countedBookings`), and airport rides do not count towards the
   commute warning.
@@ -134,9 +152,10 @@ Do not reopen these without a reason from the user.
 
 Full results: `docs/spikes/provider-findings.md`.
 
-- **Vertex AI** uses the `global` location. Main `gemini-3.8-flash`, fast `gemini-3.5-flash-lite`,
-  image `gemini-3.1-flash-image`. The main model's first chunk took 2.3–13.9 s, so the server must send
-  its own first progress event. Expect 429s on the newest models.
+- **DeepSeek** runs the agent loop. Nothing is checked live yet. Send `reasoning_content` back with every assistant message
+  that came before, or it answers 400. `tool_choice` cannot be forced while it thinks. 402 is an empty balance: do not retry.
+- **Vertex AI** uses the `global` location. Fast `gemini-3.5-flash-lite` reads files, researches and checks stories; image
+  `gemini-3.1-flash-image`. First chunks took 2.3–13.9 s, so the server sends its own first progress event.
 - **Kiwi MCP** reports failures inside HTTP 200 with `isError: false`. Check `error`, not the result
   count. Most calls failed, so cache, back off and fall back to OTA links. Prices are decimals for the
   whole party.
@@ -157,8 +176,13 @@ Full results: `docs/spikes/provider-findings.md`.
 ## 8. Pitfalls
 
 - Keep TypeScript on 6.0 until `typescript-eslint` supports 7.
-- Production web builds fail unless `VITE_DATA_PROVIDER=http`. No HTTP provider exists yet; `pnpm dev`
-  for the web app uses the mock.
+- Production web builds fail unless `VITE_DATA_PROVIDER=http`. `lib/data/http.ts` is that provider, but `loadDataProvider`
+  does not return it yet; `pnpm dev` for the web app uses the mock.
+- Vitest writes no decorator metadata, so NestJS cannot guess dependencies: use `provide(Class, ...dependencies)`.
+- Integration tests copy the migrated `snaptrip_test` database. After changing a migration run `pnpm db:test:reset` and
+  `pnpm db:test:migrate`, or they use the old tables.
+- Never run `tsc` without `--noEmit` in `apps/api`: it puts `.js` files next to the sources, and tests then use those.
+- DeepSeek, Kiwi and Google Maps are reached through `core/web.ts`, which tests replace (`test/support/web.ts`). Gemini and the sign-in have doubles of their own.
 - Build `packages/shared` before starting an app, because apps import its compiled output.
 - The lint rule against mock imports does not see dynamic `import()`. The bundle check covers that case.
 - A figure in `Rolling` is read from its hidden copy; tests find that text, not the digits on screen.
@@ -166,8 +190,8 @@ Full results: `docs/spikes/provider-findings.md`.
 - The Maps key accepts `localhost:5173` only. On another port the map falls back to its list of rides.
 - Vite allows one dev server per folder. A second one needs a copy of the repository.
 - Anything that waits for Koper to finish must stay mounted while it works, or it forgets what was there before.
-- The contract suite needs changes before it can run over HTTP: its images are 12 bytes and its messages choose mock scripts.
-- Airports, regions, ground routes and the step from blueprint to story exist only in the mock.
+- The contract suite runs on the mock and, in `apps/api/test/integration/contract.spec.ts`, over HTTP. Its messages in brackets choose scripts
+  (`test/support/scripts.ts`). A change of the contract has to pass both.
 - Fixtures must be written by hand. Never save real Google responses.
 - The secret scan and `git diff` cannot tell whether an email or project ID is private. Check for them
   before pushing.

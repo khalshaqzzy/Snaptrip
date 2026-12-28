@@ -1,6 +1,6 @@
 # ADR 0004: HTTP boundary between the web app and the API
 
-- **Status:** Accepted; the API and the contract changes it names are not built yet
+- **Status:** Accepted and built
 - **Date:** 28 December 2026
 
 ## Context
@@ -93,7 +93,7 @@ schema failure names fields the traveler has never seen, so the server logs it a
 | `trips.applyOps`, `undoTurn`, `undoMutation`, `proofs.confirm`, `remix.restore` | `clientMutationId` | trip |
 | `intents.claim` | `intentId` | intent |
 | `approvals.approve`, `reject` | `approvalId` | approval |
-| `runs.start`, `runs.stopAndSend`, `remix.start` | **to be added:** `clientRequestId` | trip, or user for `remix.start` |
+| `runs.start`, `runs.stopAndSend`, `remix.start` | `clientRequestId` | trip, or user for `remix.start` |
 
 Keys are stored with a unique constraint. `recentMutationIds` in the trip holds the last 50 only and is not enough on
 its own. A repeated key returns the stored outcome, also when the trip has changed since.
@@ -134,5 +134,5 @@ app's own.
 
 ## Follow-up work
 
-- Carry `retryAfterMs` in `SnaptripError`; it is dropped today, and the web app waits its own short time.
+- Let the web app wait for `retryAfterMs`, which `SnaptripError` carries now, before it repeats a read.
 - Decide in one place what an expired session does to the page that is open.

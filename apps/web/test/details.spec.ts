@@ -74,7 +74,12 @@ describe('Koper and the trip details', () => {
   afterEach(() => h.dispose());
 
   async function say(prompt: string, id = tripId) {
-    const run = await p.runs.start({ tripId: id, prompt, scope: null });
+    const run = await p.runs.start({
+      clientRequestId: crypto.randomUUID(),
+      tripId: id,
+      prompt,
+      scope: null,
+    });
     await h.advance(90_000);
     let text = '';
     let title: string | null = null;

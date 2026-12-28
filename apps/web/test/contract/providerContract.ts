@@ -16,15 +16,33 @@ export interface ProviderHarness {
   dispose(): Promise<void>;
 }
 
-export const PDF_BYTES = new TextEncoder().encode('%PDF-1.7 synthetic sample');
-export const PNG_BYTES = new Uint8Array([
-  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
-]);
-export const JPEG_EXIF_BYTES = new Uint8Array([
-  0xff, 0xd8, 0xff, 0xe1, 0x00, 0x10, 0x45, 0x78, 0x69, 0x66, 0x00, 0x00,
-]);
+// Real files, however small: the API opens them.
+const fromBase64 = (text: string) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
 
-/** Behaviour every provider must share. Runs against the mock and, later, the HTTP client. */
+/** One empty page. */
+export const PDF_BYTES = new TextEncoder().encode(
+  [
+    '%PDF-1.4',
+    '1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj',
+    '2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj',
+    '3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >> endobj',
+    'trailer << /Root 1 0 R /Size 4 >>',
+    '%%EOF',
+  ].join('\n'),
+);
+/** Two by two pixels. */
+export const PNG_BYTES = fromBase64(
+  'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAEElEQVQI12Mo75gJRAwQCgAsJgZhNmMf5gAAAABJRU5ErkJggg==',
+);
+/** The same with the name of a camera in it. */
+export const JPEG_EXIF_BYTES = fromBase64(
+  '/9j/4QDIRXhpZgAASUkqAAgAAAAHAA8BAgAEAAAAQ2FtABIBAwABAAAAAQAAABoBBQABAAAAYgAAABsBBQABAAAAagAAACgBAwABAAAAAgAAABMCAwABAAAAAQAAAGmHBAABAAAAcgAAAAAAAAA4YwAA6AMAADhjAADoAwAABgAAkAcABAAAADAyMTABkQcABAAAAAECAwAAoAcABAAAADAxMDABoAMAAQAAAP//AAACoAQAAQAAAAIAAAADoAQAAQAAAAIAAAAAAAAA/9sAQwAbEhQXFBEbFxYXHhwbIChCKyglJShROj0wQmBVZWRfVV1baniZgWpxkHNbXYW1hpCeo6utq2eAvMm6pseZqKuk/9sAQwEcHh4oIyhOKytOpG5dbqSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSk/8AAEQgAAgACAwEiAAIRAQMRAf/EABUAAQEAAAAAAAAAAAAAAAAAAAAB/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/EABQBAQAAAAAAAAAAAAAAAAAAAAL/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwCgGD//2Q==',
+);
+
+/**
+ * Behaviour every provider must share. Runs against the mock and, from `apps/api`, against the API.
+ * Messages in brackets name what the agent does: a model that is replaced plays the same scripts.
+ */
 export function describeProviderContract(name: string, create: () => Promise<ProviderHarness>) {
   describe(`provider contract: ${name}`, () => {
     let h: ProviderHarness;
@@ -107,7 +125,12 @@ export function describeProviderContract(name: string, create: () => Promise<Pro
       it('hides another user’s trip as if it did not exist', async () => {
         await signIn('user-1');
         const trip = await planned();
-        const run = await p.runs.start({ tripId: trip.id, prompt: '[ask]', scope: null });
+        const run = await p.runs.start({
+          clientRequestId: id(),
+          tripId: trip.id,
+          prompt: '[ask]',
+          scope: null,
+        });
         await collect(run.id);
         await p.session.signOut({});
         await signIn('user-2');
@@ -256,7 +279,10 @@ export function describeProviderContract(name: string, create: () => Promise<Pro
             ...stop(trip, 'a'),
             item: { type: 'activity', label: 'Mine', placeId: 'place-1' },
           } as TripOp,
-          stop(trip, 'b', '14:00'),
+          {
+            ...stop(trip, 'b', '14:00'),
+            item: { type: 'activity', label: 'Next', startTime: '14:00', placeId: 'place-2' },
+          } as TripOp,
         ]);
         const live = await p.trips.getLiveContext({ tripId: trip.id });
         const name = live.places['place-1']!.displayName!;
@@ -307,7 +333,12 @@ export function describeProviderContract(name: string, create: () => Promise<Pro
 
       it('streams ordered events and ends once', async () => {
         const trip = await planned();
-        const run = await p.runs.start({ tripId: trip.id, prompt: '3 days in Bali', scope: null });
+        const run = await p.runs.start({
+          clientRequestId: id(),
+          tripId: trip.id,
+          prompt: '3 days in Bali',
+          scope: null,
+        });
         const events = await collect(run.id);
         expect(events.map((e) => e.seq)).toEqual(events.map((_, i) => i + 1));
         expect(events.at(-1)).toMatchObject({
@@ -325,15 +356,65 @@ export function describeProviderContract(name: string, create: () => Promise<Pro
 
       it('allows one active run and can stop and send', async () => {
         const trip = await planned();
-        const first = await p.runs.start({ tripId: trip.id, prompt: '[slow]', scope: null });
+        const first = await p.runs.start({
+          clientRequestId: id(),
+          tripId: trip.id,
+          prompt: '[slow]',
+          scope: null,
+        });
         await expect(
-          p.runs.start({ tripId: trip.id, prompt: 'x', scope: null }),
+          p.runs.start({ clientRequestId: id(), tripId: trip.id, prompt: 'x', scope: null }),
         ).rejects.toMatchObject({ code: 'CONFLICT' });
         const scope = { dayId: trip.days[0]!.id, itemId: null };
-        const second = await p.runs.stopAndSend({ runId: first.id, prompt: '[ask]', scope });
+        const second = await p.runs.stopAndSend({
+          clientRequestId: id(),
+          runId: first.id,
+          prompt: '[ask]',
+          scope,
+        });
         expect([first.scope, second.scope]).toEqual([null, scope]);
         expect((await p.runs.active({ tripId: trip.id }))?.id).toBe(second.id);
         expect((await collect(first.id)).at(-1)).toMatchObject({ data: { status: 'stopped' } });
+      });
+
+      it('starts one run for a request that is sent twice', async () => {
+        const trip = await planned();
+        const request = {
+          tripId: trip.id,
+          clientRequestId: id(),
+          prompt: '3 days in Bali',
+          scope: null,
+        };
+        const first = await p.runs.start(request);
+        expect((await p.runs.start(request)).id).toBe(first.id);
+        await collect(first.id);
+        // Also when the first one has ended since.
+        expect((await p.runs.start(request)).id).toBe(first.id);
+        const next = await p.runs.start({ ...request, clientRequestId: id(), prompt: '[slow]' });
+        const send = { runId: next.id, clientRequestId: id(), prompt: '[ask]', scope: null };
+        const second = await p.runs.stopAndSend(send);
+        expect((await p.runs.stopAndSend(send)).id).toBe(second.id);
+        expect(await p.runs.list({ tripId: trip.id })).toHaveLength(3);
+      });
+
+      it('remembers that a turn was taken back', async () => {
+        const trip = await planned();
+        const run = await p.runs.start({
+          tripId: trip.id,
+          clientRequestId: id(),
+          prompt: '3 days in Bali',
+          scope: null,
+        });
+        expect(run.undone).toBeNull();
+        await collect(run.id);
+        const { revertedCount, keptCount } = await p.trips.undoTurn({
+          tripId: trip.id,
+          turnId: run.turnId,
+          clientMutationId: id(),
+        });
+        expect(revertedCount).toBeGreaterThan(0);
+        const undone = { reverted: revertedCount, kept: keptCount };
+        expect(await p.runs.list({ tripId: trip.id })).toMatchObject([{ id: run.id, undone }]);
       });
 
       it('stages protected changes and applies them once approved', async () => {
@@ -342,7 +423,12 @@ export function describeProviderContract(name: string, create: () => Promise<Pro
           stop(trip, 'a'),
           { type: 'set_lock', itemId: 'a', locked: true },
         ]);
-        const run = await p.runs.start({ tripId: trip.id, prompt: '[approval]', scope: null });
+        const run = await p.runs.start({
+          clientRequestId: id(),
+          tripId: trip.id,
+          prompt: '[approval]',
+          scope: null,
+        });
         const events = await collect(run.id);
         expect(events.at(-1)).toMatchObject({ data: { status: 'completed' } });
         expect(events.some((e) => e.type === 'approval.requested')).toBe(true);
@@ -449,6 +535,8 @@ export function describeProviderContract(name: string, create: () => Promise<Pro
         trip = await apply(trip, [
           stop(trip, 'a', '10:00'),
           stop(trip, 'b', '14:00'),
+          { type: 'update_item', itemId: 'a', patch: { placeId: 'place-1' } },
+          { type: 'update_item', itemId: 'b', patch: { placeId: 'place-2' } },
           {
             type: 'add_item',
             itemId: 'stay-1',
@@ -617,7 +705,10 @@ export function describeProviderContract(name: string, create: () => Promise<Pro
         transportPreference: 'AUTO' as const,
         note: '',
       };
-      const { trip, run } = await p.remix.start({ slug: 'bali-temples-and-coffee', setup });
+      const request = { clientRequestId: id(), slug: 'bali-temples-and-coffee', setup };
+      const { trip, run } = await p.remix.start(request);
+      const again = await p.remix.start(request);
+      expect([again.trip.id, again.run.id]).toEqual([trip.id, run.id]);
       expect(trip.bookings).toEqual({});
       expect(trip.brief.dates).toMatchObject({
         provenance: 'stated',

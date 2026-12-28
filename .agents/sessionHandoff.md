@@ -1,9 +1,8 @@
 # Session Handoff — Snaptrip
 
-**Updated:** 28 December 2026 · **Branch:** `feat/new-trip-and-motion`, on top of
-`feat/web-frontend` (pull request 1 to `main`, open), with a pull request of its own to `main` · **Scope of session:**
-the start of a trip, Koper's states and motion, on the mock provider, six rounds of design review (passes 9 to 14), and an analysis of
-what the web app needs from the backend (documents only)
+**Updated:** 28 December 2026 · **Branch:** `feat/backend-api-ij23fm`, from `main` (pull requests 1 and 2 are merged) ·
+**Scope of session:** the backend, Phases 4 to 6. Connecting the web app to it (Phase 7) is out of scope: the web app keeps
+running on its mock
 
 ## State
 
@@ -16,22 +15,34 @@ what the web app needs from the backend (documents only)
 | 2 Trip page: schedule, budget, map, rides | yes | unit, type and browser tests | — |
 | 3 Koper, flights, stays, booking files | yes | unit, type and browser tests | — |
 | New trip page, Koper's route and “Left for you”, motion | yes | unit, contract, type and browser tests | — |
+| Contract changes for the backend, shared geography, feed and views | yes | unit and contract tests | — |
+| 4.1 Database, API core, health | yes | integration tests on PostgreSQL 17 | — |
+| 4.2 Sign-in, sessions, unfinished requests | yes | integration tests with a replaced Google | not run, no OAuth client |
+| 4.3 Trips, edits, undo, proposals, lifecycle of runs | yes | integration tests with a scripted agent | — |
+| 5.1 Fares and booking sites | yes | integration tests with a replaced Kiwi | not run with this code |
+| 5.2 Google places and routes | yes | integration tests with a replaced Google | not run with this code |
+| 5.3 Koper on DeepSeek (ADR 0007, 0009) | yes | integration tests with a replaced model | not run, no key |
+| 5.4 Booking files and draft photos | yes | integration tests with a replaced reader | not run with this code |
+| 6 Explore, copies, publishing, contract suite over HTTP | yes | integration tests with replaced providers | not run with this code |
 
-Nothing is deployed. There is no database schema, real OAuth or CI workflow. All screens run on the mock.
+Nothing is deployed and there is no CI workflow. All screens run on the mock. The API answers every endpoint of the
+contract.
 They were checked by eye in headless Chromium at 1440, 1024, 768, 390 and 360 px.
 
 ## Verification (28 December 2026)
 
-- `pnpm verify`: all 10 checks pass, 557 unit tests.
-- `pnpm test:e2e`: 21 pass, 1 skipped (keyboard test on the phone size). Journeys 1–4, a new trip filled in as a guest, and recovery from
-  failed saves, expired sessions, lost connections and a visit to a booking site, at 1440 and 390 px, with axe (WCAG 2.2 A and AA) on each main screen. Google Maps is blocked there; the map was checked by
-  eye.
+- `pnpm verify`: all 10 checks pass, 579 unit tests.
+- `pnpm test:integration`: 155 tests pass on PostgreSQL 17, through the HTTP provider of the web app.
+- `pnpm test:e2e` was **not run** in this session: the machine cannot install the browser. The last run, before this branch, had 21
+  passed and 1 skipped (journeys 1 to 4, a new trip as a guest, and recovery from failures, at 1440 and 390 px, with axe).
 
 ## Where things are written down
 
 - What the API must keep for the web app to work, screen by screen: [Building the backend](#building-the-backend-what-the-web-app-depends-on)
   at the end of this file. Shared functions and the behaviour of the agent: `docs/api-and-agent-notes.md`. Read both before Phases 4 to 7.
-- Accepted decisions for the API, not built yet: `docs/adr/0004` (HTTP boundary), `0005` (runs) and `0006` (live Google content).
+- Decisions for the API: `docs/adr/0004` (HTTP boundary), `0005` (runs), `0006` (live Google content), `0008` (structure and
+  storage) `0009` (the loop of the agent) and `0010` (public trips) are built.
+- What the reviews of the backend changed and what was declined: `docs/backend-reviews.md`.
 - The design and its rules: `docs/design/DESIGN.md`. What the reviews changed and what was declined:
   `docs/design/reviews.md`.
 - How edits are saved and how Koper's stream works: `docs/adr/0003-edit-queue-and-replayable-runs.md`.
@@ -52,7 +63,7 @@ They were checked by eye in headless Chromium at 1440, 1024, 768, 390 and 360 px
 
 - Lasting context, settled decisions and pitfalls: `.agents/MEMORY.md`.
 - Provider results: `docs/spikes/provider-findings.md`. Two of them change later work:
-  - The main model's first chunk took 2.3–13.9 s, so 5.3 must send a server-written progress event.
+  - First chunks of a model can take many seconds, so 5.3 must send a server-written progress event.
   - Kiwi reports failures inside a successful response and failed most calls. 5.1 needs cache, retry
     and fallback from the start, and the live demo cannot rely on a fresh fare.
 - Engine rules: `docs/adr/0001-shared-trip-engine-and-undo.md`. Send one mutation at a time per trip.
@@ -64,19 +75,17 @@ They were checked by eye in headless Chromium at 1440, 1024, 768, 390 and 360 px
   - `NEEDS_APPROVAL` is a result, not an error. `UNAUTHORIZED` was added to the error codes.
   - The composer supports Stop and send (PRD FR-06).
   - Commute load is critical above 3.5 h, or above 2.5 h when it exceeds 30% of the active day.
-- The mock pages the feed by 6 so its small fixtures need several pages; the contract allows 12.
 - TypeScript stays on 6.0 because `typescript-eslint` does not support 7 yet.
 - `pnpm secrets:scan` needs `gitleaks` on the machine.
 
 ## Next step
 
-1. Merge pull request 1 first, with a merge commit, then the pull request of this branch. A squash of the first one would
-   leave its commits in the second. This branch adds `setup` to `trips.create` and to the `plan_prompt` intent, so Phase 4
-   should start after both. `docs/design/reviews.md` lists what not to reopen.
-2. ADRs 0004 to 0006 are accepted. First make the two contract changes (gaps 1 and 2 in section 1 of “Building the backend”).
-   Then start Phase 4 with 4.1 (migrations) and 4.3 (trips, `applyOps`, undo). 4.2 waits for the OAuth client above.
+1. Phase 7: connect the web app (`loadDataProvider`, the proxy of the dev server, gaps 3 to 11 below), then the suggested choice and the
+   visible retry (7.3 in `implementationPhases.md`), then `pnpm test:e2e` against the API.
+   Before that: `pnpm db:migrate && pnpm seed:import`. A development database of an earlier state of this branch has to be made anew.
+2. The owner fills in `DEEPSEEK_API_KEY` and runs `scripts/spikes/deepseek.mjs` (ADR 0007). Then the instructions in
+   `apps/api/src/agent/prompt.ts` need a round of live runs.
 3. Fourteen of the 26 curated trips are still to be written (content ledger in `implementationPhases.md`).
-4. No backend work has started. The last session only analysed the web app and wrote down what it needs.
 
 Known limits of the mock, to expect when the real providers replace it: prices, places and travel times are made up,
 the agent understands a fixed set of requests, and data lives in one browser tab and is gone when it closes.
@@ -93,7 +102,8 @@ when the API answers differently. Three documents belong to it and are not repea
 | `docs/adr/0006-live-google-context.md` | Routes and hours: caching, cost, what may ask Google |
 | `docs/api-and-agent-notes.md` | Shared functions to use, and how the agent must behave |
 
-The user accepted ADRs 0004 to 0006 on 28 December 2026, with the contract changes for gaps 1 and 2 below. Neither is in source yet.
+The user accepted ADRs 0004 to 0006 on 28 December 2026, with the contract changes for gaps 1 and 2 below. Gaps 1, 2 and 4 are
+closed in source, on the mock.
 
 ### 1. Settle before writing endpoints
 
@@ -108,6 +118,9 @@ Gaps in the contract or the web app. Each is small now and expensive later.
 | 5 | `SnaptripError` has no `retryAfterMs` | A `RATE_LIMITED` read is repeated after 0.5 and 1 second | Carry it, and wait that long |
 | 6 | Proofs have the states `uploaded`, `validating` and `extracting`, but no screen shows or polls them | Such a file has no label, and its review is empty | Answer `proofs.upload` when reading is done (section 9), or add polling and a label |
 | 7 | The ride window shows only routes with status `ok` | An `estimated` route reads as “No route found” | Show it with the word “about”, or do not send it there |
+| 9 | A link `/?intent=<id>` acts at once in the account of whoever opens it signed in | A stranger could start a trip there, once per link | Ask first when the request was made in another browser. Decide when the web app is connected |
+| 10 | A refusal about a stop reads as “The title below needs another wording” | The traveler changes the wrong thing | Show `reason` when it is not about the title |
+| 11 | A check that was given up after a day ends as `private` without a word | “Checking” disappears | Say so on the page |
 | 8 | A feed cursor can answer `STALE` | “Try again” sends the same cursor and fails again | Use a keyset cursor, which never goes stale |
 
 ### 2. Replacing the mock
@@ -309,10 +322,10 @@ the page prints it. `openingPeriods: null` means not verified, an empty list mea
 - The window searches by itself when the trip has no fares, or only fares for other dates. It shows the **newest search only**, and
   recognises it by `capturedAt`: all offers of one search must have the same value, to the millisecond.
 - An outage is `unavailable`, never an error and never an empty `live`. With older fares it is `cached`, with their own `capturedAt`.
-- `not_needed` is for pairs like Jakarta and Bandung. That list, airports per city and regions per city exist only in the mock
-  (`mock/travel.ts`, `mock/routing.ts`). Move them to the shared package or replace them.
-- Fares are stored in the trip by a `system` operation and raise its version. Nothing removes old ones, so a trip that is searched often
-  grows. Keep those a booking refers to and the last search.
+- `not_needed` is for pairs like Jakarta and Bandung. That list, airports per city and regions per city are in
+  `packages/shared/src/geography.ts`.
+- Fares are stored in the trip by a `system` operation and raise its version. `put_offers` drops the ones that are too old to choose and
+  that no booking uses.
 - Fares are for the whole party. After 30 minutes the choice is off; the engine refuses it too.
 
 **Stays** are estimates by the agent, not offers. An id, a label and a nightly range are enough. `placeId` gives it a pin.
@@ -361,8 +374,7 @@ Opening a site is never a purchase. Checks outlive a reload.
 
 - Home, `/new`, My trips and the trip page take their photos from the feed: the first **curated** entry with a cover whose `destinations` contain the
   exact name of the place. Use the same names everywhere (“Bali”, not “Bali, Indonesia”), and put curated trips first in `featured`.
-- Turning a curated file into a story and feed entries, with credits and order, is code of the mock (`mock/blueprints.ts`, `mock/seed.ts`). Move
-  it to the shared package for the importer.
+- Turning a curated file into a story and feed entries, with credits and order, is in `packages/shared/src/curated.ts`.
 - With any filter only entries of kind `trip` come back. `destination` also searches titles, without regard to case. Ranges: under 3, 3–7, 7–15, over 15 million per person.
 - `saved` depends on who asks. Do not cache the feed in the proxy for everyone.
 - `remixCount` is sorted and shown, but the mock never raises it. Count finished copies.
@@ -402,7 +414,7 @@ page before a reload.
 | 4.1 | Tables, including those of section 12 | A fresh database migrates |
 | 4.3 | `http.ts` with trips, edits and undo; the harness for the suite | “trip mutations” of the suite pass over HTTP |
 | 4.2 | Sessions, intents, callback | “access” and “guest intents” pass; a cancelled sign-in brings back a filled form |
-| 5.3 | Runs with a replaced model first, then Vertex AI | “runs” pass; restart, reload and a second tab end the same |
+| 5.3 | Runs with a replaced model first, then DeepSeek | “runs” pass; restart, reload and a second tab end the same |
 | 5.2, 5.1, 5.4 | Routes, fares, files | “bookings” pass; an outage of each still leaves a usable page |
 | 6 | Importer, feed, copies, publishing | The whole suite passes over HTTP |
 | 7 | `pnpm test:e2e` against the API, then the four journeys live | No screen was changed for it |

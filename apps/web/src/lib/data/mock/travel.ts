@@ -1,4 +1,5 @@
 import {
+  airportForCity,
   airportZone,
   fromInstant,
   MINUTE_MS,
@@ -7,66 +8,6 @@ import {
   type Offer,
   type StayOption,
 } from '@snaptrip/shared';
-
-const CITY_AIRPORTS: Record<string, string> = {
-  jakarta: 'CGK',
-  bali: 'DPS',
-  ubud: 'DPS',
-  denpasar: 'DPS',
-  yogyakarta: 'YIA',
-  jogja: 'YIA',
-  surabaya: 'SUB',
-  bandung: 'BDO',
-  lombok: 'LOP',
-  'labuan bajo': 'LBJ',
-  malang: 'MLG',
-  bromo: 'MLG',
-  'lake toba': 'DTB',
-  samosir: 'DTB',
-  'raja ampat': 'SOQ',
-  waisai: 'SOQ',
-  istanbul: 'IST',
-  semarang: 'SRG',
-  solo: 'SOC',
-  medan: 'KNO',
-  makassar: 'UPG',
-  singapore: 'SIN',
-  'kuala lumpur': 'KUL',
-  bangkok: 'BKK',
-  tokyo: 'HND',
-  kyoto: 'KIX',
-  osaka: 'KIX',
-  seoul: 'ICN',
-  paris: 'CDG',
-  london: 'LHR',
-};
-
-const GROUND_PAIRS = new Set([
-  'bandung|jakarta',
-  'bogor|jakarta',
-  'jakarta|serang',
-  'solo|yogyakarta',
-  'semarang|yogyakarta',
-  'malang|surabaya',
-  'kyoto|osaka',
-]);
-
-export function airportForCity(city: string | null | undefined): string | null {
-  if (!city) return null;
-  const key = city.trim().toLowerCase();
-  if (CITY_AIRPORTS[key]) return CITY_AIRPORTS[key]!;
-  const found = Object.entries(CITY_AIRPORTS).find(([k]) => key.includes(k) || k.includes(key));
-  return found ? found[1] : null;
-}
-
-export function isGroundOnlyPair(origin: string | null, destination: string | null): boolean {
-  if (!origin || !destination) return false;
-  const a = origin.trim().toLowerCase();
-  const b = destination.trim().toLowerCase();
-  if (a === b) return true;
-  const key = a < b ? `${a}|${b}` : `${b}|${a}`;
-  return GROUND_PAIRS.has(key);
-}
 
 function estimateFlightDurationMin(from: string, to: string): number {
   const fromZone = airportZone(from) ?? 'Asia/Jakarta';

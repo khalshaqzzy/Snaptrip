@@ -37,6 +37,7 @@ export interface StoredRun extends Run {
   scenario: ScenarioKey;
   disconnect?: boolean;
   declined?: TripOp[];
+  requestId?: string;
 }
 
 export interface StoredProof extends Proof {
@@ -73,6 +74,7 @@ export interface TripRecord {
     checked: string[];
     reasons: Record<string, string>;
     source: { slug: string; title: string; costs: CostSummary | null };
+    requestId?: string;
   } | null;
 }
 

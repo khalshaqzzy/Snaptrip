@@ -1,0 +1,54 @@
+import type { Diagnostic, Offer } from '@snaptrip/shared';
+
+/**
+ * Short names for the things of one run. Models copy "s12" without mistakes and a random id with
+ * some, and a name that was never handed out cannot reach another trip.
+ */
+export class Names {
+  private readonly ids = new Map<string, string>();
+  private readonly names = new Map<string, string>();
+  private readonly counts = new Map<string, number>();
+  private readonly offers = new Map<string, Offer>();
+  private readonly found = new Map<string, Diagnostic>();
+
+  private name(kind: string, id: string): string {
+    const known = this.names.get(kind + id);
+    if (known) return known;
+    const count = (this.counts.get(kind) ?? 0) + 1;
+    const name = `${kind}${count}`;
+    this.counts.set(kind, count);
+    this.names.set(kind + id, name);
+    this.ids.set(name, id);
+    return name;
+  }
+
+  stop(itemId: string): string {
+    return this.name('s', itemId);
+  }
+  place(placeId: string): string {
+    return this.name('p', placeId);
+  }
+  offer(offer: Offer): string {
+    this.offers.set(offer.offerRef, offer);
+    return this.name('o', offer.offerRef);
+  }
+  finding(finding: Diagnostic): string {
+    this.found.set(finding.id, finding);
+    return this.name('f', finding.id);
+  }
+
+  /** The id behind a name, or undefined when nothing has that name. */
+  id(name: string): string | undefined {
+    return this.ids.get(name.trim().toLowerCase());
+  }
+  /** Only what `place` named: a stop is not a place, though it may have one. */
+  placeOf(name: string): string | undefined {
+    return /^p\d+$/i.test(name.trim()) ? this.id(name) : undefined;
+  }
+  offerOf(name: string): Offer | undefined {
+    return this.offers.get(this.id(name) ?? '');
+  }
+  findingOf(name: string): Diagnostic | undefined {
+    return this.found.get(this.id(name) ?? '');
+  }
+}

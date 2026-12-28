@@ -8,6 +8,8 @@
   },
   "scripts": {
     "build": "pnpm --filter @snaptrip/shared build && pnpm --parallel --filter \"./apps/*\" build",
+    "build:api": "pnpm --filter @snaptrip/shared build && pnpm --filter @snaptrip/api build",
+    "start:api": "node --env-file-if-exists=.env apps/api/dist/main.js",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "lint": "eslint . --max-warnings=0",
@@ -21,6 +23,7 @@
     "db:wait": "docker compose up -d --wait postgres",
     "db:down": "docker compose down",
     "db:migrate": "node scripts/db.mjs migrate",
+    "seed:import": "pnpm build:api && node --env-file-if-exists=.env apps/api/dist/seed-import.js",
     "db:test:reset": "node scripts/db.mjs test-reset",
     "db:test:migrate": "node scripts/db.mjs test-migrate",
     "verify": "node scripts/verify.mjs"

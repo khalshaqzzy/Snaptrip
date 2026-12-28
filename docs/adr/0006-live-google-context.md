@@ -1,6 +1,6 @@
 # ADR 0006: Google content as a live context next to the trip
 
-- **Status:** Accepted; the API is not built yet
+- **Status:** Accepted and built (`apps/api/src/maps`); not yet checked against the live services with this code
 - **Date:** 28 December 2026
 
 ## Context
@@ -35,12 +35,19 @@ of 700 ms, and once more when a run ends. Every day has several rides, and Googl
 ## Implementation details
 
 - Cache key of a ride: both places, the mode, and for transit and traffic the departure rounded to a quarter of an hour.
-  Entries live for some minutes in memory only, with a limit on their number. Requests for the same key at the same time
-  share one call.
+  Entries live in memory only, with a limit on their number: routes for 30 minutes, opening hours for 6 hours. Requests
+  for the same key at the same time share one call.
 - Consecutive rides with the same mode in one day go out as one request with stops in between, up to ten. The parts of
   the answer fill the entries of the single rides.
 - `legs` is keyed by `from--to`, the id of the derived ride, and holds **every** ride of every day, those from and to the stay
   and the airport included. `places` is keyed by place id and needs `location` for the pin.
+- Departure times go to Google only for transit. Car rides use the usual time without live traffic, so that a preview and the
+  plan show the same number.
+- A timetable is known for about 100 days. For a later trip the same weekday some weeks earlier is asked for, and the times are moved
+  back.
+- When one ride of a request has no road, the rides are asked for one by one.
+- Every service has a counter per month, and stops before the free amount is used up. Each person can cause at most 250 new calls
+  a day. After that, and when Google fails or answers in an unknown shape, the plan goes on without times.
 - Endpoints of a ride: a flight counts as its airport, a stop without a place id has no location. That ride is `unavailable`
   with a reason, and is not looked up by its name.
 - When a mode has no routes in a region, `REGION_MODES` says so without a call, and the answer names what works there.
@@ -80,6 +87,5 @@ of 700 ms, and once more when a run ends. Every day has several rides, and Googl
 
 ## Follow-up work
 
-- Choose the time to live of cache entries after measuring real use against the quotas in
-  [ADR 0002](0002-google-cloud-keys-and-quotas.md).
-- The ride window shows only routes with status `ok`. Before the API sends `estimated`, the window has to say so.
+- Measure real use against the quotas in [ADR 0002](0002-google-cloud-keys-and-quotas.md) and adjust the times and limits.
+- The ride window shows only routes with status `ok`, so the API never sends `estimated`. The window has to change first.

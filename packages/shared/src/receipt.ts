@@ -11,6 +11,7 @@ import { bookingOf, deriveLegs, isProtected, itemsInDay } from './schedule.js';
 import { daysBetween } from './time.js';
 import { legTiming } from './transport.js';
 import { DateRangeSchema, ItemTypeSchema, type BriefKey, type TripDocument } from './trip.js';
+import { undo } from './undo.js';
 
 /** An amount in IDR, a number of people or nights, or the dates of the trip. */
 const FactSchema = z.union([z.int(), DateRangeSchema]).nullable();
@@ -216,6 +217,31 @@ export function buildReceipt(
       introduced: now.filter((d) => !oldIds.has(d.id)),
       resolved: old.filter((d) => !nowIds.has(d.id)),
     },
+  };
+}
+
+/**
+ * A whole turn as one receipt. The traveler may have edited the trip meanwhile, so the amounts are
+ * the difference between the plan and the same plan without the turn, not with the plan before it.
+ */
+export function turnReceipt(
+  before: TripDocument,
+  after: TripDocument,
+  turn: { turnId: string; changes: readonly Change[]; live: EphemeralLiveContext },
+): StoredReceipt {
+  const { stored } = buildReceipt(before, after, turn.changes, turn.live);
+  let n = 0;
+  const without = undo(
+    after,
+    turn.changes,
+    { kind: 'turn', turnId: turn.turnId },
+    { mutationId: 'without', newId: () => `without-day-${n++}` },
+  ).doc;
+  const [a, b] = [computeLedger(without), computeLedger(after)];
+  return {
+    ...stored,
+    projectedDeltaIdr: b.projectedIdr - a.projectedIdr,
+    paidDeltaIdr: b.paidIdr - a.paidIdr,
   };
 }
 

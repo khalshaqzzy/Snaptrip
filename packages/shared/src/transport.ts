@@ -1,4 +1,5 @@
 import type { LatLng, ModePreference, TravelMode } from './common.js';
+import { isIndonesianZone } from './geography.js';
 import type { EphemeralLiveContext, LiveLeg } from './live.js';
 import { deriveLegs, leaveFrom, type DerivedLeg } from './schedule.js';
 import { fromInstant, itemEnd, itemStart, MINUTE_MS } from './time.js';
@@ -198,7 +199,6 @@ export function estimateRideFare(input: {
   return { minIdr: round(fare * 0.9), maxIdr: round(fare * 1.3), vehicles };
 }
 
-const RIDE_HAILING = /^Asia\/(Jakarta|Pontianak|Makassar|Jayapura)$/;
 /** What a car or motorbike costs the whole group. null outside Indonesia, which the table covers. */
 export function rideFare(
   doc: TripDocument,
@@ -207,7 +207,7 @@ export function rideFare(
   travelers: number,
 ): { minIdr: number; maxIdr: number } | null {
   if ((mode !== 'DRIVE' && mode !== 'TWO_WHEELER') || !route?.distanceM) return null;
-  if (!RIDE_HAILING.test(doc.brief.timeZone.value)) return null;
+  if (!isIndonesianZone(doc.brief.timeZone.value)) return null;
   return estimateRideFare({
     city: doc.brief.destinations.value[0] ?? '',
     mode,

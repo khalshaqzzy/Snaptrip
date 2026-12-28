@@ -21,9 +21,9 @@
 | **Phase 1** | Frontend Foundation, Design System, Auth/Guest Shell, Explore Feed, Stories & Remix UI | Dec 28 PM – Dec 29 AM | — | `done` | Phase 0 |
 | **Phase 2** | Frontend Living Trip Workspace — Schedule, Direct Manipulation, Two-Axis Ledger, Map & Transport | Dec 29 PM – Dec 30 AM | — | `done` | Phase 1 |
 | **Phase 3** | Frontend ReAct Stream UI, Approvals, Undo, Flights/OTA Handoff & Multimodal Proof Reconciliation | Dec 30 PM *(hard stop 22:00)* | `G-FE` | `done` on the mock | Phase 2 |
-| **Phase 4** | Backend Core — PostgreSQL 17 Migrations, Google OAuth, Guest Intents, Trips, `applyOps`, Approvals & Undo | Dec 31 | — | `not_started` | Phase 0 |
-| **Phase 5** | Backend External Adapters & ReAct Harness — Kiwi MCP, Google Maps Platform, Vertex AI SSE Loop & PDF Proof Extraction | Jan 1 – Jan 2 AM | — | `not_started` | Phase 4 |
-| **Phase 6** | Backend Social, 26 Blueprints Importer, Live Remix Orchestration, Publishing/Moderation & TOS/Quota Audit | Jan 2 PM | `G-BE` | `not_started` | Phase 5 |
+| **Phase 4** | Backend Core — PostgreSQL 17 Migrations, Google OAuth, Guest Intents, Trips, `applyOps`, Approvals & Undo | Dec 31 | — | `done` | Phase 0 |
+| **Phase 5** | Backend External Adapters & ReAct Harness — Kiwi MCP, Google Maps Platform, DeepSeek SSE Loop & PDF Proof Extraction | Jan 1 – Jan 2 AM | — | `done`, live checks open | Phase 4 |
+| **Phase 6** | Backend Social, 26 Blueprints Importer, Live Remix Orchestration, Publishing/Moderation & TOS/Quota Audit | Jan 2 PM | `G-BE` | `done`, live checks open | Phase 5 |
 | **Phase 7** | Full-Stack Frontend ↔ Backend Integration, Real SSE/OAuth/Maps Wiring & Live Provider Verification | Jan 3 *(P0 Feature Freeze)* | `G-INT` | `not_started` | Phase 3, Phase 6 |
 | **Phase 8** | Containerization (`api`/`edge` Non-Root Dockerfiles), Two-Volume Caddy 2 Edge & Local Production Parity | Jan 4 AM | `G-CONTAINER` | `not_started` | Phase 7 |
 | **Phase 9** | GitHub Actions CI/CD, GCP Provisioning, Live Production Deployment, Smoke Checks & 10× Demo Rehearsal | Jan 4 PM – Jan 5 | `G-DEPLOY` | `not_started` | Phase 8 |
@@ -103,7 +103,7 @@ Because the entire frontend is built before the backend, these six safeguards pr
 **Status:** `blocked` — Vertex AI, Kiwi and Maps spikes and the Google Cloud setup are done. Open: OAuth web client, manual OTA link check, domain (see `.agents/sessionHandoff.md`).
 - **Deliverables:**
   - Throwaway CLI scripts in `scripts/spikes/` (never imported by app; outputs summarized without storing Google payloads):
-    1. **Vertex AI spike:** verify exact active `VERTEX_MODEL_MAIN`, `VERTEX_MODEL_FAST`, `VERTEX_MODEL_IMAGE` IDs, streaming parallel function calls + thought signatures, separate Google Search Grounding call, and multi-page PDF → strict JSON extraction.
+    1. **Vertex AI spike** (before ADR 0007 moved the main model to DeepSeek): verify exact active `VERTEX_MODEL_MAIN`, `VERTEX_MODEL_FAST`, `VERTEX_MODEL_IMAGE` IDs, streaming parallel function calls + thought signatures, separate Google Search Grounding call, and multi-page PDF → strict JSON extraction.
     2. **Kiwi MCP spike:** verify `search-flight` in IDR (`allow_self_transfer: false`) for CGK–DPS & CGK–YIA, compact payload shape, and latency.
     3. **Google Maps spike:** probe Routes v2 (`DRIVE`, `TRANSIT`, `TWO_WHEELER`) across key Indonesian & global cities (Jakarta, Bali, Jogja, Singapore, Tokyo, Seoul) to confirm regional capability table + minimal Places FieldMasks.
     4. **OTA Deep-Link spike:** manually test pre-filled Traveloka, tiket.com, and Booking.com URLs on desktop & mobile, recording exact working templates or search-page fallbacks.
@@ -197,18 +197,18 @@ Because the entire frontend is built before the backend, these six safeguards pr
 ---
 
 ### Phase 4 — Backend Core: PostgreSQL 17, Google OAuth, Guest Intents, Trips & Ops Engine
-**Status:** `not_started` | **Target:** Dec 31 | **Dependencies:** Phase 0
+**Status:** `done` | **Target:** Dec 31 | **Dependencies:** Phase 0
 
 #### 4.1 NestJS Modular Core, PostgreSQL 17 Migrations & Observability
-**Status:** `not_started`
+**Status:** `done` 28 Dec 2026
 - **Deliverables:**
   - NestJS modular skeleton (`auth`, `intents`, `trips`, `runs`, `approvals`, `kiwi`, `maps`, `proofs`, `feed`, `stories`, `remix`, `media`, `health`) using Kysely + `pg`.
-  - Forward-only SQL migrations (`0001_init.sql`…): `users`, `pending_intents`, `trips` (JSONB + `version`), `trip_ops`, derived `bookings` index, `agent_runs`, `run_events`, `approvals`, `offers`, `booking_documents`, `place_coords_cache` (with `coords_fetched_at`), `kiwi_cache`, `stories`, `feed_entries`, `story_reports`, `saves`, `sku_usage_counters`. The finished web app also needs `draft_photos`, `handoff_checks`, the publication state of a trip and the origin of a copied trip (see `sessionHandoff.md`, Building the backend).
+  - Forward-only SQL migrations (`0001_init.sql`…): `users`, `pending_intents`, `trips` (`json` document + `version`), `trip_ops`, derived `bookings` index, `agent_runs`, `run_events`, `approvals`, `booking_documents`, `place_coords_cache` (with `coords_fetched_at`), `kiwi_cache`, `stories`, `feed_entries`, `story_reports`, `saves`, `sku_usage_counters`. The finished web app also needs `draft_photos`, `handoff_checks`, the publication state of a trip and the origin of a copied trip (see `sessionHandoff.md`, Building the backend).
   - `GET /api/health` and `GET /api/ready` verifying Postgres connectivity, applied migration checksums, and reporting `RELEASE_SHA`.
 - **Acceptance Checks:** Fresh Docker `postgres:17-alpine` migration runs cleanly; `/api/ready` returns HTTP 200 with `RELEASE_SHA` (`NFR-07`).
 
 #### 4.2 Google OAuth 2.0, Sessions, Guest Intent Handoff & Ownership Guards
-**Status:** `not_started`
+**Status:** `done` 28 Dec 2026, with a replaced Google in tests; a real sign-in waits for the OAuth client
 - **Deliverables:**
   - Google OAuth 2.0 login/callback + signed HttpOnly session cookies + `/api/auth/me` + sign-out + same-origin `returnTo` validation.
   - Rate-limited `POST /api/intents` binding `intentId` to OAuth `state` (24h TTL); transactional single-use claim committing `resultTripId` atomically on callback.
@@ -216,7 +216,7 @@ Because the entire frontend is built before the backend, these six safeguards pr
 - **Acceptance Checks:** Integration tests prove two concurrent OAuth callbacks create exactly 1 trip, cancelled login preserves intent, and cross-user access returns `404` (`FR-01`, `FR-02`, `NFR-04`).
 
 #### 4.3 Trips CRUD, Field-Group `applyOps`, Server-Enforced Approvals & Selective Undo
-**Status:** `not_started`
+**Status:** `done` 28 Dec 2026, reviewed twice (`docs/backend-reviews.md`)
 - **Deliverables:**
   - `GET/POST/DELETE /api/trips`, `POST /api/trips/:id/ops` (executing shared `applyOps` in a single Postgres transaction with `clientMutationId` idempotency, writing `trip_ops`, updating derived `bookings` index), `POST /api/trips/:id/undo/turn/:turnId` and `undo/mutation/:mutationId`.
   - Approval endpoints (`POST /api/approvals/:id/approve|reject`) verifying exact op hash + targeted field-group revisions + dates/destination staleness; direct user endpoints execute immediately while `actor = 'agent'` gated ops return `NEEDS_APPROVAL`.
@@ -225,32 +225,32 @@ Because the entire frontend is built before the backend, these six safeguards pr
 ---
 
 ### Phase 5 — Backend External Adapters, Streaming ReAct Harness & Multimodal Proof Engine
-**Status:** `not_started` | **Target:** Jan 1 – Jan 2 AM | **Dependencies:** Phase 4
+**Status:** `done` 28 Dec 2026, live checks open | **Target:** Jan 1 – Jan 2 AM | **Dependencies:** Phase 4
 
 #### 5.1 Kiwi MCP Wrapper & Deterministic OTA Deep-Link Builder
-**Status:** `not_started`
+**Status:** `done` 28 Dec 2026, reviewed twice (`docs/backend-reviews.md`); live checks open
 - **Deliverables:**
   - Server-side Kiwi MCP client (`https://mcp.kiwi.com`) enforcing `currency: "IDR"`, ISO→`dd/mm/yyyy` conversion, `allow_self_transfer: false`, whole-party integer IDR rounding, top 5 deduplicated offers with server-issued `offerRef` + `capturedAt` (stale >30 min), 15–30 min `kiwi_cache`, global concurrency/rate limiter, and complete suppression of Kiwi's raw tool instructions and `feedback-to-devs`.
   - Deterministic Traveloka, tiket.com, and Booking.com deep-link builders + `pendingCheck` state endpoints.
 - **Acceptance Checks:** Unit/integration tests verify expired `offerRef` rejection, cached stale fallback on 429/timeout, and zero raw Kiwi instructions leaking; opt-in live smoke passes (`FR-10`, `FR-11`).
 
 #### 5.2 Google Maps Platform Adapter (Places New, Routes v2) & TOS/Quota Guardrails
-**Status:** `not_started`
+**Status:** `done` 28 Dec 2026, reviewed twice; live checks open. `TRAFFIC_AWARE` is not used (ADR 0006)
 - **Deliverables:**
   - Server-side `GoogleMapsService` using explicit minimal `X-Goog-FieldMask` headers (never `*`), day-batched multi-waypoint `computeRoutes` (≤10 stops), on-demand `TWO_WHEELER`/`TRAFFIC_AWARE`/`TRANSIT` (per-leg for `TRANSIT`), future weekday projection for >100d transit / traffic previews, regional capability handling (Japan transit, Seoul drive/walk), and `GET /api/trips/:id/live-context` returning ephemeral Google details/routes strictly for session display.
   - `place_coords_cache` 30-day TTL sweeper + per-SKU monthly counters (`sku_usage_counters`) with automatic graceful degradation before hitting budget caps.
 - **Acceptance Checks:** Integration tests prove wildcard masks are rejected, cap exhaustion degrades smoothly without crashing, and zero forbidden Google fields enter Postgres; opt-in live smoke passes (`FR-12`, `FR-13`, `FR-14`, `FR-15`, `NFR-05`).
 
-#### 5.3 Fluid Streaming Vertex AI ReAct Loop, Run Persistence & Restart Recovery
-**Status:** `not_started`
+#### 5.3 Fluid Streaming DeepSeek ReAct Loop, Run Persistence & Restart Recovery
+**Status:** `done` 28 Dec 2026, reviewed twice; live checks open (ADR 0009)
 - **Deliverables:**
-  - Single-loop streaming Vertex AI `@google/genai` harness (`VERTEX_MODEL_MAIN` + `VERTEX_MODEL_FAST`, preserving thought signatures across multi-step tool calls) wired to the 10 P0 tools (`read_trip`, `edit_trip`, `diagnose_trip`, `update_plan`, `search_flights`, `search_places`, `get_place_details`, `compute_routes`, `web_research` via separate grounded Gemini call with unmodified Search Suggestions, `ask_user`).
+  - Single-loop streaming DeepSeek harness (`openai` SDK, `DEEPSEEK_MODEL`, returning `reasoning_content` across multi-step tool calls; ADR 0007) wired to the 10 P0 tools (`read_trip`, `edit_trip`, `diagnose_trip`, `update_plan`, `search_flights`, `search_places`, `get_place_details`, `compute_routes`, `web_research` via separate grounded Gemini call with unmodified Search Suggestions, `ask_user`).
   - Parallel read fan-out (`Promise.all`, max 4), bounded rounds (≤12), max 2 auto-repair passes after `diagnoseTrip`, one active run per trip, `POST /api/trips/:id/runs` + `GET /api/runs/:id/events` SSE with **8-second heartbeats**, `Last-Event-ID` replay, `POST /api/runs/:id/stop` (≤2s), and startup sweeper marking orphaned in-flight runs `interrupted` with `POST /api/runs/:id/resume`.
   - Strict redaction pipeline stripping all raw Google Places/Routes payloads from `run_events` and persisted model transcripts before DB write.
-- **Acceptance Checks:** Integration tests with faked Vertex verify parallel reads, auto-repair cap, Stop, reconnect replay without duplicates, restart → `interrupted`, and zero Google fields in `run_events`; opt-in live Vertex smoke passes (`FR-06`, `FR-07`, `FR-15`, `NFR-01`, `NFR-06`).
+- **Acceptance Checks:** Integration tests with a replaced model verify parallel reads, auto-repair cap, Stop, reconnect replay without duplicates, restart → `interrupted`, and zero Google fields in `run_events`; opt-in live DeepSeek smoke passes (`FR-06`, `FR-07`, `FR-15`, `NFR-01`, `NFR-06`).
 
 #### 5.4 Private Media Storage & Zero-Tool Multimodal Booking Proof Engine
-**Status:** `not_started`
+**Status:** `done` 28 Dec 2026, reviewed twice; live checks open
 - **Deliverables:**
   - `uploads_private` storage adapter with magic-byte validation (PNG/JPEG/WebP/PDF, ≤10 MB, ≤20 pages, ≤5 files/batch), encrypted-PDF rejection, SHA-256 deduplication, owner-checked `GET /api/proofs/:id/file`, ref-counted deletion (0 linked bookings/items + 24h Undo window closed, or immediate user/trip delete), and 24h unconfirmed upload sweeper.
   - Dedicated **zero-tool** Gemini multimodal extraction (`VERTEX_MODEL_FAST`) returning strict-schema `bookings[]` with `segments[]`, excluding passport/NIK/card numbers, candidate item scorer, reconciliation preview (including downstream `diagnoseTrip` impact), and authenticated user confirm endpoint committing via `edit_trip` with masked PNR (`K7••••`).
@@ -259,30 +259,30 @@ Because the entire frontend is built before the backend, these six safeguards pr
 ---
 
 ### Phase 6 — Backend Social Feed, Blueprint Seeder, Live Remix & Publishing/Moderation
-**Status:** `not_started` | **Gate:** `G-BE` | **Target:** Jan 2 PM | **Dependencies:** Phase 5
+**Status:** `done` 28 Dec 2026 | **Gate:** `G-BE` | **Target:** Jan 2 PM | **Dependencies:** Phase 5
 
 #### 6.1 Seed Importer, Infinite-Scroll Explore Feed & Saves
-**Status:** `not_started`
+**Status:** `done` 28 Dec 2026, reviewed twice (`docs/backend-reviews.md`). 12 of 26 trips are written
 - **Deliverables:**
   - Idempotent seed importer (`pnpm seed:import`) loading curated blueprints from `content/blueprints/` into `stories` + derived `feed_entries` (Trip Blueprint, Day Spotlight, Route Guide) referencing static WebP assets in `uploads_public/seed/<slug>/`.
   - `GET /api/feed` with keyset cursor pagination `(frozenSortKey, publishedAt, id)`, filters (destination, duration, IDR budget tier, vibe, sort), and `POST/DELETE /api/saves/:slug` + `GET /api/saves`.
-- **Acceptance Checks:** Cursor remains duplicate-free under concurrent publishes; `/api/feed` triggers zero Maps/Vertex calls and responds ≤500 ms p95 (`FR-18`, `NFR-02`, `NFR-05`).
+- **Acceptance Checks:** Cursor remains duplicate-free under concurrent publishes; `/api/feed` triggers zero Maps/DeepSeek/Vertex calls and responds ≤500 ms p95 (`FR-18`, `NFR-02`, `NFR-05`).
 
 #### 6.2 Option A Live AI Remix Orchestration
-**Status:** `not_started`
+**Status:** `done` 28 Dec 2026, reviewed twice; live checks open
 - **Deliverables:**
   - `POST /api/remix` taking Quick Setup inputs + source story slug, cloning structure into a clean private `TripDocument` (stripping private proofs, paid flags, personal photos, and live quotes; keeping old totals strictly as historical reference), triggering an initial ReAct Remix run (exempt from >40% gate on unlocked forked items), and exposing `GET /api/trips/:id/remix-diff` (`Kept / Adapted / Needs Attention`) + `POST /api/trips/:id/remix-restore/:itemId`.
 - **Acceptance Checks:** Forked trip contains zero source proofs/payments/photos; Remix diff and restore work cleanly (`FR-19`).
 
 #### 6.3 Community Story Publishing, Safety Check, `410 Gone` Unpublish & Moderation
-**Status:** `not_started`
+**Status:** `done` 28 Dec 2026, reviewed twice (ADR 0010); live checks open
 - **Deliverables:**
   - Private draft story photo upload (`uploads_private/story-drafts/`), allowlist-sanitized `POST /api/trips/:id/publish-preview` and `POST /api/trips/:id/publish` running automated content-safety check + `sharp` EXIF/GPS-stripped WebP copy to `uploads_public/stories/<storyId>/`, minting `/t/:slug`, and inserting into `feed_entries`.
   - Owner `POST /api/stories/:slug/unpublish`, user `POST /api/stories/:slug/report`, and operator `POST /api/stories/:slug/hide`: immediately removes Explore entry, deletes public WebP directory, makes `GET /api/stories/:slug` return **HTTP `410 Gone`**, blocks republish while `hidden_by_operator`, and mints a new slug on valid republish.
 - **Acceptance Checks:** Allowlist test proves zero PNRs/receipts/notes/emails in public snapshot; EXIF/GPS verified absent from published WebP; Unpublish returns `410` and deletes public files (`FR-17`, `FR-20`).
 
 #### 6.4 Backend Rate Limiting, Spend Caps, Telemetry & Contract Gate
-**Status:** `not_started`
+**Status:** `done` 28 Dec 2026: the whole contract suite passes over HTTP with replaced providers
 - **Deliverables:**
   - Per-user & IP rate limiters on AI runs, uploads, intents, and remix; global daily spend cap; structured PII-free telemetry per turn (tools, latency, tokens, Maps SKUs).
   - Run the **entire `providerContract.spec.ts` suite through `HttpDataProvider` against the running NestJS API** (with external providers faked) + sentinel-value TOS scan across `trips`, `trip_ops`, `run_events`, transcripts, and story snapshots.
@@ -303,10 +303,24 @@ Because the entire frontend is built before the backend, these six safeguards pr
 #### 7.2 Live ReAct SSE, Kiwi MCP, Google Maps Platform & Proof/Social E2E
 **Status:** `not_started`
 - **Deliverables:**
-  - Execute **Journeys 1, 2, 3, and 4 live** against real Vertex AI, Kiwi MCP, Google Places New, and Google Routes v2 (with real browser Maps JS key).
+  - Execute **Journeys 1, 2, 3, and 4 live** against real DeepSeek, Vertex AI, Kiwi MCP, Google Places New, and Google Routes v2 (with real browser Maps JS key).
   - Measure and record actual p95 timings against `NFR-01` (first SSE event ≤2s, 8s heartbeats, Stop ≤2s) and `NFR-02` (edit persist ≤500ms, feed/trip reads ≤500ms).
   - Run post-live-session DB & log inspection verifying zero persisted Google Places/Routes fields and zero Maps/AI calls from `/explore` and `/t/:slug`.
 - **Acceptance Checks (`G-INT`):** All 4 Golden Journeys pass live on desktop (`1440px`) and mobile (`390px`) + keyboard-only; production bundle grep confirms zero mock sentinel; DB TOS scan clean (`FR-01`–`FR-20`, `NFR-01`–`NFR-06`). **P0 Feature Freeze.**
+
+#### 7.3 Two Additions to Koper's Conversation: Suggested Choice & Visible Retry
+**Status:** `not_started`. Work on it after 7.1 and before the live journeys of 7.2, so those run on the final contract. Both ideas come from the agents compared in `docs/adr/0009-agent-loop.md`; the owner chose them for this phase on 28 Dec 2026.
+- **Suggested choice (when Koper asks something, it marks the answer it would pick):**
+  - *Contract:* `AskUserSchema` in `packages/shared/src/sse.ts` gets an optional `suggestedId`, the `id` of one of the choices. Optional, because questions stored before have none.
+  - *API:* the `ask_user` tool takes an optional number of the suggested choice; `toolbox.ts` turns it into the id and drops a number that fits no choice. The instructions in `prompt.ts` say to suggest one only when the plan or the message gives a reason, and to put that reason into `detail`.
+  - *Mock:* at least one question suggests a choice and one does not.
+  - *Page:* `Choices` in `koper.tsx` marks the suggested one in words, not by colour alone. Nothing is chosen in advance and the order stays as sent.
+- **Visible retry (the page says so when Koper has to ask its model again):**
+  - *Contract:* a new run event `retrying` with `attempt` and `of`. It holds no cause and no provider name, and the next event of any other kind except `heartbeat` ends it, also on replay.
+  - *API:* `DeepSeek.ask` reports each new try before its pause, and `koper.ts` sends the event. When all tries fail, the run ends with `run.error` as it does now.
+  - *Mock:* a scenario in which the model fails once and then answers.
+  - *Page:* `turns.ts` keeps the state and `activity()` words it, such as "Koper is busy, trying again". It takes the place of the usual line and never stands next to "Still working".
+- **Acceptance Checks:** the provider contract suite covers both on the mock and over HTTP; old stored events without `suggestedId` still replay; a reload during a retry shows the right state; a stop during a retry works within 2 s; keyboard, screen reader and 390 px checks pass for the marked choice (`FR-06`, `NFR-06`).
 
 ---
 
@@ -397,7 +411,7 @@ Because the entire frontend is built before the backend, these six safeguards pr
 | `FR-01`, `FR-02` | 1.2, 4.2, 7.1 | `G-FE`, `G-BE`, `G-INT` |
 | `FR-03` | 0.2, 0.3, 2.1, 4.3 | `G-SCAFFOLD`, `G-FE`, `G-BE` |
 | `FR-04`, `FR-05` | 0.3, 2.1, 2.2, 4.3 | `G-SCAFFOLD`, `G-FE`, `G-BE`, `G-INT` |
-| `FR-06` | 0.2, 0.4, 3.1, 5.3, 7.2 | `G-FE`, `G-BE`, `G-INT` |
+| `FR-06` | 0.2, 0.4, 3.1, 5.3, 7.2, 7.3 | `G-FE`, `G-BE`, `G-INT` |
 | `FR-07`, `FR-08`, `FR-09` | 0.3, 2.1, 3.1, 4.3, 5.3 | `G-SCAFFOLD`, `G-FE`, `G-BE`, `G-INT` |
 | `FR-10`, `FR-11` | 0.5, 3.2, 5.1, 7.2 | `G-FE`, `G-BE`, `G-INT` |
 | `FR-12`, `FR-13`, `FR-14` | 0.3, 0.5, 2.3, 5.2, 7.2 | `G-FE`, `G-BE`, `G-INT` |
@@ -428,7 +442,7 @@ Because the entire frontend is built before the backend, these six safeguards pr
 | **Dec 31** | Phase 4 (4.1–4.3); 10 blueprints | If Auth or `applyOps` slips, defer Community Story moderation UI behind Journey 1 backend. |
 | **Jan 1** | Phase 5 (5.1–5.3); 18 blueprints | If live ReAct SSE cannot generate a 3-day draft by 22:00, **cancel all Phase 10 (P1)** immediately. |
 | **Jan 2** | Phase 5 (5.4) → Phase 6 (6.1–6.4, `G-BE`) | Finish Proof extraction (5.4) before Story publishing (6.3); `G-BE` contract suite must pass before Integration. |
-| **Jan 3** | Phase 7 (7.1–7.2, `G-INT`); all 26 blueprints; **P0 Feature Freeze** | If Journey 1 is not green live by 18:00, apply approved cut order below (requires user sign-off for P0 reductions). |
+| **Jan 3** | Phase 7 (7.1, 7.3, 7.2, `G-INT`); all 26 blueprints; **P0 Feature Freeze** | If Journey 1 is not green live by 18:00, apply approved cut order below (requires user sign-off for P0 reductions). |
 | **Jan 4** | Phase 8 (`G-CONTAINER`) AM → Phase 9 (9.1–9.2) PM | If automated CD stalls past 22:00, run manual `ship-release.sh` first to get HTTPS live, then fix CD. |
 | **Jan 5** | Phase 9 (9.3: 10× live demo rehearsals, `G-DEPLOY`) → Phase 10 only if 10/10 by 15:00 | Zero P1 work until 10 consecutive production demo runs pass without manual intervention. |
 | **Jan 6** | Phase 10.2: Final smoke check, AI declaration, **submit ≤ 18:00 WIB** | Buffer & critical bug fixes only (hard lock 23:59 WIB). |

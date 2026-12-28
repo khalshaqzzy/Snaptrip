@@ -4,11 +4,11 @@ import {
   createTrip,
   maskConfirmationCode,
   proofConfirmOps,
+  storyOutline,
   type ExtractedBooking,
   type TripDocument,
   type TripOp,
 } from '@snaptrip/shared';
-import { storyOutline } from './blueprints.js';
 import { bytesToBase64, contentHash } from './proofs.js';
 import { defaultPublication, type MockState, type TripRecord } from './state.js';
 

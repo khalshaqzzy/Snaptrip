@@ -240,6 +240,20 @@ describe('bookings', () => {
     });
   });
 
+  it('drops fares nobody chose once they are too old to choose', () => {
+    const later = '2027-02-01T03:30:01Z';
+    const put = (refs: string[], capturedAt = NOW): TripOp => ({
+      type: 'put_offers',
+      offers: refs.map((offerRef) => ({ ...offer(), offerRef, capturedAt })),
+    });
+    let doc = applied(trip(), [put(['offer-1', 'offer-2'])], { actor: 'system' }).doc;
+    doc = applied(doc, [use]).doc;
+    doc = applied(doc, [put(['offer-3'])], { actor: 'system' }).doc;
+    expect(Object.keys(doc.offers)).toEqual(['offer-1', 'offer-2', 'offer-3']);
+    doc = applied(doc, [put(['offer-4'], later)], { actor: 'system', now: later }).doc;
+    expect(Object.keys(doc.offers)).toEqual(['offer-1', 'offer-4']);
+  });
+
   it('marks offers outdated when travelers change, without scaling amounts', () => {
     let doc = applied(trip(), [{ type: 'put_offers', offers: [offer()] }], { actor: 'system' }).doc;
     doc = applied(doc, [use]).doc;
@@ -393,6 +407,16 @@ describe('agent boundaries', () => {
     expect(run(five(), [newDates], agent()).status).toBe('applied');
     expect(run(five(['dates']), [newDates], agent())).toMatchObject({
       reasons: ['STATED_TRIP_CHANGE'],
+    });
+    // Taking the stops out first does not turn it into an empty trip.
+    const stated = five(['dates']);
+    const emptied = applied(
+      stated,
+      Object.keys(stated.items).map(remove),
+      agent('t', { approved: true }),
+    ).doc;
+    expect(run(emptied, [newDates], agent('t', { turnStart: stated }))).toMatchObject({
+      reasons: expect.arrayContaining(['STATED_TRIP_CHANGE']),
     });
     const move: TripOp = { type: 'set_meta', patch: { destinations: { value: ['Lombok'] } } };
     expect(run(five(['destinations']), [move], agent())).toMatchObject({
