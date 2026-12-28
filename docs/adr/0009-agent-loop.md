@@ -55,8 +55,8 @@ model works in it. This record settles the loop itself. Three agents that people
 | Steering: a message joins the turn that is running | Codex, Oh My Pi | The page has “Stop and send”. The new turn sees everything that was saved and goes on with an unfinished draft |
 | “Allow for this session” | Codex | Every yes is about one change to one plan |
 | Showing the answer while it is written | Codex | The page has one place for text, after the steps. Text between tool calls would end the route too early, so only the final answer is sent |
-| Showing that a request is tried again | Codex | The contract has no event for it |
-| A suggested choice in a question | Oh My Pi | `ask_user` has no field for it |
+| Showing that a request is tried again | Codex | The contract has no event for it. Accepted for the connection of the web app |
+| A suggested choice in a question | Oh My Pi | `ask_user` has no field for it. Accepted for the connection of the web app |
 | Results of a tool while it runs | Oh My Pi | No lookup takes long enough |
 | Another model when the first one fails | Oh My Pi | One provider was chosen on purpose. Editing by hand goes on |
 | Summarising a long conversation | Codex, Claude Agent SDK | A turn starts from the plan and the last six messages, so it never gets long |
@@ -132,4 +132,7 @@ goes to DeepSeek as information, its sources to the page.
 ## Follow-up work
 
 - Run the scenarios live and compare the reasoning efforts.
-- Decide which of the ideas that need a change of the page are worth it.
+- Together with connecting the web app, add an optional suggested choice to `ask_user` and an event that says that the model is asked
+  again. Both change the contract, the API, the mock and the page at the same time.
+- Steering a running turn stays an option for later. Showing the answer while it is written and an approval for a whole session are
+  not planned.

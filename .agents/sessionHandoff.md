@@ -80,7 +80,8 @@ They were checked by eye in headless Chromium at 1440, 1024, 768, 390 and 360 px
 
 ## Next step
 
-1. Phase 7: connect the web app (`loadDataProvider`, the proxy of the dev server, gaps 3 to 11 below), then `pnpm test:e2e` against the API.
+1. Phase 7: connect the web app (`loadDataProvider`, the proxy of the dev server, gaps 3 to 11 below), then the suggested choice and the
+   visible retry (7.3 in `implementationPhases.md`), then `pnpm test:e2e` against the API.
    Before that: `pnpm db:migrate && pnpm seed:import`. A development database of an earlier state of this branch has to be made anew.
 2. The owner fills in `DEEPSEEK_API_KEY` and runs `scripts/spikes/deepseek.mjs` (ADR 0007). Then the instructions in
    `apps/api/src/agent/prompt.ts` need a round of live runs.

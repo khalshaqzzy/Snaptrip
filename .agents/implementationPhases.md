@@ -308,6 +308,20 @@ Because the entire frontend is built before the backend, these six safeguards pr
   - Run post-live-session DB & log inspection verifying zero persisted Google Places/Routes fields and zero Maps/AI calls from `/explore` and `/t/:slug`.
 - **Acceptance Checks (`G-INT`):** All 4 Golden Journeys pass live on desktop (`1440px`) and mobile (`390px`) + keyboard-only; production bundle grep confirms zero mock sentinel; DB TOS scan clean (`FR-01`–`FR-20`, `NFR-01`–`NFR-06`). **P0 Feature Freeze.**
 
+#### 7.3 Two Additions to Koper's Conversation: Suggested Choice & Visible Retry
+**Status:** `not_started`. Work on it after 7.1 and before the live journeys of 7.2, so those run on the final contract. Both ideas come from the agents compared in `docs/adr/0009-agent-loop.md`; the owner chose them for this phase on 28 Dec 2026.
+- **Suggested choice (when Koper asks something, it marks the answer it would pick):**
+  - *Contract:* `AskUserSchema` in `packages/shared/src/sse.ts` gets an optional `suggestedId`, the `id` of one of the choices. Optional, because questions stored before have none.
+  - *API:* the `ask_user` tool takes an optional number of the suggested choice; `toolbox.ts` turns it into the id and drops a number that fits no choice. The instructions in `prompt.ts` say to suggest one only when the plan or the message gives a reason, and to put that reason into `detail`.
+  - *Mock:* at least one question suggests a choice and one does not.
+  - *Page:* `Choices` in `koper.tsx` marks the suggested one in words, not by colour alone. Nothing is chosen in advance and the order stays as sent.
+- **Visible retry (the page says so when Koper has to ask its model again):**
+  - *Contract:* a new run event `retrying` with `attempt` and `of`. It holds no cause and no provider name, and the next event of any other kind except `heartbeat` ends it, also on replay.
+  - *API:* `DeepSeek.ask` reports each new try before its pause, and `koper.ts` sends the event. When all tries fail, the run ends with `run.error` as it does now.
+  - *Mock:* a scenario in which the model fails once and then answers.
+  - *Page:* `turns.ts` keeps the state and `activity()` words it, such as "Koper is busy, trying again". It takes the place of the usual line and never stands next to "Still working".
+- **Acceptance Checks:** the provider contract suite covers both on the mock and over HTTP; old stored events without `suggestedId` still replay; a reload during a retry shows the right state; a stop during a retry works within 2 s; keyboard, screen reader and 390 px checks pass for the marked choice (`FR-06`, `NFR-06`).
+
 ---
 
 ### Phase 8 — Containerization & Local Production Stack Parity
@@ -397,7 +411,7 @@ Because the entire frontend is built before the backend, these six safeguards pr
 | `FR-01`, `FR-02` | 1.2, 4.2, 7.1 | `G-FE`, `G-BE`, `G-INT` |
 | `FR-03` | 0.2, 0.3, 2.1, 4.3 | `G-SCAFFOLD`, `G-FE`, `G-BE` |
 | `FR-04`, `FR-05` | 0.3, 2.1, 2.2, 4.3 | `G-SCAFFOLD`, `G-FE`, `G-BE`, `G-INT` |
-| `FR-06` | 0.2, 0.4, 3.1, 5.3, 7.2 | `G-FE`, `G-BE`, `G-INT` |
+| `FR-06` | 0.2, 0.4, 3.1, 5.3, 7.2, 7.3 | `G-FE`, `G-BE`, `G-INT` |
 | `FR-07`, `FR-08`, `FR-09` | 0.3, 2.1, 3.1, 4.3, 5.3 | `G-SCAFFOLD`, `G-FE`, `G-BE`, `G-INT` |
 | `FR-10`, `FR-11` | 0.5, 3.2, 5.1, 7.2 | `G-FE`, `G-BE`, `G-INT` |
 | `FR-12`, `FR-13`, `FR-14` | 0.3, 0.5, 2.3, 5.2, 7.2 | `G-FE`, `G-BE`, `G-INT` |
@@ -428,7 +442,7 @@ Because the entire frontend is built before the backend, these six safeguards pr
 | **Dec 31** | Phase 4 (4.1–4.3); 10 blueprints | If Auth or `applyOps` slips, defer Community Story moderation UI behind Journey 1 backend. |
 | **Jan 1** | Phase 5 (5.1–5.3); 18 blueprints | If live ReAct SSE cannot generate a 3-day draft by 22:00, **cancel all Phase 10 (P1)** immediately. |
 | **Jan 2** | Phase 5 (5.4) → Phase 6 (6.1–6.4, `G-BE`) | Finish Proof extraction (5.4) before Story publishing (6.3); `G-BE` contract suite must pass before Integration. |
-| **Jan 3** | Phase 7 (7.1–7.2, `G-INT`); all 26 blueprints; **P0 Feature Freeze** | If Journey 1 is not green live by 18:00, apply approved cut order below (requires user sign-off for P0 reductions). |
+| **Jan 3** | Phase 7 (7.1, 7.3, 7.2, `G-INT`); all 26 blueprints; **P0 Feature Freeze** | If Journey 1 is not green live by 18:00, apply approved cut order below (requires user sign-off for P0 reductions). |
 | **Jan 4** | Phase 8 (`G-CONTAINER`) AM → Phase 9 (9.1–9.2) PM | If automated CD stalls past 22:00, run manual `ship-release.sh` first to get HTTPS live, then fix CD. |
 | **Jan 5** | Phase 9 (9.3: 10× live demo rehearsals, `G-DEPLOY`) → Phase 10 only if 10/10 by 15:00 | Zero P1 work until 10 consecutive production demo runs pass without manual intervention. |
 | **Jan 6** | Phase 10.2: Final smoke check, AI declaration, **submit ≤ 18:00 WIB** | Buffer & critical bug fixes only (hard lock 23:59 WIB). |
