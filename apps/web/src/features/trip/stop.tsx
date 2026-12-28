@@ -56,16 +56,19 @@ export function Stop({
   number,
   handle,
   lifted = false,
+  quiet = false,
 }: {
   item: Item;
   number?: number | undefined;
   /** Drag listeners. A mouse drags the row at once, a finger after a short hold. */
   handle?: HTMLAttributes<HTMLElement> | undefined;
   lifted?: boolean;
+  /** Something is being dragged over it, which is no pointing at this one. */
+  quiet?: boolean;
 }) {
   const { doc, live, findings } = useTrip();
   const open = useDesk((s) => s.open === item.id) && !lifted;
-  const hinted = useDesk((s) => s.hint === item.id);
+  const hinted = useDesk((s) => s.hint === item.id) && !quiet;
   const fresh = useDesk((s) => s.fresh.includes(item.id));
   const move = useMove(item);
   const booking = bookingOf(doc, item);
@@ -120,7 +123,7 @@ export function Stop({
       onPointerEnter={(e) => e.pointerType === 'mouse' && setDesk({ hint: item.id })}
       onPointerLeave={() => setDesk({ hint: null })}
       className={cx(
-        'group/stop scroll-mt-36 scroll-mb-28 rounded-lg bg-paper transition-shadow duration-150',
+        'group/stop scroll-mt-36 scroll-mb-28 max-md:scroll-mb-38 rounded-lg bg-paper transition-shadow duration-150',
         'has-[[data-toggle]:focus-visible]:outline-2 has-[[data-toggle]:focus-visible]:outline-offset-2 has-[[data-toggle]:focus-visible]:outline-ink',
         (open || hinted) && !lifted && 'ring-2 ring-deep',
         lifted && 'rotate-1 shadow-lift',

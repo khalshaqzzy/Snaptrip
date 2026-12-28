@@ -26,14 +26,14 @@ import {
   DotsThreeIcon,
   PlusIcon,
 } from '@phosphor-icons/react';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { dayMonthLong, formatIdr, minutes, weekdayLong } from '../../lib/format.js';
 import { Button, IconButton } from '../../ui/button.js';
 import { cx, dayClass } from '../../ui/cx.js';
 import { DayStrip, Facts, type Fact } from '../../ui/day.js';
 import { useFlip } from '../../ui/flip.js';
 import { Koper } from '../../ui/koper.js';
-import { Reveal } from '../../ui/motion.js';
+import { Reveal, useGrowth } from '../../ui/motion.js';
 import { Obj, objectFor, objectsForDays } from '../../ui/objects.js';
 import { Menu, MenuItem, MenuLabel, MenuRule } from '../../ui/overlay.js';
 import { askKoper } from './ask.js';
@@ -47,7 +47,9 @@ import { ridesOfDay, roadTime, unsettled } from './rides.js';
 import { Stop } from './stop.js';
 
 function DragStop({ item, number }: { item: Item; number: number | undefined }) {
-  const { setNodeRef, listeners, transform, transition, isDragging } = useSortable({ id: item.id });
+  const { active, setNodeRef, listeners, transform, transition, isDragging } = useSortable({
+    id: item.id,
+  });
   return (
     <div
       ref={setNodeRef}
@@ -57,7 +59,7 @@ function DragStop({ item, number }: { item: Item; number: number | undefined }) 
         transition,
       }}
     >
-      <Stop item={item} number={number} handle={listeners} />
+      <Stop item={item} number={number} handle={listeners} quiet={active !== null} />
     </div>
   );
 }
@@ -128,6 +130,9 @@ export function DayPanel() {
   if (turned.number !== number) {
     setTurned({ number, way: (number || Infinity) > (turned.number || Infinity) ? 1 : -1 });
   }
+  // What is wrong with another day is there with it. Only news about the open day opens up.
+  const shownDay = useRef<number | null>(null);
+  useEffect(() => void (shownDay.current = number), [number]);
   const working = planning.has(number);
   const facts: Fact[] = [
     ...(rides.length && !settling
@@ -182,6 +187,8 @@ export function DayPanel() {
       </div>
     );
 
+  // The days below make room in step while Koper fills this one.
+  const growth = useGrowth(settling || working);
   const object = number ? dayObject(doc, number) : 'bag';
   return (
     <DndContext
@@ -203,7 +210,7 @@ export function DayPanel() {
         const { x, y } = pointer({ ...e, delta: { x: 0, y: 0 } });
         grab.current = { x: x - (row?.left ?? box?.left ?? 0), y: y - (row?.top ?? box?.top ?? 0) };
         setDragged({ id: String(e.active.id), doc: trip.doc });
-        setDesk({ open: null });
+        setDesk({ open: null, hint: null });
       }}
       onDragMove={(e) => {
         const { x, y } = pointer(e);
@@ -254,89 +261,93 @@ export function DayPanel() {
           dayFindings(findings, day.id)
             .filter((d) => d.severity !== 'info')
             .map((d) => (
-              <Reveal key={d.id} open appear>
+              <Reveal key={d.id} open appear={shownDay.current === number}>
                 <FindingLine finding={d} className="mt-1.5 text-ink" />
               </Reveal>
             ))}
-        <div
-          key={number}
-          className={cx(
-            'mt-1.5 text-ink',
-            turned.way > 0 && 'animate-from-end',
-            turned.way < 0 && 'animate-from-start',
-          )}
-        >
-          {line(from)}
-          <SortableContext
-            items={stops.map((s) => s.item.id)}
-            // Over another day the list holds still, so there is one place it can land.
-            strategy={dropDay === null ? verticalListSortingStrategy : () => null}
+        <div ref={growth} className="flow-root">
+          <div
+            key={number}
+            className={cx(
+              'mt-1.5 text-ink',
+              turned.way > 0 && 'animate-from-end',
+              turned.way < 0 && 'animate-from-start',
+            )}
           >
-            <ol ref={list} className={cx('flex flex-col', !number && 'gap-1')}>
-              {stops.map(({ item, number: n }) => {
-                const next = rides.find((r) => r.leg.kind === 'stop' && r.leg.from.id === item.id);
-                const order = known.current!.get(item.id) ?? -1;
-                return (
-                  <li
-                    key={item.id}
-                    className={cx('relative', order >= 0 && 'animate-rise')}
-                    style={order > 0 ? { animationDelay: `${order * 80}ms` } : undefined}
-                    // It arrives once. A row that changes place would play it again.
-                    onAnimationEnd={() => known.current!.set(item.id, -1)}
-                  >
-                    <DragStop item={item} number={n} />
-                    {line(next) ?? (number ? <span className="block h-1" /> : null)}
-                  </li>
-                );
-              })}
-            </ol>
-          </SortableContext>
-          {line(back)}
-          {working && (
-            <div
-              role="status"
-              aria-label={`Planning Day ${number}`}
-              className="flex flex-col gap-1"
+            {line(from)}
+            <SortableContext
+              items={stops.map((s) => s.item.id)}
+              // Over another day the list holds still, so there is one place it can land.
+              strategy={dropDay === null ? verticalListSortingStrategy : () => null}
             >
-              {[0, 1, 2].slice(Math.min(2, stops.length)).map((i) => (
-                <PlannedSoon key={i} />
-              ))}
-            </div>
-          )}
-          {(landsLate || (visits === 0 && !settling)) && number > 0 && !working && (
-            <p className="px-1 pt-1 pb-2.5 font-medium text-deep">
-              {landsLate
-                ? `You land at ${landsLate}, so this day stays free.`
-                : 'Nothing planned yet. Add a stop, or ask Koper to fill the day.'}
-            </p>
-          )}
-        </div>
-        <div className="mt-1.5 flex items-center gap-2 pl-0.5">
-          {!working && (
-            <Button
-              variant="day"
-              size="sm"
-              icon={<PlusIcon weight="bold" />}
-              onClick={() => openDialog({ kind: 'add', dayId })}
-            >
-              Add a stop
-            </Button>
-          )}
-          {number > 0 && visits < 2 && !landsLate && !settling && !working && (
-            <Button
-              size="sm"
-              variant="secondary"
-              icon={<Koper className="-ml-1 size-5" />}
-              onClick={() =>
-                askKoper(`Fill Day ${number} with stops that fit the trip`, { dayId, send: true })
-              }
-            >
-              Fill this day
-            </Button>
-          )}
-          {facts.length > 0 && visits >= 2 && (
-            <Facts facts={facts} className="ml-auto pr-1 text-right" />
-          )}
+              <ol ref={list} className={cx('flex flex-col', !number && 'gap-1')}>
+                {stops.map(({ item, number: n }) => {
+                  const next = rides.find(
+                    (r) => r.leg.kind === 'stop' && r.leg.from.id === item.id,
+                  );
+                  const order = known.current!.get(item.id) ?? -1;
+                  return (
+                    <li
+                      key={item.id}
+                      className={cx('relative', order >= 0 && 'animate-rise')}
+                      style={order > 0 ? { animationDelay: `${order * 80}ms` } : undefined}
+                      // It arrives once. A row that changes place would play it again.
+                      onAnimationEnd={() => known.current!.set(item.id, -1)}
+                    >
+                      <DragStop item={item} number={n} />
+                      {line(next) ?? (number ? <span className="block h-1" /> : null)}
+                    </li>
+                  );
+                })}
+              </ol>
+            </SortableContext>
+            {line(back)}
+            {working && (
+              <div
+                role="status"
+                aria-label={`Planning Day ${number}`}
+                className="flex flex-col gap-1"
+              >
+                {[0, 1, 2].slice(Math.min(2, stops.length)).map((i) => (
+                  <PlannedSoon key={i} />
+                ))}
+              </div>
+            )}
+            {(landsLate || (visits === 0 && !settling)) && number > 0 && !working && (
+              <p className="px-1 pt-1 pb-2.5 font-medium text-deep">
+                {landsLate
+                  ? `You land at ${landsLate}, so this day stays free.`
+                  : 'Nothing planned yet. Add a stop, or ask Koper to fill the day.'}
+              </p>
+            )}
+          </div>
+          <div className="mt-1.5 flex items-center gap-2 pl-0.5">
+            {!working && (
+              <Button
+                variant="day"
+                size="sm"
+                icon={<PlusIcon weight="bold" />}
+                onClick={() => openDialog({ kind: 'add', dayId })}
+              >
+                Add a stop
+              </Button>
+            )}
+            {number > 0 && visits < 2 && !landsLate && !settling && !working && (
+              <Button
+                size="sm"
+                variant="secondary"
+                icon={<Koper className="-ml-1 size-5" />}
+                onClick={() =>
+                  askKoper(`Fill Day ${number} with stops that fit the trip`, { dayId, send: true })
+                }
+              >
+                Fill this day
+              </Button>
+            )}
+            {facts.length > 0 && visits >= 2 && (
+              <Facts facts={facts} className="ml-auto pr-1 text-right" />
+            )}
+          </div>
         </div>
       </section>
       <div className="mt-2 flex flex-col gap-1.5">

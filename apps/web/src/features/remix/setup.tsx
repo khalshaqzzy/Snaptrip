@@ -4,13 +4,14 @@ import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { intentText, useGate } from '../../app/session.js';
 import { data, errorCode, errorText, queryClient } from '../../lib/data/client.js';
-import { addDays, dateSpan, plural, shortIdr } from '../../lib/format.js';
+import { plural, shortIdr } from '../../lib/format.js';
 import { useDraft } from '../../lib/hooks.js';
 import { Button } from '../../ui/button.js';
 import { TripBar } from '../../ui/day.js';
 import { Notice } from '../../ui/feedback.js';
 import { CountField, Field, Input, Select, Textarea } from '../../ui/fields.js';
 import { Dialog } from '../../ui/overlay.js';
+import { WhenField } from '../../ui/when.js';
 import { BudgetField } from '../new/budget.js';
 import { budgetOf, keepDraft } from '../new/draft.js';
 
@@ -207,25 +208,14 @@ export function RemixSetup({
               <option key={o} value={o} />
             ))}
           </datalist>
-          <Field
-            label="First day"
+          <WhenField
+            start={draft.startDate}
+            days={story.durationDays}
+            min={today()}
+            empty="Choose dates"
             error={tried || past ? errors.startDate : undefined}
-            hint={
-              draft.startDate && !past
-                ? dateSpan(draft.startDate, addDays(draft.startDate, story.durationDays - 1))
-                : undefined
-            }
-          >
-            {(p) => (
-              <Input
-                {...p}
-                type="date"
-                min={today()}
-                value={draft.startDate}
-                onChange={(e) => set({ startDate: e.target.value })}
-              />
-            )}
-          </Field>
+            onChange={(startDate) => set({ startDate })}
+          />
         </div>
         <div className="grid grid-cols-3 gap-3">
           <CountField

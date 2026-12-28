@@ -5,29 +5,50 @@ import { Button } from '../../ui/button.js';
 import { cx } from '../../ui/cx.js';
 import { Reveal, Swap } from '../../ui/motion.js';
 import { Obj } from '../../ui/objects.js';
+import { focusHome } from '../../ui/overlay.js';
 import { Rolling } from '../../ui/rolling.js';
 import { askKoper } from './ask.js';
 import { openDialog, useTrip, type Trip } from './context.js';
 import { keepSettled, tasksOf, type Task } from './left.js';
 
+/** What each trip's list showed last, for when the panel was closed in between. */
+const seen = new Map<string, Task[]>();
+
 /** What is left before the trip can start, over the message box. It ticks itself off. */
-export function LeftBar() {
+export function LeftBar({ shown }: { shown: boolean }) {
   const trip = useTrip();
-  const { doc } = trip;
-  const before = useRef<Task[]>([]);
-  const tasks = keepSettled(before.current, tasksOf(doc));
+  const { doc, settling } = trip;
+  const before = useRef<Task[]>(seen.get(trip.id) ?? []);
+  const tasks = keepSettled(before.current, tasksOf(doc), doc);
   useEffect(() => {
-    before.current = tasks;
+    // The days of a first draft were never the traveler's to fill.
+    before.current = settling ? [] : tasks;
+    seen.set(trip.id, before.current);
   });
   const [open, setOpen] = useState(false);
+  const bar = useRef<HTMLElement>(null);
+  const inside = useRef(false);
   const done = tasks.filter((t) => t.done).length;
   const next = tasks.find((t) => !t.done);
   // Nothing to celebrate about a trip that was finished before.
   const [begun, setBegun] = useState(false);
-  if (next && !begun) setBegun(true);
-  if (!begun || !tasks.length) return null;
+  if (next && !settling && !begun) setBegun(true);
+  // A button that did its work is gone, so the keyboard goes on with what is next.
+  useEffect(() => {
+    if (!inside.current || document.activeElement !== document.body) return;
+    focusHome(bar.current);
+  }, [done]);
+  // While Koper works it steps aside, but it remembers what was open to see it settled.
+  if (!shown || settling || !begun || !tasks.length) return null;
   return (
-    <section aria-label="Left for you" className="shrink-0 border-t border-rule">
+    <section
+      ref={bar}
+      data-home
+      aria-label="Left for you"
+      className="shrink-0 border-t border-rule"
+      onFocus={() => (inside.current = true)}
+      onBlur={(e) => e.relatedTarget && (inside.current = false)}
+    >
       <button
         type="button"
         aria-expanded={open}
@@ -65,7 +86,11 @@ export function LeftBar() {
 function Row({ task, next, trip }: { task: Task; next: boolean; trip: Trip }) {
   const { at, done } = task;
   const { doc } = trip;
-  const variant = next ? 'primary' : 'soft';
+  const main = {
+    size: 'sm',
+    variant: next ? 'primary' : 'soft',
+    'data-home-first': next ? '' : undefined,
+  } as const;
   const dates = doc.brief.dates.value;
   return (
     <li className="flex min-h-10 items-center gap-2 rounded-lg px-1 text-sm">
@@ -87,32 +112,26 @@ function Row({ task, next, trip }: { task: Task; next: boolean; trip: Trip }) {
       {!done && at.kind === 'dates' && dates && (
         <span className="flex gap-1.5">
           <Button size="sm" variant="soft" onClick={() => openDialog({ kind: 'brief' })}>
-            Change
+            Change<span className="sr-only"> the dates</span>
           </Button>
           <Button
-            size="sm"
-            variant={variant}
+            {...main}
             onClick={() =>
               trip.edit([{ type: 'set_meta', patch: { dates: { value: dates } } }], 'Dates')
             }
           >
-            Keep
+            Keep<span className="sr-only"> these dates</span>
           </Button>
         </span>
       )}
       {!done && at.kind === 'book' && (
-        <Button
-          size="sm"
-          variant={variant}
-          onClick={() => openDialog({ kind: 'book', itemId: at.itemId })}
-        >
-          Book
+        <Button {...main} onClick={() => openDialog({ kind: 'book', itemId: at.itemId })}>
+          Book<span className="sr-only">{task.label.slice(4)}</span>
         </Button>
       )}
       {!done && at.kind === 'fill' && (
         <Button
-          size="sm"
-          variant={variant}
+          {...main}
           onClick={() =>
             askKoper(`Fill ${task.label.slice(5)} with stops that fit the trip`, {
               dayId: at.dayId,
@@ -120,7 +139,7 @@ function Row({ task, next, trip }: { task: Task; next: boolean; trip: Trip }) {
             })
           }
         >
-          Fill it
+          Fill it<span className="sr-only">, {task.label.slice(5)}</span>
         </Button>
       )}
     </li>

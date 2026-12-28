@@ -205,6 +205,7 @@ export function StoryDays({
   className?: string;
 }) {
   const objects = objectsForDays(story.days);
+  const free = (i: number) => story.days[i]?.stops.length === 0;
   return (
     <div
       className={cx(
@@ -215,17 +216,62 @@ export function StoryDays({
         className,
       )}
     >
-      {story.days.map((day, i) => (
-        <DayPanel
-          key={day.number}
-          day={day}
-          object={objects[i]}
-          date={story.dates && addDays(story.dates.startDate, day.number - 1)}
-          highlight={highlight === day.number}
-          onPhoto={onPhoto}
-        />
-      ))}
+      {story.days.map((day, i) => {
+        // Free days in a row say so once.
+        if (free(i) && free(i - 1)) return null;
+        const rest = story.days.slice(i).findIndex((d) => d.stops.length > 0);
+        const days = free(i) ? story.days.slice(i, rest < 0 ? undefined : i + rest) : [];
+        return days.length > 1 ? (
+          <FreeDays key={day.number} days={days} dates={story.dates} />
+        ) : (
+          <DayPanel
+            key={day.number}
+            day={day}
+            object={objects[i]}
+            date={story.dates && addDays(story.dates.startDate, day.number - 1)}
+            highlight={highlight === day.number}
+            onPhoto={onPhoto}
+          />
+        );
+      })}
     </div>
+  );
+}
+
+/** Days without a stop, in one row with the colour of each. The strip still leads to every one. */
+function FreeDays({ days, dates }: { days: readonly Day[]; dates: Story['dates'] }) {
+  const [first, last] = [days[0]!.number, days.at(-1)!.number];
+  const name = `Days ${first} ${last === first + 1 ? 'and' : 'to'} ${last}`;
+  return (
+    <section
+      aria-label={name}
+      className="flex min-w-0 items-center gap-3 self-start rounded-2xl bg-paper p-3.5 shadow-card"
+    >
+      <div className="min-w-0 flex-1">
+        <h2 className="font-semibold">{name}</h2>
+        <p className="text-sm text-slate">
+          {dates &&
+            `${dateSpan(addDays(dates.startDate, first - 1), addDays(dates.startDate, last - 1))}, `}
+          {dates ? 'nothing planned' : 'Nothing planned'}
+        </p>
+      </div>
+      <span className="flex shrink-0 gap-0.5">
+        {days.map((d) => (
+          <span
+            key={d.number}
+            id={`day-${d.number}`}
+            data-day-panel={d.number}
+            aria-hidden
+            className={cx(
+              dayClass(d.number),
+              'grid h-7 min-w-5 scroll-mt-20 place-items-center rounded-xs bg-tint px-1 text-xs font-semibold text-deep max-[30rem]:min-w-0',
+            )}
+          >
+            {d.number}
+          </span>
+        ))}
+      </span>
+    </section>
   );
 }
 
@@ -243,7 +289,12 @@ function DayPanel({
   onPhoto: ((url: string) => void) | undefined;
 }) {
   const name = `Day ${day.number}`;
-  const when = date ? `${weekday(date)} ${dayMonth(date)}` : plural(day.stops.length, 'stop');
+  const free = day.stops.length === 0;
+  const when = date
+    ? `${weekday(date)} ${dayMonth(date)}`
+    : free
+      ? 'Nothing planned'
+      : plural(day.stops.length, 'stop');
   // A day without a title is named by its date, or by its number when that is private too.
   const [title, detail] = day.title
     ? [day.title, `${name}, ${when}`]
@@ -268,7 +319,7 @@ function DayPanel({
         </div>
         {object && <Obj name={object} className="size-11 shrink-0" />}
       </div>
-      {day.stops.length === 0 && <p className="px-2 pb-2 text-sm font-medium">Nothing planned</p>}
+      {free && date && <p className="px-2 pb-2 text-sm font-medium">Nothing planned</p>}
       <ol className="flex flex-col text-ink">
         {day.stops.map((stop, i) => (
           <Stop

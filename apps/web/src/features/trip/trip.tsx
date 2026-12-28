@@ -52,15 +52,7 @@ import { DayPanel } from './day.js';
 import { retrySaving, settleClash, undo, useEdits, useShownTrip, useTripQuery } from './edits.js';
 import { FirstQuestion, KoperPanel, moodOf, openTurn, useApprovals, waiting } from './koper.js';
 import { MapSoon, TripMap } from './map.js';
-import {
-  COLUMNS,
-  keepPanel,
-  lookFor,
-  opened,
-  panelWasOpen,
-  PlannedSoon,
-  TripSkeleton,
-} from './opening.js';
+import { COLUMNS, keepLook, lookFor, opened, PlannedSoon, TripSkeleton, wasAt } from './opening.js';
 import { ProofDialog } from './proof.js';
 import { RemixDialog, useIsCopy } from './remix.js';
 import { RideDialog } from './ride.js';
@@ -92,7 +84,7 @@ export default function TripPage() {
 function Loaded({ tripId }: { tripId: string }) {
   const query = useTripQuery(tripId);
   const [again] = useState(opened.again);
-  const [beside] = useState(() => panelWasOpen(tripId));
+  const [was] = useState(() => wasAt(tripId));
   useEffect(() => void (opened.again = false), []);
   // What Koper says stands above the plan, so after a reload both come at once.
   const talked = useConversationRead(tripId);
@@ -100,24 +92,39 @@ function Loaded({ tripId }: { tripId: string }) {
   // A trip opens where a trip starts, not where the last one was left.
   useState(() =>
     setDesk({
-      view: 'plan',
-      day: 1,
+      view: was?.view ?? 'plan',
+      day: was?.day ?? 1,
       open: null,
       hint: null,
       fresh: [],
       // Koper stood next to the outline of a new trip already.
-      koper: beside || (lookFor(tripId) !== null && matchMedia('(min-width: 64rem)').matches),
+      koper:
+        was?.koper ??
+        (lookFor(tripId)?.tripId === null && matchMedia('(min-width: 64rem)').matches),
       dialog: null,
     }),
   );
   if (doc && query.data && (talked || !again))
-    return <Desk tripId={tripId} doc={doc} version={query.data.version} />;
+    return (
+      <Desk tripId={tripId} doc={doc} version={query.data.version} scroll={was?.scroll ?? 0} />
+    );
   if (query.isError)
     return <TripUnavailable error={query.error} onRetry={() => void query.refetch()} />;
   return <TripSkeleton />;
 }
 
-function Desk({ tripId, doc, version }: { tripId: string; doc: TripDocument; version: number }) {
+function Desk({
+  tripId,
+  doc,
+  version,
+  scroll,
+}: {
+  tripId: string;
+  doc: TripDocument;
+  version: number;
+  /** Where the page was before a reload. */
+  scroll: number;
+}) {
   const koper = useKoper(tripId);
   const blank = Object.keys(doc.items).length === 0;
   // The days of a new trip are known before Koper has said which one it starts with.
@@ -146,7 +153,7 @@ function Desk({ tripId, doc, version }: { tripId: string; doc: TripDocument; ver
   // Plan, map and Koper need a large screen to stand side by side. On a laptop the map steps back.
   const wide = useMediaQuery(talking ? '(min-width: 90rem)' : '(min-width: 64rem)');
   const covered = useMediaQuery('(max-width: 47.99rem)') && talking;
-  useEffect(() => keepPanel(talking ? tripId : null), [talking, tripId]);
+  useBackAfterReload(doc, talking, scroll);
   const dialog = useDesk((s) => s.dialog);
   // The map stands beside the plan on wide screens, so it has no view of its own there.
   const view: View = wide && chosen === 'map' ? 'plan' : chosen;
@@ -339,6 +346,35 @@ function useFresh({ active, turns }: KoperState, doc: TripDocument): void {
     return () => clearTimeout(timer);
     // Only the end of a run counts, not later edits to the same trip.
   }, [active, last, arrived]);
+}
+
+/** A reload comes back to the same day at the same place, and looks like it while it loads. */
+function useBackAfterReload(doc: TripDocument, talking: boolean, scroll: number) {
+  const photo = usePlacePhoto(doc.brief.destinations.value[0]);
+  useLayoutEffect(() => {
+    if (scroll) scrollTo({ top: scroll });
+  }, []);
+  useEffect(() => {
+    const keep = () => {
+      const { view, day } = useDesk.getState();
+      keepLook({
+        tripId: doc.id,
+        title: doc.brief.title.value,
+        place: doc.brief.destinations.value[0] ?? '',
+        photo: photo ?? null,
+        head: document.getElementById('trip-head')?.offsetHeight ?? null,
+        at: {
+          view,
+          day,
+          scroll: scrollY,
+          koper: talking,
+          strip: document.getElementById('koper-strip') !== null,
+        },
+      });
+    };
+    addEventListener('pagehide', keep);
+    return () => removeEventListener('pagehide', keep);
+  }, [doc, talking, photo]);
 }
 
 /** Each view keeps its own place on the page. */
@@ -593,7 +629,10 @@ function TripHead({
   }, [opening, onTitle]);
   if (!cost) return <BriefLine onPhoto={false} news={news} />;
   return (
-    <div className={cx('overflow-hidden rounded-xl', opening && wide && `grid gap-3 ${COLUMNS}`)}>
+    <div
+      id="trip-head"
+      className={cx('overflow-hidden rounded-xl', opening && wide && `grid gap-3 ${COLUMNS}`)}
+    >
       <div
         className={cx(
           'relative isolate flex min-w-0 px-3.5',
@@ -611,6 +650,7 @@ function TripHead({
         {photo && (
           <div
             style={moving ? { viewTransitionName: 'cover' } : undefined}
+            data-cover={moving && !wide ? 'head' : undefined}
             className="absolute inset-0 -z-10 bg-ink"
           >
             <img
@@ -662,6 +702,7 @@ function TripHead({
         <Cost
           ticks={roomy ? 84 : 48}
           flat={!wide}
+          moving={moving}
           className={cx(slim && !wide && 'max-md:hidden')}
         />
       )}
@@ -669,12 +710,25 @@ function TripHead({
   );
 }
 
-function Cost({ className, ticks, flat }: { className?: string; ticks: number; flat: boolean }) {
+function Cost({
+  className,
+  ticks,
+  flat,
+  moving = false,
+}: {
+  className?: string;
+  ticks: number;
+  /** Hangs under the photo, as one card with it. */
+  flat: boolean;
+  /** The photo is on its way here or away, and this comes after it. */
+  moving?: boolean;
+}) {
   const trip = useTrip();
   return (
     <button
       type="button"
       onClick={() => setDesk({ view: 'budget' })}
+      style={moving && flat ? leaving('words-cost') : undefined}
       className={cx(
         'group block w-full text-left',
         flat
@@ -810,7 +864,10 @@ function Attention({ tripId, koper }: { tripId: string; koper: KoperState }) {
 /** The strip of a run that has just been asked for. */
 function KoperSoon() {
   return (
-    <div className="mt-2.5 flex min-h-15.5 items-center gap-x-2.5 rounded-xl bg-paper pr-2 pl-3 shadow-card">
+    <div
+      id="koper-strip"
+      className="mt-2.5 flex min-h-15.5 items-center gap-x-2.5 rounded-xl bg-paper pr-2 pl-3 shadow-card"
+    >
       <Koper mood="busy" className="size-7 shrink-0" />
       <p role="status" className="min-w-0 flex-1 font-medium">
         Thinking
@@ -855,6 +912,7 @@ function KoperNews({
   const compare = useIsCopy(doc.id) && first && !working && !asks && !failed && !cut;
   return (
     <div
+      id="koper-strip"
       className={cx(
         // As high while Koper works as after it, so the plan below stays where it is.
         'relative mt-2.5 flex min-h-15.5 items-center gap-x-2.5 overflow-hidden rounded-xl bg-paper pr-2 pl-3 shadow-card',

@@ -250,7 +250,8 @@ describe('meals, diets and days by name', () => {
     const { title, text, suggestions } = await say('Is there halal food nearby?');
     expect(title).toBe('I cannot confirm halal food yet');
     expect(text).toContain('check with the place');
-    expect(suggestions).toEqual(['Add a halal dinner']);
+    // Its label would claim what nobody has checked.
+    expect(suggestions).toEqual([]);
     expect((await say('Is it wheelchair accessible?')).title).toMatch(
       /^I cannot confirm wheelchair/,
     );
@@ -316,12 +317,28 @@ describe('everyday Indonesian', () => {
     ['berapa harga hotelnya?', /for the stay$/],
     ['hari ke-2 ada apa aja?', /^Day 2 has \d stops$/],
     ['hari ke-2 ada apa aja', /^Day 2 has \d stops$/],
+    ['bisa pesenin tiket pesawatnya gak?', /^(Still to book|Booking is yours to do)/],
+    ['pesenin hotelnya dong', /^Booking is yours to do$/],
   ])('%s', async (words, title) => {
     const id = await fresh();
     const before = await plan(id);
     expect((await say(words, id)).title).toMatch(title);
     expect(await plan(id)).toEqual(before);
   });
+});
+
+it('empties a day that is named before the verb', async () => {
+  const day = async () => (await plan())[2]!.length;
+  expect(await day()).toBeGreaterThan(0);
+  expect((await say('hari 3 kosongin aja')).title).toMatch(/Day 3/);
+  expect(await day()).toBe(0);
+});
+
+it('does not call a flight booked that the plan does not have', async () => {
+  const trips = await p.trips.list({});
+  const { id } = trips.find((t) => t.title.startsWith('Yogyakarta'))!;
+  for (const words of ['book my flight for me', 'is my flight booked?'])
+    expect((await say(words, id)).title).toBe('Your plan has no flight');
 });
 
 it('answers a question about an empty plan without planning it', async () => {

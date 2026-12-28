@@ -487,16 +487,25 @@ html:has([data-cover='row']) {
   --cover-to: var(--radius-lg);
   --page-wait: 110ms;
 }
+/* On a phone the cost hangs under the photo of a trip, so its lower corners are square there. */
+@media (width < 64rem) {
+  html:has([data-cover='row']) {
+    --cover-from: var(--radius-xl) var(--radius-xl) 0 0;
+  }
+  html:has([data-cover='head']) {
+    --cover-to: var(--radius-xl) var(--radius-xl) 0 0;
+  }
+}
+/* Cut half a pixel inside the edge, where the picture would otherwise leave a hairline on its way. */
 @keyframes cover-corners {
   from {
-    border-radius: var(--cover-from);
+    clip-path: inset(0.5px round var(--cover-from));
   }
   to {
-    border-radius: var(--cover-to);
+    clip-path: inset(0.5px round var(--cover-to));
   }
 }
 ::view-transition-image-pair(cover) {
-  overflow: clip;
   animation: cover-corners 320ms var(--ease-settle) both;
 }
 ::view-transition-old(cover),
@@ -522,6 +531,13 @@ html:has([data-cover='row']) {
 ::view-transition-new(cover-title) {
   height: 100%;
   width: 100%;
+}
+/* From a page where it does not stand on the photo it waits for the photo, like the other words. */
+::view-transition-new(cover-title):only-child {
+  animation: fade 160ms var(--ease-settle) 220ms both;
+}
+::view-transition-old(cover-title):only-child {
+  animation: fade-out 90ms ease-in both;
 }
 /* One page goes before the other comes, so their words never lie on top of each other. */
 ::view-transition-old(root) {

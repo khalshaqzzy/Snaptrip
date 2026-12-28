@@ -8,6 +8,7 @@ const SPOKEN: Record<string, string> = {
   ...{ tambah: 'tambahkan', masuk: 'tambahkan', pindah: 'pindahkan', hapus: 'hapus' },
   ...{ ganti: 'ganti', cari: 'carikan', buat: 'buatkan', pesan: 'pesan', geser: 'geser' },
   ...{ kurang: 'kurangi', turun: 'turunkan', kosong: 'kosongkan', isi: 'isi', tukar: 'tukar' },
+  ...{ pesen: 'pesan', pesankan: 'pesan', booking: 'pesan' },
 };
 /**
  * Everyday Indonesian as the rules below know it: "tambahin" is "tambahkan", and "hotelnya" is the
@@ -16,6 +17,7 @@ const SPOKEN: Record<string, string> = {
 export const plainWords = (words: string) =>
   words
     .replace(/\b(\p{L}+?)in\b/giu, (said, verb: string) => SPOKEN[verb.toLowerCase()] ?? said)
+    .replace(/\bpesen\b/gi, 'pesan')
     .replace(/\b(\p{Ll}{3,})nya\b/gu, '$1');
 
 const PARTS: [RegExp, string, Window][] = [

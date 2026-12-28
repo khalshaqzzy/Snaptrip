@@ -254,13 +254,16 @@ export function KoperPanel({ koper }: { koper: KoperState }) {
         <StillOpen approval={waiting(open, approvals)!} runId={open.run.id} />
       )}
       <div ref={foot} className="shrink-0">
-        {/* Once the plan has what the last run did, so the list starts from there. */}
-        {!trip.settling &&
-          !active &&
-          !sending &&
-          !asks &&
-          trip.doc.version >= (last?.version ?? 0) &&
-          Object.keys(trip.doc.items).length > 0 && <LeftBar />}
+        {/* Once the plan has what the last run did, so the list goes on from there. */}
+        <LeftBar
+          shown={
+            !active &&
+            !sending &&
+            !asks &&
+            trip.doc.version >= (last?.version ?? 0) &&
+            Object.keys(trip.doc.items).length > 0
+          }
+        />
         <Composer koper={koper} />
       </div>
       <Announcer turn={last} asks={asks} />
@@ -548,7 +551,9 @@ function TurnView({
           <div className={cx('flex flex-col gap-2.5 empty:hidden', live && 'animate-rise')}>
             {turn.offers && <OffersCard offers={turn.offers} />}
             {turn.research && <Research research={turn.research} />}
-            {turn.receipt && tellingChanges(turn.receipt).length > 0 && <Receipt turn={turn} />}
+            {turn.receipt && !onlyBegun(turn) && tellingChanges(turn.receipt).length > 0 && (
+              <Receipt turn={turn} />
+            )}
             {turn.approvals.map((a) => (
               <ApprovalCard
                 key={a.id}
@@ -773,8 +778,9 @@ function Work({ turn, working, last }: { turn: Turn; working: boolean; last: boo
   const cut = end !== null && end.status !== 'completed' && !steps.length;
   const listed = steps.length > 0 || (!cut && tools.length > (busy ? 1 : 0));
   if (!listed) return waiting || null;
-  // What did not answer was not checked.
+  // What did not answer was not checked. The answer says so itself.
   const answered = tools.filter((t) => t.state === 'ok');
+  if (end?.status === 'completed' && !answered.length && !steps.length) return waiting || null;
   const all = [...new Set(answered.map((t) => CHECKED[t.tool] ?? 'details'))];
   // Four things do not fit on one line, and the advice is the least of them.
   const names = all.length > 3 ? all.filter((n) => n !== CHECKED.web_research) : all;
@@ -906,6 +912,13 @@ function ChoiceArt({ label, place }: { label: string; place: boolean }) {
   return object === 'camera' ? null : <Obj name={object} className="size-7 shrink-0" />;
 }
 
+/** A first draft that was cut off before its first stop has nothing to show but its own guesses. */
+const onlyBegun = (turn: Turn) =>
+  daysIn(turn) &&
+  turn.end !== null &&
+  turn.end.status !== 'completed' &&
+  !!turn.receipt?.changes.every((c) => c.entity === 'brief');
+
 function OffersCard({ offers: { offers, source } }: { offers: NonNullable<Turn['offers']> }) {
   const { doc } = useTrip();
   const flights = Object.values(doc.items).filter((i) => i.type === 'flight');
@@ -918,17 +931,18 @@ function OffersCard({ offers: { offers, source } }: { offers: NonNullable<Turn['
         <p className="font-semibold">
           {best
             ? `${plural(offers.length, 'flight')} from ${shortIdr(best.amountIdr)}`
-            : 'No live fares right now'}
-        </p>
-        <p className="text-sm text-slate">
-          {best
-            ? `For ${plural(best.travelers, 'traveler')}${source === 'cached' ? ', from an earlier check' : ''}`
             : booked
-              ? 'Your booked fare stays as it is.'
+              ? 'Your booked fare stays as it is'
               : flights.length
-                ? 'The plan keeps its estimate.'
-                : 'Nothing in your plan changes.'}
+                ? 'Your plan keeps its estimate'
+                : 'Your plan is unchanged'}
         </p>
+        {best && (
+          <p className="text-sm text-slate">
+            For {plural(best.travelers, 'traveler')}
+            {source === 'cached' && ', from an earlier check'}
+          </p>
+        )}
       </div>
       <Button size="sm" variant="secondary" onClick={() => openDialog({ kind: 'flights' })}>
         {best ? 'Compare' : 'Check again'}
@@ -1099,7 +1113,7 @@ function DayButtons({
   const count = stopsPerDay.length;
   return (
     <div
-      className="mt-2 grid gap-1"
+      className="mt-2 grid gap-1 max-[23.5rem]:has-[>:nth-child(5)]:grid-cols-4!"
       // One row up to five days, then two even ones.
       style={{
         gridTemplateColumns: `repeat(${count <= 5 ? Math.max(3, count) : count <= 10 ? Math.ceil(count / 2) : 5}, minmax(0, 1fr))`,
@@ -1122,7 +1136,7 @@ function DayButtons({
             }
             className={cx(
               dayClass(i + 1),
-              'flex min-h-11 flex-col justify-center rounded-sm px-2 text-left text-deep transition-[filter] enabled:hover:brightness-96',
+              'flex min-h-11 flex-col justify-center rounded-sm px-2 text-left whitespace-nowrap text-deep transition-[filter] enabled:hover:brightness-96',
               stops ? 'bg-tint' : 'border-[1.5px] border-dashed border-tint bg-paper',
             )}
           >

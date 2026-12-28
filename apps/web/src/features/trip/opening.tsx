@@ -1,21 +1,26 @@
 import type { StoryPhoto } from '@snaptrip/shared';
 import { useState } from 'react';
 import { mediaUrl } from '../../lib/data/media.js';
-import { cx } from '../../ui/cx.js';
+import { cx, dayClass } from '../../ui/cx.js';
+import type { View } from './context.js';
 import { Skeleton } from '../../ui/feedback.js';
 
-/** What a trip looked like on the page that led to it, for a way there through Google's sign-in. */
+/** What a trip looked like before the page was loaded anew: on `/new`, or on its own page. */
 export interface Look {
+  /** Null for a trip that was just asked for and comes back from Google's sign-in. */
+  tripId: string | null;
   title: string;
   place: string;
   photo: StoryPhoto | null;
-  /** Koper chooses the dates and the airport, which takes a line of its own on a phone. */
-  open: boolean;
+  /** How high its head was, or null when that is not known. */
+  head: number | null;
+  /** Where the traveler was on the page. */
+  at?: { view: View; day: number; scroll: number; koper: boolean; strip: boolean };
 }
 const LOOK_KEY = 'opening-trip';
 export const keepLook = (look: Look) => sessionStorage.setItem(LOOK_KEY, JSON.stringify(look));
 
-/** Read once per page load, because only the trip that was just asked for looks like this. */
+/** Read once per page load, because only the trip it opens with looks like this. */
 let kept: Look | null = null;
 try {
   kept = JSON.parse(sessionStorage.getItem(LOOK_KEY) ?? 'null') as Look | null;
@@ -27,7 +32,7 @@ let keptFor: string | null = null;
 /** The trip this page load started with. Any other page there means nobody came back for one. */
 export function lookFor(tripId: string | null): Look | null {
   keptFor ??= tripId ?? 'none';
-  return keptFor === tripId ? kept : null;
+  return keptFor === tripId && (kept?.tripId === null || kept?.tripId === tripId) ? kept : null;
 }
 export const tripInPath = () => /^\/trip\/([^/]+)$/.exec(location.pathname)?.[1] ?? null;
 
@@ -37,11 +42,8 @@ export const opened = {
     (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)
       ?.type === 'reload',
 };
-const PANEL_KEY = 'koper-open';
-export const keepPanel = (tripId: string | null) =>
-  tripId ? sessionStorage.setItem(PANEL_KEY, tripId) : sessionStorage.removeItem(PANEL_KEY);
-export const panelWasOpen = (tripId: string) =>
-  opened.again && sessionStorage.getItem(PANEL_KEY) === tripId;
+/** Where the traveler was before a reload. */
+export const wasAt = (tripId: string) => (opened.again && lookFor(tripId)?.at) || null;
 
 export const COLUMNS = 'grid-cols-[minmax(0,1fr)_minmax(0,1.04fr)]';
 
@@ -61,10 +63,14 @@ export function PlannedSoon() {
 /** The page as it will be: the head, the first day, the map and Koper's panel keep these places. */
 export function TripSkeleton() {
   const [tripId] = useState(tripInPath);
-  const [reopened] = useState(() => tripId !== null && panelWasOpen(tripId));
-  const look = lookFor(tripId);
+  const [was] = useState(() => (tripId === null ? null : wasAt(tripId)));
+  const reopened = was?.koper ?? false;
+  const kept = lookFor(tripId);
+  // The other views have no photo at their head.
+  const look = !was || was.view === 'plan' ? kept : null;
   // A trip that was just asked for opens with Koper next to it, where there is room for both.
-  const beside = reopened || look !== null;
+  const asked = kept?.tripId === null;
+  const beside = reopened || asked;
   // Next to the panel, plan and map only fit side by side on a large screen.
   const pair = beside
     ? 'min-[90rem]:grid-cols-[minmax(0,1fr)_minmax(0,1.04fr)]'
@@ -83,16 +89,24 @@ export function TripSkeleton() {
             className={cx(
               'relative isolate h-48 overflow-hidden rounded-xl bg-ink-soft',
               beside ? 'min-[90rem]:h-34' : 'lg:h-34',
-              look?.open && 'max-sm:h-57',
             )}
+            style={
+              look?.head && matchMedia(asked ? '(width < 40rem)' : 'all').matches
+                ? { height: look.head }
+                : undefined
+            }
           >
             {look && <LookHead look={look} />}
           </div>
           <div className={cx('h-34 rounded-xl bg-ink-soft', second)} />
         </div>
-        {look && <div className="mt-2.5 h-15.5 rounded-xl bg-paper shadow-card lg:hidden" />}
+        {(asked || was?.strip) && (
+          <div
+            className={cx('mt-2.5 h-15.5 rounded-xl bg-paper shadow-card', asked && 'lg:hidden')}
+          />
+        )}
         <div className={cx('mt-2.5 grid items-start gap-3 md:mt-3', pair)}>
-          <div className="day-1 tinted rounded-2xl p-2.5 sm:p-3">
+          <div className={cx(dayClass(was?.day ?? 1), 'tinted rounded-2xl p-2.5 sm:p-3')}>
             <div className="flex animate-breathe flex-col gap-2 px-1 pt-1 pb-3">
               <span className="h-3.5 w-12 rounded-full bg-deep/15" />
               <span className="h-5 w-48 rounded-full bg-deep/15" />
@@ -108,7 +122,7 @@ export function TripSkeleton() {
           />
         </div>
       </div>
-      {look && (
+      {kept && !reopened && (
         <div className="fixed inset-x-0 bottom-0 flex justify-center px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:hidden">
           <span className="h-13 w-full max-w-78 rounded-full bg-paper shadow-float" />
         </div>

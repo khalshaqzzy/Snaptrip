@@ -124,6 +124,8 @@ belongs in the agent's instructions and its tests.
 - Read budget, people and dates as facts about the trip before looking for a stop.
 - Never report another change as if it were the one that was asked. Name the difference in the title: how many stops
   were added, which days are still empty, which city was left out.
+- When a booking is asked about that the plan does not have, start with that: “Your plan has no flight”.
+- When live fares cannot be checked, the headline says so and the answer says that the plan is unchanged.
 - Say so when something cannot be done, and what can. The time of a flight, for example, changes only by choosing
   another flight.
 
@@ -136,7 +138,7 @@ belongs in the agent's instructions and its tests.
 - Match a stop by name only when one fits clearly better. When several fit, show them and carry out the first
   request with the one chosen. When none fits, change nothing.
 - Understand everyday Indonesian: “tambahin tempat kopi sore hari 1”, “pindahin”, “berapa harga hotelnya?”, “hari ke-2 ada
-  apa aja”. “Only 3 days please” and “3 hari saja” are the length of the trip.
+  apa aja”, “pesen hotel”, “hari 3 kosongin aja”. “Only 3 days please” and “3 hari saja” are the length of the trip.
 - A question about a plan that is still empty gets an answer. It does not start one.
 - Read hours by what they are for: “dinner at 8” and “makan malam jam 8” are at 20:00.
 - A dish or place that was named goes in under that name.
@@ -144,7 +146,7 @@ belongs in the agent's instructions and its tests.
   one more.
 - A named day is part of the request. When the stop is on another day, say so instead of changing that one.
 - Never say that food is halal, vegetarian or free of something, or that a place is accessible, unless a source says
-  so. Say that it cannot be confirmed.
+  so. Say that it cannot be confirmed, and do not name it on a button either.
 
 ### Protect the traveler's work
 

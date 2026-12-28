@@ -175,7 +175,7 @@ The suitcase (Indonesian: *koper*) is the brand mark and the face of the assista
   opened is not written again.
 - “Left for you” lists what remains: confirm assumed dates, fill free days, book flights and stays. One line while
   closed, with the next thing named. It waits while Koper plans or asks, and is not there for a trip that has nothing
-  left.
+  left. A day that Koper filled comes back ticked. The day of the flight home is not on it.
 - One change is one row with Undo beside its heading.
 - Each answer ends with what changed: stops first, a stop and its price as one line, one Undo for all of
   it. A moved stop shows both times (“07:50 → 15:00”). Undo says how much it took back and what it kept because the traveler edited it.
@@ -253,24 +253,28 @@ CSS and a few small helpers in `apps/web/src/ui`.
 | `useSlider` | Moves the pill of tabs, views, days and the main navigation to the chosen entry |
 | `useFlip` | Lets rows glide to their new place when their order changes. The moved row (`leadMove`) lifts and passes over the others; the rides between them come back once it has landed |
 | `followInto` | Scrolls along with something that opens near the foot of the screen, so it is one movement |
+| `useGrowth` | Lets a panel grow and shrink with its rows while Koper works or the order changes |
 
 - Every press shows its result at once and is corrected if the server refuses. Results that are being
   replaced stay in place, dimmed, until the new ones are here.
 - One photo leads from page to page. It grows from the card in Explore into the story, from the row in My trips or the
   outline of a new trip into the head of the trip, and back. The next page is fetched before it opens, for at most
   0.6 s, so the photo has somewhere to go. The trip's name travels as a layer of its own, so it is never seen twice.
-  Other words on the photo (`leaving`) are gone before it moves and come back once it has landed.
+  Other words on the photo (`leaving`) are gone before it moves and come back once it has landed. A name with no
+  counterpart on the other page waits until the photo is there.
 - Pages without a shared photo fade through: the old one leaves in 90 ms before the new one comes in.
 - A plan arrives in the order it happens: its object lands and stops follow 80 ms apart. The total turns to its new
   value. While costs are still coming in, the line next to it stays neutral instead of changing between green and amber.
 - Another day comes in from the side it is on. A moved stop glides there; a dragged one is there already.
 - The map waits behind a quiet panel until the first stop has a place, so it never shows a whole continent.
-- Dialogs, sheets and menus leave faster than they come, and keep their words until they are gone.
+- Dialogs, sheets and menus leave faster than they come, and keep their words until they are gone. A menu in which
+  something was chosen is gone at once, so its result is not covered.
+- What a move did is said in one short line (“Moved to 18:30, next at 20:00”), and the moved stop stays in view.
 - Coming back from Google's sign-in opens the trip with the photo and the name it had on `/new`, where the page will have
   them. The colour of the page is there before anything has loaded.
 - Undo goes back at once, by the same engine as the server, and is corrected if the server decides otherwise.
-- A reload shows the same page again: the head is dark from the start, the panel is open if it was, and what Koper says
-  comes together with the plan.
+- A reload shows the same page again: the same view, day and place on the page, the head with its photo from the start,
+  the panel open if it was. What Koper says comes together with the plan.
 - Not animated: scrolling, cards that load, typing, errors, the map, and anything after a reload.
 - A new trip has its final shape from the first frame. When its dates are known, so are its days. When nothing is known
   yet, the traveler's own sentence heads the page. Nothing says “Nothing planned yet” while planning is on its way.
@@ -351,6 +355,8 @@ button. Anything that can be taken back offers Undo instead of asking first.
 - “Fill in the details” on Home opens the page with everything the sentence already says. What is left of the sentence
   becomes the note.
 - What was filled in survives a reload and signing in.
+- Trip details and “Plan a similar trip” choose dates with the same calendar (`WhenField`): the first day, and the days
+  that follow from the length.
 - Dates leave out the year under 640 px, where they would be cut.
 
 ### The trip page

@@ -21,6 +21,12 @@ function openedBy(): HTMLElement | null {
   return menu ? document.getElementById(menu) : active;
 }
 
+/** Where the keyboard goes on when the button that was pressed is gone: its group's first choice. */
+export function focusHome(home: Element | null | undefined) {
+  const to = home?.querySelector<HTMLElement>('[data-home-first]') ?? home?.querySelector('button');
+  to?.focus({ preventScroll: true });
+}
+
 /** A centred dialog on wide screens and a bottom sheet on phones. */
 export function Dialog({
   open,
@@ -42,15 +48,19 @@ export function Dialog({
   onOpenAutoFocus?: (event: Event) => void;
 }) {
   // Noted before a field inside takes the focus, so closing leads back to what opened it.
-  const [opener, setOpener] = useState<{ open: boolean; element: HTMLElement | null }>({
-    open: false,
-    element: null,
-  });
+  const [opener, setOpener] = useState<{
+    open: boolean;
+    element: HTMLElement | null;
+    home?: Element | null | undefined;
+  }>({ open: false, element: null });
   // What it says stays as it was while it closes, even when the thing it was about is gone.
   const kept = useRef({ title, description, children, footer });
   if (open) kept.current = { title, description, children, footer };
   const shown = kept.current;
-  if (open !== opener.open) setOpener({ open, element: open ? openedBy() : opener.element });
+  if (open !== opener.open) {
+    const element = open ? openedBy() : opener.element;
+    setOpener({ open, element, home: open ? element?.closest('[data-home]') : opener.home });
+  }
   const began = useRef(open);
   useEffect(() => {
     if (began.current !== open) passToasts();
@@ -77,6 +87,7 @@ export function Dialog({
           onCloseAutoFocus={(e) => {
             e.preventDefault();
             if (opener.element?.isConnected) opener.element.focus({ preventScroll: true });
+            else focusHome(opener.home);
           }}
           className={cx(
             'fixed z-50 flex flex-col bg-paper shadow-lift focus:outline-none',
@@ -124,7 +135,9 @@ export const DialogClose = RDialog.Close;
 
 /** Over the messages in the corner, which would hide its last choices. */
 const surface =
-  'z-65 animate-pop rounded-lg bg-paper p-1.5 shadow-float focus:outline-none data-[state=closed]:animate-pop-out';
+  'z-65 animate-pop rounded-lg bg-paper p-1.5 shadow-float focus:outline-none data-[state=closed]:animate-pop-out data-chosen:data-[state=closed]:animate-none';
+/** A menu that was used is gone at once. It would follow the row it belongs to when that one moves. */
+const chosen = (e: { currentTarget: HTMLElement }) => void (e.currentTarget.dataset.chosen = '');
 
 export function Menu({
   trigger,
@@ -147,6 +160,7 @@ export function Menu({
           align={align}
           sideOffset={6}
           collisionPadding={12}
+          onClickCapture={chosen}
           onPointerDown={() => (pressed.current = true)}
           onKeyDown={() => (pressed.current = false)}
           onCloseAutoFocus={(e) => {
@@ -224,6 +238,7 @@ export function MenuSub({
       </DropdownMenu.SubTrigger>
       <DropdownMenu.Portal>
         <DropdownMenu.SubContent
+          onClickCapture={chosen}
           sideOffset={4}
           collisionPadding={12}
           className={cx(surface, 'max-h-80 min-w-44 overflow-y-auto')}

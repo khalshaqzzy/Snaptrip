@@ -104,10 +104,13 @@ function LiveMap({ full = false, size, className }: MapProps) {
 export function MapSoon({
   idle = false,
   loading = false,
+  unknown = false,
 }: {
   idle?: boolean;
   /** There are places, and where they are is on its way. */
   loading?: boolean;
+  /** There are places, but Google did not say where they are. */
+  unknown?: boolean;
 }) {
   return (
     <div className="absolute inset-0 flex flex-col items-center justify-center gap-2.5 bg-well px-6 text-center">
@@ -116,7 +119,9 @@ export function MapSoon({
         {loading
           ? 'Finding your stops on the map'
           : idle
-            ? 'Stops with a place show up here'
+            ? unknown
+              ? 'These stops have no location on the map yet'
+              : 'Stops with a place show up here'
             : 'The map fills in as stops get their place'}
       </p>
     </div>
@@ -147,7 +152,7 @@ function Fading({ on, children }: { on: boolean; children: ReactNode }) {
 
 function Loaded({ full, mapId, onFail }: { full: boolean; mapId: string; onFail: () => void }) {
   const status = useApiLoadingStatus();
-  const { settling, doc } = useTrip();
+  const { settling, checking, doc } = useTrip();
   const { pins, missing, day } = usePins();
   const open = useDesk((s) => s.open);
   const chosen = open ? doc.items[open] : undefined;
@@ -183,7 +188,8 @@ function Loaded({ full, mapId, onFail }: { full: boolean; mapId: string; onFail:
       <Fading on={!pins.length}>
         <MapSoon
           idle={!settling}
-          loading={Object.values(doc.items).some((i) => i.placeId && i.dayId)}
+          loading={checking && Object.values(doc.items).some((i) => i.placeId && i.dayId)}
+          unknown={Object.values(doc.items).some((i) => i.placeId && i.dayId)}
         />
       </Fading>
       <div className="pointer-events-none absolute inset-x-2.5 top-2.5 flex flex-col items-start gap-2 *:pointer-events-auto">

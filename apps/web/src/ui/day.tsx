@@ -24,14 +24,19 @@ export function TripBar({ stops, className }: { stops: readonly number[]; classN
     <span
       role="img"
       aria-label={`${stops.length} ${stops.length === 1 ? 'day' : 'days'}, ${total} ${total === 1 ? 'stop' : 'stops'}`}
-      className={cx('flex h-1.5', stops.length > 7 ? 'gap-px' : 'gap-0.5', className)}
+      className={cx(
+        'flex h-1.5 overflow-hidden',
+        stops.length > 7 ? 'gap-px' : 'gap-0.5',
+        className,
+      )}
     >
       {stops.map((count, i) => (
         <span
           key={i}
           className={cx(
             dayClass(i + 1),
-            stops.length > 7 ? 'min-w-1' : 'min-w-1.5',
+            // Many days share a short line, so none of them may ask for more than its part.
+            stops.length > 7 ? 'min-w-0' : 'min-w-1.5',
             'rounded-full bg-[color-mix(in_oklab,var(--day-tint),var(--day-line)_38%)]',
           )}
           style={{ flex: `${Math.max(1, count)} 1 0` }}

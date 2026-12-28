@@ -34,8 +34,12 @@ export function tasksOf(doc: TripDocument): Task[] {
     });
   }
   for (const name of daysToFill(doc)) {
-    const day = doc.days[Number(name.slice(4)) - 1];
+    const number = Number(name.slice(4));
+    const day = doc.days[number - 1];
     if (!day) continue;
+    // The day of the flight home may stay as it is. Koper does not call it free either.
+    const home = number > 1 && number === doc.days.length;
+    if (home && itemsInDay(doc, day.id).some((i) => i.type === 'flight')) continue;
     tasks.push({
       id: `fill:${day.id}`,
       label: `Plan ${name}`,
@@ -74,10 +78,20 @@ export function tasksOf(doc: TripDocument): Task[] {
 }
 
 /** A day that is planned now is no longer a gap, but the traveler should see it settled. */
-export function keepSettled(before: readonly Task[], now: readonly Task[]): Task[] {
+export function keepSettled(
+  before: readonly Task[],
+  now: readonly Task[],
+  doc: TripDocument,
+): Task[] {
   const here = new Set(now.map((t) => t.id));
-  const filled = before
-    .filter((t) => t.at.kind === 'fill' && !here.has(t.id))
-    .map((t) => ({ ...t, done: true }));
-  return [...filled, ...now];
+  const filled = before.flatMap((t) => {
+    if (t.at.kind !== 'fill' || here.has(t.id)) return [];
+    const { dayId } = t.at;
+    const number = doc.days.findIndex((d) => d.id === dayId) + 1;
+    // The day itself may be gone, or have another number.
+    return number ? [{ ...t, settled: `Day ${number} planned`, done: true }] : [];
+  });
+  // In the order of the list, which starts with the dates.
+  const dates = now.filter((t) => t.id === 'dates');
+  return [...dates, ...filled, ...now.filter((t) => t.id !== 'dates')];
 }

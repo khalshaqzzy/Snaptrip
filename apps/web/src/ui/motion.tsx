@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { cx } from './cx.js';
 
 /**
@@ -51,6 +51,49 @@ export function Reveal({
       <div className={cx('min-h-0 min-w-0', !(still && open) && 'overflow-hidden')}>{children}</div>
     </div>
   );
+}
+
+/**
+ * Lets a box whose content is still arriving grow to its new height, instead of jumping there and
+ * pushing the page along.
+ */
+export function useGrowth(on: boolean): (box: HTMLElement | null) => (() => void) | undefined {
+  const active = useRef(on);
+  active.current = on;
+  return useCallback((box: HTMLElement | null) => {
+    if (!box) return;
+    let height = box.offsetHeight;
+    let growing: Animation | null = null;
+    const measure = () => {
+      const from = growing ? box.offsetHeight : height;
+      growing?.cancel();
+      growing = null;
+      height = box.offsetHeight;
+      if (!active.current || Math.abs(height - from) < 6) return;
+      if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      growing = box.animate(
+        [
+          { height: `${from}px`, overflow: 'clip' },
+          { height: `${height}px`, overflow: 'clip' },
+        ],
+        { duration: 280, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' },
+      );
+      growing.onfinish = () => (growing = null);
+    };
+    // Its children, because the box itself changes on every frame of the way.
+    const sizes = new ResizeObserver(measure);
+    const follow = () => {
+      sizes.disconnect();
+      for (const child of box.children) sizes.observe(child);
+    };
+    follow();
+    const list = new MutationObserver(follow);
+    list.observe(box, { childList: true });
+    return () => {
+      sizes.disconnect();
+      list.disconnect();
+    };
+  }, []);
 }
 
 /**

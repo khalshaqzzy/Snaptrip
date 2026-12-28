@@ -151,7 +151,15 @@ test('copies a public trip after signing in and puts a change back', async ({ pa
   await page.waitForURL(/\/t\/bali-temples-and-coffee/);
   await button(page, 'Plan a similar trip').click();
   await page.getByLabel('Leaving from').fill('Surabaya');
-  await page.getByLabel('First day').fill('2027-03-05');
+  // Opens on the month that comes next, whatever today is.
+  await page.getByLabel('When').click();
+  const calendar = page.getByRole('dialog', { name: 'Choose the first day' });
+  await button(calendar, 'Next month').click();
+  await calendar
+    .getByRole('button', { name: /^Friday/ })
+    .last()
+    .click();
+  await button(calendar, 'Done').click();
   await page
     .getByLabel(/budget/i)
     .first()

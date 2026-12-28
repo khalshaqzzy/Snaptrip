@@ -1,6 +1,7 @@
 import {
   countTravelers,
   daysBetween,
+  MAX_SETUP_DAYS,
   parseIdr,
   previewOps,
   titleForDays,
@@ -12,7 +13,7 @@ import {
 } from '@snaptrip/shared';
 import { CopyIcon, PencilSimpleIcon } from '@phosphor-icons/react';
 import { useState } from 'react';
-import { dateSpan, formatIdr, plural, shortIdr, shortSpan } from '../../lib/format.js';
+import { addDays, dateSpan, formatIdr, plural, shortIdr, shortSpan } from '../../lib/format.js';
 import { Button } from '../../ui/button.js';
 import { cx } from '../../ui/cx.js';
 import { Fit } from '../../ui/fit.js';
@@ -20,8 +21,9 @@ import { CountField, Field, Input, Select } from '../../ui/fields.js';
 import { Notice } from '../../ui/feedback.js';
 import { Dialog } from '../../ui/overlay.js';
 import { Segmented } from '../../ui/segmented.js';
+import { WhenField } from '../../ui/when.js';
 import { usePlacePhoto } from '../explore/queries.js';
-import { MODE_LABELS, ORIGINS } from '../remix/setup.js';
+import { MODE_LABELS, ORIGINS, today } from '../remix/setup.js';
 import { closeDialog, openDialog, useDesk, useTrip } from './context.js';
 import { useIsCopy } from './remix.js';
 
@@ -207,22 +209,43 @@ export function BriefDialog() {
       onOpenChange={(next) => !next && closeDialog()}
       title="Trip details"
       size="lg"
+      footer={<BriefFoot />}
     >
       {open && <BriefForm />}
     </Dialog>
   );
 }
 
+const FORM = 'trip-details';
+
+function BriefFoot() {
+  const photo = usePlacePhoto(useTrip().doc.brief.destinations.value[0]);
+  return (
+    <>
+      {photo?.credit && (
+        <p className="mr-auto min-w-0 text-xs text-slate">Photo by {photo.credit}</p>
+      )}
+      <Button variant="quiet" onClick={closeDialog}>
+        Cancel
+      </Button>
+      <Button type="submit" form={FORM}>
+        Save details
+      </Button>
+    </>
+  );
+}
+
 function BriefForm() {
   const { doc, live, edit, ledger } = useTrip();
   const { brief } = doc;
-  const photo = usePlacePhoto(brief.destinations.value[0]);
+  const { value: dates } = brief.dates;
+  const before = dates ? daysBetween(dates.startDate, dates.endDate) + 1 : doc.days.length || 3;
   const [form, setForm] = useState(() => ({
     title: brief.title.value,
     destinations: brief.destinations.value.join(', '),
     origin: brief.origin.value ?? '',
-    startDate: brief.dates.value?.startDate ?? '',
-    endDate: brief.dates.value?.endDate ?? '',
+    startDate: dates?.startDate ?? '',
+    days: before,
     ...brief.travelers.value,
     budget: brief.targetBudgetIdr.value === null ? '' : formatIdr(brief.targetBudgetIdr.value),
     interests: brief.interests.value.join(', '),
@@ -241,16 +264,12 @@ function BriefForm() {
   });
   const errors = {
     title: form.title.trim() ? undefined : 'Give the trip a name',
-    dates:
-      Boolean(form.startDate) !== Boolean(form.endDate)
-        ? 'Choose both dates'
-        : form.endDate < form.startDate
-          ? 'The last day is before the first day'
-          : undefined,
+    // Without a first day the length has nothing to count from.
+    dates: !form.startDate && form.days !== before ? 'Choose the first day too' : undefined,
     budget: form.budget.trim() && !budget.ok ? 'Write an amount such as 8,5 juta' : undefined,
   };
 
-  const length = form.startDate && form.endDate ? daysBetween(form.startDate, form.endDate) + 1 : 0;
+  const length = form.startDate ? form.days : 0;
   const values: Partial<BriefValues> = {
     // "4 days in Bali" counts along, unless the traveler is writing a name.
     title:
@@ -259,8 +278,9 @@ function BriefForm() {
         : form.title.trim(),
     destinations: list(form.destinations),
     origin: form.origin.trim() || null,
-    dates:
-      form.startDate && form.endDate ? { startDate: form.startDate, endDate: form.endDate } : null,
+    dates: form.startDate
+      ? { startDate: form.startDate, endDate: addDays(form.startDate, form.days - 1) }
+      : null,
     travelers: { adults: form.adults, children: form.children, infants: form.infants },
     targetBudgetIdr: budget.ok ? budget.amountIdr : null,
     interests: list(form.interests),
@@ -290,6 +310,7 @@ function BriefForm() {
 
   return (
     <form
+      id={FORM}
       className="flex flex-col gap-4"
       onSubmit={(e) => {
         e.preventDefault();
@@ -315,28 +336,26 @@ function BriefForm() {
           )}
         </Field>
       </div>
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-        <Field label="First day" hint={assumed('dates')} error={errors.dates}>
-          {(p) => (
-            <Input
-              {...p}
-              type="date"
-              value={form.startDate}
-              onChange={(e) => set({ startDate: e.target.value })}
-            />
-          )}
-        </Field>
-        <Field label="Last day">
-          {(p) => (
-            <Input
-              {...p}
-              type="date"
-              min={form.startDate}
-              value={form.endDate}
-              onChange={(e) => set({ endDate: e.target.value })}
-            />
-          )}
-        </Field>
+      <div className="grid grid-cols-[minmax(0,1fr)_8.5rem] gap-3 sm:grid-cols-[minmax(0,1fr)_8.5rem_minmax(0,1fr)]">
+        <WhenField
+          start={form.startDate}
+          days={form.days}
+          min={today()}
+          empty="No dates yet"
+          clear="No dates"
+          hint={assumed('dates')}
+          error={errors.dates}
+          onChange={(startDate) => set({ startDate })}
+        />
+        <CountField
+          label="How long"
+          unit="days"
+          min={1}
+          max={Math.max(MAX_SETUP_DAYS, before)}
+          value={form.days}
+          text={plural(form.days, 'day')}
+          onChange={(days) => set({ days })}
+        />
         <Field label="Leaving from" hint={assumed('origin')} className="max-sm:col-span-2">
           {(p) => (
             <>
@@ -450,15 +469,6 @@ function BriefForm() {
           </ul>
         </Notice>
       )}
-      <div className="flex items-center justify-end gap-2">
-        {photo?.credit && (
-          <p className="mr-auto min-w-0 text-xs text-slate">Photo by {photo.credit}</p>
-        )}
-        <Button variant="quiet" onClick={closeDialog}>
-          Cancel
-        </Button>
-        <Button type="submit">Save details</Button>
-      </div>
     </form>
   );
 }

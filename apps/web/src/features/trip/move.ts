@@ -7,6 +7,7 @@ import {
   type Item,
 } from '@snaptrip/shared';
 import { leadMove } from '../../ui/flip.js';
+import { followInto } from '../../ui/motion.js';
 import { toast } from '../../ui/toast.js';
 import { setDesk, useTrip, type Trip } from './context.js';
 import { undo } from './edits.js';
@@ -56,16 +57,17 @@ export function moveStop(
   );
   const also =
     others.length === 1
-      ? `, the stop after it at ${others[0]!.time}`
+      ? `, next at ${others[0]!.time}`
       : others.length
-        ? `. ${others.length} stops after it start later`
+        ? `, ${others.length} more later`
         : '';
   toast({
     ...(clash && { tone: 'info' as const }),
     message: clash
       ? `Moved. ${clash.message}${clashes.length > 1 ? `, and ${clashes.length - 1} more to fix` : ''}`
       : dayId === item.dayId
-        ? `${item.label} ${time ? `now starts at ${time}` : 'is moved'}${also}`
+        ? // The stop is on screen, so its name would only make the message cover more of the day.
+          `Moved${time ? ` to ${time}` : ''}${also}`
         : `${item.label} ${where}${day && at ? ` at ${at}` : ''}${also}`,
     key: 'trip',
     action: { label: 'Undo', run: () => void undo(trip.id) },
@@ -85,6 +87,11 @@ export function useMove(item: Item) {
         .querySelector<HTMLElement>(`#stop-${CSS.escape(item.id)} [data-toggle]`)
         ?.focus({ preventScroll: false }),
     );
+  /** The message stands at the foot of the screen, and the stop and what is said about it above it. */
+  const keepInView = () => {
+    keepFocus();
+    followInto(`stop-${item.id}`);
+  };
   const toDay = (dayId: string | null) =>
     moveStop(trip, item, dayId, dayId === null ? undefined : slotInDay(doc, item.id, dayId));
   const across = (delta: number) => {
@@ -101,14 +108,14 @@ export function useMove(item: Item) {
       at > 0
         ? () => {
             moveStop(trip, item, item.dayId, siblings[at - 2]?.id ?? null);
-            keepFocus();
+            keepInView();
           }
         : undefined,
     down:
       at >= 0 && at < siblings.length - 1
         ? () => {
             moveStop(trip, item, item.dayId, siblings[at + 1]!.id);
-            keepFocus();
+            keepInView();
           }
         : undefined,
     previousDay: across(-1),

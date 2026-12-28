@@ -579,6 +579,13 @@ function dayList(days: number[]): string {
 }
 
 /** What the plan says about money, in the fewest words. */
+/** What a request to book is about when the plan has no such thing, or null when it has. */
+function notInPlan(doc: TripDocument, words: string): string | null {
+  const has = (type: Item['type']) => Object.values(doc.items).some((i) => i.type === type);
+  if (asksForFlight(words)) return has('flight') ? null : 'Your plan has no flight';
+  return asksForStay(words) && !has('stay') ? 'Your plan has no stay' : null;
+}
+
 /** "Rp 16,8 jt", where the last rupiah does not matter. */
 const shortAmount = (amount: number) =>
   amount < 999_500
@@ -2196,7 +2203,7 @@ async function directRequest(
   if (
     askedDay &&
     (FREE_DAY.test(prompt) ||
-      /^(?:(?:please|tolong|can you|could you) )?(?:(?:remove|delete|drop|skip|hapus|buang)\b.*\b(?:everything|all|semua(?:nya)?)\b|(?:clear|empty|kosongkan)\b)/i.test(
+      /^(?:(?:please|tolong|can you|could you) )?(?:(?:remove|delete|drop|skip|hapus|buang)\b.*\b(?:everything|all|semua(?:nya)?)\b|(?:(?:day|hari) (?:ke-?)?\d+ )?(?:di)?(?:clear|empty|kosongkan)\b)/i.test(
         prompt,
       ))
   ) {
@@ -2305,6 +2312,11 @@ async function directRequest(
     const open = (type: Item['type']) =>
       Object.values(doc.items).some((i) => i.type === type && !isBooked(bookingOf(doc, i)));
     const both = !asksForStay(prompt) && !asksForFlight(prompt);
+    const missing = notInPlan(doc, prompt);
+    if (missing) {
+      await api.wait(300);
+      return done(missing);
+    }
     const offers = [
       ...(open('flight') && (both || asksForFlight(prompt)) ? ['Book the flights'] : []),
       ...(open('stay') && (both || asksForStay(prompt)) ? ['Book the stay'] : []),
@@ -2934,19 +2946,12 @@ async function answer(
   }
 
   // Nobody should eat somewhere because a plan happened to have a meal in it.
-  const need = needIn(prompt);
   const want = wantIn(prompt);
-  const meal = want?.type === 'food' && want.window ? want.one : 'dinner';
+  const need = needIn(prompt);
   if (need) {
     say('Your plan does not say, so check with the place before you go.');
-    return done(
-      `I cannot confirm ${need.what} yet`,
-      need.diet
-        ? [
-            `Add a ${need.diet} ${meal}${askedDay ? ` on Day ${doc.days.indexOf(askedDay) + 1}` : ''}`,
-          ]
-        : [],
-    );
+    // No dish under that name is offered either. Its label would claim what nobody has checked.
+    return done(`I cannot confirm ${need.what} yet`);
   }
 
   const items = doc.days.flatMap((d) => itemsInDay(doc, d.id));
@@ -2962,6 +2967,8 @@ async function answer(
     const big = open.filter((i) => i.type === 'flight' || i.type === 'stay');
     const rest = open.length - big.length;
     const booked = items.filter((i) => isBooked(bookingOf(doc, i)));
+    const missing = notInPlan(doc, prompt);
+    if (missing) return done(missing);
     if (!big.length) {
       say(
         `${booked.length ? `${list(booked.map((i) => i.label))} ${booked.length > 1 ? 'are' : 'is'} booked. ` : ''}${rest ? `${rest === 1 ? '1 other stop has' : `${rest} other stops have`} an estimate, and few of those need a booking.` : ''}`,
@@ -3224,9 +3231,7 @@ const kiwiDown: Scenario = async (api) => {
     api.emit('flight_offers', { offers: found.offers, source: found.status });
   }
   return done(
-    found.offers.length
-      ? 'Showing fares from an earlier check'
-      : 'I could not check live fares. Your plan is unchanged',
+    found.offers.length ? 'Showing fares from an earlier check' : 'I could not check live fares',
   );
 };
 

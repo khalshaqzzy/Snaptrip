@@ -1,13 +1,12 @@
 import { countryIn, KNOWN_PLACES, MAX_SETUP_DAYS, placeName, setupPrompt } from '@snaptrip/shared';
-import { ArrowLeftIcon, CalendarBlankIcon, CaretDownIcon, UsersIcon } from '@phosphor-icons/react';
-import { useRef, useState } from 'react';
+import { ArrowLeftIcon, CaretDownIcon, UsersIcon } from '@phosphor-icons/react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { errorText } from '../../lib/data/client.js';
 import { mediaUrl } from '../../lib/data/media.js';
-import { addDays, dateSpan, plural, shortIdr, shortSpan } from '../../lib/format.js';
+import { plural, shortIdr } from '../../lib/format.js';
 import { useMediaQuery, useTitle } from '../../lib/hooks.js';
 import { Button } from '../../ui/button.js';
-import { TripCalendar } from '../../ui/calendar.js';
 import { Combobox } from '../../ui/combobox.js';
 import { cx } from '../../ui/cx.js';
 import { Fit } from '../../ui/fit.js';
@@ -17,6 +16,7 @@ import { Reveal } from '../../ui/motion.js';
 import { Obj } from '../../ui/objects.js';
 import { Picker } from '../../ui/overlay.js';
 import { Segmented } from '../../ui/segmented.js';
+import { opener, WhenField } from '../../ui/when.js';
 import { INTERESTS } from '../explore/interests.js';
 import { usePlacePhoto, usePopularPlaces } from '../explore/queries.js';
 import { MODE_LABELS, ORIGINS, today } from '../remix/setup.js';
@@ -61,7 +61,9 @@ export default function NewTripPage() {
         title: tripName(place, shown.days),
         place,
         photo,
-        open: !shown.startDate && !shown.origin.trim(),
+        tripId: null,
+        // Two lines of facts when Koper chooses the dates and the airport.
+        head: shown.startDate || shown.origin.trim() ? null : 228,
       }),
   });
 
@@ -157,7 +159,17 @@ export default function NewTripPage() {
           {/* It opens under the field, so the field stays under the thumb that chose the place. */}
           {!wide && <Reveal open={place !== ''}>{outline}</Reveal>}
           <div className="grid grid-cols-[minmax(0,1fr)_8.5rem] gap-x-3 gap-y-4 sm:grid-cols-[minmax(0,1fr)_8.5rem_minmax(0,1fr)]">
-            <When draft={shown} onChange={(startDate) => set({ startDate })} />
+            <WhenField
+              start={shown.startDate}
+              days={shown.days}
+              near={shown.around || null}
+              min={today()}
+              empty="Any dates"
+              clear="Any dates"
+              foot={!wide}
+              next="where"
+              onChange={(startDate) => set({ startDate })}
+            />
             <CountField
               label="How long"
               unit="days"
@@ -313,6 +325,15 @@ function Where({
   const popular = usePopularPlaces();
   const photoOf = (name: string) => popular?.find((p) => p.name === name)?.photo;
   const chosen = nameOf(value.trim());
+  // A place that was typed is marked among the popular ones, where that can be seen.
+  const rail = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const on = rail.current?.querySelector<HTMLElement>('[aria-pressed=true]');
+    if (!on || !rail.current) return;
+    const [chip, row] = [on.getBoundingClientRect(), rail.current.getBoundingClientRect()];
+    const inside = chip.left >= row.left && chip.right <= row.right - 24;
+    if (!inside) rail.current.scrollBy({ left: chip.left - row.left - 40, behavior: 'smooth' });
+  }, [chosen, popular]);
   const names = country?.places ?? popular?.slice(0, 8).map((p) => p.name);
   const thumb = (name: string, className: string) => {
     const photo = photoOf(name);
@@ -369,10 +390,11 @@ function Where({
         </Field>
       </div>
       <div
+        ref={rail}
         role="group"
         aria-label={country ? `Places in ${country.name}` : 'Popular places'}
         // As wide as the suggestions while those lie over it, so nothing looks out beside them.
-        className="rail -mx-4 flex gap-1.5 overflow-x-auto px-4 py-0.5 group-has-[[aria-expanded=true]]/where:mx-0 group-has-[[aria-expanded=true]]/where:px-0 sm:-mx-5 sm:px-5"
+        className="rail -mx-4 -my-1 flex gap-1.5 overflow-x-auto px-4 py-1.5 group-has-[[aria-expanded=true]]/where:mx-0 group-has-[[aria-expanded=true]]/where:px-0 sm:-mx-5 sm:px-5"
       >
         {!names
           ? Array.from({ length: 5 }, (_, i) => (
@@ -401,69 +423,6 @@ function Where({
             ))}
       </div>
     </div>
-  );
-}
-
-const opener =
-  'flex h-10 w-full items-center gap-2 rounded-md bg-paper px-3 text-left ring-1 ring-edge transition-[box-shadow] duration-150 ring-inset hover:ring-slate aria-expanded:ring-2 aria-expanded:ring-ink';
-
-function When({ draft, onChange }: { draft: Draft; onChange: (startDate: string) => void }) {
-  const wide = useMediaQuery(WIDE);
-  const [open, setOpen] = useState(false);
-  const { startDate, days } = draft;
-  const last = startDate && addDays(startDate, days - 1);
-  const text = startDate ? dateSpan(startDate, last) : 'Any dates';
-  return (
-    <Field label="When">
-      {(p) => (
-        <Picker
-          open={open}
-          onOpenChange={setOpen}
-          label="Choose the first day"
-          foot={!wide}
-          trigger={
-            <button
-              id={p.id}
-              data-next="where"
-              type="button"
-              aria-label={`When: ${text}`}
-              className={opener}
-            >
-              <CalendarBlankIcon
-                className="size-4 shrink-0 text-slate max-[24rem]:hidden"
-                aria-hidden
-              />
-              <Fit
-                texts={startDate ? [text, shortSpan(startDate, last)] : [text]}
-                className={cx('flex-1', !startDate && 'text-slate')}
-              />
-              <CaretDownIcon weight="bold" className="size-3 shrink-0 text-slate" aria-hidden />
-            </button>
-          }
-          actions={(size) => (
-            <Button
-              size={size}
-              variant="quiet"
-              disabled={!startDate}
-              onClick={() => {
-                onChange('');
-                setOpen(false);
-              }}
-            >
-              Any dates
-            </Button>
-          )}
-        >
-          <TripCalendar
-            start={startDate || null}
-            near={draft.around || null}
-            days={days}
-            min={today()}
-            onPick={(date) => onChange(date)}
-          />
-        </Picker>
-      )}
-    </Field>
   );
 }
 

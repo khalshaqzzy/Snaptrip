@@ -12,7 +12,7 @@ import {
   type TripOp,
 } from '@snaptrip/shared';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { createContext, use, useMemo } from 'react';
+import { createContext, use, useMemo, useRef } from 'react';
 import { create } from 'zustand';
 import { dayOfMonth, weekday } from '../../lib/format.js';
 import { useDebounced, useNow } from '../../lib/hooks.js';
@@ -102,10 +102,13 @@ export function useTripModel(
   });
   const now = useNow();
   const fetched = query.data;
-  const live = useMemo(
-    () => ({ ...(fetched ?? EMPTY_LIVE), now: new Date(now).toISOString() }),
-    [fetched, now],
-  );
+  // A ride that was known a moment ago still is after an undo. In memory only, and checked again.
+  const rides = useRef<EphemeralLiveContext['legs']>({});
+  const live = useMemo(() => {
+    const latest = fetched ?? EMPTY_LIVE;
+    rides.current = { ...rides.current, ...latest.legs };
+    return { ...latest, legs: rides.current, now: new Date(now).toISOString() };
+  }, [fetched, now]);
   return useMemo(
     () => ({
       id,

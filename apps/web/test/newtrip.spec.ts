@@ -134,9 +134,28 @@ describe('what is left for the traveler', () => {
     const gap = before.find((t) => t.at.kind === 'fill')!;
     expect(gap.done).toBe(false);
     const dayId = gap.at.kind === 'fill' ? gap.at.dayId : '';
-    const after = tasksOf(applied(doc, [stop('a', dayId, '10:00')]).doc);
+    const filled = applied(doc, [stop('a', dayId, '10:00')]).doc;
+    const after = tasksOf(filled);
     expect(after.some((t) => t.id === gap.id)).toBe(false);
-    expect(keepSettled(before, after).find((t) => t.id === gap.id)?.done).toBe(true);
+    expect(keepSettled(before, after, filled).find((t) => t.id === gap.id)?.done).toBe(true);
+  });
+
+  it('forgets a filled day that is no longer part of the trip', () => {
+    const doc = trip();
+    const before = tasksOf(doc);
+    const without = { ...doc, days: doc.days.slice(1) };
+    const first = `fill:${doc.days[0]!.id}`;
+    expect(before.some((t) => t.id === first)).toBe(true);
+    expect(keepSettled(before, tasksOf(without), without).some((t) => t.id === first)).toBe(false);
+  });
+
+  it('does not ask to fill the day of the flight home', () => {
+    const doc = trip();
+    const last = doc.days.at(-1)!.id;
+    const asks = (d: typeof doc) => tasksOf(d).some((t) => t.id === `fill:${last}`);
+    expect(asks(doc)).toBe(true);
+    const home = applied(doc, [stop('f', last, '18:10', 110, { type: 'flight' })]).doc;
+    expect(asks(home)).toBe(false);
   });
 });
 
