@@ -146,3 +146,46 @@ Declined: a check-in that overlaps lunch as a finding. The check-in waits, which
 
 Checked live after the round: a draft in Indonesian with a child (53 s), five days in Tokyo with a landing at 01:00 (60 s), new dates as a
 proposal (12 s), clearing a day and taking it back (2 to 4 s).
+
+### Round 3
+
+**A, planning.** Changed:
+
+- The price of a stay for a night belongs to the place. Koper once lowered it from message to message until the plan met the budget. Now
+  `set_stay` keeps it unless the place, the people or the nights change, or the traveler names a price. The same is asked of every
+  other estimate.
+- “Jogja 2 hari terus Solo 2 hari” is one trip with both cities, a stay in each and a transfer between them. Cities more than about four
+  hours apart still need a trip each.
+- The form reads more of how people write: “3 jutaan”, “800 ribu”, “500rb”, “bertiga”, “sama istri”, “tanggal 9 sampai 11 Januari”. Solo is
+  the city after “ke” or “dan”, and one traveler in “Bali solo”.
+- The line “You went on without an answer” is gone: a typed answer was called that too. An answer that was undone offers no next steps.
+- The step before the days is called “Travel and stay”, because not every trip has a flight. A stay says how many rooms its price is for.
+- When a change moves many prices, the card counts them.
+
+**B, booking, publishing and copying.** Changed:
+
+- A file with two bookings of which one was left out stays under the booking files, because the other one came from it.
+- “Use these dates” opens the trip details with the dates of the file, ready to save. Before, it showed the old ones.
+- Something planned hours before the flight there, or after the flight home, is a warning. What clashes with the flight home says that the
+  flight leaves, not that it lands.
+- “Check again” on a fare checks at once.
+- The budget says that rides *between stops* are not included, because a train to the city is. On a public page a way there or home has a
+  car, not a camera.
+
+**C, the connection.** Changed:
+
+- Every request has a time limit: 12 s, and 120 s for those that ask a provider. After that it counts as lost and is sent again.
+- Publishing, confirming a file, saving a story, deleting and copying are repeated like edits. When the answer to “Publish” is lost, the page
+  reads whether the trip is public before it says anything.
+- Undoing an edit whose answer never came asks the server, which knows whether it arrived.
+- A message is not sent while edits are not saved, so Koper never plans on an old trip. The words stay in the box.
+- “Undo that” is refused when the last change was made by hand in another window.
+- A trip opens although Koper could not start on it, with the reason and the message to send again.
+- Back works on a page that was opened from a link, and closes menus and photos first.
+
+Declined: a white band above the second photo of a story (it is the sky in that photo), and the typed words “undo that” as a message of
+their own (the answer they take back says so).
+
+Checked live after the round: Yogyakarta and Solo for three with “6 jutaan” (48 s, two stays, said to be over the budget), Bandung by train
+“sama istri” (45 s), one person more (11 s, two rooms), a cheaper way than flying (16 s). A trip with two photos was published, opened as a
+guest, found in Explore and taken down again: 410 for the page, 404 for its photos.

@@ -149,6 +149,9 @@ Do not reopen these without a reason from the user.
 - Koper hears outcomes only. Anything new it is told about a place or ride goes through `findings.ts`, never as Google's own figures.
 - `LiveContexts.of(doc)` without `for` asks nobody and uses what is in memory. With it, calls count against that person.
 - `publications.pending` holds what was agreed to. Never build a public page from the trip as it is later.
+- Every request has a time limit (`LONG` in `lib/data/http.ts` lists those that wait for a provider). Put a new slow endpoint there, or it is cut off after 12 s.
+- A trip can have several cities. `destinations[0]` is where the flights and the map start; show all of them with `join`.
+- Solo is a city and a way to travel. `SOLO_CITY` in `understand.ts` tells them apart by the words around it.
 - A day is free when it has nothing but a bed (`freeDays`). The mock has the same rule.
 - Error messages reach the traveler word for word.
 - Prices of stops in Ideas are not counted (`countedBookings`), and airport rides do not count towards the

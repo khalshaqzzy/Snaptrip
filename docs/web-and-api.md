@@ -23,6 +23,11 @@ when the API answers differently. Three documents belong to it and are not repea
   trip and id. Ids match `^[A-Za-z0-9_:.-]{1,120}$`.
 - **A repeated id is the same request.** The browser sends edits, undos, messages, Stop and answers to proposals up to three times when no
   proper answer comes (`persist`), with the same `clientMutationId` or `clientRequestId`. The second one gets the result of the first.
+  Requests without an id, such as deleting, are repeated too: `NOT_FOUND` or `GONE` then means that it is done.
+- **Every request has a time limit** in the browser: 12 s, and 120 s for those that wait for Google, Kiwi or the model
+  (`lib/data/http.ts`). A new endpoint that asks a provider belongs in that list.
+- **An edit without an answer can be undone.** The browser sends the undo with the id of the edit. `NOT_FOUND` tells it that the edit
+  never arrived.
 - **The version only grows.** `acceptTrip` ignores a trip with a lower version than the one on screen. An undo, a restore or a repair
   must raise it.
 - **Clocks.** Undo compares the time of an edit (browser) with `createdAt` of a run (server), and “12 s” under an answer counts from
@@ -207,7 +212,7 @@ Opening a site is never a purchase. Checks outlive a reload.
 - Which booking comes next is counted from the bookings in the trip that have this file as `documentId`. Write it in the same
   operation as the booking, and set the file to `confirmed` only after the last one.
 - “Leave this one out” on a later booking calls `proofs.discard` for the whole file, of which one booking is already in the plan. That booking
-  and its file must stay readable.
+  and its file must stay readable, so the file is `confirmed` then and not `discarded`. Asked twice, the answer is the same.
 - `confirm` uses `proofConfirmOps` with the **server's** stored values. The browser sends only choices: paid or later, which stops, a corrected amount.
 - Repeat with the same id: `duplicate`. Changed meanwhile: `conflict`, and the page asks to check again.
 - After Undo the file stays `confirmed` and is shown as “Replaced”. The file is needed for 24 hours in case of another Undo.

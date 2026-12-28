@@ -182,6 +182,10 @@ belongs in the agent's instructions and its tests.
 
 - Dates and destination the traveler stated need an approval. That proposal carries the stay's new estimate.
 - The estimate for a stay is within the nightly range the comparison gives for it.
+- The nightly price of a stay changes only with the place, or when the traveler names one (`price_from_traveler`). A tight budget is no
+  reason to lower an estimate: say how much the plan is over.
+- Cities up to about four hours apart by land or sea share a trip. The first one is `destinations[0]`, where the flights go. The mock still
+  plans one place per trip and says so.
 - With more people or nights, recount only the agent's own estimates. Prices typed, quoted or paid stay.
 - Move a stop that no longer fits before putting it in Ideas, and never one that is paid or locked.
 - After a declined change, look for another way on the same day before giving up.
