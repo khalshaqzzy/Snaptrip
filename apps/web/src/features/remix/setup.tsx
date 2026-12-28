@@ -245,7 +245,7 @@ export function RemixSetup({
           people={people}
           hint={
             cost
-              ? `${COST_WAS[cost.basis]} ${shortIdr(cost.perPersonIdr * paying)} for ${plural(paying, 'traveler')}${cost.byCategory.transport ? ', rides included' : ''}${draft.infants ? ', infants not included' : ''}`
+              ? `${COST_WAS[cost.basis]} ${shortIdr(cost.perPersonIdr * paying)} for ${plural(paying, 'traveler')}${cost.byCategory.flight ? '' : ', flights not included'}${cost.byCategory.transport ? ', rides included' : ''}${draft.infants ? ', infants not included' : ''}`
               : undefined
           }
           placeholder={`e.g. ${budgetExample((cost?.perPersonIdr ?? 2_500_000) * paying)}`}

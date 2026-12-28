@@ -232,6 +232,33 @@ describe('a first plan', () => {
     expect(spent).toEqual([{ micro_usd: 5 * Math.ceil(200 * 0.3 + 800 * 0.006 + 100 * 1.2) }]);
   });
 
+  it('plans every day also when the map refuses to search, and says what is not checked', async () => {
+    server.web.on('places:searchText', () => new Response('{}', { status: 429 }));
+    const asked = fakeChatModel(
+      server.web,
+      edit({ do: 'set_trip', destination: 'Bali', start_date: '2027-02-12', days: 2 }),
+      { calls: [['search_places', { names: ['Tanah Lot', 'Uluwatu Temple'] }]] },
+      edit(add('Tanah Lot at sunset', 1, '17:00', { place: 'Tanah Lot' })),
+      { text: 'I found nothing for Day 2' },
+      edit(add('Uluwatu Temple', 2, '16:00', { place: 'Uluwatu Temple' })),
+      { text: '2 days drafted\n\nThe places are not on the map yet.' },
+    );
+    const events = await say('2 days in Bali');
+    const answers = asked.flatMap(toolAnswers).join('\n');
+    expect(answers).toContain('"Tanah Lot": could not be checked');
+    expect(answers).not.toContain('not found');
+    expect(answers).toContain('the map cannot be searched right now, so it has no place yet');
+    expect(answers).toMatch(/never say that these fit:\nnot on the map.*: s\d/);
+    // A first plan does not end with an empty day.
+    expect(asked[4]!.messages.at(-1)!.content).toContain('Day 2 has no stops yet');
+    expect(items().sort()).toEqual(['Tanah Lot at sunset', 'Uluwatu Temple']);
+    expect(events.at(-1)).toMatchObject({
+      data: { message: '2 days drafted', version: trip.version },
+    });
+    // Once is enough to know that the day is used up.
+    expect(server.web.to('places:searchText')).toHaveLength(2);
+  });
+
   it('asks where to go when nothing says so, and answers a question without planning', async () => {
     fakeChatModel(server.web, {
       calls: [
@@ -318,6 +345,41 @@ describe('a first plan that was stopped', () => {
   });
 });
 
+describe('the names of places', () => {
+  it('are searched once and remembered, also after a restart', async () => {
+    trip = await plannedTrip(provider);
+    const script = () => [
+      { calls: [['search_places', { names: ['Tirta Empul'] }]] as [string, unknown][] },
+      { text: 'It is there' },
+    ];
+    fakeChatModel(server.web, ...script());
+    await say('Is Tirta Empul on the map?');
+    expect(server.web.to('places:searchText')).toHaveLength(1);
+    const { rows } = await database.client.query('SELECT name, place_id FROM place_names');
+    expect(rows).toEqual([{ name: 'tirta empul', place_id: 'tirta-empul' }]);
+
+    const other = await startServer(database, { koper: true, env });
+    try {
+      other.web.on('places:searchText', () => new Response('{}', { status: 429 }));
+      const ben = other.browser();
+      await ben.signIn('ben');
+      const asked = fakeChatModel(other.web, ...script());
+      const theirs = await plannedTrip(ben.provider);
+      const run = await ben.provider.runs.start({
+        tripId: theirs.id,
+        clientRequestId: newId('r'),
+        prompt: 'Is Tirta Empul on the map?',
+        scope: null,
+      });
+      for await (const _ of ben.provider.runs.events({ runId: run.id, afterSeq: 0 }));
+      expect(toolAnswers(asked[1]!).join()).toContain('"Tirta Empul": found');
+      expect(other.web.to('places:searchText')).toHaveLength(0);
+    } finally {
+      await other.close();
+    }
+  });
+});
+
 describe('changing a plan', () => {
   beforeEach(async () => {
     trip = await plannedTrip(provider);
@@ -351,7 +413,8 @@ describe('changing a plan', () => {
     ]);
     expect(asked[1]!.tool_choice).toBe('none');
     expect(items()).toHaveLength(3);
-    expect(events.at(-1)).toMatchObject({ data: { suggestions: [] } });
+    // What the page offers once they have said yes.
+    expect(events.at(-1)).toMatchObject({ data: { suggestions: ['Something else'] } });
 
     // The next message knows what became of it.
     const [approval] = await provider.approvals.list({ tripId: trip.id });
@@ -359,6 +422,34 @@ describe('changing a plan', () => {
     const next = fakeChatModel(server.web, { text: 'Fine' });
     await say('Ok, leave it');
     expect(content(next[0]!)).toContain('the traveler declined the proposal');
+  });
+
+  it('keeps the place of a stop with a new name for the same place, and of no other', async () => {
+    trip = await apply(provider, trip, [
+      {
+        type: 'update_item',
+        itemId: 'a',
+        patch: { label: 'Evening at Boom beach', placeId: 'boom' },
+      },
+      { type: 'update_item', itemId: 'b', patch: { label: 'Coffee at Seniman', placeId: 'sen' } },
+    ]);
+    fakeChatModel(
+      server.web,
+      (a) =>
+        edit(
+          {
+            do: 'change_stop',
+            stop: named(a, 'Evening at Boom beach'),
+            label: 'Morning at Boom beach',
+            place: 'Boom beach',
+          },
+          { do: 'change_stop', stop: named(a, 'Coffee at Seniman'), label: 'Coffee at Anomali' },
+        ),
+      { text: 'Renamed' },
+    );
+    await say('Go to the beach in the morning');
+    expect(trip.items.a).toMatchObject({ label: 'Morning at Boom beach', placeId: 'boom' });
+    expect(trip.items.b).toMatchObject({ label: 'Coffee at Anomali', placeId: null });
   });
 
   it('repairs what it broke, at most twice, before it answers', async () => {

@@ -23,7 +23,7 @@ export interface Money {
    * What the rides may cost together, 0 when no price is known. They are paid on the way, so they are
    * never in the total.
    */
-  rides?: { minIdr: number; maxIdr: number } | null;
+  rides?: { minIdr: number; maxIdr: number; unknown?: number } | null;
   /** The same total by kind of cost. */
   kinds?: Partial<Record<Category, number>>;
 }
@@ -48,7 +48,7 @@ export function budgetLine(total: number, budget: number | null, rides?: Money['
     return `${shortIdr(left)} left, rides up to ${shortIdr(rides.maxIdr)}`;
   return `${formatIdr(left)} left ${rides ? 'before rides' : `of ${formatIdr(budget)}`}`;
 }
-/** Money left that the rides may use up is not green. */
+/** Money left that the rides may use up is not green, and neither is it while some have no price. */
 const budgetTone = (total: number, budget: number | null, rides?: Money['rides']) =>
   budget === null || total === 0
     ? 'text-white/70'
@@ -56,7 +56,9 @@ const budgetTone = (total: number, budget: number | null, rides?: Money['rides']
       ? 'text-[#ffa391]'
       : rides && budget - total < rides.maxIdr
         ? 'text-[#ffb35c]'
-        : 'text-[#b8e86f]';
+        : rides?.unknown
+          ? 'text-white/75'
+          : 'text-[#b8e86f]';
 const ground =
   'bg-ink bg-[radial-gradient(120%_120%_at_0%_0%,#2b2e37,#16181d_62%)] text-white focus-within:[--color-focus:white]';
 
@@ -324,6 +326,10 @@ export function CostPanel({
   id?: string;
 }) {
   const parts = kindsOf(byCategory);
+  const without = [
+    ...(byCategory.flight ? [] : ['flights']),
+    ...(byCategory.transport ? [] : ['rides on the way']),
+  ].join(' and ');
   return (
     <section
       {...(id && { id })}
@@ -333,9 +339,9 @@ export function CostPanel({
       <Obj name="wallet" className="absolute top-3.5 right-3.5 size-12" />
       <p className="pr-14 text-sm text-white/75">{COST_BASIS[basis].label}</p>
       <p className="display mt-0.5 pr-14 text-3xl whitespace-nowrap">{formatIdr(perPersonIdr)}</p>
-      {(basis === 'partial' || !byCategory.transport) && (
+      {(basis === 'partial' || without) && (
         <p className="mt-0.5 pr-10 text-sm text-white/75">
-          {basis === 'partial' ? 'Many stops here have no price yet.' : 'Without rides on the way.'}
+          {basis === 'partial' ? 'Many stops here have no price yet.' : `Without ${without}.`}
         </p>
       )}
       <TickBar

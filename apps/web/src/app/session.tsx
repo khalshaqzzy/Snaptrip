@@ -99,7 +99,8 @@ export const sessionQuery = {
 };
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && useEnded.getState().ended) {
-    void queryClient.fetchQuery(sessionQuery).catch(() => undefined);
+    // What was read a moment ago is the session that ended.
+    void queryClient.fetchQuery({ ...sessionQuery, staleTime: 0 }).catch(() => undefined);
   }
 });
 

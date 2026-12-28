@@ -392,7 +392,7 @@ export class Runs implements OnModuleInit, BeforeApplicationShutdown {
         .executeTakeFirst();
       if (!run || run.ended_at) return;
       const receipt = await this.receiptOf(tx, run, trip.doc);
-      await this.events.append(unit, runId, [this.closingEvent(ending, receipt)]);
+      await this.events.append(unit, runId, [this.closingEvent(ending, receipt, trip.doc.version)]);
       await tx
         .updateTable('agent_runs')
         .set({
@@ -438,7 +438,7 @@ export class Runs implements OnModuleInit, BeforeApplicationShutdown {
     });
   }
 
-  private closingEvent(ending: Ending, receipt: StoredReceipt): EventBody {
+  private closingEvent(ending: Ending, receipt: StoredReceipt, version: number): EventBody {
     if (ending.status === 'failed') {
       const { body, known } = toApiError(ending.error);
       if (!known) this.logger.error('run failed', ending.error);
@@ -458,6 +458,7 @@ export class Runs implements OnModuleInit, BeforeApplicationShutdown {
         receipt,
         message: finished.headline,
         suggestions: finished.suggestions.slice(0, 2),
+        version,
       },
     };
   }

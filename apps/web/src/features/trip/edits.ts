@@ -83,14 +83,13 @@ function stateOf(tripId: string): TripEdits {
 function patch(tripId: string, change: Partial<TripEdits>): void {
   const next = { ...stateOf(tripId), ...change };
   useEditStore.setState({ [tripId]: next });
+  // A change that waits for the traveler's choice is not saved either.
+  if (next.queue.length || next.clash) unsavedTrips.add(tripId);
+  else unsavedTrips.delete(tripId);
   if (!change.queue) return;
   if (next.queue.length) {
-    unsavedTrips.add(tripId);
     sessionStorage.setItem(storageKey(tripId), JSON.stringify(next.queue));
-  } else {
-    unsavedTrips.delete(tripId);
-    sessionStorage.removeItem(storageKey(tripId));
-  }
+  } else sessionStorage.removeItem(storageKey(tripId));
 }
 
 export const tripKey = (tripId: string) => ['trip', tripId] as const;

@@ -68,6 +68,8 @@ export const RUN_EVENT_PAYLOADS = {
     receipt: StoredReceiptSchema.nullable(),
     message: z.string().nullable(),
     suggestions: z.array(z.string()).max(2),
+    /** The version of the trip that the message is about. Runs from before this field have none. */
+    version: z.int().min(0).optional(),
   }),
   'run.error': z.strictObject({ error: ApiErrorSchema, retryable: z.boolean() }),
 } as const;

@@ -40,7 +40,7 @@ export function timeText(item: Item, dayDate: string | null): string | null {
 /** Days with a bed or a flight and nothing to do, by name. An evening landing is no such day. */
 export const daysToFill = (doc: TripDocument): string[] =>
   doc.days.flatMap((d, i) => {
-    const items = itemsInDay(doc, d.id).filter((x) => x.type !== 'note' && x.type !== 'stay');
+    const items = itemsInDay(doc, d.id).filter((x) => x.type !== 'stay');
     const idle = items.every((x) => x.type === 'flight');
     return idle && !(i === 0 && items.some((x) => lateLanding(x))) ? [`Day ${i + 1}`] : [];
   });

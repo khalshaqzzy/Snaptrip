@@ -117,7 +117,7 @@ export class Stays {
         .filter(({ name }) => !seen.has(name) && seen.add(name))
         .slice(0, MOST - 1)
         .map(async (stay): Promise<StayOption> => {
-          const place = await this.places.byName(`${stay.name}, ${stay.area}`, near);
+          const place = await this.places.byName(`${stay.name}, ${stay.area}`, near, stay.area);
           return {
             id: this.runtime.id('stay'),
             label: stay.name,

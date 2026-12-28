@@ -421,7 +421,8 @@ export class MockBackend {
     suggestions: string[] = [],
   ): void {
     Object.assign(this.state.runs[runId]!, { status, endedAt: this.now() });
-    this.emit(runId, 'run.finished', { status, receipt, message, suggestions });
+    const { version } = this.state.trips[this.state.runs[runId]!.tripId]!.doc;
+    this.emit(runId, 'run.finished', { status, receipt, message, suggestions, version });
   }
 
   private startRun(

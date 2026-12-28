@@ -62,7 +62,7 @@ export function RemixDialog({ working }: { working: boolean }) {
 }
 
 function Diff({ working }: { working: boolean }) {
-  const { id } = useTrip();
+  const { id, doc } = useTrip();
   const diff = useDiff(id, working);
   if (diff.isPending) {
     return (
@@ -88,7 +88,12 @@ function Diff({ working }: { working: boolean }) {
             : `Koper has ${plural(open, 'stop')} left to check`}
         </p>
       )}
-      {diff.data.original?.costs && <CostThen costs={diff.data.original.costs} />}
+      {diff.data.original?.costs && (
+        <CostThen
+          costs={diff.data.original.costs}
+          parked={working ? 0 : entries.filter((e) => !doc.items[e.itemId]?.dayId).length}
+        />
+      )}
       {GROUPS.map(({ state, title, text }) => {
         // While Koper works, a stop that was not reached yet is not a problem.
         const own = entries.filter(
@@ -112,7 +117,14 @@ function Diff({ working }: { working: boolean }) {
 }
 
 /** The two totals, and where the difference comes from. */
-function CostThen({ costs }: { costs: CostSummary }) {
+function CostThen({
+  costs,
+  parked,
+}: {
+  costs: CostSummary;
+  /** Stops of the original that are in Ideas or gone. */
+  parked: number;
+}) {
   const { doc, ledger } = useTrip();
   const mine = ledger.projectedIdr;
   if (!mine) return null;
@@ -163,6 +175,12 @@ function CostThen({ costs }: { costs: CostSummary }) {
           ))}
           {rest !== 0 && <li className="text-slate">Other prices, {signedIdr(rest)}</li>}
         </ul>
+      )}
+      {parked > 0 && (
+        <p className="mt-2 text-sm text-slate">
+          {plural(parked, 'stop')} of the original {parked === 1 ? 'is' : 'are'} not in your plan,
+          which takes off part of it.
+        </p>
       )}
       {rides > 0 && (
         <p className="mt-2 text-sm text-slate">

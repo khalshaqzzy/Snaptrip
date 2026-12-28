@@ -37,6 +37,8 @@ export interface Turn {
     status: 'completed' | 'stopped' | 'interrupted' | 'failed';
     message: string | null;
     suggestions: string[];
+    /** The version of the trip it is about, where that is known. */
+    version?: number | undefined;
     /** The same request can work the next time. */
     retry?: boolean;
   } | null;

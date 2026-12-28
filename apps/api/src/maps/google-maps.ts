@@ -12,10 +12,13 @@ export type Refusal = 'off' | 'used_up' | 'refused' | 'down';
 export type Answer = { ok: true; json: unknown } | { ok: false; why: Refusal };
 
 const TIMEOUT_MS = 8_000;
+/** After "too many" the next calls of this kind get the same answer without being asked, or counted. */
+const PAUSE_MS = 60_000;
 
 /** The only way to Google Maps Platform: every call is counted and names the fields it wants. */
 export class GoogleMaps {
   private readonly lane = new Lane(8);
+  private readonly paused = new Map<Sku, number>();
 
   constructor(
     private readonly web: Web,
@@ -30,6 +33,7 @@ export class GoogleMaps {
     }
     if (!this.config.mapsKey) return { ok: false, why: 'off' };
     return this.lane.run(async () => {
+      if (performance.now() < (this.paused.get(sku) ?? 0)) return { ok: false, why: 'used_up' };
       if (!(await this.usage.take(sku))) return { ok: false, why: 'used_up' };
       try {
         const answer = await this.web.fetch(url, {
@@ -44,7 +48,10 @@ export class GoogleMaps {
         });
         if (answer.ok) return { ok: true, json: await answer.json() };
         this.log.warn('google maps refused', { sku, status: answer.status });
-        if (answer.status === 429) return { ok: false, why: 'used_up' };
+        if (answer.status === 429) {
+          this.paused.set(sku, performance.now() + PAUSE_MS);
+          return { ok: false, why: 'used_up' };
+        }
         if (answer.status === 400 || answer.status === 404) return { ok: false, why: 'refused' };
         return { ok: false, why: 'down' };
       } catch {

@@ -6,7 +6,9 @@ import {
   isOfferStale,
   itemDurationMin,
   itemsInDay,
+  ridesCost,
   type BriefKey,
+  type EphemeralLiveContext,
   type Item,
   type Offer,
   type TripDocument,
@@ -83,6 +85,22 @@ export function moneyForModel(doc: TripDocument): string {
     `${formatIdr(ledger.perPersonIdr)} per person`,
     ...Object.entries(ledger.byCategory).map(([name, idr]) => `${name} ${formatIdr(idr)}`),
   ].join(', ');
+}
+
+/** Whether the rides still fit in what is left. Their prices follow from Google's distances, so they stay here. */
+export function ridesForModel(doc: TripDocument, live: EphemeralLiveContext): string {
+  const { remainingIdr, travelers } = computeLedger(doc);
+  const rides = ridesCost(doc, live, travelers);
+  if (!rides) return 'none that cost anything';
+  const open = rides.unknown ? `; ${rides.unknown} of them have no price yet` : '';
+  if (!rides.maxIdr) return 'paid on the way, not in the sums, prices not known';
+  const fit =
+    remainingIdr === null || remainingIdr < 0
+      ? ''
+      : rides.maxIdr > remainingIdr
+        ? ', and they may cost more than what is left of the budget'
+        : ', and they fit in what is left of the budget';
+  return `paid on the way, not in the sums${fit}${open}`;
 }
 
 export function stopForModel(doc: TripDocument, item: Item, names: Names): string {

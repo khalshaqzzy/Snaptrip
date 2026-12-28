@@ -2,8 +2,10 @@ import {
   airportZone,
   bookingOf,
   computeLedger,
+  coveredBooking,
   formatIdr,
   isBooked,
+  matchProofItems,
   proofConfirmOps,
   proofItems,
   SnaptripError,
@@ -24,7 +26,7 @@ import {
 import { useMutation } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { data, errorSentence, errorText, newId, queryClient } from '../../lib/data/client.js';
-import { dayMonth, plural, weekday } from '../../lib/format.js';
+import { dateSpan, dayMonth, plural, weekday } from '../../lib/format.js';
 import { Button, IconButton } from '../../ui/button.js';
 import { cx } from '../../ui/cx.js';
 import { LoadFailed, Notice, Skeleton } from '../../ui/feedback.js';
@@ -596,7 +598,8 @@ function CheckBooking({
     type ? i.type === type : i.type !== 'note' && i.type !== 'flight' && i.type !== 'stay',
   );
   const [itemIds, setItemIds] = useState<string[] | null>(() => {
-    const matches = proof.matches[index] ?? [];
+    // Looked up now: the plan can have other dates than when the file was read.
+    const matches = matchProofItems(doc, booking);
     // The stop this file was added from comes first.
     const from = itemId && candidates.some((i) => i.id === itemId) ? [itemId] : [];
     return proofItems(doc, booking, [...from, ...matches.filter((m) => m !== itemId)]);
@@ -621,6 +624,13 @@ function CheckBooking({
   const look = rows.filter((r) => differs(r) || r.unsure);
   const same = rows.filter((r) => !differs(r) && !r.unsure);
   const unsure = booking.lowConfidenceFields.map((f) => UNSURE[f] ?? f);
+  const { left } = coveredBooking(doc, itemIds ?? []);
+  const [from, to] = [
+    booking.segments[0]?.departDate ?? booking.stay?.checkIn,
+    booking.segments.at(-1)?.departDate ?? booking.stay?.checkOut,
+  ];
+  const [start, end] = [doc.days[0]?.date, doc.days.at(-1)?.date];
+  const outside = from && to && start && end && (from < start || to > end) && dateSpan(from, to);
   const unknown = booking.segments
     .flatMap((s) => [s.from, s.to])
     .find((code) => airportZone(code) === null);
@@ -708,6 +718,24 @@ function CheckBooking({
         </Notice>
       )}
 
+      {outside && (
+        <Notice
+          tone="warn"
+          title={`This booking is for ${outside}`}
+          action={
+            <Button size="sm" variant="secondary" onClick={() => openDialog({ kind: 'brief' })}>
+              Change trip dates
+            </Button>
+          }
+        >
+          {`Your trip is ${dateSpan(doc.days[0]!.date, doc.days.at(-1)!.date)}. The file stays here until you come back to it.`}
+        </Notice>
+      )}
+      {left.length > 0 && (
+        <Notice title={`${list.format(left.map((i) => i.label))} stays to book`}>
+          It is not in this file, so it needs a price of its own.
+        </Notice>
+      )}
       {old && isBooked(old) && old.documentId !== proof.id && (
         <Notice
           tone="warn"
@@ -836,12 +864,13 @@ function CheckBooking({
       ) : (
         ops && <Impact ops={ops} />
       )}
-      {confirm.isError && (
-        <Notice tone="stop" role="alert">
-          {errorSentence(confirm.error)}
-        </Notice>
-      )}
-      <div className="sticky -bottom-5 -mx-4 -mb-5 flex gap-2 foot bg-paper px-4 pt-3 pb-4 md:bottom-0 md:mx-0 md:mt-auto md:mb-0 md:px-0">
+      <div className="sticky -bottom-5 -mx-4 -mb-5 flex flex-wrap gap-2 foot bg-paper px-4 pt-3 pb-4 md:bottom-0 md:mx-0 md:mt-auto md:mb-0 md:px-0">
+        {/* With the button that was pressed, which on a phone is far below the rest. */}
+        {confirm.isError && (
+          <p role="alert" className="basis-full text-sm font-medium text-stop">
+            {errorSentence(confirm.error)}
+          </p>
+        )}
         <Button
           variant={proof.duplicateOf ? 'primary' : 'soft'}
           busy={discard.isPending}

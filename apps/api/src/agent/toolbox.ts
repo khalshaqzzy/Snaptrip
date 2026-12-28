@@ -26,9 +26,9 @@ import type { LiveContexts } from '../maps/live-contexts.js';
 import type { Places } from '../maps/places.js';
 import { TurnClosed, type Turn } from '../runs/turn.js';
 import { Draft, makesDays, type ChangeRequest } from './changes.js';
-import { describe, findingsForModel } from './findings.js';
+import { describe, findingsForModel, uncheckedForModel } from './findings.js';
 import { Names } from './names.js';
-import { offerForModel, planForModel, stopForModel } from './plan-view.js';
+import { offerForModel, planForModel, ridesForModel, stopForModel } from './plan-view.js';
 import { isVisit, Progress } from './progress.js';
 import type { Research } from './research.js';
 import { isTool, TOOLS, type ToolInput, type ToolName } from './tools.js';
@@ -61,6 +61,11 @@ const LABELS: Partial<Record<ToolName, string>> = {
 };
 const RESEARCH_MS = 40_000;
 const MOST_FIXES = 6;
+
+/** What a name on the map is: null when it is not there, undefined when nobody could look. */
+export type FoundId = string | null | undefined;
+const MAP_IS_DOWN =
+  'The map cannot be searched right now. That says nothing about these places. Do not search again in this turn: plan well-known places you are sure of, as you would otherwise, and say that they are not on the map yet.';
 
 /** Runs the tools of one turn. Every call gets an answer the model can work with, also a failed one. */
 export class Toolbox {
@@ -111,8 +116,15 @@ export class Toolbox {
     const lines = findingsForModel(findings, doc, live, this.names);
     return [
       planForModel(doc, this.names, live.now),
+      `Rides: ${ridesForModel(doc, live)}`,
       `Findings:${lines.length ? `\n${lines.map((l) => `  ${l}`).join('\n')}` : ' none'}`,
+      ...this.unchecked(doc, live),
     ].join('\n');
+  }
+
+  private unchecked(doc: TripDocument, live: EphemeralLiveContext): string[] {
+    const lines = uncheckedForModel(doc, live, this.names);
+    return lines.length ? ['Not checked, so never say that these fit:', ...lines] : [];
   }
 
   async run(name: string, given: string): Promise<string> {
@@ -167,7 +179,15 @@ export class Toolbox {
     const { doc } = await this.turn.current();
     const live = await this.live(doc);
     const lines = findingsForModel(diagnoseTrip(doc, live), doc, live, this.names);
-    return { text: lines.length ? lines.join('\n') : 'Everything fits.' };
+    const open = this.unchecked(doc, live);
+    const none = open.length ? 'Nothing wrong is known.' : 'Everything fits.';
+    return {
+      text: [
+        ...(lines.length ? lines : [none]),
+        `Rides: ${ridesForModel(doc, live)}`,
+        ...open,
+      ].join('\n'),
+    };
   }
 
   private async update_plan({ steps }: ToolInput<'update_plan'>): Promise<Done> {
@@ -206,6 +226,7 @@ export class Toolbox {
         ...lines,
         ...this.touched(before, doc),
         problems.length ? `New findings:\n${problems.join('\n')}` : 'No new findings.',
+        ...this.unchecked(doc, live),
       ].join('\n'),
     };
   }
@@ -214,7 +235,7 @@ export class Toolbox {
   private async send(
     doc: TripDocument,
     changes: ChangeRequest[],
-    places: Map<string, string | null>,
+    places: Map<string, FoundId>,
   ): Promise<{ doc: TripDocument | null; lines: string[] }> {
     const live = await this.live(doc);
     const findings = diagnoseTrip(doc, live);
@@ -314,7 +335,7 @@ export class Toolbox {
         return {
           doc: null,
           lines: [
-            `WAITING: these changes need a yes from the traveler (${outcome.approval.reasons.join(', ')}). They see the proposal with two buttons. Nothing else can change in this turn. End it: say in one or two sentences what you propose and what else still waits.`,
+            `WAITING: these changes need a yes from the traveler (${outcome.approval.reasons.join(', ')}). They see the proposal with two buttons. Nothing else can change in this turn. End it: say in one or two sentences what you propose and what it would leave open. After the yes only these changes are made and you do not go on by yourself, so promise nothing. If something is left to do then, make it a last line for the traveler to send, such as "> Fill Day 3".`,
           ],
         };
       case 'conflict': {
@@ -355,7 +376,7 @@ export class Toolbox {
   }
 
   /** Finds the places that the changes name, all at the same time. */
-  private async lookUp(changes: ChangeRequest[]): Promise<Map<string, string | null>> {
+  private async lookUp(changes: ChangeRequest[]): Promise<Map<string, FoundId>> {
     const wanted = [
       ...new Set(changes.flatMap((c) => ('place' in c && c.place ? [c.place] : []))),
     ].filter((name) => !this.names.placeOf(name) && !/^s\d+$/i.test(name));
@@ -370,15 +391,15 @@ export class Toolbox {
     doc: TripDocument,
     wanted: string[],
     newCity?: string,
-  ): Promise<Map<string, string | null>> {
+  ): Promise<Map<string, FoundId>> {
     const city = newCity ?? doc.brief.destinations.value[0];
     const near = newCity ? null : await this.s.places.centre(doc);
     const found = await Promise.all(
       wanted.map(async (name) => {
         // Without a point to look around, the name of the city has to do.
         const query = near || !city || name.includes(city) ? name : `${name}, ${city}`;
-        const place = await this.s.places.byName(query, near);
-        return [name, place.ok ? place.value : null] as const;
+        const place = await this.s.places.byName(query, near, city);
+        return [name, place.ok ? place.value : undefined] as const;
       }),
     );
     return new Map(found);
@@ -463,6 +484,7 @@ export class Toolbox {
     const lines = await Promise.all(
       wanted.map(async (name) => {
         const placeId = found.get(name);
+        if (placeId === undefined) return `${JSON.stringify(name)}: could not be checked`;
         if (!placeId) return `${JSON.stringify(name)}: not found`;
         const open =
           day && input.start_time
@@ -472,9 +494,12 @@ export class Toolbox {
       }),
     );
     const count = [...found.values()].filter(Boolean).length;
+    const down = [...found.values()].includes(undefined);
+    if (down) lines.push(MAP_IS_DOWN);
     return {
       text: lines.join('\n'),
-      summary: `Found ${count} of ${wanted.length} places`,
+      summary:
+        down && !count ? 'The map did not answer' : `Found ${count} of ${wanted.length} places`,
       ...(!count && { outcome: 'degraded' as const }),
     };
   }

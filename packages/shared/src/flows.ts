@@ -9,11 +9,12 @@ import {
   bookingOf,
   deriveLegs,
   isBooked,
+  isProtected,
   itemsInDay,
   timedItems,
   type DerivedLeg,
 } from './schedule.js';
-import { addDays, itemStart } from './time.js';
+import { addDays, fromInstant, itemStart, MINUTE_MS } from './time.js';
 import { resolveMode } from './transport.js';
 import type {
   ExtractedBookingSchema,
@@ -39,7 +40,14 @@ export function matchProofItems(doc: TripDocument, booking: ExtractedBooking): s
     const route = booking.segments.some(
       (s) => item.flight?.from === s.from && item.flight.to === s.to,
     );
-    return (route ? 2 : 0) + (item.startDate && dates.has(item.startDate) ? 1 : 0);
+    const { stay } = booking;
+    const nights =
+      stay && item.startDate && item.endDate
+        ? item.startDate < stay.checkOut && item.endDate > stay.checkIn
+        : false;
+    return (
+      (route ? 2 : 0) + (nights ? 1 : 0) + (item.startDate && dates.has(item.startDate) ? 1 : 0)
+    );
   };
   return Object.values(doc.items)
     .filter(
@@ -129,7 +137,7 @@ export function proofConfirmOps(
   const isIdr = booking.currency === 'IDR' && booking.total !== null;
   const amountIdr = input.amountIdr ?? (isIdr ? Math.round(booking.total!) : null);
   const foreign = booking.currency !== null && booking.currency !== 'IDR' && booking.total !== null;
-  const existing = input.itemIds?.map((id) => doc.items[id]?.bookingId).find((id) => id);
+  const { bookingId: existing, left } = coveredBooking(doc, input.itemIds ?? []);
   const bookingId = existing ?? input.newId();
   ops.push({
     type: 'upsert_booking',
@@ -145,12 +153,96 @@ export function proofConfirmOps(
       ...(foreign && { originalAmount: booking.total, originalCurrency: booking.currency }),
     },
   });
+  // The file says nothing about the other half of a return fare, so that is not paid by it.
+  for (const { id: itemId } of left) {
+    ops.push({ type: 'link_booking', target: { kind: 'item', itemId }, bookingId: null });
+  }
   for (const itemId of ids) {
     if (doc.items[itemId]?.bookingId !== bookingId) {
       ops.push({ type: 'link_booking', target: { kind: 'item', itemId }, bookingId });
     }
   }
+  booking.segments.forEach((segment, i) => ops.push(...checkInOps(doc, ids[i]!, segment)));
   return ops;
+}
+
+/**
+ * The booking in the plan that a file about these stops replaces, and the stops it pays for that are
+ * not in the file. They lose their price: what one half of a return fare costs, nobody knows.
+ */
+export function coveredBooking(
+  doc: TripDocument,
+  itemIds: readonly string[],
+): { bookingId: string | null; left: Item[] } {
+  const bookingId = itemIds.map((id) => doc.items[id]?.bookingId).find((id) => id) ?? null;
+  const left = Object.values(doc.items).filter(
+    (i) => bookingId !== null && i.bookingId === bookingId && !itemIds.includes(i.id),
+  );
+  // What was booked together before stays so, and the new file gets a booking of its own.
+  if (left.length && isBooked(doc.bookings[bookingId!] ?? null))
+    return { bookingId: null, left: [] };
+  return { bookingId, left };
+}
+
+/** Bags and the way out of the airport, before anyone can be on the road. */
+const AFTER_LANDING_MS = 60 * MINUTE_MS;
+
+/** When a room can be entered on the day of a landing: from the usual time on, never before it. */
+export function checkInAfter(
+  landing: { arriveDate: string; arriveTime: string },
+  date: string,
+  usual: string,
+): string {
+  if (landing.arriveDate > date) return '23:30';
+  if (landing.arriveDate < date) return usual;
+  const at = Date.parse(`${date}T${landing.arriveTime}:00Z`) + AFTER_LANDING_MS;
+  const from = fromInstant(at, 'UTC');
+  if (from.date > date) return '23:30';
+  const half = `${from.time.slice(0, 3)}${from.time.slice(3) < '30' ? '00' : '30'}`;
+  return half > usual ? half : usual;
+}
+
+/** Puts the room of the night after the flight that leads to it. A booked or locked one stays. */
+function checkInOps(
+  doc: TripDocument,
+  flightId: string,
+  flight: { departDate: string; departTime: string; arriveDate: string; arriveTime: string },
+): TripOp[] {
+  const day = doc.days.find((d) => d.date === flight.departDate);
+  // The flight home has no room behind it.
+  const stay = itemsInDay(doc, day?.id ?? null).find(
+    (i) => i.type === 'stay' && i.startDate === day?.date,
+  );
+  if (!day || !stay || isProtected(doc, stay)) return [];
+  const usual = stay.startTime ?? '14:00';
+  const startTime = checkInAfter(flight, day.date, usual);
+  if (startTime === usual && usual > flight.departTime) return [];
+  const others: Placed[] = itemsInDay(doc, day.id).filter(
+    (i) => i.id !== stay.id && i.id !== flightId,
+  );
+  others.push({
+    id: flightId,
+    dayId: day.id,
+    startDate: flight.departDate,
+    startTime: flight.departTime,
+  });
+  return [
+    ...(startTime === usual
+      ? []
+      : [
+          {
+            type: 'update_item',
+            itemId: stay.id,
+            patch: { startTime, flexibility: stay.flexibility },
+          } as const,
+        ]),
+    {
+      type: 'move_item',
+      itemId: stay.id,
+      dayId: day.id,
+      afterItemId: lastBefore(others, day.id, `${day.date}T${startTime}`) ?? flightId,
+    },
+  ];
 }
 
 type Placed = Pick<Item, 'id' | 'dayId' | 'startDate' | 'startTime'>;
@@ -244,6 +336,14 @@ export function chooseOfferOps(doc: TripDocument, offer: Offer, newId: () => str
       });
     }
     linked.push(itemId);
+    if (segments === offer.outbound)
+      ops.push(
+        ...checkInOps(doc, itemId, {
+          ...first,
+          arriveDate: last.arriveDate,
+          arriveTime: last.arriveTime,
+        }),
+      );
   }
   ops.push(...free.map((i): TripOp => ({ type: 'remove_item', itemId: i.id })));
   const [from, to] = [offer.outbound[0]!.from, offer.outbound.at(-1)!.to];

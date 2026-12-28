@@ -58,7 +58,7 @@ describe('rides of a day', () => {
       { ...stop('a', '09:00'), dayId: tokyo.days[0]!.id },
       { ...stop('b', '11:00'), dayId: tokyo.days[0]!.id },
     ]).doc;
-    expect(ridesCost(there, live, 2)).toEqual({ minIdr: 0, maxIdr: 0 });
+    expect(ridesCost(there, live, 2)).toEqual({ minIdr: 0, maxIdr: 0, unknown: 1 });
     expect(ridesCost(tokyo, live, 2)).toBeNull();
     expect(ridesCost(doc, live, 2)!.minIdr).toBeGreaterThan(0);
   });

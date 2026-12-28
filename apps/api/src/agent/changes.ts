@@ -5,6 +5,7 @@ import {
   applyOps,
   bookingOf,
   BRIEF_DEFAULTS,
+  checkInAfter,
   chooseOfferOps,
   daysBetween,
   distanceKm,
@@ -31,6 +32,7 @@ import {
   type TripOp,
 } from '@snaptrip/shared';
 import { z } from 'zod';
+import { isMeant } from '../maps/meant.js';
 import type { Names } from './names.js';
 
 /** When nobody said when, a trip starts far enough ahead to find fares and rooms. */
@@ -118,7 +120,7 @@ export const ChangeSchema = z.discriminatedUnion('do', [
   z.object({
     do: z.literal('change_stop'),
     stop: Stop,
-    label: Text.optional().describe('a new label without a place takes the old place away'),
+    label: Text.optional().describe('a new label for another place needs its place too'),
     type: z.enum(['activity', 'food', 'transfer', 'note']).optional(),
     place,
     start_time: Time.optional(),
@@ -165,7 +167,7 @@ export interface DraftParts {
   names: Names;
   live: EphemeralLiveContext;
   /** Place names that were looked up before, by the words the model used. */
-  places: ReadonlyMap<string, string | null>;
+  places: ReadonlyMap<string, string | null | undefined>;
   findings: Diagnostic[];
   now: string;
   newId: () => string;
@@ -482,16 +484,23 @@ export class Draft {
     const fields = {
       startDate: from,
       endDate: to,
-      ...(change.check_in_time && { startTime: change.check_in_time }),
+      ...(change.check_in_time && { startTime: this.checkIn(from, change.check_in_time) }),
     };
     if (old) {
       const renamed = change.label !== undefined && change.label !== old.label;
       const patch = {
         ...fields,
         ...(change.label && { label: change.label }),
-        ...((change.place || renamed) && { placeId }),
+        ...((change.place || renamed) && { placeId: placeId ?? this.kept(old, change) }),
       };
       this.use([{ type: 'update_item', itemId, patch }]);
+      // The time decides where it stands in the day, so a check-in can go behind the landing.
+      if (change.check_in_time) {
+        const { startTime } = this.doc.items[itemId]!;
+        const op = { type: 'update_item', itemId, patch: { startTime } } as const;
+        const [, move] = retimeOps(this.doc, op, this.parts.now);
+        if (move) this.use([move]);
+      }
     } else {
       const label = change.label ?? no('A new stay needs a label');
       this.use([
@@ -499,7 +508,14 @@ export class Draft {
           type: 'add_item',
           itemId,
           dayId: this.doc.days.find((d) => d.date === from)?.id ?? null,
-          item: { type: 'stay', label, placeId, startTime: '14:00', durationMin: 60, ...fields },
+          item: {
+            type: 'stay',
+            label,
+            placeId,
+            durationMin: 60,
+            ...fields,
+            startTime: fields.startTime ?? this.checkIn(from, '14:00'),
+          },
         },
       ]);
     }
@@ -520,7 +536,15 @@ export class Draft {
     }
     if (change.why) this.reasons[itemId] = change.why;
     const done = old ? 'changed' : 'added';
-    return `${this.parts.names.stop(itemId)} ${done}${this.unplaced(change.place, placeId)}`;
+    return `${this.parts.names.stop(itemId)} ${done}${this.unplaced(change.place, item.placeId)}`;
+  }
+
+  /** Rooms are ready from two, but nobody checks in before the landing. */
+  private checkIn(date: string, usual: string): string {
+    const day = this.doc.days[0];
+    const flight = itemsInDay(this.doc, day?.id ?? null).find((i) => i.type === 'flight');
+    if (!flight?.endDate || !flight.endTime || day?.date !== date) return usual;
+    return checkInAfter({ arriveDate: flight.endDate, arriveTime: flight.endTime }, date, usual);
   }
 
   private changeStop(change: Request<'change_stop'>): string {
@@ -532,7 +556,7 @@ export class Draft {
     const patch: OpOf<'update_item'>['patch'] = {
       ...(change.label && { label: change.label }),
       ...(change.type && { type: change.type }),
-      ...((change.place || renamed) && { placeId }),
+      ...((change.place || renamed) && { placeId: placeId ?? this.kept(item, change) }),
       ...(change.notes !== undefined && { notes: change.notes }),
       ...(change.duration_min && { durationMin: change.duration_min }),
     };
@@ -555,7 +579,7 @@ export class Draft {
       this.use([{ type: 'upsert_booking', bookingId, patch: { title: change.label! } }]);
     }
     if (change.why) this.reasons[item.id] = change.why;
-    return `${change.stop} changed${this.unplaced(change.place, placeId)}`;
+    return `${change.stop} changed${this.unplaced(change.place, this.doc.items[item.id]!.placeId)}`;
   }
 
   private moveStop(change: Request<'move_stop'>): string {
@@ -645,8 +669,19 @@ export class Draft {
     return this.parts.names.placeOf(words) ?? this.parts.places.get(words) ?? null;
   }
 
-  private unplaced = (words: string | undefined, placeId: string | null) =>
-    words && !placeId ? ', but its place was not found on the map' : '';
+  /** “Morning at Boom beach” is where “Evening at Boom beach” was, also when the map does not know it. */
+  private kept(old: Item, change: { place?: string | undefined; label?: string | undefined }) {
+    const city = this.doc.brief.destinations.value[0];
+    return isMeant(change.place ?? change.label ?? '', old.label, city) ? old.placeId : null;
+  }
+
+  private unplaced(words: string | undefined, placeId: string | null): string {
+    if (!words || placeId) return '';
+    const isAsked = !this.parts.places.has(words) || this.parts.places.get(words) === null;
+    return isAsked
+      ? ', but its place was not found on the map'
+      : ', but the map cannot be searched right now, so it has no place yet';
+  }
 }
 
 /** The date for the traveler. In UTC it is still yesterday until seven in the morning. */

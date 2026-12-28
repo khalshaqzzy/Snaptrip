@@ -29,6 +29,11 @@ export class Progress {
   private last = '';
   private shown = false;
 
+  /** Whether a first plan was announced, before anything was done. */
+  get announced(): boolean {
+    return this.shown;
+  }
+
   constructor(
     private readonly turn: Turn,
     private readonly runtime: Runtime,

@@ -216,13 +216,16 @@ export function rideFare(
   });
 }
 
-/** What all rides of the trip cost together, as far as it is known. null without a paid ride. */
+/**
+ * What all rides of the trip cost together, and how many of them have no price yet. null without a
+ * paid ride.
+ */
 export function ridesCost(
   doc: TripDocument,
   live: EphemeralLiveContext,
   travelers: number,
-): { minIdr: number; maxIdr: number } | null {
-  const sum = { minIdr: 0, maxIdr: 0 };
+): { minIdr: number; maxIdr: number; unknown: number } | null {
+  const sum = { minIdr: 0, maxIdr: 0, unknown: 0 };
   let paid = false;
   for (const leg of doc.days.flatMap((day) => deriveLegs(doc, day))) {
     const route = live.legs[leg.id];
@@ -231,6 +234,7 @@ export function ridesCost(
     if (mode !== 'DRIVE' && mode !== 'TWO_WHEELER' && mode !== 'TRANSIT') continue;
     paid = true;
     const fare = rideFare(doc, mode, route, travelers);
+    if (!fare) sum.unknown += 1;
     sum.minIdr += fare?.minIdr ?? 0;
     sum.maxIdr += fare?.maxIdr ?? 0;
   }

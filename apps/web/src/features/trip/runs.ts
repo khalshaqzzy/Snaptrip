@@ -9,7 +9,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 import { create } from 'zustand';
 import { data, errorCode, errorText, newId, queryClient } from '../../lib/data/client.js';
-import { onSessionBack } from '../../app/session.js';
+import { onSessionBack, useSessionEnded } from '../../app/session.js';
 import { toast } from '../../ui/toast.js';
 import {
   acceptTrip,
@@ -175,7 +175,8 @@ export interface Koper {
   turns: Turn[];
   earlier: number;
   loading: boolean;
-  failed: boolean;
+  /** Why the conversation could not be read, or null. */
+  failed: unknown;
   retryLoad: () => void;
   /** The run in progress, if any. */
   active: Turn | null;
@@ -201,6 +202,7 @@ export function useKoper(tripId: string): Koper {
     staleTime: Infinity,
   });
   const stored = useWire((s) => s[tripId]);
+  const ended = useSessionEnded();
   const [first] = useState(() => wireOf(tripId));
   const wire = stored ?? first;
   const turns = useMemo(() => query.data?.turns ?? [], [query.data]);
@@ -226,12 +228,13 @@ export function useKoper(tripId: string): Koper {
     turns,
     earlier: query.data?.earlier.length ?? 0,
     loading: query.isPending,
-    failed: query.isError,
+    failed: query.error,
     retryLoad: () => void query.refetch(),
     active,
     sending: wire.sending,
     problem: wire.problem,
-    lost: wire.lost && active !== null,
+    // Signed out it cannot connect, and the page says that instead.
+    lost: wire.lost && active !== null && !ended,
     unseen: last && !active && wire.seen !== last.run.id ? last : null,
   };
 }
@@ -297,11 +300,14 @@ export const adaptApproval = (tripId: string, approvalId: string) =>
     return ok;
   });
 
-export async function stopRun(runId: string): Promise<void> {
+/** Whether the request arrived. The run itself says when it has stopped. */
+export async function stopRun(runId: string): Promise<boolean> {
   try {
     await data().runs.stop({ runId });
+    return true;
   } catch (error) {
     toast({ message: errorText(error), tone: 'problem' });
+    return false;
   }
 }
 

@@ -96,7 +96,7 @@ export function BudgetView() {
                 {money.rides && (
                   <p>
                     {money.rides.maxIdr
-                      ? `Rides may add ${idrRange(money.rides.minIdr, money.rides.maxIdr)}, paid on the way`
+                      ? `Rides may add ${idrRange(money.rides.minIdr, money.rides.maxIdr)}, paid on the way${money.rides.unknown ? `. ${plural(money.rides.unknown, 'ride')} without a price yet` : ''}`
                       : 'Rides are not included. Their prices are not known here'}
                   </p>
                 )}

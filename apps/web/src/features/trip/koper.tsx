@@ -14,7 +14,7 @@ import {
 } from '@phosphor-icons/react';
 import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { data, errorText, queryClient } from '../../lib/data/client.js';
+import { data, errorSentence, errorText, queryClient } from '../../lib/data/client.js';
 import { useSessionEnded } from '../../app/session.js';
 import { useMediaQuery } from '../../lib/hooks.js';
 import { mediaUrl } from '../../lib/data/media.js';
@@ -220,7 +220,11 @@ export function KoperPanel({ koper }: { koper: KoperState }) {
               <Skeleton className="h-24 rounded-xl" />
             </div>
           ) : koper.failed ? (
-            <LoadFailed what="The conversation" onRetry={koper.retryLoad} />
+            <LoadFailed
+              what="The conversation"
+              message={errorSentence(koper.failed)}
+              onRetry={koper.retryLoad}
+            />
           ) : (
             <>
               {koper.earlier > 0 && (
@@ -621,26 +625,32 @@ function TurnView({
                 )}
               </div>
             )}
-            {last && !pending && end && end.suggestions.length + open.length > 0 && (
-              <div className="flex flex-wrap gap-1.5">
-                {open.length > 0 && <PlanRest days={open} />}
-                {end.suggestions
-                  .filter((s) => !(open.length && /^fill /i.test(s)))
-                  .slice(0, open.length ? 1 : 2)
-                  .filter((s) => possible(trip, s) && !(turn.offers && /^compare flights/i.test(s)))
-                  .map((s) => (
-                    <Button
-                      key={s}
-                      size="sm"
-                      variant="soft"
-                      className="h-auto min-h-8 py-1 text-left whitespace-normal!"
-                      onClick={() => followUp(trip, s)}
-                    >
-                      {s}
-                    </Button>
-                  ))}
-              </div>
-            )}
+            {last &&
+              !pending &&
+              answered?.status !== 'rejected' &&
+              end &&
+              end.suggestions.length + open.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {open.length > 0 && <PlanRest days={open} />}
+                  {end.suggestions
+                    .filter((s) => !(open.length && /^fill /i.test(s)))
+                    .slice(0, open.length ? 1 : 2)
+                    .filter(
+                      (s) => possible(trip, s) && !(turn.offers && /^compare flights/i.test(s)),
+                    )
+                    .map((s) => (
+                      <Button
+                        key={s}
+                        size="sm"
+                        variant="soft"
+                        className="h-auto min-h-8 py-1 text-left whitespace-normal!"
+                        onClick={() => followUp(trip, s)}
+                      >
+                        {s}
+                      </Button>
+                    ))}
+                </div>
+              )}
           </div>
         )}
       </div>
@@ -1002,16 +1012,17 @@ function OffersCard({ offers: { offers, source } }: { offers: NonNullable<Turn['
         <p className="font-semibold">
           {best
             ? `${plural(offers.length, 'flight')} from ${shortIdr(best.amountIdr)}`
-            : booked
-              ? 'Your booked fare stays as it is'
-              : flights.length
-                ? 'Your plan keeps its estimate'
-                : 'Your plan is unchanged'}
+            : 'No live fare this time'}
         </p>
         {best && (
           <p className="text-sm text-slate">
             For {plural(best.travelers, 'traveler')}
             {source === 'cached' && ', from an earlier check'}
+          </p>
+        )}
+        {!best && flights.length > 0 && (
+          <p className="text-sm text-slate">
+            {booked ? 'Your booked flight stays as it is' : 'Your plan keeps its estimate'}
           </p>
         )}
       </div>
@@ -1356,7 +1367,7 @@ function Receipt({ turn }: { turn: Turn }) {
               row={row}
               version={turn.version}
               // Most rows say the same, so only the odd one out says what happened to it.
-              action={row.action === common ? null : ACTION[row.action]}
+              action={row.action === common && row.action !== 'removed' ? null : ACTION[row.action]}
             />
           ))}
         </ul>
@@ -1803,14 +1814,19 @@ function Composer({ koper }: { koper: KoperState }) {
       onSubmit={(e) => {
         e.preventDefault();
         if (active && !text.trim()) {
-          setStopping(active.run.id);
-          void stopRun(active.run.id);
+          const { id } = active.run;
+          setStopping(id);
+          // When the request is lost, the button has to be there for another try.
+          void stopRun(id).then((sent) => !sent && setStopping((now) => (now === id ? null : now)));
           keepFocus();
         } else void submit();
       }}
     >
       {ended && (
-        <SignedOut className="mb-2">Sign in to talk to Koper. Your message is kept.</SignedOut>
+        // On wide screens the page beside it says so.
+        <SignedOut className="mb-2 lg:hidden">
+          Sign in to talk to Koper. Your message is kept.
+        </SignedOut>
       )}
       {problem && !ended && (
         <div

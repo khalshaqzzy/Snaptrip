@@ -414,7 +414,9 @@ function PhotoRow({
       </div>
       {flagged && (
         <p id={`${photo.id}-refused`} className="col-span-3 px-1 text-sm font-medium text-stop">
-          Change this caption, or remove the photo.
+          {photo.caption
+            ? 'Change this caption, or remove the photo.'
+            : 'This photo cannot be public. Remove it to publish.'}
         </p>
       )}
     </li>

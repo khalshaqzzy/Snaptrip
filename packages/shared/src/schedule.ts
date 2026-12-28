@@ -66,7 +66,11 @@ export interface DerivedLeg {
 
 /** Every leg the schedule implies, including the ones from and back to the stay. */
 export function deriveLegs(doc: TripDocument, day: Day): DerivedLeg[] {
-  const stops = itemsInDay(doc, day.id).filter((i) => i.type !== 'note');
+  const all = itemsInDay(doc, day.id).filter((i) => i.type !== 'note');
+  const flight = all.findLastIndex((i) => i.type === 'flight');
+  // Nobody checks in tonight's room and then flies there, whatever the order says. The way from the
+  // landing to that room is added below, and there is no road from it to the airport at home.
+  const stops = all.filter((i, at) => at > flight || i.type !== 'stay' || i.startDate !== day.date);
   const first = stops[0];
   const last = stops.at(-1);
   if (!first || !last) return [];

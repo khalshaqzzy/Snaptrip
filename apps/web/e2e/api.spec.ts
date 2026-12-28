@@ -56,6 +56,55 @@ test('keeps what was typed when the session ends, and goes on after signing in',
   await expect.poll(() => order(page)).toEqual(moved);
 });
 
+test('goes on by itself when the traveler signed in again in another tab', async ({ page }) => {
+  await openTrip(page);
+  const over = (route: Route) =>
+    route.fulfill({ status: 401, json: { code: 'UNAUTHORIZED', message: 'Sign in' } });
+  await page.route('**/api/trips/*/ops', over);
+  await moveSecondStop(page);
+  const alert = page.getByRole('alert').filter({ hasText: 'Sign in again to save your changes' });
+  await expect(alert).toBeVisible();
+  await page.unroute('**/api/trips/*/ops', over);
+  await page.evaluate(() =>
+    document.dispatchEvent(new Event('visibilitychange', { bubbles: true })),
+  );
+  await expect(alert).toBeHidden();
+  await expect(page.getByRole('status').getByText('Saved', { exact: true })).toBeAttached();
+});
+
+test('can stop Koper after the first try did not arrive', async ({ page }) => {
+  await openTrip(page);
+  const fail = (route: Route) => route.fulfill({ status: 500, body: '' });
+  await page.route('**/api/runs/*/stop', fail);
+  // It stays at work for as long as the test needs.
+  await page.route('**/api/runs/*/events**', (route) => route.abort());
+  await tell(page, 'Add a coffee stop');
+  const stop = button(koper(page), 'Stop');
+  const asked = page.waitForResponse('**/api/runs/*/stop');
+  await stop.click();
+  await asked;
+  await expect(stop).toBeEnabled();
+});
+
+test('asks once for a trip that was refused, and leaves a way out', async ({ page }) => {
+  await openTrip(page);
+  let asked = 0;
+  await page.route(/\/api\/trips\/[^/]+$/, (route) => {
+    asked += 1;
+    return route.fulfill({
+      status: 429,
+      headers: { 'retry-after': '30' },
+      json: { code: 'RATE_LIMITED', message: 'Too many at once', retryAfterMs: 30_000 },
+    });
+  });
+  await page.reload();
+  await expect(page.getByText('This trip could not be loaded')).toBeVisible();
+  await page.waitForTimeout(1000);
+  expect(asked).toBe(1);
+  await page.getByRole('link', { name: 'My trips' }).click();
+  await page.waitForURL('**/trips');
+});
+
 test('follows a run through a lost connection and a reload', async ({ page }) => {
   await openTrip(page);
   let cuts = 0;

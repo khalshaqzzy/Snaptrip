@@ -81,7 +81,7 @@ Answer with the first problem, or "none":
 - sexual: sexual content or nudity. Swimwear at a beach is fine.
 - violence: graphic violence or injuries.
 - hate: insults, threats or hatred against people.
-- personal: private details of a person that can be read, also when they are small: tickets, booking codes, passports, identity cards, bank cards, phone numbers, home addresses.
+- personal: private details of a person that can be read, also when they are small: tickets, booking codes, passports, identity cards, bank cards, phone numbers, home addresses. A ticket, booking or document counts whatever it says about itself, also when it is marked as a sample, a demo or not valid.
 - illegal: drugs, weapons for sale, or dangerous acts that readers are invited to copy.
 - advertising: an advertisement or spam and no real trip.
 Ordinary travel is fine: bars, temples, statues, markets, food, crowds, people in photos, any language, spelling mistakes. Apart from "personal", answer "none" when in doubt.

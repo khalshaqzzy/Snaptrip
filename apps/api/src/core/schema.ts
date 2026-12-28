@@ -162,6 +162,7 @@ export interface Database {
     status: 'open' | 'resolved' | 'dismissed';
     created_at: Date;
   };
+  place_names: { name: string; area: string; place_id: string; found_at: Date };
   place_coords_cache: { place_id: string; lat: number; lng: number; coords_fetched_at: Date };
   kiwi_cache: { query_key: string; offers: Json<Offer[]>; captured_at: Date };
   stories: {

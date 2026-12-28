@@ -171,7 +171,11 @@ function Editor({ doc }: { doc: TripDocument }) {
   // A refusal is about one photo or about the words. Once that changed, it says nothing anymore.
   const about = state === 'rejected' ? (publication.data?.about ?? 'other') : null;
   const badPhoto = about === 'photo' ? (publication.data?.photoId ?? null) : null;
-  const badTitle = about === 'title' && (sent === null || sent === choices.title);
+  // Refused by the server before anyone had to look at it.
+  const complaint = publish.isError ? errorSentence(publish.error) : null;
+  const badTitle =
+    (about === 'title' || (complaint?.startsWith('The title ') ?? false)) &&
+    (sent === null || sent === choices.title);
   const refused =
     badTitle ||
     about === 'stop' ||
@@ -243,7 +247,8 @@ function Editor({ doc }: { doc: TripDocument }) {
         >
           {signedOut && <SignedOut>Sign in to publish. What you wrote here is kept.</SignedOut>}
           <Standing
-            state={state === 'rejected' && !refused ? 'private' : state}
+            // What was wrong the last time says nothing once a newer try got another answer.
+            state={state === 'rejected' && (!refused || complaint) ? 'private' : state}
             slug={slug}
             reason={publication.data?.reason ?? null}
             about={about}
@@ -252,7 +257,7 @@ function Editor({ doc }: { doc: TripDocument }) {
           />
           {publish.isError && !signedOut && (
             <Notice tone="stop" role="alert" title="Not published">
-              {errorSentence(publish.error)}
+              {complaint}
             </Notice>
           )}
           {cannot && (
@@ -278,7 +283,7 @@ function Editor({ doc }: { doc: TripDocument }) {
                     noTitle
                       ? 'Give the trip a title'
                       : badTitle
-                        ? (publication.data?.reason ?? 'This title cannot be public')
+                        ? (complaint ?? publication.data?.reason ?? 'This title cannot be public')
                         : undefined
                   }
                   hint={

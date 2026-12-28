@@ -10,7 +10,15 @@ import { freeDays, todayOf } from './changes.js';
 import type { History } from './history.js';
 import { dayOfWeek, moneyForModel, quote, stopForModel } from './plan-view.js';
 import { isEmpty } from './progress.js';
-import { correct, CUT_OFF, FINAL_ROUND, repair, REPEATED, SYSTEM_PROMPT } from './prompt.js';
+import {
+  correct,
+  CUT_OFF,
+  FINAL_ROUND,
+  repair,
+  REPEATED,
+  SYSTEM_PROMPT,
+  unplanned,
+} from './prompt.js';
 import { Toolbox, type Services } from './toolbox.js';
 import { isTool, READS, TOOL_SPECS } from './tools.js';
 
@@ -49,16 +57,22 @@ export class Koper extends Agent {
     const unfinished = await this.history.leftOpen(turn);
     const tools = new Toolbox(turn, this.services, start, unfinished);
     await tools.progress.begin();
+    const isDraft = isEmpty(start) && tools.progress.announced;
     if (turn.kind === 'remix') await tools.placeCopies();
     const messages: ChatMessage[] = [
       { role: 'system', content: SYSTEM_PROMPT },
       { role: 'user', content: await this.opening(turn, tools, start, remix, unfinished) },
     ];
-    const answer = await this.loop(turn, tools, messages);
+    const answer = await this.loop(turn, tools, messages, isDraft);
     return this.finish(turn, tools, start, await this.checked(turn, start, messages, answer));
   }
 
-  private async loop(turn: Turn, tools: Toolbox, messages: ChatMessage[]): Promise<string> {
+  private async loop(
+    turn: Turn,
+    tools: Toolbox,
+    messages: ChatMessage[],
+    isDraft: boolean,
+  ): Promise<string> {
     const late = performance.now() + WORK_MS;
     const seen = new Set<string>();
     let [repairs, cuts, repeats] = [0, 0, 0];
@@ -97,6 +111,15 @@ export class Koper extends Agent {
         if (problems.length) {
           repairs += 1;
           messages.push({ role: 'user', content: repair(problems) });
+          continue;
+        }
+      }
+      if (isDraft) {
+        // An empty day in a first plan reads as if the place had nothing to see.
+        isDraft = false;
+        const empty = freeDays((await turn.current()).doc);
+        if (empty.length) {
+          messages.push({ role: 'user', content: unplanned(empty) });
           continue;
         }
       }
@@ -267,9 +290,9 @@ export class Koper extends Agent {
       : 'I have no answer to this. Try other words';
     return {
       headline: headline ?? empty,
-      // What waits for a yes comes first.
+      // Shown once the traveler has said yes: what is left to do then.
       suggestions: turn.held
-        ? []
+        ? suggestions.slice(0, 1)
         : nextSteps(doc, suggestions, {
             draft: isEmpty(start) && !isEmpty(doc),
             copy: turn.kind === 'remix',
@@ -287,7 +310,7 @@ function copied({ source }: RemixOrigin): string {
     .join(', ');
   return [
     `This plan was just copied from the published trip ${quote(source.title)}. Its facts are the ones the traveler gave for their own trip. Make it theirs in this turn:`,
-    '- search flights and use a fare, unless none is needed; plan the way over land otherwise',
+    '- search flights and use a fare, unless none is needed; plan the way over land otherwise. Take the fare whose hours keep the stops of the first and the last day, also when it costs somewhat more, as long as the budget allows it. If every fare costs stops, say so',
     '- set the price of each stay with set_stay for these dates and this group',
     '- give every activity and meal a cost with change_stop, several in one call',
     '- keep the stops: people copy a trip for them. Change one only when it is closed, cannot be reached, or does not fit the dates, the budget or the message, and give the reason in "why"',

@@ -182,7 +182,8 @@ function Desk({
   const talking = useDesk((s) => s.koper) && !question && reading === null;
   // Plan, map and Koper need a large screen to stand side by side. On a laptop the map steps back.
   const wide = useMediaQuery(talking ? '(min-width: 90rem)' : '(min-width: 64rem)');
-  const covered = useMediaQuery('(max-width: 47.99rem)') && talking;
+  // Below this width it lies over the page, which cannot be used then.
+  const covered = useMediaQuery('(max-width: 63.99rem)') && talking;
   useBackAfterReload(doc, talking, scroll);
   const dialog = useDesk((s) => s.dialog);
   // The map stands beside the plan on wide screens, so it has no view of its own there.
@@ -587,15 +588,15 @@ function SaveState({
   titled: boolean;
   quiet: boolean;
 }) {
-  const { queue, failure, undoing } = useEdits(tripId);
+  const { queue, failure, clash, undoing } = useEdits(tripId);
   const waiting = queue.length > 0 || undoing;
   return (
     <span
       role="status"
-      title={failure || waiting ? undefined : 'Every change is saved'}
+      title={failure || clash || waiting ? undefined : 'Every change is saved'}
       className="flex shrink-0 items-center gap-1 text-xs whitespace-nowrap text-slate max-sm:self-center"
     >
-      {failure ? (
+      {failure || clash ? (
         <button
           type="button"
           className="hit flex items-center gap-1 rounded-sm font-medium text-stop"
@@ -789,6 +790,9 @@ function Attention({ tripId, koper }: { tripId: string; koper: KoperState }) {
   const talking = useDesk((s) => s.koper);
   const ended = useSessionEnded();
   const last = koper.turns.at(-1);
+  // “Nothing is paid yet” is wrong once something is, so an answer from before a change is no news.
+  const [opened] = useState(doc.version);
+  const about = last?.end?.version ?? Infinity;
   const approvals = useApprovals().data;
   // An open proposal comes before newer news.
   const open = koper.active ? undefined : openTurn(koper.turns, approvals);
@@ -863,7 +867,7 @@ function Attention({ tripId, koper }: { tripId: string; koper: KoperState }) {
   if (!talking && last) {
     const asks = pending !== undefined || (last.question !== null && koper.unseen !== null);
     const cut = last.end?.status === 'interrupted';
-    if (koper.active || asks || cut || (koper.unseen && !back.check)) {
+    if (koper.active || asks || cut || (koper.unseen && !back.check && opened <= about)) {
       return (
         <KoperNews
           turn={open ?? last}
@@ -871,6 +875,7 @@ function Attention({ tripId, koper }: { tripId: string; koper: KoperState }) {
           pending={pending}
           asks={asks}
           lost={koper.lost}
+          old={doc.version > about}
           onDismiss={asks || cut || koper.active ? null : () => markSeen(tripId, last.run.id)}
         />
       );
@@ -927,6 +932,7 @@ function KoperNews({
   pending,
   asks,
   lost,
+  old,
   onDismiss,
 }: {
   turn: Turn;
@@ -936,6 +942,8 @@ function KoperNews({
   asks: boolean;
   /** The connection to it is gone, and it goes on by itself. */
   lost: boolean;
+  /** The trip was changed after it. */
+  old: boolean;
   onDismiss: (() => void) | null;
 }) {
   const { doc } = useTrip();
@@ -952,7 +960,9 @@ function KoperNews({
       : asks
         ? (turn.question?.question ??
           (pending ? approvalTitle(doc, pending) : 'Koper has a question'))
-        : (turn.end?.message ?? 'Koper is done');
+        : old && /Rp/.test(turn.end?.message ?? '')
+          ? 'Koper answered before your last change'
+          : (turn.end?.message ?? 'Koper is done');
   const changed = turn.receipt !== null && turn.receipt.changes.length > 0;
   // A copied trip is measured against its original, not against an empty page.
   const compare = useIsCopy(doc.id) && first && !working && !asks && !failed && !cut;

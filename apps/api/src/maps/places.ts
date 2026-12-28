@@ -11,12 +11,15 @@ import type { Db } from '../core/db.js';
 import { Memo } from '../core/memo.js';
 import { DAY_MS, HOUR_MS, MINUTE_MS, type Runtime } from '../core/runtime.js';
 import type { GoogleMaps, Refusal } from './google-maps.js';
+import { isMeant } from './meant.js';
 
 /** Hours of a week rarely change within a day, and the free calls of a month are few. */
 const KEEP_MS = 6 * HOUR_MS;
 const RETRY_MS = MINUTE_MS;
 /** The terms allow 30 days. The sweeper runs every hour, so a day less leaves room. */
 const COORDS_MS = 29 * DAY_MS;
+/** Places close or move, so what a name means is asked again now and then. */
+const NAMES_MS = 180 * DAY_MS;
 const ATTRIBUTION = 'Google Maps';
 const DETAILS = 'https://places.googleapis.com/v1/places/';
 
@@ -192,25 +195,46 @@ export class Places {
    * The place someone means by a name, or null when Google's best answers are something else. Google
    * always answers with something, so what it found has to look like what was asked for.
    */
-  async byName(query: string, near: LatLng | null): Promise<Found<string | null>> {
+  async byName(query: string, near: LatLng | null, city = ''): Promise<Found<string | null>> {
     const area = near ? `${near.lat.toFixed(0)},${near.lng.toFixed(0)}` : '';
+    const name = query.toLowerCase().replace(/\s+/g, ' ').trim();
     return this.named.get(
-      `${query.toLowerCase().replace(/\s+/g, ' ').trim()}|${area}`,
+      `${name}|${area}`,
       async () => {
+        const known = await this.db
+          .selectFrom('place_names')
+          .select('place_id')
+          .where('name', '=', name)
+          .where('area', '=', area)
+          .where('found_at', '>', this.runtime.after(-NAMES_MS))
+          .executeTakeFirst();
+        if (known) return { ok: true, value: known.place_id };
         // In English, Kawah Putih is the White Crater. A traveler may use either name.
         for (const language of near && isAroundIndonesia(near) ? ['en', 'id'] : ['en']) {
           const answer = await this.search(query, near, 3, language);
           if (!answer.ok) return answer;
           const match = answer.value.find(
             (place) =>
-              isMeant(query, place) && (!near || distanceKm(near, place.location) < FAR_AWAY_KM),
+              isMeant(query, place.displayName, city) &&
+              (!near || distanceKm(near, place.location) < FAR_AWAY_KM),
           );
-          if (match) return { ok: true, value: match.placeId };
+          if (!match) continue;
+          await this.keepName(name, area, match.placeId);
+          return { ok: true, value: match.placeId };
         }
         return { ok: true, value: null };
       },
       (found) => (found.ok ? DAY_MS : RETRY_MS),
     );
+  }
+
+  private async keepName(name: string, area: string, placeId: string): Promise<void> {
+    const found = { place_id: placeId, found_at: this.runtime.now() };
+    await this.db
+      .insertInto('place_names')
+      .values({ name, area, ...found })
+      .onConflict((c) => c.columns(['name', 'area']).doUpdateSet(found))
+      .execute();
   }
 
   /** The middle of the trip as far as it is known without a call, to look for places near it. */
@@ -256,6 +280,10 @@ export class Places {
       .deleteFrom('place_coords_cache')
       .where('coords_fetched_at', '<', this.runtime.after(-COORDS_MS))
       .execute();
+    await this.db
+      .deleteFrom('place_names')
+      .where('found_at', '<', this.runtime.after(-NAMES_MS))
+      .execute();
   }
 }
 
@@ -272,38 +300,6 @@ const bare = (location: LatLng): LivePlace => ({
 
 const FAR_AWAY_KM = 200;
 const isAroundIndonesia = ({ lat, lng }: LatLng) => lat > -11 && lat < 6 && lng > 95 && lng < 141;
-/** Words that many places share say little about which one is meant. */
-const COMMON = new Set(
-  'the and for with near visit walk lunch dinner breakfast brunch morning evening sunset sunrise coffee cafe restaurant warung temple beach museum market park garden hotel resort villa guesthouse homestay hostel bar shop street jalan city central old town tour view viewpoint pura pantai candi pasar taman rumah makan kopi masjid'.split(
-    ' ',
-  ),
-);
-const words = (text: string) =>
-  text
-    .normalize('NFD')
-    .replace(/\p{M}/gu, '')
-    .toLowerCase()
-    .match(/[\p{L}\p{N}]+/gu) ?? [];
-
-/**
- * At least two words or half of what makes the name special are in the name that was found, or all
- * that makes the found name special was asked for: “Prambanan temple complex before dusk” means Prambanan Temple.
- */
-function isMeant(query: string, place: FoundPlace): boolean {
-  // "Tirta Empul, Tampaksiring": the part after the comma only says where.
-  const all = words(query.split(',')[0]!);
-  const rare = all.filter((word) => word.length > 2 && !COMMON.has(word));
-  // "Ku De Ta" is made of short words only. "The beach" is no name at all.
-  const special = rare.length ? rare : all.filter((word) => !COMMON.has(word));
-  if (!special.length) return false;
-  const found = words(place.displayName);
-  const name = found.join(' ');
-  const hits = special.filter((word) => name.includes(word)).length;
-  if (hits >= 2 || hits * 2 >= special.length) return true;
-  const named = found.filter((word) => word.length > 2 && !COMMON.has(word));
-  return named.length > 0 && named.every((word) => special.some((asked) => asked.includes(word)));
-}
-
 const DAY_MIN = 1440;
 
 /** Google counts from the opening to the closing; ours are per day, up to the next one. */

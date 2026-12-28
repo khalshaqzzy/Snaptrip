@@ -22,13 +22,20 @@ const SHORT_WAIT_MS = 4000;
 const askedToWait = (error: unknown) =>
   error instanceof SnaptripError ? (error.retryAfterMs ?? 0) : 0;
 
+/** Asking again right away would bring the same answer, or is what the server asked not to do. */
+const isFinal = (error: unknown) =>
+  FINAL.has(errorCode(error) ?? '') || askedToWait(error) > SHORT_WAIT_MS;
+/** A page asks for its content before it opens. What was refused then is not asked once more by the page. */
+const JUST_MS = 3000;
+
 export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       staleTime: 30_000,
       gcTime: 30 * 60_000,
-      retry: (count, error) =>
-        !FINAL.has(errorCode(error) ?? '') && askedToWait(error) <= SHORT_WAIT_MS && count < 2,
+      retry: (count, error) => !isFinal(error) && count < 2,
+      retryOnMount: ({ state }) =>
+        !isFinal(state.error) || Date.now() - state.errorUpdatedAt > JUST_MS,
       retryDelay: (attempt, error) =>
         Math.max(askedToWait(error), Math.min(500 * 2 ** attempt, 4000)),
       refetchOnWindowFocus: false,

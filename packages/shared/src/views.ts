@@ -87,7 +87,13 @@ export function remixDiff(
         itemId,
         label: item?.label ?? original,
         originalLabel: adapted || !item ? original : null,
-        state: !item || (!checked && !adapted) ? 'needs_attention' : adapted ? 'adapted' : 'kept',
+        // A stop that ended up in Ideas is not part of the trip, whatever its name is.
+        state:
+          !item || item.dayId === null || (!checked && !adapted)
+            ? 'needs_attention'
+            : adapted
+              ? 'adapted'
+              : 'kept',
         progress: adapted
           ? 'adapted'
           : checked
@@ -95,7 +101,9 @@ export function remixDiff(
             : running
               ? 'carried_over'
               : 'not_checked',
-        reason: remix.reasons[itemId] ?? (item ? null : 'This stop was removed'),
+        reason:
+          remix.reasons[itemId] ??
+          (!item ? 'This stop was removed' : item.dayId === null ? 'Moved to Ideas' : null),
       };
     }),
   };
@@ -155,9 +163,28 @@ export const FEED_BUDGETS = {
 const within = (value: number, [least, most]: readonly [number, number]) =>
   value >= least && value <= most;
 
+/** Other names of places, as people in Indonesia type them. */
+const OTHER_NAMES: Record<string, string> = {
+  jogja: 'yogyakarta',
+  jogjakarta: 'yogyakarta',
+  jogyakarta: 'yogyakarta',
+  singapura: 'singapore',
+  kl: 'kuala lumpur',
+  'danau toba': 'lake toba',
+  'korea selatan': 'seoul',
+};
+/** What a search for a place looks for in titles and destinations. */
+export function feedNeedle(destination: string | null | undefined): string {
+  const typed = destination?.trim().toLowerCase() ?? '';
+  const known = Object.keys(OTHER_NAMES).find(
+    (name) => name === typed || (typed.length > 3 && name.startsWith(typed)),
+  );
+  return known ? OTHER_NAMES[known]! : typed;
+}
+
 export function matchesFeedFilters(e: FeedEntry, f: Omit<FeedFilters, 'sort'>): boolean {
   const cost = e.perPersonIdr;
-  const needle = f.destination?.trim().toLowerCase();
+  const needle = feedNeedle(f.destination);
   // Days and routes are for browsing. A search lists each trip once.
   const searching = Boolean(needle || f.duration || f.budget || f.tag);
   return (
