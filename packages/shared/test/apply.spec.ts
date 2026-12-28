@@ -408,6 +408,16 @@ describe('agent boundaries', () => {
     expect(run(five(['dates']), [newDates], agent())).toMatchObject({
       reasons: ['STATED_TRIP_CHANGE'],
     });
+    // Taking the stops out first does not turn it into an empty trip.
+    const stated = five(['dates']);
+    const emptied = applied(
+      stated,
+      Object.keys(stated.items).map(remove),
+      agent('t', { approved: true }),
+    ).doc;
+    expect(run(emptied, [newDates], agent('t', { turnStart: stated }))).toMatchObject({
+      reasons: expect.arrayContaining(['STATED_TRIP_CHANGE']),
+    });
     const move: TripOp = { type: 'set_meta', patch: { destinations: { value: ['Lombok'] } } };
     expect(run(five(['destinations']), [move], agent())).toMatchObject({
       reasons: ['STATED_TRIP_CHANGE'],

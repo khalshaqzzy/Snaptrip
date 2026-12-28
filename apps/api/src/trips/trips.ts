@@ -17,9 +17,11 @@ import type { Approvals } from '../approvals/approvals.js';
 import type { Db, Tx } from '../core/db.js';
 import { json } from '../core/db.js';
 import { notFound } from '../core/errors.js';
+import type { Log } from '../core/log.js';
 import type { Runtime } from '../core/runtime.js';
 import type { UndoOutcome } from '../core/schema.js';
 import type { Units } from '../core/unit.js';
+import type { PrivateFiles } from '../media/files.js';
 import type { Runs } from '../runs/runs.js';
 import type { Stories } from '../stories/stories.js';
 import { toMutationResult, type StoredTrip, type TripStore } from './trip-store.js';
@@ -36,6 +38,8 @@ export class Trips {
     private readonly approvals: Approvals,
     private readonly runs: Runs,
     private readonly stories: Stories,
+    private readonly files: PrivateFiles,
+    private readonly log: Log,
   ) {}
 
   async list(userId: string): Promise<TripSummary[]> {
@@ -206,8 +210,8 @@ export class Trips {
   }
 
   /**
-   * Stops the run at work, takes the public page offline and removes the trip. Its other rows go
-   * with it; a public story does not, so forgetting it here would fail.
+   * Stops the run at work, takes the public page offline and removes the trip. Its other rows
+   * and its files go with it; a public story does not, so forgetting it here would fail.
    */
   async remove(userId: string, tripId: string): Promise<void> {
     await this.units.run(async (unit) => {
@@ -215,6 +219,12 @@ export class Trips {
       await this.runs.abandon(unit, tripId);
       await this.stories.withdrawOf(unit, tripId);
       await unit.tx.deleteFrom('trips').where('id', '=', tripId).execute();
+      // What the disk does not delete now, the sweeper finds later.
+      unit.onCommit(() => {
+        this.files.removeTrip(tripId).catch((error: unknown) => {
+          this.log.error('files of a deleted trip left', error);
+        });
+      });
     });
   }
 }

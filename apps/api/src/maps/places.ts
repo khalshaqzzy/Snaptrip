@@ -1,0 +1,314 @@
+import {
+  airportForCity,
+  airportLocation,
+  distanceKm,
+  type LatLng,
+  type LivePlace,
+  type TripDocument,
+} from '@snaptrip/shared';
+import { z } from 'zod';
+import type { Db } from '../core/db.js';
+import { Memo } from '../core/memo.js';
+import { DAY_MS, HOUR_MS, MINUTE_MS, type Runtime } from '../core/runtime.js';
+import type { GoogleMaps, Refusal } from './google-maps.js';
+
+/** Hours of a week rarely change within a day, and the free calls of a month are few. */
+const KEEP_MS = 6 * HOUR_MS;
+const RETRY_MS = MINUTE_MS;
+/** The terms allow 30 days. The sweeper runs every hour, so a day less leaves room. */
+const COORDS_MS = 29 * DAY_MS;
+const ATTRIBUTION = 'Google Maps';
+const DETAILS = 'https://places.googleapis.com/v1/places/';
+
+const LocationSchema = z
+  .object({ latitude: z.number(), longitude: z.number() })
+  .transform((l) => ({ lat: l.latitude, lng: l.longitude }));
+const PointSchema = z.object({
+  day: z.int().min(0).max(6),
+  hour: z.int().min(0).max(23).default(0),
+  minute: z.int().min(0).max(59).default(0),
+});
+const TextSchema = z.object({ text: z.string() });
+const DetailsSchema = z.object({
+  location: LocationSchema.optional(),
+  displayName: TextSchema.optional(),
+  rating: z.number().optional(),
+  regularOpeningHours: z
+    .object({ periods: z.array(z.object({ open: PointSchema, close: PointSchema.optional() })) })
+    .partial()
+    // Hours in a shape we do not know are hours we do not know.
+    .optional()
+    .catch(undefined),
+});
+const SearchSchema = z.object({
+  places: z
+    .array(
+      z.object({
+        id: z.string(),
+        displayName: TextSchema.optional(),
+        formattedAddress: z.string().optional(),
+        location: LocationSchema.optional(),
+      }),
+    )
+    .default([]),
+});
+
+export interface FoundPlace {
+  placeId: string;
+  displayName: string;
+  address: string | null;
+  location: LatLng;
+  attribution: string;
+}
+/** Whether one more call may be made for this person. Asked only when a call is needed. */
+export type Allowed = () => boolean;
+export type Found<T> = { ok: true; value: T } | { ok: false; why: Refusal };
+
+/** Google's places. Names, addresses, hours and ratings stay in memory, and only for a while. */
+export class Places {
+  private readonly details: Memo<Found<LivePlace>>;
+  private readonly spots: Memo<Found<LatLng>>;
+  /** Ids may be kept for good. Models name the same places again and again. */
+  private readonly named: Memo<Found<string | null>>;
+
+  constructor(
+    private readonly db: Db,
+    private readonly runtime: Runtime,
+    private readonly maps: GoogleMaps,
+  ) {
+    this.details = new Memo(runtime, 2_000);
+    this.spots = new Memo(runtime, 5_000);
+    this.named = new Memo(runtime, 20_000);
+  }
+
+  /** With opening hours, which cost more. Without them when the month is used up. */
+  async withHours(placeId: string, ask: Allowed): Promise<Found<LivePlace>> {
+    const known = this.details.peek(placeId);
+    if (known || !ask()) return known ?? { ok: false, why: 'down' };
+    return this.details.get(placeId, () => this.askDetails(placeId), keep);
+  }
+
+  /** Only where it is. Coordinates may be kept for a while, so most of these cost nothing. */
+  async located(placeId: string, ask: Allowed): Promise<Found<LivePlace>> {
+    const known = this.details.peek(placeId);
+    if (known) return known;
+    const spot = await this.spot(placeId, ask);
+    return spot.ok ? { ok: true, value: bare(spot.value) } : spot;
+  }
+
+  private async spot(placeId: string, ask: Allowed): Promise<Found<LatLng>> {
+    const known = this.spots.peek(placeId);
+    if (known || !ask()) return known ?? { ok: false, why: 'down' };
+    return this.spots.get(placeId, () => this.askSpot(placeId), keep);
+  }
+
+  private async askSpot(placeId: string): Promise<Found<LatLng>> {
+    const stored = await this.db
+      .selectFrom('place_coords_cache')
+      .select(['lat', 'lng'])
+      .where('place_id', '=', placeId)
+      .where('coords_fetched_at', '>', this.runtime.after(-COORDS_MS))
+      .executeTakeFirst();
+    if (stored) return { ok: true, value: stored };
+    const answer = await this.maps.call('place_location', DETAILS + encodeURIComponent(placeId), [
+      'location',
+    ]);
+    if (!answer.ok) return answer;
+    const location = DetailsSchema.safeParse(answer.json).data?.location;
+    if (!location) return { ok: false, why: 'refused' };
+    await this.keepSpots([{ placeId, location }]);
+    return { ok: true, value: location };
+  }
+
+  private async askDetails(placeId: string): Promise<Found<LivePlace>> {
+    const answer = await this.maps.call('place_hours', DETAILS + encodeURIComponent(placeId), [
+      'location',
+      'displayName',
+      'rating',
+      'regularOpeningHours.periods',
+    ]);
+    if (!answer.ok) {
+      if (answer.why !== 'used_up') return answer;
+      const spot = await this.spot(placeId, () => true);
+      return spot.ok ? { ok: true, value: bare(spot.value) } : spot;
+    }
+    const place = DetailsSchema.safeParse(answer.json).data;
+    if (!place) return { ok: false, why: 'down' };
+    if (place.location) await this.keepSpots([{ placeId, location: place.location }]);
+    const periods = place.regularOpeningHours?.periods;
+    return {
+      ok: true,
+      value: {
+        displayName: place.displayName?.text ?? null,
+        location: place.location ?? null,
+        openingPeriods: periods?.length ? openingPeriods(periods) : null,
+        rating: place.rating ?? null,
+        attribution: ATTRIBUTION,
+      },
+    };
+  }
+
+  /** Places by name, near the trip. */
+  async search(query: string, near: LatLng | null, max = 5): Promise<Found<FoundPlace[]>> {
+    const answer = await this.maps.call(
+      'place_search',
+      'https://places.googleapis.com/v1/places:searchText',
+      ['places.id', 'places.displayName', 'places.formattedAddress', 'places.location'],
+      {
+        textQuery: query,
+        pageSize: max,
+        languageCode: 'en',
+        ...(near && {
+          locationBias: {
+            circle: { center: { latitude: near.lat, longitude: near.lng }, radius: 50_000 },
+          },
+        }),
+      },
+    );
+    if (!answer.ok) return answer;
+    const answered = SearchSchema.safeParse(answer.json).data;
+    if (!answered) return { ok: false, why: 'down' };
+    const found = answered.places.flatMap((place) =>
+      place.location
+        ? {
+            placeId: place.id,
+            displayName: place.displayName?.text ?? query,
+            address: place.formattedAddress ?? null,
+            location: place.location,
+            attribution: ATTRIBUTION,
+          }
+        : [],
+    );
+    await this.keepSpots(found);
+    return { ok: true, value: found };
+  }
+
+  /**
+   * The place someone means by a name, or null when Google's best answers are something else. Google
+   * always answers with something, so what it found has to look like what was asked for.
+   */
+  async byName(query: string, near: LatLng | null): Promise<Found<string | null>> {
+    const area = near ? `${near.lat.toFixed(0)},${near.lng.toFixed(0)}` : '';
+    return this.named.get(
+      `${query.toLowerCase().replace(/\s+/g, ' ').trim()}|${area}`,
+      async () => {
+        const answer = await this.search(query, near, 3);
+        if (!answer.ok) return answer;
+        const match = answer.value.find(
+          (place) =>
+            isMeant(query, place) && (!near || distanceKm(near, place.location) < FAR_AWAY_KM),
+        );
+        return { ok: true, value: match?.placeId ?? null };
+      },
+      (found) => (found.ok ? DAY_MS : RETRY_MS),
+    );
+  }
+
+  /** The middle of the trip as far as it is known without a call, to look for places near it. */
+  async centre(doc: TripDocument): Promise<LatLng | null> {
+    const city = doc.brief.destinations.value[0];
+    const ids = Object.values(doc.items).flatMap((item) => item.placeId ?? []);
+    const stored = ids.length
+      ? await this.db
+          .selectFrom('place_coords_cache')
+          .select(['lat', 'lng'])
+          .where('place_id', 'in', ids)
+          .where('coords_fetched_at', '>', this.runtime.after(-COORDS_MS))
+          .execute()
+      : [];
+    if (!stored.length) return airportLocation(airportForCity(city) ?? '') ?? null;
+    const middle = (values: number[]) =>
+      values.sort((a, b) => a - b)[Math.floor(values.length / 2)]!;
+    return { lat: middle(stored.map((s) => s.lat)), lng: middle(stored.map((s) => s.lng)) };
+  }
+
+  private async keepSpots(found: { placeId: string; location: LatLng }[]): Promise<void> {
+    if (!found.length) return;
+    const now = this.runtime.now();
+    const rows = [...new Map(found.map((f) => [f.placeId, f.location]))]
+      .map(([id, at]) => ({ place_id: id, ...at, coords_fetched_at: now }))
+      // In one order for everyone, or two searches at the same time wait for each other for ever.
+      .sort((a, b) => (a.place_id < b.place_id ? -1 : 1));
+    await this.db
+      .insertInto('place_coords_cache')
+      .values(rows)
+      .onConflict((c) =>
+        c.column('place_id').doUpdateSet((eb) => ({
+          lat: eb.ref('excluded.lat'),
+          lng: eb.ref('excluded.lng'),
+          coords_fetched_at: eb.ref('excluded.coords_fetched_at'),
+        })),
+      )
+      .execute();
+  }
+
+  async sweep(): Promise<void> {
+    await this.db
+      .deleteFrom('place_coords_cache')
+      .where('coords_fetched_at', '<', this.runtime.after(-COORDS_MS))
+      .execute();
+  }
+}
+
+/** A place that Google does not know stays unknown. The rest is worth another try soon. */
+const keep = (found: Found<unknown>) => (found.ok || found.why === 'refused' ? KEEP_MS : RETRY_MS);
+
+const bare = (location: LatLng): LivePlace => ({
+  displayName: null,
+  location,
+  openingPeriods: null,
+  rating: null,
+  attribution: ATTRIBUTION,
+});
+
+const FAR_AWAY_KM = 200;
+/** Words that many places share say little about which one is meant. */
+const COMMON = new Set(
+  'the and for with near visit walk lunch dinner breakfast brunch morning evening sunset sunrise coffee cafe restaurant warung temple beach museum market park garden hotel resort villa guesthouse homestay hostel bar shop street jalan city central old town tour view viewpoint pura pantai candi pasar taman rumah makan kopi masjid'.split(
+    ' ',
+  ),
+);
+const words = (text: string) =>
+  text
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .match(/[\p{L}\p{N}]+/gu) ?? [];
+
+/** At least half of what makes the name special is in the name or address that was found. */
+function isMeant(query: string, place: FoundPlace): boolean {
+  // "Tirta Empul, Tampaksiring": the part after the comma only says where.
+  const all = words(query.split(',')[0]!);
+  const rare = all.filter((word) => word.length > 2 && !COMMON.has(word));
+  // "Ku De Ta" is made of short words only. "The beach" is no name at all.
+  const special = rare.length ? rare : all.filter((word) => !COMMON.has(word));
+  if (!special.length) return false;
+  const name = words(place.displayName).join(' ');
+  const hits = special.filter((word) => name.includes(word)).length;
+  return hits * 2 >= special.length;
+}
+
+const DAY_MIN = 1440;
+
+/** Google counts from the opening to the closing; ours are per day, up to the next one. */
+function openingPeriods(
+  periods: { open: z.infer<typeof PointSchema>; close?: z.infer<typeof PointSchema> | undefined }[],
+): NonNullable<LivePlace['openingPeriods']> {
+  const at = (p: z.infer<typeof PointSchema>) => p.day * DAY_MIN + p.hour * 60 + p.minute;
+  return periods.flatMap(({ open, close }) => {
+    let from = at(open);
+    // Without a closing time the place never closes.
+    let to = close ? at(close) : from + 7 * DAY_MIN;
+    if (to <= from) to += 7 * DAY_MIN;
+    const days = [];
+    while (from < to) {
+      const [day, minute] = [Math.floor(from / DAY_MIN), from % DAY_MIN];
+      const whole = to - from <= DAY_MIN;
+      const end = whole ? to : (day + 1) * DAY_MIN;
+      const close = end % DAY_MIN;
+      days.push({ weekday: day % 7, open: minute, close: close === 0 ? DAY_MIN : close });
+      from = end;
+    }
+    return days;
+  });
+}

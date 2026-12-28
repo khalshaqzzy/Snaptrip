@@ -76,11 +76,16 @@ export class Turn {
     this.resumes = row.resumes !== null;
   }
 
-  /** The trip as it is now, with the edits the traveler made meanwhile. */
+  /** The trip as it is now, shown to the agent with the edits the traveler made meanwhile. */
   async read(): Promise<StoredTrip> {
-    const trip = await this.parts.store.owned(this.ownerId, this.tripId);
+    const trip = await this.current();
     this.seen = trip.doc.version;
     return trip;
+  }
+
+  /** The same for the server's own work, so the agent's next edit is still judged by what it saw. */
+  current(): Promise<StoredTrip> {
+    return this.parts.store.owned(this.ownerId, this.tripId);
   }
 
   emit(...events: EventBody[]): Promise<void> {
@@ -133,10 +138,18 @@ export class Turn {
     });
   }
 
-  /** What the server itself found out, such as fares, together with the events that show it. */
-  record(ops: TripOp[], events: (trip: TripDocument) => EventBody[]): Promise<TripDocument> {
+  /**
+   * What the server itself found out, such as fares, together with the events that show it. The
+   * answer can have taken a while, so `stillFits` judges it against the trip as it is now.
+   */
+  record(
+    ops: TripOp[],
+    events: EventBody[],
+    stillFits: (now: TripDocument) => boolean,
+  ): Promise<boolean> {
     return this.inOrder(async (unit) => {
       const trip = await this.lock(unit);
+      if (!stillFits(trip.doc)) return false;
       if (ops.length) {
         const { result } = await this.parts.store.apply(unit.tx, trip, ops, {
           actor: 'system',
@@ -145,8 +158,8 @@ export class Turn {
         });
         if (result.status !== 'applied') throw new Error(`Not recorded: ${result.status}`);
       }
-      await this.parts.log.append(unit, this.id, events(trip.doc));
-      return trip.doc;
+      await this.parts.log.append(unit, this.id, events);
+      return true;
     });
   }
 

@@ -163,6 +163,8 @@ CREATE TABLE booking_documents (
   matches json NOT NULL,
   duplicate_of text,
   created_at timestamptz NOT NULL,
+  -- A booking has pointed to the file at some time, so an undo can need it again.
+  was_linked boolean NOT NULL DEFAULT false,
   -- When no booking pointed to the file any more; it is deleted a day later.
   released_at timestamptz
 );

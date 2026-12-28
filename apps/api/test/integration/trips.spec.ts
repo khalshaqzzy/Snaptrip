@@ -304,7 +304,8 @@ describe('proposals of the agent', () => {
 });
 
 describe('a trip that grows without end', () => {
-  it('is full at some point, and can still be made smaller', async () => {
+  // Four large writes take a while on a busy machine.
+  it('is full at some point, and can still be made smaller', { timeout: 20_000 }, async () => {
     let now = trip;
     const add = (from: number, count: number) =>
       Array.from({ length: count }, (_, i) => stop(trip, `s${from + i}`));

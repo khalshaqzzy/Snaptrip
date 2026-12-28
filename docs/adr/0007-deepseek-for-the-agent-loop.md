@@ -55,9 +55,10 @@ there too, because it is a short call that uses the same reader.
 
 - Messages of travelers and the content of their trips go to DeepSeek. The privacy text of the product has to name it.
 - Google Maps content must not reach DeepSeek: no names, addresses, hours, durations or coordinates. The tools return only
-  what the server worked out from them, such as “fits”, “tight” or “closed at that time”.
+  what the server worked out from them, such as “fits”, “tight” or “closed at that time”. The start time of a stop counts as such
+  an outcome, also when the server moved it into the opening hours ([ADR 0009](0009-agent-loop.md)).
 - The public name moves with DeepSeek's releases, so the behaviour can change without a deployment.
-- Costs are counted from the reported tokens, against a daily limit of our own.
+- Costs are counted from the reported tokens, against a daily limit of our own. One person can use 40% of it.
 
 ## Validation plan
 

@@ -11,6 +11,12 @@ import { HttpException } from '@nestjs/common';
 import { APP_FILTER, NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { Request, Response } from 'express';
+import { History } from './agent/history.js';
+import { Koper } from './agent/koper.js';
+import { Stays } from './agent/stays.js';
+import { DeepSeek } from './ai/deepseek.js';
+import { Gemini, VertexGemini } from './ai/gemini.js';
+import { Spend } from './ai/spend.js';
 import { Approvals } from './approvals/approvals.js';
 import { CallbackController } from './auth/callback.controller.js';
 import { GoogleIdentity, IdentityProvider } from './auth/google.js';
@@ -25,17 +31,29 @@ import { provide, provideValue } from './core/provide.js';
 import { HOUR_MS, Runtime } from './core/runtime.js';
 import { SweepList, Sweeper } from './core/sweeper.js';
 import { Units } from './core/unit.js';
+import { Usage } from './core/usage.js';
+import { Web } from './core/web.js';
 import { HealthController } from './health/health.controller.js';
 import { Readiness } from './health/readiness.js';
 import { createHandlers } from './http/handlers.js';
 import { answerErrors, createApiRouter } from './http/router.js';
+import { Handoff } from './handoff/handoff.js';
+import { Flights } from './kiwi/flights.js';
+import { Kiwi } from './kiwi/kiwi.js';
+import { GoogleMaps } from './maps/google-maps.js';
+import { LiveContexts } from './maps/live-contexts.js';
+import { Places } from './maps/places.js';
+import { Routes } from './maps/routes.js';
 import { Intents } from './intents/intents.js';
+import { PrivateFiles, type Shelf } from './media/files.js';
+import { PhotoController } from './media/photo.controller.js';
+import { Photos } from './media/photos.js';
+import { Proofs } from './proofs/proofs.js';
 import { Remixes } from './remix/remixes.js';
 import { Agent } from './runs/agent.js';
 import { RunLog } from './runs/run-log.js';
 import { Runs } from './runs/runs.js';
 import { RunStreamController } from './runs/stream.controller.js';
-import { NoAgent } from './runs/no-agent.js';
 import { Stories } from './stories/stories.js';
 import { TripStore } from './trips/trip-store.js';
 import { Trips } from './trips/trips.js';
@@ -67,6 +85,18 @@ class ApiErrors implements ExceptionFilter {
   }
 }
 
+const knownFiles =
+  (database: Db) =>
+  async (shelf: Shelf, tripId: string): Promise<Set<string>> => {
+    const table = shelf === 'proofs' ? 'booking_documents' : 'draft_photos';
+    const rows = await database
+      .selectFrom(table)
+      .select('id')
+      .where('trip_id', '=', tripId)
+      .execute();
+    return new Set(rows.map((row) => row.id));
+  };
+
 const services = (settings: Config): FactoryProvider[] => [
   provideValue(config, settings),
   { provide: db, useFactory: () => openDatabase(settings.databaseUrl) },
@@ -76,11 +106,50 @@ const services = (settings: Config): FactoryProvider[] => [
   provide(Units, db),
   provide(TripStore, db, Runtime),
   provide(Approvals, db, Units, Runtime, TripStore),
+  provide(Web),
+  provide(Usage, db, Runtime),
+  provide(Kiwi, Web, config),
+  provide(Flights, db, Units, Runtime, Log, TripStore, Kiwi),
+  provide(Handoff, db, Units, Runtime, config, TripStore),
+  provide(GoogleMaps, Web, config, Usage, Log),
+  provide(Places, db, Runtime, GoogleMaps),
+  provide(Routes, Runtime, GoogleMaps),
+  provide(LiveContexts, Runtime, Limits, Places, Routes),
   provide(RunLog, db, Runtime),
-  { provide: Agent, useFactory: () => new NoAgent() },
+  provide(Spend, db, Runtime, config),
+  provide(DeepSeek, Web, config, Runtime, Log, Spend),
+  {
+    provide: Gemini,
+    inject: [config, Spend, Log],
+    useFactory: (c: Config, spend: Spend, log: Log) => new VertexGemini(c, spend, log),
+  },
+  provide(History, db),
+  provide(Stays, config, Runtime, TripStore, DeepSeek, Places),
+  {
+    provide: Agent,
+    inject: [config, DeepSeek, History, Runtime, Log, Flights, LiveContexts, Places, Gemini],
+    useFactory: (
+      c: Config,
+      model: DeepSeek,
+      history: History,
+      runtime: Runtime,
+      log: Log,
+      flights: Flights,
+      live: LiveContexts,
+      places: Places,
+      gemini: Gemini,
+    ) => new Koper(c, model, history, { runtime, log, flights, live, places, gemini }),
+  },
   provide(Runs, db, Units, Runtime, config, Limits, Log, TripStore, Approvals, RunLog, Agent),
   provide(Stories, db, Runtime),
-  provide(Trips, db, Units, Runtime, TripStore, Approvals, Runs, Stories),
+  {
+    provide: PrivateFiles,
+    inject: [config],
+    useFactory: (c: Config) => new PrivateFiles(c.privateDir),
+  },
+  provide(Photos, db, Units, Runtime, TripStore, PrivateFiles),
+  provide(Proofs, db, Units, Runtime, Log, TripStore, PrivateFiles, Gemini),
+  provide(Trips, db, Units, Runtime, TripStore, Approvals, Runs, Stories, PrivateFiles, Log),
   provide(Remixes, Units, Runtime, TripStore, Runs, Stories),
   provide(Intents, db, Units, Runtime, Trips, Runs, Stories, Remixes),
   provide(Sessions, db, Runtime, config),
@@ -93,12 +162,27 @@ const services = (settings: Config): FactoryProvider[] => [
   provide(Readiness, db, config, Log),
   {
     provide: SweepList,
-    inject: [Sessions, SignIn, Intents],
-    useFactory: (sessions: Sessions, signIn: SignIn, intents: Intents) =>
+    inject: [Sessions, SignIn, Intents, Flights, Places, Proofs, Photos, PrivateFiles, db],
+    useFactory: (
+      sessions: Sessions,
+      signIn: SignIn,
+      intents: Intents,
+      flights: Flights,
+      places: Places,
+      proofs: Proofs,
+      photos: Photos,
+      files: PrivateFiles,
+      database: Db,
+    ) =>
       new SweepList([
         { name: 'sessions', run: () => sessions.sweep() },
         { name: 'sign-ins', run: () => signIn.sweep() },
         { name: 'intents', run: () => intents.sweep() },
+        { name: 'fares', run: () => flights.sweep() },
+        { name: 'coordinates', run: () => places.sweep() },
+        { name: 'booking files', run: () => proofs.sweep() },
+        { name: 'photos', run: () => photos.sweep() },
+        { name: 'files without a row', run: () => files.sweep(knownFiles(database)) },
       ]),
   },
   provide(Sweeper, Log, SweepList),
@@ -113,7 +197,7 @@ export class AppModule {
     const taken = new Set(replaced.map((p) => p.provide));
     return {
       module: AppModule,
-      controllers: [HealthController, CallbackController, RunStreamController],
+      controllers: [HealthController, CallbackController, RunStreamController, PhotoController],
       providers: [...services(settings).filter((p) => !taken.has(p.provide)), ...replaced],
     };
   }
@@ -145,6 +229,14 @@ export async function createApp(
     approvals: app.get(Approvals),
     stories: app.get(Stories),
     remixes: app.get(Remixes),
+    store: app.get(TripStore),
+    flights: app.get(Flights),
+    handoff: app.get(Handoff),
+    live: app.get(LiveContexts),
+    places: app.get(Places),
+    stays: app.get(Stays),
+    proofs: app.get(Proofs),
+    photos: app.get(Photos),
   });
   app.use(
     '/api',

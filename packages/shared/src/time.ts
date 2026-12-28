@@ -54,6 +54,10 @@ export function daysBetween(from: string, to: string): number {
   return Math.round((Date.parse(to) - Date.parse(from)) / DAY_MS);
 }
 
+/** The nights of a stay. One without dates counts as one night. */
+export const nightsOf = ({ startDate, endDate }: Pick<Item, 'startDate' | 'endDate'>): number =>
+  startDate && endDate ? Math.max(1, daysBetween(startDate, endDate)) : 1;
+
 export function dateRange(startDate: string, endDate: string): string[] {
   return Array.from({ length: daysBetween(startDate, endDate) + 1 }, (_, i) =>
     addDays(startDate, i),

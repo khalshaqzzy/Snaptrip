@@ -4,8 +4,9 @@ An AI-first trip planner where the traveler and an assistant edit the same livin
 transport, budget and bookings.
 
 The shared trip engine, the data contracts and the whole user interface are in place. The interface runs
-on a mock data provider in the browser. The API has its database, sign-in, trips, edits, undo and proposals;
-the assistant and live providers are being added. The two are not connected yet.
+on a mock data provider in the browser. The API has its database, sign-in, trips, edits, undo and proposals,
+the assistant ([how it works](docs/adr/0009-agent-loop.md)), fares, maps and booking files. Explore, copies and publishing are being
+added. The two are not connected yet.
 
 ## Setup
 
@@ -55,4 +56,4 @@ makes them again.
 | `apps/api` | NestJS API and SQL migrations ([structure](docs/adr/0008-api-structure-and-storage.md)) |
 | `content` | Curated trips, their photos and sample booking files |
 | `scripts/spikes` | Opt-in checks against live providers |
-| `docs` | The design (`design`), decisions (`adr`), provider findings (`spikes`) and [what the API must do](docs/api-and-agent-notes.md) |
+| `docs` | The design (`design`), decisions (`adr`), provider findings (`spikes`), [reviews of the backend](docs/backend-reviews.md) and [what the API must do](docs/api-and-agent-notes.md) |

@@ -580,7 +580,8 @@ export function approvalReasons(
     ) {
       const field = before.brief[change.id];
       const isSet = Array.isArray(field.value) ? field.value.length > 0 : field.value !== null;
-      const isEmptyTrip = Object.keys(before.items).length === 0;
+      // Judged from the start of the turn, or emptying the trip first would be a way around this.
+      const isEmptyTrip = Object.keys((ctx.turnStart ?? before).items).length === 0;
       const valueChanged = !deepEqual(field.value, after.brief[change.id].value);
       if (valueChanged && isSet && !isEmptyTrip && (field.provenance === 'stated' || anyBooked)) {
         reasons.add('STATED_TRIP_CHANGE');

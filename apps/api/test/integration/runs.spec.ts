@@ -281,7 +281,7 @@ describe('the receipt of a turn', () => {
 describe('failing', () => {
   it('tells known reasons and hides the others', async () => {
     server.agent.script = async () => {
-      throw new SnaptripError('RATE_LIMITED', 'Koper needs a break');
+      throw new SnaptripError('UPSTREAM_DEGRADED', 'Koper needs a break');
     };
     expect(await collect((await start()).id)).toMatchObject([
       { type: 'run.error', data: { error: { message: 'Koper needs a break' }, retryable: true } },

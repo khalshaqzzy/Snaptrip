@@ -139,6 +139,7 @@ export interface Database {
     matches: Json<Proof['matches']>;
     duplicate_of: Nullable<string>;
     created_at: Date;
+    was_linked: Generated<boolean>;
     released_at: Nullable<Date>;
   };
   draft_photos: {

@@ -22,8 +22,8 @@
 | **Phase 2** | Frontend Living Trip Workspace — Schedule, Direct Manipulation, Two-Axis Ledger, Map & Transport | Dec 29 PM – Dec 30 AM | — | `done` | Phase 1 |
 | **Phase 3** | Frontend ReAct Stream UI, Approvals, Undo, Flights/OTA Handoff & Multimodal Proof Reconciliation | Dec 30 PM *(hard stop 22:00)* | `G-FE` | `done` on the mock | Phase 2 |
 | **Phase 4** | Backend Core — PostgreSQL 17 Migrations, Google OAuth, Guest Intents, Trips, `applyOps`, Approvals & Undo | Dec 31 | — | `done` | Phase 0 |
-| **Phase 5** | Backend External Adapters & ReAct Harness — Kiwi MCP, Google Maps Platform, DeepSeek SSE Loop & PDF Proof Extraction | Jan 1 – Jan 2 AM | — | `in_progress` | Phase 4 |
-| **Phase 6** | Backend Social, 26 Blueprints Importer, Live Remix Orchestration, Publishing/Moderation & TOS/Quota Audit | Jan 2 PM | `G-BE` | `not_started` | Phase 5 |
+| **Phase 5** | Backend External Adapters & ReAct Harness — Kiwi MCP, Google Maps Platform, DeepSeek SSE Loop & PDF Proof Extraction | Jan 1 – Jan 2 AM | — | `done`, live checks open | Phase 4 |
+| **Phase 6** | Backend Social, 26 Blueprints Importer, Live Remix Orchestration, Publishing/Moderation & TOS/Quota Audit | Jan 2 PM | `G-BE` | `in_progress` | Phase 5 |
 | **Phase 7** | Full-Stack Frontend ↔ Backend Integration, Real SSE/OAuth/Maps Wiring & Live Provider Verification | Jan 3 *(P0 Feature Freeze)* | `G-INT` | `not_started` | Phase 3, Phase 6 |
 | **Phase 8** | Containerization (`api`/`edge` Non-Root Dockerfiles), Two-Volume Caddy 2 Edge & Local Production Parity | Jan 4 AM | `G-CONTAINER` | `not_started` | Phase 7 |
 | **Phase 9** | GitHub Actions CI/CD, GCP Provisioning, Live Production Deployment, Smoke Checks & 10× Demo Rehearsal | Jan 4 PM – Jan 5 | `G-DEPLOY` | `not_started` | Phase 8 |
@@ -228,21 +228,21 @@ Because the entire frontend is built before the backend, these six safeguards pr
 **Status:** `in_progress` | **Target:** Jan 1 – Jan 2 AM | **Dependencies:** Phase 4
 
 #### 5.1 Kiwi MCP Wrapper & Deterministic OTA Deep-Link Builder
-**Status:** `in_progress`
+**Status:** `done` 28 Dec 2026, reviewed twice (`docs/backend-reviews.md`); live checks open
 - **Deliverables:**
   - Server-side Kiwi MCP client (`https://mcp.kiwi.com`) enforcing `currency: "IDR"`, ISO→`dd/mm/yyyy` conversion, `allow_self_transfer: false`, whole-party integer IDR rounding, top 5 deduplicated offers with server-issued `offerRef` + `capturedAt` (stale >30 min), 15–30 min `kiwi_cache`, global concurrency/rate limiter, and complete suppression of Kiwi's raw tool instructions and `feedback-to-devs`.
   - Deterministic Traveloka, tiket.com, and Booking.com deep-link builders + `pendingCheck` state endpoints.
 - **Acceptance Checks:** Unit/integration tests verify expired `offerRef` rejection, cached stale fallback on 429/timeout, and zero raw Kiwi instructions leaking; opt-in live smoke passes (`FR-10`, `FR-11`).
 
 #### 5.2 Google Maps Platform Adapter (Places New, Routes v2) & TOS/Quota Guardrails
-**Status:** `not_started`
+**Status:** `done` 28 Dec 2026, reviewed twice; live checks open. `TRAFFIC_AWARE` is not used (ADR 0006)
 - **Deliverables:**
   - Server-side `GoogleMapsService` using explicit minimal `X-Goog-FieldMask` headers (never `*`), day-batched multi-waypoint `computeRoutes` (≤10 stops), on-demand `TWO_WHEELER`/`TRAFFIC_AWARE`/`TRANSIT` (per-leg for `TRANSIT`), future weekday projection for >100d transit / traffic previews, regional capability handling (Japan transit, Seoul drive/walk), and `GET /api/trips/:id/live-context` returning ephemeral Google details/routes strictly for session display.
   - `place_coords_cache` 30-day TTL sweeper + per-SKU monthly counters (`sku_usage_counters`) with automatic graceful degradation before hitting budget caps.
 - **Acceptance Checks:** Integration tests prove wildcard masks are rejected, cap exhaustion degrades smoothly without crashing, and zero forbidden Google fields enter Postgres; opt-in live smoke passes (`FR-12`, `FR-13`, `FR-14`, `FR-15`, `NFR-05`).
 
 #### 5.3 Fluid Streaming DeepSeek ReAct Loop, Run Persistence & Restart Recovery
-**Status:** `not_started`
+**Status:** `done` 28 Dec 2026, reviewed twice; live checks open (ADR 0009)
 - **Deliverables:**
   - Single-loop streaming DeepSeek harness (`openai` SDK, `DEEPSEEK_MODEL`, returning `reasoning_content` across multi-step tool calls; ADR 0007) wired to the 10 P0 tools (`read_trip`, `edit_trip`, `diagnose_trip`, `update_plan`, `search_flights`, `search_places`, `get_place_details`, `compute_routes`, `web_research` via separate grounded Gemini call with unmodified Search Suggestions, `ask_user`).
   - Parallel read fan-out (`Promise.all`, max 4), bounded rounds (≤12), max 2 auto-repair passes after `diagnoseTrip`, one active run per trip, `POST /api/trips/:id/runs` + `GET /api/runs/:id/events` SSE with **8-second heartbeats**, `Last-Event-ID` replay, `POST /api/runs/:id/stop` (≤2s), and startup sweeper marking orphaned in-flight runs `interrupted` with `POST /api/runs/:id/resume`.
@@ -250,7 +250,7 @@ Because the entire frontend is built before the backend, these six safeguards pr
 - **Acceptance Checks:** Integration tests with a replaced model verify parallel reads, auto-repair cap, Stop, reconnect replay without duplicates, restart → `interrupted`, and zero Google fields in `run_events`; opt-in live DeepSeek smoke passes (`FR-06`, `FR-07`, `FR-15`, `NFR-01`, `NFR-06`).
 
 #### 5.4 Private Media Storage & Zero-Tool Multimodal Booking Proof Engine
-**Status:** `not_started`
+**Status:** `done` 28 Dec 2026, reviewed twice; live checks open
 - **Deliverables:**
   - `uploads_private` storage adapter with magic-byte validation (PNG/JPEG/WebP/PDF, ≤10 MB, ≤20 pages, ≤5 files/batch), encrypted-PDF rejection, SHA-256 deduplication, owner-checked `GET /api/proofs/:id/file`, ref-counted deletion (0 linked bookings/items + 24h Undo window closed, or immediate user/trip delete), and 24h unconfirmed upload sweeper.
   - Dedicated **zero-tool** Gemini multimodal extraction (`VERTEX_MODEL_FAST`) returning strict-schema `bookings[]` with `segments[]`, excluding passport/NIK/card numbers, candidate item scorer, reconciliation preview (including downstream `diagnoseTrip` impact), and authenticated user confirm endpoint committing via `edit_trip` with masked PNR (`K7••••`).
@@ -259,10 +259,10 @@ Because the entire frontend is built before the backend, these six safeguards pr
 ---
 
 ### Phase 6 — Backend Social Feed, Blueprint Seeder, Live Remix & Publishing/Moderation
-**Status:** `not_started` | **Gate:** `G-BE` | **Target:** Jan 2 PM | **Dependencies:** Phase 5
+**Status:** `in_progress` | **Gate:** `G-BE` | **Target:** Jan 2 PM | **Dependencies:** Phase 5
 
 #### 6.1 Seed Importer, Infinite-Scroll Explore Feed & Saves
-**Status:** `not_started`
+**Status:** `in_progress`
 - **Deliverables:**
   - Idempotent seed importer (`pnpm seed:import`) loading curated blueprints from `content/blueprints/` into `stories` + derived `feed_entries` (Trip Blueprint, Day Spotlight, Route Guide) referencing static WebP assets in `uploads_public/seed/<slug>/`.
   - `GET /api/feed` with keyset cursor pagination `(frozenSortKey, publishedAt, id)`, filters (destination, duration, IDR budget tier, vibe, sort), and `POST/DELETE /api/saves/:slug` + `GET /api/saves`.

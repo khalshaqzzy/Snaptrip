@@ -133,6 +133,27 @@ export class Runs implements OnModuleInit, BeforeApplicationShutdown {
     return row ? toRun(row) : null;
   }
 
+  /** The days a draft under way has not finished, which its last list of steps names. */
+  async building(doc: TripDocument): Promise<string[]> {
+    const plan = await this.db
+      .selectFrom('agent_runs')
+      .innerJoin('run_events', 'run_events.run_id', 'agent_runs.id')
+      .select('run_events.data')
+      .where('agent_runs.trip_id', '=', doc.id)
+      .where('agent_runs.status', 'in', ACTIVE)
+      .where('run_events.type', '=', 'plan')
+      .orderBy('run_events.seq', 'desc')
+      .limit(1)
+      .executeTakeFirst();
+    if (!plan) return [];
+    const { steps } = plan.data as Extract<RunEvent, { type: 'plan' }>['data'];
+    return steps.flatMap(({ label, status }) => {
+      const number = /^Day (\d+)$/.exec(label)?.[1];
+      const open = status === 'pending' || status === 'active';
+      return number && open ? (doc.days[Number(number) - 1]?.id ?? []) : [];
+    });
+  }
+
   private activeRow(db: Db | Tx, tripId: string): Promise<RunRow | undefined> {
     return db
       .selectFrom('agent_runs')
@@ -403,8 +424,9 @@ export class Runs implements OnModuleInit, BeforeApplicationShutdown {
       const { body, known } = toApiError(ending.error);
       if (!known) this.logger.error('run failed', ending.error);
       const error = known ? body : { ...body, message: 'Koper stopped unexpectedly' };
-      // The same words would only be refused again.
-      return { type: 'run.error', data: { error, retryable: error.code !== 'VALIDATION' } };
+      // The same words would only be refused again, and a day that is used up stays so.
+      const retryable = error.code !== 'VALIDATION' && error.code !== 'RATE_LIMITED';
+      return { type: 'run.error', data: { error, retryable } };
     }
     const finished =
       ending.status === 'completed'

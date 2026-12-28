@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 /** Time and ids, replaced in tests. */
 export class Runtime {
@@ -13,6 +14,10 @@ export class Runtime {
   /** Impossible to guess, and it fits the id pattern of the contract. */
   id(prefix: string): string {
     return `${prefix}_${randomBytes(16).toString('base64url')}`;
+  }
+
+  pause(ms: number, signal?: AbortSignal): Promise<void> {
+    return sleep(ms, undefined, { signal });
   }
 
   after(ms: number): Date {
