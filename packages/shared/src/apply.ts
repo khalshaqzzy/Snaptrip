@@ -219,11 +219,24 @@ class Reducer {
         return this.setMeta(op);
       case 'put_offers':
         if (this.ctx.actor !== 'system') fail('Flight offers are recorded by the server');
-        for (const offer of op.offers) this.draft.offers[offer.offerRef] = structuredClone(offer);
-        return;
+        return this.putOffers(op);
       default:
         return assertNever(op);
     }
+  }
+
+  /** Fares nobody chose are dropped once they are too old to choose, or a trip would only grow. */
+  private putOffers(op: OpOf<'put_offers'>): void {
+    const chosen = new Set(Object.values(this.draft.bookings).map((b) => b.offerRef));
+    for (const { value } of Object.values(this.draft.tombstones)) {
+      if ('offerRef' in value) chosen.add(value.offerRef);
+    }
+    for (const offer of Object.values(this.draft.offers)) {
+      if (!chosen.has(offer.offerRef) && isOfferStale(offer, this.ctx.now)) {
+        delete this.draft.offers[offer.offerRef];
+      }
+    }
+    for (const offer of op.offers) this.draft.offers[offer.offerRef] = structuredClone(offer);
   }
 
   private addItem(op: OpOf<'add_item'>): void {

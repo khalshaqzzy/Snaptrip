@@ -48,31 +48,6 @@ export const CITY_CENTRES: Record<string, LatLng> = {
   london: { lat: 51.5074, lng: -0.1278 },
 };
 
-export const AIRPORT_LOCATIONS: Record<string, LatLng> = {
-  CGK: { lat: -6.1256, lng: 106.6559 },
-  HLP: { lat: -6.2666, lng: 106.891 },
-  DPS: { lat: -8.7482, lng: 115.1672 },
-  YIA: { lat: -7.9007, lng: 110.0544 },
-  JOG: { lat: -7.7882, lng: 110.4318 },
-  SUB: { lat: -7.3798, lng: 112.7868 },
-  BDO: { lat: -6.9006, lng: 107.5763 },
-  LOP: { lat: -8.7573, lng: 116.2767 },
-  LBJ: { lat: -8.4867, lng: 119.889 },
-  MLG: { lat: -7.9266, lng: 112.7145 },
-  DTB: { lat: 2.2594, lng: 98.9952 },
-  SOQ: { lat: -0.8919, lng: 131.2856 },
-  IST: { lat: 41.2753, lng: 28.7519 },
-  SIN: { lat: 1.3644, lng: 103.9915 },
-  KUL: { lat: 2.7456, lng: 101.7099 },
-  BKK: { lat: 13.69, lng: 100.7501 },
-  HND: { lat: 35.5494, lng: 139.7798 },
-  NRT: { lat: 35.772, lng: 140.3929 },
-  KIX: { lat: 34.4347, lng: 135.244 },
-  ICN: { lat: 37.4602, lng: 126.4407 },
-  CDG: { lat: 49.0097, lng: 2.5479 },
-  LHR: { lat: 51.47, lng: -0.4543 },
-};
-
 const SEED_PLACES: MockPlaceEntry[] = [
   // Bali
   {

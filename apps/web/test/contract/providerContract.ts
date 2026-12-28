@@ -107,7 +107,12 @@ export function describeProviderContract(name: string, create: () => Promise<Pro
       it('hides another user’s trip as if it did not exist', async () => {
         await signIn('user-1');
         const trip = await planned();
-        const run = await p.runs.start({ tripId: trip.id, prompt: '[ask]', scope: null });
+        const run = await p.runs.start({
+          clientRequestId: id(),
+          tripId: trip.id,
+          prompt: '[ask]',
+          scope: null,
+        });
         await collect(run.id);
         await p.session.signOut({});
         await signIn('user-2');
@@ -307,7 +312,12 @@ export function describeProviderContract(name: string, create: () => Promise<Pro
 
       it('streams ordered events and ends once', async () => {
         const trip = await planned();
-        const run = await p.runs.start({ tripId: trip.id, prompt: '3 days in Bali', scope: null });
+        const run = await p.runs.start({
+          clientRequestId: id(),
+          tripId: trip.id,
+          prompt: '3 days in Bali',
+          scope: null,
+        });
         const events = await collect(run.id);
         expect(events.map((e) => e.seq)).toEqual(events.map((_, i) => i + 1));
         expect(events.at(-1)).toMatchObject({
@@ -325,15 +335,65 @@ export function describeProviderContract(name: string, create: () => Promise<Pro
 
       it('allows one active run and can stop and send', async () => {
         const trip = await planned();
-        const first = await p.runs.start({ tripId: trip.id, prompt: '[slow]', scope: null });
+        const first = await p.runs.start({
+          clientRequestId: id(),
+          tripId: trip.id,
+          prompt: '[slow]',
+          scope: null,
+        });
         await expect(
-          p.runs.start({ tripId: trip.id, prompt: 'x', scope: null }),
+          p.runs.start({ clientRequestId: id(), tripId: trip.id, prompt: 'x', scope: null }),
         ).rejects.toMatchObject({ code: 'CONFLICT' });
         const scope = { dayId: trip.days[0]!.id, itemId: null };
-        const second = await p.runs.stopAndSend({ runId: first.id, prompt: '[ask]', scope });
+        const second = await p.runs.stopAndSend({
+          clientRequestId: id(),
+          runId: first.id,
+          prompt: '[ask]',
+          scope,
+        });
         expect([first.scope, second.scope]).toEqual([null, scope]);
         expect((await p.runs.active({ tripId: trip.id }))?.id).toBe(second.id);
         expect((await collect(first.id)).at(-1)).toMatchObject({ data: { status: 'stopped' } });
+      });
+
+      it('starts one run for a request that is sent twice', async () => {
+        const trip = await planned();
+        const request = {
+          tripId: trip.id,
+          clientRequestId: id(),
+          prompt: '3 days in Bali',
+          scope: null,
+        };
+        const first = await p.runs.start(request);
+        expect((await p.runs.start(request)).id).toBe(first.id);
+        await collect(first.id);
+        // Also when the first one has ended since.
+        expect((await p.runs.start(request)).id).toBe(first.id);
+        const next = await p.runs.start({ ...request, clientRequestId: id(), prompt: '[slow]' });
+        const send = { runId: next.id, clientRequestId: id(), prompt: '[ask]', scope: null };
+        const second = await p.runs.stopAndSend(send);
+        expect((await p.runs.stopAndSend(send)).id).toBe(second.id);
+        expect(await p.runs.list({ tripId: trip.id })).toHaveLength(3);
+      });
+
+      it('remembers that a turn was taken back', async () => {
+        const trip = await planned();
+        const run = await p.runs.start({
+          tripId: trip.id,
+          clientRequestId: id(),
+          prompt: '3 days in Bali',
+          scope: null,
+        });
+        expect(run.undone).toBeNull();
+        await collect(run.id);
+        const { revertedCount, keptCount } = await p.trips.undoTurn({
+          tripId: trip.id,
+          turnId: run.turnId,
+          clientMutationId: id(),
+        });
+        expect(revertedCount).toBeGreaterThan(0);
+        const undone = { reverted: revertedCount, kept: keptCount };
+        expect(await p.runs.list({ tripId: trip.id })).toMatchObject([{ id: run.id, undone }]);
       });
 
       it('stages protected changes and applies them once approved', async () => {
@@ -342,7 +402,12 @@ export function describeProviderContract(name: string, create: () => Promise<Pro
           stop(trip, 'a'),
           { type: 'set_lock', itemId: 'a', locked: true },
         ]);
-        const run = await p.runs.start({ tripId: trip.id, prompt: '[approval]', scope: null });
+        const run = await p.runs.start({
+          clientRequestId: id(),
+          tripId: trip.id,
+          prompt: '[approval]',
+          scope: null,
+        });
         const events = await collect(run.id);
         expect(events.at(-1)).toMatchObject({ data: { status: 'completed' } });
         expect(events.some((e) => e.type === 'approval.requested')).toBe(true);
@@ -617,7 +682,10 @@ export function describeProviderContract(name: string, create: () => Promise<Pro
         transportPreference: 'AUTO' as const,
         note: '',
       };
-      const { trip, run } = await p.remix.start({ slug: 'bali-temples-and-coffee', setup });
+      const request = { clientRequestId: id(), slug: 'bali-temples-and-coffee', setup };
+      const { trip, run } = await p.remix.start(request);
+      const again = await p.remix.start(request);
+      expect([again.trip.id, again.run.id]).toEqual([trip.id, run.id]);
       expect(trip.bookings).toEqual({});
       expect(trip.brief.dates).toMatchObject({
         provenance: 'stated',

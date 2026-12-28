@@ -21,7 +21,12 @@ beforeEach(async () => {
 afterEach(() => h.dispose());
 
 async function say(prompt: string, id = tripId) {
-  const run = await p.runs.start({ tripId: id, prompt, scope: null });
+  const run = await p.runs.start({
+    clientRequestId: crypto.randomUUID(),
+    tripId: id,
+    prompt,
+    scope: null,
+  });
   await h.advance(90_000);
   let text = '';
   let title: string | null = null;
@@ -168,7 +173,12 @@ describe('a request in the words people use', () => {
 
 describe('another stop in the place of one', () => {
   const choices = async (prompt: string) => {
-    const run = await p.runs.start({ tripId, prompt, scope: null });
+    const run = await p.runs.start({
+      clientRequestId: crypto.randomUUID(),
+      tripId,
+      prompt,
+      scope: null,
+    });
     await h.advance(90_000);
     for await (const e of p.runs.events({ runId: run.id, afterSeq: 0 })) {
       if (e.type === 'ask_user') return e.data.choices.map((c) => c.label);
@@ -275,7 +285,7 @@ describe('meals, diets and days by name', () => {
 it('never shows a stop in a first draft that it takes out again', async () => {
   for (const [i, prompt] of ['10 days in Tokyo for 2', '6 days in Istanbul'].entries()) {
     const { id } = await p.trips.create({ clientMutationId: `create-${i}`, setup: null });
-    await p.runs.start({ tripId: id, prompt, scope: null });
+    await p.runs.start({ clientRequestId: crypto.randomUUID(), tripId: id, prompt, scope: null });
     const seen = new Set<string>();
     for (let step = 0; step < 100; step++) {
       await h.advance(300);
@@ -365,7 +375,12 @@ it('answers a question about an empty plan without planning it', async () => {
 it('offers every day of a short trip as the free one', async () => {
   const trip = await p.trips.create({ clientMutationId: 'mut-free', setup: null });
   await say('4 days in Bali for 2 people', trip.id);
-  const run = await p.runs.start({ tripId: trip.id, prompt: 'add a free day', scope: null });
+  const run = await p.runs.start({
+    clientRequestId: crypto.randomUUID(),
+    tripId: trip.id,
+    prompt: 'add a free day',
+    scope: null,
+  });
   await h.advance(9000);
   for await (const e of p.runs.events({ runId: run.id, afterSeq: 0 })) {
     if (e.type !== 'ask_user') continue;
@@ -427,6 +442,7 @@ describe('everyday requests', () => {
   it('puts in what the first request after an early stop asked for', async () => {
     const { id } = await p.trips.create({ clientMutationId: 'early', setup: null });
     const run = await p.runs.start({
+      clientRequestId: crypto.randomUUID(),
       tripId: id,
       prompt: '4 days in Yogyakarta, 10-13 March 2027',
       scope: null,

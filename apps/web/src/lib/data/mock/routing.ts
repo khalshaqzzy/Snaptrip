@@ -1,21 +1,22 @@
 import {
+  airportLocation,
   allLegIds,
   deriveLegs,
   distanceKm,
   legId,
+  regionForCity,
   resolveMode,
   SnaptripError,
   supportsMode,
   type EphemeralLiveContext,
   type Item,
-  type KnownRegion,
   type LatLng,
   type LiveLeg,
   type RoutedMode,
   type TravelMode,
   type TripDocument,
 } from '@snaptrip/shared';
-import { AIRPORT_LOCATIONS, cityCentre, offsetNear, resolveLivePlace } from './places.js';
+import { cityCentre, offsetNear, resolveLivePlace } from './places.js';
 
 const SPEED_KMH: Record<RoutedMode, number> = {
   DRIVE: 24,
@@ -35,44 +36,10 @@ const FIXED_OVERHEAD_MIN: Record<RoutedMode, number> = {
 
 const MAX_LOCAL_STRAIGHT_KM = 60;
 
-export function regionForCity(city: string | null | undefined): KnownRegion | null {
-  if (!city) return null;
-  const c = city.trim().toLowerCase();
-  if (
-    [
-      'bali',
-      'ubud',
-      'jakarta',
-      'yogyakarta',
-      'bandung',
-      'lombok',
-      'labuan bajo',
-      'surabaya',
-      'semarang',
-      'solo',
-      'malang',
-      'bromo',
-      'lake toba',
-      'samosir',
-      'raja ampat',
-      'waisai',
-      'bogor',
-      'medan',
-    ].some((k) => c.includes(k))
-  ) {
-    return 'indonesia';
-  }
-  if (c.includes('singapore')) return 'singapore';
-  if (['tokyo', 'kyoto', 'osaka'].some((k) => c.includes(k))) return 'japan';
-  if (['seoul', 'busan'].some((k) => c.includes(k))) return 'south_korea';
-  if (['paris', 'lyon'].some((k) => c.includes(k))) return 'france';
-  return null;
-}
-
 function itemLocation(item: Item, side: 'from' | 'to', city: string | null): LatLng | null {
   if (item.type === 'flight' && item.flight) {
     const iata = side === 'from' ? item.flight.to : item.flight.from;
-    return AIRPORT_LOCATIONS[iata] ?? cityCentre(city);
+    return airportLocation(iata) ?? cityCentre(city);
   }
   if (item.placeId) {
     return resolveLivePlace(item.placeId, city)?.location ?? null;

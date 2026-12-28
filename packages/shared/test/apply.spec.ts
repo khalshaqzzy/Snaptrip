@@ -240,6 +240,20 @@ describe('bookings', () => {
     });
   });
 
+  it('drops fares nobody chose once they are too old to choose', () => {
+    const later = '2027-02-01T03:30:01Z';
+    const put = (refs: string[], capturedAt = NOW): TripOp => ({
+      type: 'put_offers',
+      offers: refs.map((offerRef) => ({ ...offer(), offerRef, capturedAt })),
+    });
+    let doc = applied(trip(), [put(['offer-1', 'offer-2'])], { actor: 'system' }).doc;
+    doc = applied(doc, [use]).doc;
+    doc = applied(doc, [put(['offer-3'])], { actor: 'system' }).doc;
+    expect(Object.keys(doc.offers)).toEqual(['offer-1', 'offer-2', 'offer-3']);
+    doc = applied(doc, [put(['offer-4'], later)], { actor: 'system', now: later }).doc;
+    expect(Object.keys(doc.offers)).toEqual(['offer-1', 'offer-4']);
+  });
+
   it('marks offers outdated when travelers change, without scaling amounts', () => {
     let doc = applied(trip(), [{ type: 'put_offers', offers: [offer()] }], { actor: 'system' }).doc;
     doc = applied(doc, [use]).doc;

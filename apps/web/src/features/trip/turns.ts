@@ -54,7 +54,7 @@ export const newTurn = (run: Run): Turn => ({
   receipt: null,
   version: 0,
   end: null,
-  undone: null,
+  undone: run.undone ?? null,
 });
 
 /** Several saved changes of one turn as one receipt. */

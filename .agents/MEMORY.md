@@ -56,7 +56,7 @@ Do not reopen these without a reason from the user.
 | `locked` is its own field, apart from `flexibility` | Unlocking keeps the traveler's timing choice |
 | `NEEDS_APPROVAL` is an `applyOps` result, not an error | The run ends normally and waits for the user |
 | The composer offers Stop and Stop and send | PRD FR-06 |
-| `gemini-3.8-flash` is the main model | The user preferred Gemini Helium, which answered 429 on every attempt |
+| DeepSeek-V4.1-Flash (`deepseek-flash`) runs the agent loop, through the OpenAI Chat Completions format | The user asked for it in place of `gemini-3.8-flash` (ADR 0007). Gemini stays for booking files, web research and images |
 | Separate Google Cloud project for Snaptrip | The existing default project runs unrelated production systems (ADR 0002) |
 | New trips start on `/new`, not on Home | Home looked almost the same as Explore, so creating a trip felt odd |
 | No animation library | CSS, view transitions and a few helpers in `ui` do it; see `docs/design/DESIGN.md` §8 |
@@ -77,7 +77,9 @@ Do not reopen these without a reason from the user.
 | `packages/shared/src/flows.ts` | Proof confirmation, Remix fork, public story snapshot |
 | `packages/shared/src/understand.ts` | Reads places, dates, people and budget from a sentence; used by the form and the mock |
 | `packages/shared/src/placement.ts` | Ops for moving and retiming a stop within and between days |
-| `packages/shared/src/blueprint.ts`, `content/blueprints` | Curated trips, 12 of 26 written |
+| `packages/shared/src/blueprint.ts`, `curated.ts`, `content/blueprints` | Curated trips, 12 of 26 written, and the stories and feed cards made from them |
+| `packages/shared/src/geography.ts` | Airports, their zones and places, the airport of a city, pairs nobody flies between, regions |
+| `packages/shared/src/views.ts` | Trip summaries, the list of a copy, feed filters and order |
 | `apps/web/src/ui`, `src/styles` | Design system; the kit page is `/kit.html` |
 | `apps/web/src/features` | One folder per page. In `trip/`: `turns.ts` is Koper's conversation as pure functions, `runs.ts` its state, `reply.ts` answers to a proposal in words, `edits.ts` the save queue, `route.tsx` Koper's steps while it plans, `left.ts` the list “Left for you”, `opening.tsx` the page while it loads and after a reload. `new/` is the page for a new trip |
 | `apps/web/src/lib/data` | Provider loader, `bindEndpoints`, run events; the mock is in `mock/` |
@@ -87,7 +89,7 @@ Do not reopen these without a reason from the user.
 | `apps/api` | NestJS health check only, plus `migrations/` (empty) |
 | `scripts` | `verify.mjs`, database helpers, bundle and secret checks, `spikes/` for live providers |
 | `AGENTS.md`, `CLAUDE.md` | Entry points for coding agents; they point to `.agents/` |
-| `docs/adr`, `docs/spikes` | Decisions and provider findings. ADRs 0004 to 0006 (HTTP boundary, runs, live Google content) are accepted but not built |
+| `docs/adr`, `docs/spikes` | Decisions and provider findings. ADRs 0004 to 0006 (HTTP boundary, runs, live Google content) are accepted but not built; 0007 chose DeepSeek |
 | `docs/api-and-agent-notes.md` | What the API and the real agent must do so the web app keeps working. Screen by screen: “Building the backend” in `sessionHandoff.md` |
 | `docs/design` | The design (`DESIGN.md`) and what the reviews changed or declined (`reviews.md`) |
 
@@ -123,7 +125,9 @@ Do not reopen these without a reason from the user.
 - `EndpointRegistry` decides paths and methods. Another document that names a different path is wrong.
 - The API answers a refused edit with `status: error`. An HTTP error keeps it in the queue and blocks every later edit.
 - Every ended run needs one stored terminal event, or a reloaded trip page waits over a minute for it.
-- All flight offers of one search share one `capturedAt`; the comparison shows only the newest search.
+- All flight offers of one search share one `capturedAt`; the comparison shows only the newest search. `put_offers` drops fares
+  that nobody chose once they are 30 minutes old.
+- `runs.start`, `runs.stopAndSend` and `remix.start` carry a `clientRequestId`; a repeat answers with the first run.
 - Error messages reach the traveler word for word.
 - Prices of stops in Ideas are not counted (`countedBookings`), and airport rides do not count towards the
   commute warning.
@@ -134,9 +138,10 @@ Do not reopen these without a reason from the user.
 
 Full results: `docs/spikes/provider-findings.md`.
 
-- **Vertex AI** uses the `global` location. Main `gemini-3.8-flash`, fast `gemini-3.5-flash-lite`,
-  image `gemini-3.1-flash-image`. The main model's first chunk took 2.3–13.9 s, so the server must send
-  its own first progress event. Expect 429s on the newest models.
+- **DeepSeek** runs the agent loop. Nothing is checked live yet. Send `reasoning_content` back with every assistant message
+  that came before, or it answers 400. `tool_choice` cannot be forced while it thinks. 402 is an empty balance: do not retry.
+- **Vertex AI** uses the `global` location. Fast `gemini-3.5-flash-lite` reads files, researches and checks stories; image
+  `gemini-3.1-flash-image`. First chunks took 2.3–13.9 s, so the server sends its own first progress event.
 - **Kiwi MCP** reports failures inside HTTP 200 with `isError: false`. Check `error`, not the result
   count. Most calls failed, so cache, back off and fall back to OTA links. Prices are decimals for the
   whole party.
@@ -167,7 +172,6 @@ Full results: `docs/spikes/provider-findings.md`.
 - Vite allows one dev server per folder. A second one needs a copy of the repository.
 - Anything that waits for Koper to finish must stay mounted while it works, or it forgets what was there before.
 - The contract suite needs changes before it can run over HTTP: its images are 12 bytes and its messages choose mock scripts.
-- Airports, regions, ground routes and the step from blueprint to story exist only in the mock.
 - Fixtures must be written by hand. Never save real Google responses.
 - The secret scan and `git diff` cannot tell whether an email or project ID is private. Check for them
   before pushing.

@@ -1,6 +1,7 @@
 import {
   addDays,
   airportBuffer,
+  airportForCity,
   bookingOf,
   chooseOfferOps,
   airportZone,
@@ -14,6 +15,7 @@ import {
   formatIdr,
   fromInstant,
   isBooked,
+  isGroundOnlyPair,
   itemsInDay,
   itemDurationMin,
   itemEnd,
@@ -92,7 +94,7 @@ import {
   type Window,
 } from './requests.js';
 import type { ScenarioKey } from './state.js';
-import { airportForCity, compareMockStays, isGroundOnlyPair } from './travel.js';
+import { compareMockStays } from './travel.js';
 
 export interface ScenarioApi {
   prompt: string;

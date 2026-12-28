@@ -55,6 +55,8 @@ export const RunSchema = z.strictObject({
   createdAt: IsoInstantSchema,
   /** Null while it is going on. */
   endedAt: IsoInstantSchema.nullable(),
+  /** What taking the whole turn back did, once it was taken back. */
+  undone: z.strictObject({ reverted: z.int().min(0), kept: z.int().min(0) }).nullable(),
 });
 export type Run = z.infer<typeof RunSchema>;
 
@@ -294,6 +296,8 @@ export const EndpointRegistry = {
       'POST',
       '/api/trips/:tripId/runs',
       TripId.extend({
+        /** Made by the browser. The same id again returns the run it started. */
+        clientRequestId: IdSchema,
         prompt: z.string().min(1).max(4000),
         scope: RunScopeSchema.nullable(),
       }),
@@ -313,6 +317,7 @@ export const EndpointRegistry = {
       '/api/runs/:runId/stop-and-send',
       z.strictObject({
         runId: IdSchema,
+        clientRequestId: IdSchema,
         prompt: z.string().min(1).max(4000),
         scope: RunScopeSchema.nullable(),
       }),
@@ -612,7 +617,7 @@ export const EndpointRegistry = {
       'user',
       'POST',
       '/api/remix',
-      z.strictObject({ slug: SlugSchema, setup: RemixSetupSchema }),
+      z.strictObject({ slug: SlugSchema, setup: RemixSetupSchema, clientRequestId: IdSchema }),
       z.strictObject({ trip: TripDocumentSchema, run: RunSchema }),
     ),
     /** Every stop of the original trip; empty for a trip that was not copied. */

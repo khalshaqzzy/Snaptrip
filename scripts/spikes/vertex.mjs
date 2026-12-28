@@ -8,9 +8,7 @@ const ai = new GoogleGenAI({
   location: process.env.GOOGLE_CLOUD_LOCATION ?? 'global',
 });
 const args = process.argv.slice(2);
-const textModels = args.length
-  ? args
-  : [process.env.VERTEX_MODEL_MAIN, process.env.VERTEX_MODEL_FAST].filter(Boolean);
+const textModels = args.length ? args : [process.env.VERTEX_MODEL_FAST].filter(Boolean);
 const imageModels = args.length ? [] : [process.env.VERTEX_MODEL_IMAGE].filter(Boolean);
 
 const place = {

@@ -1,6 +1,6 @@
 # ADR 0005: Lifecycle and persistence of agent runs
 
-- **Status:** Accepted; the API and the contract changes it names are not built yet
+- **Status:** Accepted; the contract changes it names are in source, the API is not built yet
 - **Date:** 28 December 2026
 
 ## Context

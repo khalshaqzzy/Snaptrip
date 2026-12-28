@@ -233,18 +233,27 @@ async function begin(tripId: string, prompt: string, start: () => Promise<Run>):
   }
 }
 
+/** Messages whose answer never came. The same words sent again keep their id, so they run once. */
+const unanswered = new Map<string, { key: string; id: string }>();
+
 /** Sends a message. With a run in progress, that one stops first. */
-export function sendMessage(
+export async function sendMessage(
   tripId: string,
   prompt: string,
   scope: RunScope | null = null,
 ): Promise<boolean> {
   const last = read(tripId)?.turns.at(-1);
-  return begin(tripId, prompt, () =>
-    last && isWorking(last)
-      ? data().runs.stopAndSend({ runId: last.run.id, prompt, scope })
-      : data().runs.start({ tripId, prompt, scope }),
-  );
+  const key = JSON.stringify([prompt, scope]);
+  const before = unanswered.get(tripId);
+  const clientRequestId = before?.key === key ? before.id : newId('ask');
+  const sent = await begin(tripId, prompt, () => {
+    unanswered.set(tripId, { key, id: clientRequestId });
+    return last && isWorking(last)
+      ? data().runs.stopAndSend({ runId: last.run.id, clientRequestId, prompt, scope })
+      : data().runs.start({ tripId, clientRequestId, prompt, scope });
+  });
+  if (sent) unanswered.delete(tripId);
+  return sent;
 }
 export const resumeRun = (tripId: string, run: Run) =>
   begin(tripId, run.prompt, () => data().runs.resume({ runId: run.id }));

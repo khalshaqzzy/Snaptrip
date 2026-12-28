@@ -1,9 +1,13 @@
 import {
   BlueprintSchema,
+  curatedStories,
+  featuredBlueprints,
+  storyCards,
+  weaveFeed,
   type Blueprint,
   type FeedEntry,
+  type PhotoCredits,
   type PublicStorySnapshot,
-  type StoryPhoto,
 } from '@snaptrip/shared';
 
 // Hand-written synthetic seed data and blueprint loader. Never paste captured provider responses here.
@@ -11,36 +15,19 @@ import {
 /** Searched for in production bundles to prove that no mock code ships. */
 export const MOCK_SENTINEL = 'SNAPTRIP_MOCK_PROVIDER_7F3A';
 
-const FEATURED_ORDER = [
-  'bali-temples-and-coffee',
-  'yogyakarta-heritage-weekend',
-  'singapore-by-mrt',
-  'bandung-highlands-weekend',
-  'lombok-beaches-and-gili',
-  'labuan-bajo-by-boat',
-  'bromo-and-tumpak-sewu',
-  'lake-toba-slow-days',
-  'raja-ampat-island-days',
-  'tokyo-first-timers',
-  'seoul-old-and-new',
-  'istanbul-two-shores',
-];
-
-type CreditMap = Record<string, { credit: string }>;
-
 const rawModules = import.meta.glob('../../../../../../content/blueprints/*.json', {
   eager: true,
   import: 'default',
 });
 
-function loadBlueprints(): { blueprints: Blueprint[]; credits: CreditMap } {
-  let credits: CreditMap = {};
+function loadBlueprints(): { blueprints: Blueprint[]; credits: PhotoCredits } {
+  let credits: PhotoCredits = {};
   const loaded = new Map<string, Blueprint>();
 
   for (const [path, mod] of Object.entries(rawModules)) {
     const file = path.split('/').at(-1) ?? '';
     if (file === 'credits.json') {
-      if (mod && typeof mod === 'object') credits = mod as CreditMap;
+      if (mod && typeof mod === 'object') credits = mod as PhotoCredits;
       continue;
     }
     const parsed = BlueprintSchema.safeParse(mod);
@@ -49,73 +36,12 @@ function loadBlueprints(): { blueprints: Blueprint[]; credits: CreditMap } {
     }
   }
 
-  const blueprints = [...loaded.values()].sort((a, b) => {
-    const ai = FEATURED_ORDER.indexOf(a.slug);
-    const bi = FEATURED_ORDER.indexOf(b.slug);
-    if (ai !== -1 && bi !== -1) return ai - bi;
-    if (ai !== -1) return -1;
-    if (bi !== -1) return 1;
-    return a.slug < b.slug ? -1 : 1;
-  });
-
-  return { blueprints, credits };
+  return { blueprints: featuredBlueprints([...loaded.values()]), credits };
 }
 
 const { blueprints: LOADED_BLUEPRINTS, credits: CREDITS } = loadBlueprints();
 
 export const BLUEPRINTS: readonly Blueprint[] = LOADED_BLUEPRINTS;
-
-function toSeedPhoto(
-  slug: string,
-  photo: { file: string; caption: string } | null,
-): StoryPhoto | null {
-  if (!photo) return null;
-  const credit = CREDITS[`${slug}/${photo.file}`]?.credit ?? null;
-  return {
-    url: `/uploads/seed/${slug}/${photo.file}.webp`,
-    caption: photo.caption,
-    credit,
-    aiIllustration: false,
-  };
-}
-
-function blueprintToStory(bp: Blueprint, index: number): PublicStorySnapshot {
-  const dayOffset = String(27 - Math.min(index, 20)).padStart(2, '0');
-  return {
-    slug: bp.slug,
-    title: bp.title,
-    destinations: [...bp.destinations],
-    provenance: 'curated',
-    tripState: null,
-    durationDays: bp.days.length,
-    dates: null,
-    tags: [...bp.tags],
-    cover: toSeedPhoto(bp.slug, bp.cover),
-    costSummary: {
-      perPersonIdr: bp.perPersonIdr,
-      basis: 'estimate',
-      byCategory: { ...bp.byCategory },
-    },
-    photos: [],
-    days: bp.days.map((day, d) => ({
-      number: d + 1,
-      title: day.title,
-      stops: day.stops.map((s, i) => {
-        const photo = toSeedPhoto(bp.slug, s.photo);
-        const next = day.stops[i + 1];
-        return {
-          type: s.type,
-          label: s.label,
-          startTime: s.startTime,
-          photos: photo ? [photo] : [],
-          // A transfer already says how it gets there.
-          onward: next && next.type !== 'transfer' && s.type !== 'transfer' ? day.mode : null,
-        };
-      }),
-    })),
-    publishedAt: `2026-12-${dayOffset}T08:00:00Z`,
-  };
-}
 
 type Story = PublicStorySnapshot;
 type CommunitySeed = Omit<Story, 'photos' | 'days'> & {
@@ -317,15 +243,9 @@ const COMMUNITY_STORIES: Story[] = COMMUNITY.map(({ mode, days, ...story }) => (
   })),
 }));
 
-export const CURATED_STORIES: PublicStorySnapshot[] = BLUEPRINTS.map((bp, i) =>
-  blueprintToStory(bp, i),
-);
+export const CURATED_STORIES: PublicStorySnapshot[] = curatedStories(BLUEPRINTS, CREDITS);
 
 export const STORIES: PublicStorySnapshot[] = [...CURATED_STORIES, ...COMMUNITY_STORIES];
-
-export function storyOutline(story: PublicStorySnapshot): string[][] {
-  return story.days.map((d) => d.stops.map((s) => s.label).slice(0, 12));
-}
 
 function deterministicRemixCount(slug: string, index: number): number {
   let hash = 0;
@@ -334,96 +254,19 @@ function deterministicRemixCount(slug: string, index: number): number {
 }
 
 function buildFeed(): FeedEntry[] {
-  const trips: FeedEntry[] = [];
-  const spotlights: FeedEntry[] = [];
-  const guides: FeedEntry[] = [];
-
-  CURATED_STORIES.forEach((s, i) => {
-    const baseRemix = deterministicRemixCount(s.slug, i);
-    const fullOutline = storyOutline(s);
-    const base = {
-      slug: s.slug,
-      destinations: s.destinations,
-      perPersonIdr: s.costSummary?.perPersonIdr ?? null,
-      costBasis: s.costSummary?.basis ?? null,
-      tags: s.tags,
-      provenance: s.provenance,
-      tripState: s.tripState,
-      cover: s.cover,
-      saved: false,
-      publishedAt: s.publishedAt,
+  const cards = CURATED_STORIES.map((s, i) => {
+    const remixes = deterministicRemixCount(s.slug, i);
+    const all = storyCards(s, remixes);
+    return {
+      trip: all.trip,
+      days: all.days.map((e) => ({ ...e, remixCount: Math.max(3, Math.floor(remixes * 0.45)) })),
+      guide: { ...all.guide, remixCount: Math.max(5, Math.floor(remixes * 0.6)) },
     };
-
-    trips.push({
-      ...base,
-      id: `${s.slug}.trip`,
-      kind: 'trip',
-      title: s.title,
-      durationDays: s.durationDays,
-      remixCount: baseRemix,
-      outline: fullOutline,
-      dayNumber: null,
-    });
-
-    // The first day is mostly arrival, so longer trips are shown by the days after it.
-    const spotlightDays = s.days.length >= 3 ? s.days.slice(1) : s.days;
-    for (const day of spotlightDays) {
-      spotlights.push({
-        ...base,
-        id: `${s.slug}.day${day.number}`,
-        kind: 'day_spotlight',
-        title: s.title,
-        durationDays: 1,
-        remixCount: Math.max(3, Math.floor(baseRemix * 0.45)),
-        outline: [day.stops.map((st) => st.label).slice(0, 12)],
-        dayNumber: day.number,
-      });
-    }
-
-    guides.push({
-      ...base,
-      id: `${s.slug}.route_guide`,
-      kind: 'route_guide',
-      title: s.title,
-      durationDays: s.durationDays,
-      remixCount: Math.max(5, Math.floor(baseRemix * 0.6)),
-      outline: fullOutline,
-      dayNumber: null,
-    });
   });
-
-  const community: FeedEntry[] = COMMUNITY_STORIES.map((s, i) => ({
-    id: `${s.slug}.trip`,
-    kind: 'trip',
-    slug: s.slug,
-    title: s.title,
-    destinations: s.destinations,
-    durationDays: s.durationDays,
-    perPersonIdr: s.costSummary?.perPersonIdr ?? null,
-    costBasis: s.costSummary?.basis ?? null,
-    tags: s.tags,
-    provenance: s.provenance,
-    tripState: s.tripState,
-    cover: s.cover,
-    remixCount: 4 + i * 7,
-    saved: false,
-    outline: storyOutline(s),
-    dayNumber: null,
-    publishedAt: s.publishedAt,
-  }));
-
-  // Mostly whole trips. A single day or a route breaks the rhythm, always about another place.
-  const out: FeedEntry[] = [];
-  const n = trips.length;
-  for (let i = 0; i < n; i++) {
-    out.push(trips[i]!);
-    if (i % 3 === 2 && community[(i - 2) / 3]) out.push(community[(i - 2) / 3]!);
-    if (i % 2 === 0) continue;
-    const away = trips[(i + 5) % n]!.slug;
-    const days = spotlights.filter((e) => e.slug === away);
-    out.push(i % 4 === 1 ? days[(i >> 2) % days.length]! : guides.find((e) => e.slug === away)!);
-  }
-  return out;
+  return weaveFeed(
+    cards,
+    COMMUNITY_STORIES.map((s, i) => storyCards(s, 4 + i * 7).trip),
+  );
 }
 
 export const FEED: FeedEntry[] = buildFeed();

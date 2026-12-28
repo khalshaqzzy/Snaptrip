@@ -1,9 +1,8 @@
 # Session Handoff — Snaptrip
 
-**Updated:** 28 December 2026 · **Branch:** `feat/new-trip-and-motion`, on top of
-`feat/web-frontend` (pull request 1 to `main`, open), with a pull request of its own to `main` · **Scope of session:**
-the start of a trip, Koper's states and motion, on the mock provider, six rounds of design review (passes 9 to 14), and an analysis of
-what the web app needs from the backend (documents only)
+**Updated:** 28 December 2026 · **Branch:** `feat/backend-api-ij23fm`, from `main` (pull requests 1 and 2 are merged) ·
+**Scope of session:** the backend, Phases 4 to 6. Connecting the web app to it (Phase 7) is out of scope: the web app keeps
+running on its mock
 
 ## State
 
@@ -16,16 +15,17 @@ what the web app needs from the backend (documents only)
 | 2 Trip page: schedule, budget, map, rides | yes | unit, type and browser tests | — |
 | 3 Koper, flights, stays, booking files | yes | unit, type and browser tests | — |
 | New trip page, Koper's route and “Left for you”, motion | yes | unit, contract, type and browser tests | — |
+| Contract changes for the backend, shared geography, feed and views | yes | unit and contract tests | — |
+| DeepSeek as the main model (ADR 0007) | settings, documents and a check script | — | not run, no key |
 
 Nothing is deployed. There is no database schema, real OAuth or CI workflow. All screens run on the mock.
 They were checked by eye in headless Chromium at 1440, 1024, 768, 390 and 360 px.
 
 ## Verification (28 December 2026)
 
-- `pnpm verify`: all 10 checks pass, 557 unit tests.
-- `pnpm test:e2e`: 21 pass, 1 skipped (keyboard test on the phone size). Journeys 1–4, a new trip filled in as a guest, and recovery from
-  failed saves, expired sessions, lost connections and a visit to a booking site, at 1440 and 390 px, with axe (WCAG 2.2 A and AA) on each main screen. Google Maps is blocked there; the map was checked by
-  eye.
+- `pnpm verify`: all 10 checks pass, 560 unit tests.
+- `pnpm test:e2e` was **not run** in this session: the machine cannot install the browser. The last run, before this branch, had 21
+  passed and 1 skipped (journeys 1 to 4, a new trip as a guest, and recovery from failures, at 1440 and 390 px, with axe).
 
 ## Where things are written down
 
@@ -52,7 +52,7 @@ They were checked by eye in headless Chromium at 1440, 1024, 768, 390 and 360 px
 
 - Lasting context, settled decisions and pitfalls: `.agents/MEMORY.md`.
 - Provider results: `docs/spikes/provider-findings.md`. Two of them change later work:
-  - The main model's first chunk took 2.3–13.9 s, so 5.3 must send a server-written progress event.
+  - First chunks of a model can take many seconds, so 5.3 must send a server-written progress event.
   - Kiwi reports failures inside a successful response and failed most calls. 5.1 needs cache, retry
     and fallback from the start, and the live demo cannot rely on a fresh fare.
 - Engine rules: `docs/adr/0001-shared-trip-engine-and-undo.md`. Send one mutation at a time per trip.
@@ -64,19 +64,14 @@ They were checked by eye in headless Chromium at 1440, 1024, 768, 390 and 360 px
   - `NEEDS_APPROVAL` is a result, not an error. `UNAUTHORIZED` was added to the error codes.
   - The composer supports Stop and send (PRD FR-06).
   - Commute load is critical above 3.5 h, or above 2.5 h when it exceeds 30% of the active day.
-- The mock pages the feed by 6 so its small fixtures need several pages; the contract allows 12.
 - TypeScript stays on 6.0 because `typescript-eslint` does not support 7 yet.
 - `pnpm secrets:scan` needs `gitleaks` on the machine.
 
 ## Next step
 
-1. Merge pull request 1 first, with a merge commit, then the pull request of this branch. A squash of the first one would
-   leave its commits in the second. This branch adds `setup` to `trips.create` and to the `plan_prompt` intent, so Phase 4
-   should start after both. `docs/design/reviews.md` lists what not to reopen.
-2. ADRs 0004 to 0006 are accepted. First make the two contract changes (gaps 1 and 2 in section 1 of “Building the backend”).
-   Then start Phase 4 with 4.1 (migrations) and 4.3 (trips, `applyOps`, undo). 4.2 waits for the OAuth client above.
+1. Phase 4: migrations and the API core, then trips, edits and undo, then sign-in and intents.
+2. The owner fills in `DEEPSEEK_API_KEY` and runs `scripts/spikes/deepseek.mjs` (ADR 0007).
 3. Fourteen of the 26 curated trips are still to be written (content ledger in `implementationPhases.md`).
-4. No backend work has started. The last session only analysed the web app and wrote down what it needs.
 
 Known limits of the mock, to expect when the real providers replace it: prices, places and travel times are made up,
 the agent understands a fixed set of requests, and data lives in one browser tab and is gone when it closes.
@@ -93,7 +88,8 @@ when the API answers differently. Three documents belong to it and are not repea
 | `docs/adr/0006-live-google-context.md` | Routes and hours: caching, cost, what may ask Google |
 | `docs/api-and-agent-notes.md` | Shared functions to use, and how the agent must behave |
 
-The user accepted ADRs 0004 to 0006 on 28 December 2026, with the contract changes for gaps 1 and 2 below. Neither is in source yet.
+The user accepted ADRs 0004 to 0006 on 28 December 2026, with the contract changes for gaps 1 and 2 below. Gaps 1, 2 and 4 are
+closed in source, on the mock.
 
 ### 1. Settle before writing endpoints
 
@@ -309,10 +305,10 @@ the page prints it. `openingPeriods: null` means not verified, an empty list mea
 - The window searches by itself when the trip has no fares, or only fares for other dates. It shows the **newest search only**, and
   recognises it by `capturedAt`: all offers of one search must have the same value, to the millisecond.
 - An outage is `unavailable`, never an error and never an empty `live`. With older fares it is `cached`, with their own `capturedAt`.
-- `not_needed` is for pairs like Jakarta and Bandung. That list, airports per city and regions per city exist only in the mock
-  (`mock/travel.ts`, `mock/routing.ts`). Move them to the shared package or replace them.
-- Fares are stored in the trip by a `system` operation and raise its version. Nothing removes old ones, so a trip that is searched often
-  grows. Keep those a booking refers to and the last search.
+- `not_needed` is for pairs like Jakarta and Bandung. That list, airports per city and regions per city are in
+  `packages/shared/src/geography.ts`.
+- Fares are stored in the trip by a `system` operation and raise its version. `put_offers` drops the ones that are too old to choose and
+  that no booking uses.
 - Fares are for the whole party. After 30 minutes the choice is off; the engine refuses it too.
 
 **Stays** are estimates by the agent, not offers. An id, a label and a nightly range are enough. `placeId` gives it a pin.
@@ -361,8 +357,7 @@ Opening a site is never a purchase. Checks outlive a reload.
 
 - Home, `/new`, My trips and the trip page take their photos from the feed: the first **curated** entry with a cover whose `destinations` contain the
   exact name of the place. Use the same names everywhere (“Bali”, not “Bali, Indonesia”), and put curated trips first in `featured`.
-- Turning a curated file into a story and feed entries, with credits and order, is code of the mock (`mock/blueprints.ts`, `mock/seed.ts`). Move
-  it to the shared package for the importer.
+- Turning a curated file into a story and feed entries, with credits and order, is in `packages/shared/src/curated.ts`.
 - With any filter only entries of kind `trip` come back. `destination` also searches titles, without regard to case. Ranges: under 3, 3–7, 7–15, over 15 million per person.
 - `saved` depends on who asks. Do not cache the feed in the proxy for everyone.
 - `remixCount` is sorted and shown, but the mock never raises it. Count finished copies.
@@ -402,7 +397,7 @@ page before a reload.
 | 4.1 | Tables, including those of section 12 | A fresh database migrates |
 | 4.3 | `http.ts` with trips, edits and undo; the harness for the suite | “trip mutations” of the suite pass over HTTP |
 | 4.2 | Sessions, intents, callback | “access” and “guest intents” pass; a cancelled sign-in brings back a filled form |
-| 5.3 | Runs with a replaced model first, then Vertex AI | “runs” pass; restart, reload and a second tab end the same |
+| 5.3 | Runs with a replaced model first, then DeepSeek | “runs” pass; restart, reload and a second tab end the same |
 | 5.2, 5.1, 5.4 | Routes, fares, files | “bookings” pass; an outage of each still leaves a usable page |
 | 6 | Importer, feed, copies, publishing | The whole suite passes over HTTP |
 | 7 | `pnpm test:e2e` against the API, then the four journeys live | No screen was changed for it |

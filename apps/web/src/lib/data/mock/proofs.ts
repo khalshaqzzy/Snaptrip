@@ -1,11 +1,11 @@
 import {
   addDays,
+  airportForCity,
   maskConfirmationCode,
   type ExtractedBooking,
   type Proof,
   type TripDocument,
 } from '@snaptrip/shared';
-import { airportForCity } from './travel.js';
 
 const MAX_BYTES = 10 * 1024 * 1024;
 

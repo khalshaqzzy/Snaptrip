@@ -2,6 +2,7 @@ import type { z } from 'zod';
 import { SnaptripError, type ModePreference, type TravelMode } from './common.js';
 import { createTrip } from './document.js';
 import { applyOps } from './apply.js';
+import { airportZone, isIndonesianZone } from './geography.js';
 import { computeLedger, countTravelers, formatIdr } from './money.js';
 import type { TripOp } from './ops.js';
 import {
@@ -28,54 +29,6 @@ import type { BriefKey, Item, Offer, PaymentStatus, TripDocument } from './trip.
 export type ExtractedBooking = z.infer<typeof ExtractedBookingSchema>;
 export type StoryPhoto = z.infer<typeof StoryPhotoSchema>;
 export type RemixSetup = z.infer<typeof RemixSetupSchema>;
-
-const AIRPORT_ZONES: Record<string, string> = {
-  CGK: 'Asia/Jakarta',
-  HLP: 'Asia/Jakarta',
-  SUB: 'Asia/Jakarta',
-  YIA: 'Asia/Jakarta',
-  JOG: 'Asia/Jakarta',
-  SRG: 'Asia/Jakarta',
-  SOC: 'Asia/Jakarta',
-  KNO: 'Asia/Jakarta',
-  DTB: 'Asia/Jakarta',
-  TJQ: 'Asia/Jakarta',
-  BTH: 'Asia/Jakarta',
-  TNJ: 'Asia/Jakarta',
-  MLG: 'Asia/Jakarta',
-  BDO: 'Asia/Jakarta',
-  KJT: 'Asia/Jakarta',
-  DPS: 'Asia/Makassar',
-  LOP: 'Asia/Makassar',
-  LBJ: 'Asia/Makassar',
-  UPG: 'Asia/Makassar',
-  MDC: 'Asia/Makassar',
-  SOQ: 'Asia/Jayapura',
-  RJM: 'Asia/Jayapura',
-  SIN: 'Asia/Singapore',
-  KUL: 'Asia/Kuala_Lumpur',
-  BKK: 'Asia/Bangkok',
-  DMK: 'Asia/Bangkok',
-  HND: 'Asia/Tokyo',
-  NRT: 'Asia/Tokyo',
-  KIX: 'Asia/Tokyo',
-  ICN: 'Asia/Seoul',
-  GMP: 'Asia/Seoul',
-  CDG: 'Europe/Paris',
-  ORY: 'Europe/Paris',
-  LHR: 'Europe/London',
-  LGW: 'Europe/London',
-  IST: 'Europe/Istanbul',
-  SAW: 'Europe/Istanbul',
-  ZRH: 'Europe/Zurich',
-  GVA: 'Europe/Zurich',
-};
-const INDONESIAN_ZONES = new Set(['Asia/Jakarta', 'Asia/Makassar', 'Asia/Jayapura']);
-
-/** null for an airport outside the table; callers must then ask instead of guessing. */
-export function airportZone(iata: string): string | null {
-  return AIRPORT_ZONES[iata] ?? null;
-}
 
 /** Items an extracted booking may belong to, best match first. */
 export function matchProofItems(doc: TripDocument, booking: ExtractedBooking): string[] {
@@ -234,7 +187,7 @@ function segmentFields(segment: Offer['outbound'][number], title: string): ItemP
       from: segment.from,
       to: segment.to,
       number: segment.number || null,
-      international: !(INDONESIAN_ZONES.has(startZone) && INDONESIAN_ZONES.has(endZone)),
+      international: !(isIndonesianZone(startZone) && isIndonesianZone(endZone)),
     },
   };
 }

@@ -5,16 +5,31 @@ what works, not service levels. No Google Maps content was stored.
 
 | Provider | Decision | Main risk |
 | --- | --- | --- |
-| Vertex AI | Go | Slow first token and shared-capacity 429s |
+| DeepSeek | Chosen for the agent loop from its documentation | **Not checked live yet** |
+| Vertex AI | Go, for files, web research and images | Slow first token and shared-capacity 429s |
 | Kiwi MCP | Go, only with cache and fallback | Most calls failed |
 | Google Maps | Go | Regional gaps, listed below |
 | OTA links | Fallback until checked by hand | Scripts are blocked, so no template is verified |
 
+## DeepSeek (`https://api.deepseek.com`)
+
+Read in the official documentation on 28 December 2026. Nothing here was measured: run
+`node --env-file=.env scripts/spikes/deepseek.mjs` once a key exists and replace this section with the results.
+
+- The model id is `deepseek-flash`, served by DeepSeek-V4.1-Flash-1214. The dated release cannot be pinned.
+- With tools, `reasoning_content` of every earlier assistant message must be sent back, or the request fails with 400.
+- In thinking mode `tool_choice` may only be `auto` or `none`, and `temperature` has no effect.
+- `reasoning_effort` is `none`, `low`, `high` or `max`; the default is `high`, which is slow for a conversation.
+- PDF files are not accepted, and its own web search cannot be combined with other tools.
+- 402 means the balance is used up. It does not pass by itself, so it must not be retried.
+
 ## Vertex AI (`global` endpoint)
+
+`gemini-3.8-flash` was the main model until ADR 0007 replaced it. Its results stay here for comparison.
 
 | Role | Model | Evidence |
 | --- | --- | --- |
-| `VERTEX_MODEL_MAIN` | `gemini-3.8-flash` | 3 parallel tool calls, thought signature kept across turns, grounding with Search Suggestions, PDF extraction |
+| main model, no longer used | `gemini-3.8-flash` | 3 parallel tool calls, thought signature kept across turns, grounding with Search Suggestions, PDF extraction |
 | `VERTEX_MODEL_FAST` | `gemini-3.5-flash-lite` | Same checks; two-page PDF to correct JSON in about 1.5 s |
 | `VERTEX_MODEL_IMAGE` | `gemini-3.1-flash-image` | PNG in about 9–10 s |
 

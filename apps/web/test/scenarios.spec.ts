@@ -40,7 +40,8 @@ const stop = (itemId: string, startTime = '10:00', day = 0): TripOp => ({
   dayId: trip.days[day]!.id,
   item: { type: 'activity', label: `Stop ${itemId}`, startTime, durationMin: 60 },
 });
-const start = (prompt: string) => p.runs.start({ tripId: trip.id, prompt, scope: null });
+const start = (prompt: string) =>
+  p.runs.start({ clientRequestId: crypto.randomUUID(), tripId: trip.id, prompt, scope: null });
 
 /** Reads a run in the background, recording when each event arrived. */
 function follow(runId: string, afterSeq = 0) {
@@ -412,7 +413,11 @@ it('15: a remix stopped early leaves the rest marked as not checked', async () =
     transportPreference: 'AUTO' as const,
     note: '',
   };
-  const { trip: remix, run } = await p.remix.start({ slug: 'bali-temples-and-coffee', setup });
+  const { trip: remix, run } = await p.remix.start({
+    clientRequestId: crypto.randomUUID(),
+    slug: 'bali-temples-and-coffee',
+    setup,
+  });
   await h.advance(4000);
   await p.runs.stop({ runId: run.id });
   const { entries } = await p.remix.diff({ tripId: remix.id });
@@ -445,7 +450,12 @@ describe('a first draft', () => {
     '10 days in Seoul and Busan for 2 from Jakarta',
   ])('has no stop that cannot be reached: %s', async (prompt) => {
     const draft = await p.trips.create({ clientMutationId: id(), setup: null });
-    await p.runs.start({ tripId: draft.id, prompt, scope: null });
+    await p.runs.start({
+      clientRequestId: crypto.randomUUID(),
+      tripId: draft.id,
+      prompt,
+      scope: null,
+    });
     await h.advance(60_000);
     expect((await p.runs.list({ tripId: draft.id }))[0]!.status).toBe('completed');
     const doc = await p.trips.get({ tripId: draft.id });
@@ -472,7 +482,12 @@ describe('a first draft', () => {
     'prices a bed as the comparison does and a meal as in a longer trip: %s',
     async (prompt) => {
       const draft = await p.trips.create({ clientMutationId: id(), setup: null });
-      await p.runs.start({ tripId: draft.id, prompt, scope: null });
+      await p.runs.start({
+        clientRequestId: crypto.randomUUID(),
+        tripId: draft.id,
+        prompt,
+        scope: null,
+      });
       await h.advance(60_000);
       const doc = await p.trips.get({ tripId: draft.id });
       const stay = Object.values(doc.items).find((i) => i.type === 'stay')!;
@@ -489,7 +504,12 @@ describe('a first draft', () => {
   it('says which days are still free, and fills one when asked', async () => {
     const draft = await p.trips.create({ clientMutationId: id(), setup: null });
     const say = async (prompt: string) => {
-      await p.runs.start({ tripId: draft.id, prompt, scope: null });
+      await p.runs.start({
+        clientRequestId: crypto.randomUUID(),
+        tripId: draft.id,
+        prompt,
+        scope: null,
+      });
       await h.advance(60_000);
       const run = (await p.runs.list({ tripId: draft.id })).at(-1)!;
       const events = [];
@@ -506,7 +526,7 @@ describe('a first draft', () => {
   it('makes only the stop or day that was asked about cheaper', async () => {
     const draft = await p.trips.create({ clientMutationId: id(), setup: null });
     const start = async (prompt: string, scope: { dayId: string; itemId: string } | null) => {
-      await p.runs.start({ tripId: draft.id, prompt, scope });
+      await p.runs.start({ clientRequestId: crypto.randomUUID(), tripId: draft.id, prompt, scope });
       await h.advance(60_000);
       return p.trips.get({ tripId: draft.id });
     };
@@ -676,7 +696,12 @@ describe('Koper on a full trip', () => {
   afterEach(() => demo.dispose());
 
   const say = async (prompt: string) => {
-    await demo.provider.runs.start({ tripId, prompt, scope: null });
+    await demo.provider.runs.start({
+      clientRequestId: crypto.randomUUID(),
+      tripId,
+      prompt,
+      scope: null,
+    });
     await demo.advance(60_000);
     const [run] = await demo.provider.runs.list({ tripId });
     expect(run!.status).toBe('completed');
@@ -739,7 +764,11 @@ describe('Koper on a full trip', () => {
       note: '',
     };
     const { remix, trips } = demo.provider;
-    const { trip: copy } = await remix.start({ slug: 'bali-temples-and-coffee', setup });
+    const { trip: copy } = await remix.start({
+      clientRequestId: crypto.randomUUID(),
+      slug: 'bali-temples-and-coffee',
+      setup,
+    });
     await demo.advance(60_000);
     const { original } = await remix.diff({ tripId: copy.id });
     const doc = await trips.get({ tripId: copy.id });
@@ -755,7 +784,12 @@ describe('Koper on a full trip', () => {
   it('drafts a stay that the comparison also offers', async () => {
     const { trips, runs, travel } = demo.provider;
     const draft = await trips.create({ clientMutationId: id(), setup: null });
-    await runs.start({ tripId: draft.id, prompt: '4 days in Bali for 2', scope: null });
+    await runs.start({
+      clientRequestId: crypto.randomUUID(),
+      tripId: draft.id,
+      prompt: '4 days in Bali for 2',
+      scope: null,
+    });
     await demo.advance(60_000);
     const doc = await trips.get({ tripId: draft.id });
     const stay = Object.values(doc.items).find((i) => i.type === 'stay')!;
@@ -837,7 +871,12 @@ describe('mock provider richness', () => {
     ];
     for (const tc of prompts) {
       const created = await fp.trips.create({ clientMutationId: id(), setup: null });
-      const run = await fp.runs.start({ tripId: created.id, prompt: tc.prompt, scope: null });
+      const run = await fp.runs.start({
+        clientRequestId: crypto.randomUUID(),
+        tripId: created.id,
+        prompt: tc.prompt,
+        scope: null,
+      });
       const events: RunEvent[] = [];
       for await (const e of fp.runs.events({ runId: run.id, afterSeq: 0 })) events.push(e);
       expect(events.at(-1)).toMatchObject({ type: 'run.finished', data: { status: 'completed' } });

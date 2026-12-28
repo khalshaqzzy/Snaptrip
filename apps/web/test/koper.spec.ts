@@ -21,6 +21,7 @@ const run: Run = {
   scope: null,
   lastSeq: 0,
   endedAt: null,
+  undone: null,
   createdAt: NOW,
 };
 type Row = StoredReceipt['changes'][number];

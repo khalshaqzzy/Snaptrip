@@ -21,7 +21,6 @@ function run(name, command) {
 const independent = [
   run('format', 'pnpm format:check'),
   run('lint', 'pnpm lint'),
-  run('unit tests', 'pnpm test:unit'),
   run('compose config', 'docker compose config --quiet'),
   run('secret scan', 'pnpm secrets:scan'),
   run('whitespace', 'git diff --check HEAD'),
@@ -34,5 +33,7 @@ const afterBuild = built
       run('web bundle', 'node scripts/check-web-bundle.mjs'),
     ]
   : [];
-const results = await Promise.all([...independent, ...afterBuild]);
+const checks = await Promise.all([...independent, ...afterBuild]);
+// Some unit tests measure time, so nothing else may run beside them.
+const results = [...checks, await run('unit tests', 'pnpm test:unit')];
 process.exit(built && results.every(Boolean) ? 0 : 1);

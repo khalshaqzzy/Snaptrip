@@ -24,14 +24,19 @@ export function useStartTrip({
 }) {
   const gate = useGate();
   const navigate = useNavigate();
-  // One id per request, so a second try after an error cannot leave a second trip.
+  // The same ids for the same request, so a second try after an error cannot make a second trip or run.
   const attempt = useRef({ key: '', id: '' });
   const start = useMutation({
     mutationFn: async ({ prompt, setup }: Request) => {
       const key = JSON.stringify([prompt, setup]);
       if (attempt.current.key !== key) attempt.current = { key, id: newId('trip') };
       const trip = await data().trips.create({ clientMutationId: attempt.current.id, setup });
-      await data().runs.start({ tripId: trip.id, prompt, scope: null });
+      await data().runs.start({
+        tripId: trip.id,
+        clientRequestId: attempt.current.id,
+        prompt,
+        scope: null,
+      });
       return trip;
     },
     onSuccess: async (trip, { prompt }) => {

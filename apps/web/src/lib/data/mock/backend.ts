@@ -1,17 +1,24 @@
 import {
+  aboutTheSame,
   applyOps,
   buildReceipt,
   buildStorySnapshot,
-  computeLedger,
-  countTravelers,
   createTrip,
+  detachDocumentOps,
+  feedOrder,
   forkStory,
   isApprovalStale,
-  itemsInDay,
+  isGroundOnlyPair,
+  keptPrivate,
+  matchesFeedFilters,
   matchProofItems,
   proofConfirmOps,
+  remixDiff,
+  restoreStopOps,
   SnaptripError,
+  storyCards,
   tripFromSetup,
+  tripSummary,
   undo,
   type ApplyContext,
   type ApplyResult,
@@ -37,7 +44,7 @@ import {
 } from '@snaptrip/shared';
 import { bindEndpoints, type EndpointHandlers } from '../bind.js';
 import { readRunEvents } from '../run-events.js';
-import { FEED, MOCK_SENTINEL, STORIES, storyOutline } from './blueprints.js';
+import { FEED, MOCK_SENTINEL, STORIES } from './blueprints.js';
 import {
   detectPhotoMimeType,
   hasExifMetadata,
@@ -73,7 +80,7 @@ import {
   type TripRecord,
 } from './state.js';
 import { mockWire } from './stream.js';
-import { buildFlightOffers, compareMockStays, isGroundOnlyPair } from './travel.js';
+import { buildFlightOffers, compareMockStays } from './travel.js';
 
 const HEARTBEAT_MS = 8_000;
 const HOUR_MS = 3_600_000;
@@ -130,6 +137,7 @@ export class MockBackend {
       record.publication ??= defaultPublication();
       if (record.remix) record.remix.reasons ??= {};
     }
+    for (const run of Object.values(this.state.runs)) run.undone ??= null;
     for (const proof of Object.values(this.state.proofs)) {
       proof.duplicateOf ??= null;
       proof.contentHash ??= '';
@@ -239,7 +247,14 @@ export class MockBackend {
   }
 
   private publicRun(run: StoredRun): Run {
-    const { events: _events, scenario: _s, disconnect: _d, declined: _o, ...rest } = run;
+    const {
+      events: _events,
+      scenario: _s,
+      disconnect: _d,
+      declined: _o,
+      requestId: _r,
+      ...rest
+    } = run;
     return rest;
   }
 
@@ -256,6 +271,14 @@ export class MockBackend {
   private publicPublication(pub: TripRecord['publication']): Publication {
     const { dueAt: _due, pendingInput: _pending, ...rest } = pub;
     return rest;
+  }
+
+  /** The run a repeated request started the first time. */
+  private runOf(tripId: string, requestId: string): Run | null {
+    const run = Object.values(this.state.runs).find(
+      (r) => r.tripId === tripId && r.requestId === requestId,
+    );
+    return run ? this.publicRun(run) : null;
   }
 
   private activeRun(tripId: string) {
@@ -406,6 +429,7 @@ export class MockBackend {
       scope?: RunScope | null;
       initialRemix?: boolean;
       declined?: TripOp[];
+      requestId?: string;
     } = {},
   ): Run {
     const record = this.trip(tripId);
@@ -425,11 +449,13 @@ export class MockBackend {
       lastSeq: 0,
       createdAt: this.now(),
       endedAt: null,
+      undone: null,
       events: [],
       scenario,
       scope: opts.scope ?? null,
       ...(disconnect && { disconnect: true }),
       ...(opts.declined && { declined: opts.declined }),
+      ...(opts.requestId && { requestId: opts.requestId }),
     };
     this.state.runs[run.id] = run;
     const controller = new AbortController();
@@ -638,12 +664,9 @@ export class MockBackend {
       createdAt: this.now(),
       expiresAt: new Date(Date.now() + 24 * HOUR_MS).toISOString(),
     };
-    // Two open proposals about the same thing would leave it unclear which one a “yes” answers.
-    const about = (a: Approval) => new Set(a.targets.map((t) => `${t.entity}:${t.id}:${t.group}`));
-    const mine = about(approval);
     for (const older of Object.values(this.state.approvals)) {
       if (older.tripId !== approval.tripId || older.status !== 'pending') continue;
-      if ([...about(older)].some((t) => mine.has(t))) older.status = 'stale';
+      if (aboutTheSame(older.targets, approval.targets)) older.status = 'stale';
     }
     this.state.approvals[approval.id] = approval;
     return approval;
@@ -828,7 +851,12 @@ export class MockBackend {
     return [...this.state.communityFeed, ...FEED].map((e) => ({ ...e, saved: saved.has(e.slug) }));
   }
 
-  private remix(slug: string, setup: Parameters<typeof forkStory>[1]) {
+  private remix(slug: string, setup: Parameters<typeof forkStory>[1], requestId?: string) {
+    const made = Object.values(this.state.trips).find(
+      (t) => requestId && t.ownerId === this.userId && t.remix?.requestId === requestId,
+    );
+    const first = made && Object.values(this.state.runs).find((r) => r.tripId === made.doc.id);
+    if (first) return { trip: made.doc, run: this.publicRun(first) };
     const { story } = this.story(slug);
     const doc = forkStory(story, setup, {
       tripId: this.id('trip'),
@@ -842,6 +870,7 @@ export class MockBackend {
       checked: [],
       reasons: {},
       source: { slug, title: story.title, costs: story.costSummary },
+      ...(requestId && { requestId }),
     });
     const prompt = setup.note.trim() || `Adapt "${story.title}" for my dates and budget`;
     const run = this.startRun(doc.id, prompt, { scenario: 'remix', initialRemix: true });
@@ -910,26 +939,7 @@ export class MockBackend {
     const slug = `${words.slice(0, 80) || 'trip'}-${++this.state.counter}`;
     const story = this.snapshot(record, pending, slug, true);
     this.state.stories[slug] = { story, ownerId: record.ownerId, gone: false };
-    const { title, destinations, durationDays, tags, provenance, tripState, publishedAt } = story;
-    this.state.communityFeed.unshift({
-      id: `${slug}.trip`,
-      kind: 'trip',
-      slug,
-      title,
-      destinations,
-      durationDays,
-      tags,
-      provenance,
-      tripState,
-      publishedAt,
-      perPersonIdr: story.costSummary?.perPersonIdr ?? null,
-      costBasis: story.costSummary?.basis ?? null,
-      cover: story.cover,
-      remixCount: 0,
-      saved: false,
-      outline: storyOutline(story),
-      dayNumber: null,
-    });
+    this.state.communityFeed.unshift(storyCards(story, 0).trip);
     record.publishedSlug = slug;
     record.publication = {
       state: 'published_public',
@@ -991,45 +1001,19 @@ export class MockBackend {
               all: Record<string, T>,
               test: (t: T) => boolean,
             ) => Object.values(all).some((e) => e.tripId === doc.id && test(e));
-            const attention = has(
-              this.state.approvals,
-              (a) => this.refreshApproval(a).status === 'pending',
-            )
-              ? ('needs_approval' as const)
-              : has(this.state.proofs, (p) => p.status === 'pending_confirmation')
-                ? ('proof_to_review' as const)
-                : this.activeRun(doc.id)
-                  ? ('building' as const)
-                  : publishedSlug
-                    ? ('published' as const)
-                    : null;
-            const stopsPerDay = doc.days.map(
-              (d) => itemsInDay(doc, d.id).filter((i) => i.type !== 'note').length,
-            );
-            const proofCount = Object.values(this.state.proofs).filter(
-              (p) => p.tripId === doc.id && p.status !== 'discarded',
-            ).length;
-            return {
-              id: doc.id,
-              title: doc.brief.title.value,
-              destinations: doc.brief.destinations.value,
-              startDate: doc.brief.dates.value?.startDate ?? null,
-              endDate: doc.brief.dates.value?.endDate ?? null,
-              projectedIdr: computeLedger(doc).projectedIdr,
-              travelers: Math.max(1, countTravelers(doc)),
-              opening: (
-                doc.days
-                  .map((d) => itemsInDay(doc, d.id).filter((i) => i.type !== 'note'))
-                  .find((stops) => stops.length > 0) ?? []
-              )
-                .slice(0, 3)
-                .map((i) => i.label),
-              attention,
-              stopsPerDay,
-              publishedSlug,
-              proofCount,
+            return tripSummary(doc, {
               updatedAt,
-            };
+              publishedSlug,
+              proofCount: Object.values(this.state.proofs).filter(
+                (p) => p.tripId === doc.id && p.status !== 'discarded',
+              ).length,
+              pendingApproval: has(
+                this.state.approvals,
+                (a) => this.refreshApproval(a).status === 'pending',
+              ),
+              pendingProof: has(this.state.proofs, (p) => p.status === 'pending_confirmation'),
+              running: this.activeRun(doc.id) !== undefined,
+            });
           }),
       get: ({ tripId }) => this.trip(tripId).doc,
       create: ({ clientMutationId, setup }) => {
@@ -1071,8 +1055,13 @@ export class MockBackend {
         }
         return this.userMutation(this.trip(tripId), ops as TripOp[], clientMutationId, baseVersion);
       },
-      undoTurn: ({ tripId, turnId, clientMutationId }) =>
-        this.undo(tripId, { kind: 'turn', turnId }, clientMutationId),
+      undoTurn: ({ tripId, turnId, clientMutationId }) => {
+        const result = this.undo(tripId, { kind: 'turn', turnId }, clientMutationId);
+        const run = Object.values(this.state.runs).find((r) => r.turnId === turnId);
+        // Pressed again, the answer keeps what the first time did.
+        if (run) run.undone ??= { reverted: result.revertedCount, kept: result.keptCount };
+        return result;
+      },
       undoMutation: ({ tripId, mutationId, clientMutationId }) =>
         this.undo(tripId, { kind: 'mutation', mutationId }, clientMutationId),
       getLiveContext: ({ tripId }) => this.liveContext(this.trip(tripId).doc),
@@ -1089,11 +1078,20 @@ export class MockBackend {
           .filter((r) => r.tripId === tripId)
           .map((r) => this.publicRun(r));
       },
-      start: ({ tripId, prompt, scope }) => this.startRun(tripId, prompt, { scope }),
+      start: ({ tripId, clientRequestId, prompt, scope }) => {
+        this.trip(tripId);
+        return (
+          this.runOf(tripId, clientRequestId) ??
+          this.startRun(tripId, prompt, { scope, requestId: clientRequestId })
+        );
+      },
       stop: ({ runId }) => this.stopRun(runId),
-      stopAndSend: async ({ runId, prompt, scope }) => {
-        const { tripId } = await this.stopRun(runId);
-        return this.startRun(tripId, prompt, { scope });
+      stopAndSend: async ({ runId, clientRequestId, prompt, scope }) => {
+        const { tripId } = this.owned(this.state.runs[runId]);
+        const sent = this.runOf(tripId, clientRequestId);
+        if (sent) return sent;
+        await this.stopRun(runId);
+        return this.startRun(tripId, prompt, { scope, requestId: clientRequestId });
       },
       resume: ({ runId }) => {
         const run = this.owned(this.state.runs[runId]);
@@ -1297,13 +1295,7 @@ export class MockBackend {
       remove: ({ proofId }) => {
         const proof = this.proof(proofId);
         const record = this.trip(proof.tripId);
-        const detachOps: TripOp[] = Object.values(record.doc.bookings)
-          .filter((b) => b.documentId === proofId)
-          .map((b) => ({
-            type: 'upsert_booking',
-            bookingId: b.id,
-            patch: { documentId: null },
-          }));
+        const detachOps = detachDocumentOps(record.doc, proofId);
         if (detachOps.length) {
           this.mutate(record, detachOps, {
             actor: 'user',
@@ -1396,7 +1388,7 @@ export class MockBackend {
     feed: {
       list: ({ filters, cursor }) => {
         const matches = this.feed()
-          .filter((e) => matchesFilters(e, filters))
+          .filter((e) => matchesFeedFilters(e, filters))
           .sort(feedOrder(filters.sort ?? 'featured'));
         // Keyset cursor: continue after the last id, wherever new entries were added.
         const start = cursor ? matches.findIndex((e) => e.id === cursor) + 1 : 0;
@@ -1427,15 +1419,11 @@ export class MockBackend {
       preview: (input) => {
         const record = this.trip(input.tripId);
         const { doc } = record;
-        const bookings = Object.values(doc.bookings);
         const photos = this.tripPhotos(input.tripId);
         return {
           story: this.snapshot(record, input, 'preview', false),
           leftOut: {
-            proofs: bookings.filter((b) => b.documentId).length,
-            bookingCodes: bookings.filter((b) => b.confirmationMasked).length,
-            privateNotes: Object.values(doc.items).filter((i) => i.notes || i.type === 'note')
-              .length,
+            ...keptPrivate(doc),
             photosWithMetadata: photos.filter((p) => p.hadMetadata).length,
           },
         };
@@ -1524,66 +1512,16 @@ export class MockBackend {
       },
     },
     remix: {
-      start: ({ slug, setup }) => this.remix(slug, setup),
+      start: ({ slug, setup, clientRequestId }) => this.remix(slug, setup, clientRequestId),
       diff: ({ tripId }) => {
         const { doc, remix } = this.trip(tripId);
-        if (!remix) return { original: null, entries: [] };
-        return {
-          original: remix.source,
-          entries: Object.entries(remix.originals).map(([itemId, original]) => {
-            const item = doc.items[itemId];
-            const adapted = item !== undefined && item.label !== original;
-            const checked = remix.checked.includes(itemId);
-            const running = this.activeRun(tripId) !== undefined;
-            return {
-              itemId,
-              label: item?.label ?? original,
-              originalLabel: adapted || !item ? original : null,
-              state:
-                !item || (!checked && !adapted)
-                  ? ('needs_attention' as const)
-                  : adapted
-                    ? ('adapted' as const)
-                    : ('kept' as const),
-              progress: adapted
-                ? ('adapted' as const)
-                : checked
-                  ? ('checked' as const)
-                  : running
-                    ? ('carried_over' as const)
-                    : ('not_checked' as const),
-              reason: remix.reasons[itemId] ?? (item ? null : 'This stop was removed'),
-            };
-          }),
-        };
+        return remixDiff(doc, remix, this.activeRun(tripId) !== undefined);
       },
       restore: ({ tripId, itemId, clientMutationId }) => {
         const record = this.trip(tripId);
         const original = record.remix?.originals[itemId];
         if (!original) throw new SnaptripError('NOT_FOUND', 'There is no original stop to restore');
-        const item = record.doc.items[itemId];
-        const ops: TripOp[] = item
-          ? [
-              { type: 'update_item', itemId, patch: { label: original } },
-              // The name of a price follows its stop.
-              ...(item.bookingId
-                ? [
-                    {
-                      type: 'upsert_booking' as const,
-                      bookingId: item.bookingId,
-                      patch: { title: original },
-                    },
-                  ]
-                : []),
-            ]
-          : [
-              {
-                type: 'add_item',
-                itemId,
-                dayId: null,
-                item: { type: 'activity', label: original },
-              },
-            ];
+        const ops = restoreStopOps(record.doc, itemId, original);
         return this.userMutation(record, ops, clientMutationId, record.doc.version);
       },
     },
@@ -1592,47 +1530,4 @@ export class MockBackend {
 
 function publicIntent({ oauthState: _state, ...intent }: MockState['intents'][string]) {
   return intent;
-}
-
-type Filters = Parameters<EndpointHandlers['feed']['list']>[0]['filters'];
-
-function matchesFilters(e: FeedEntry, f: Filters): boolean {
-  const days = e.durationDays;
-  const cost = e.perPersonIdr;
-  const duration = {
-    '1-2': days <= 2,
-    '3-4': days === 3 || days === 4,
-    '5-7': days >= 5 && days <= 7,
-    '8+': days >= 8,
-  };
-  const budget = {
-    lt3: cost !== null && cost < 3e6,
-    '3-7': cost !== null && cost >= 3e6 && cost < 7e6,
-    '7-15': cost !== null && cost >= 7e6 && cost <= 15e6,
-    gt15: cost !== null && cost > 15e6,
-  };
-  const needle = f.destination?.trim().toLowerCase();
-  // Days and routes are for browsing. A search lists each trip once.
-  const searching = Boolean(needle || f.duration || f.budget || f.tag);
-  return (
-    (!searching || e.kind === 'trip') &&
-    (!needle ||
-      e.destinations.some((d) => d.toLowerCase().includes(needle)) ||
-      e.title.toLowerCase().includes(needle)) &&
-    (!f.duration || duration[f.duration]) &&
-    (!f.budget || budget[f.budget]) &&
-    (!f.tag || e.tags.includes(f.tag))
-  );
-}
-
-function feedOrder(sort: NonNullable<Filters['sort']>) {
-  return (a: FeedEntry, b: FeedEntry): number => {
-    const primary = {
-      featured: 0,
-      recent: a.publishedAt < b.publishedAt ? 1 : a.publishedAt > b.publishedAt ? -1 : 0,
-      budget: (a.perPersonIdr ?? Infinity) - (b.perPersonIdr ?? Infinity) || 0,
-      remixed: b.remixCount - a.remixCount,
-    }[sort];
-    return primary || (sort === 'featured' ? 0 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
-  };
 }
