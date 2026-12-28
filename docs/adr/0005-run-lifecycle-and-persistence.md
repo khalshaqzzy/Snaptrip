@@ -1,6 +1,6 @@
 # ADR 0005: Lifecycle and persistence of agent runs
 
-- **Status:** Accepted; the contract changes it names are in source, the API is not built yet
+- **Status:** Accepted and built
 - **Date:** 28 December 2026
 
 ## Context
@@ -122,4 +122,3 @@ after a reload it offers Undo again and learns that nothing is left.
 ## Follow-up work
 
 - Decide how long events of old runs are kept.
-- Let `readRunEvents` stop at once for `UNAUTHORIZED` and `NOT_FOUND`. It retries every failure today.

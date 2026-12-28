@@ -8,6 +8,8 @@
   },
   "scripts": {
     "build": "pnpm --filter @snaptrip/shared build && pnpm --parallel --filter \"./apps/*\" build",
+    "build:api": "pnpm --filter @snaptrip/shared build && pnpm --filter @snaptrip/api build",
+    "start:api": "node --env-file-if-exists=.env apps/api/dist/main.js",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "lint": "eslint . --max-warnings=0",

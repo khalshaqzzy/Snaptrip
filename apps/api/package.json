@@ -9,14 +9,25 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
+    "@google/genai": "^3.12.0",
     "@nestjs/common": "^12.7.6",
     "@nestjs/core": "^12.7.6",
     "@nestjs/platform-express": "^12.7.6",
     "@snaptrip/shared": "workspace:*",
+    "busboy": "^1.6.0",
+    "express": "^5.3.0",
+    "kysely": "^0.29.10",
+    "openai": "^7.82.1",
+    "pg": "^8.23.1",
     "reflect-metadata": "^0.2.2",
-    "rxjs": "^7.8.2"
+    "rxjs": "^7.8.2",
+    "sharp": "^0.35.6",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@types/node": "^22.20.8"
+    "@types/busboy": "^1.5.5",
+    "@types/express": "^5.0.6",
+    "@types/node": "^22.20.8",
+    "@types/pg": "^8.23.1"
   }
 }

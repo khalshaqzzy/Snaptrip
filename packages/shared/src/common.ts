@@ -88,6 +88,8 @@ export class SnaptripError extends Error {
     readonly code: ErrorCode,
     message: string,
     readonly details?: Record<string, unknown>,
+    /** How long to wait before asking again, when the server said so. */
+    readonly retryAfterMs?: number,
   ) {
     super(message);
     this.name = 'SnaptripError';

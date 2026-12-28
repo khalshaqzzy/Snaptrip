@@ -16,14 +16,19 @@ running on its mock
 | 3 Koper, flights, stays, booking files | yes | unit, type and browser tests | — |
 | New trip page, Koper's route and “Left for you”, motion | yes | unit, contract, type and browser tests | — |
 | Contract changes for the backend, shared geography, feed and views | yes | unit and contract tests | — |
+| 4.1 Database, API core, health | yes | integration tests on PostgreSQL 17 | — |
+| 4.2 Sign-in, sessions, unfinished requests | yes | integration tests with a replaced Google | not run, no OAuth client |
+| 4.3 Trips, edits, undo, proposals, lifecycle of runs | yes | integration tests with a scripted agent | — |
 | DeepSeek as the main model (ADR 0007) | settings, documents and a check script | — | not run, no key |
 
-Nothing is deployed. There is no database schema, real OAuth or CI workflow. All screens run on the mock.
+Nothing is deployed and there is no CI workflow. All screens run on the mock. Endpoints of the later phases answer
+`UPSTREAM_DEGRADED` (“not available yet”) until they are built.
 They were checked by eye in headless Chromium at 1440, 1024, 768, 390 and 360 px.
 
 ## Verification (28 December 2026)
 
 - `pnpm verify`: all 10 checks pass, 560 unit tests.
+- `pnpm test:integration`: 46 tests pass on PostgreSQL 17, through the HTTP provider of the web app.
 - `pnpm test:e2e` was **not run** in this session: the machine cannot install the browser. The last run, before this branch, had 21
   passed and 1 skipped (journeys 1 to 4, a new trip as a guest, and recovery from failures, at 1440 and 390 px, with axe).
 
@@ -31,7 +36,8 @@ They were checked by eye in headless Chromium at 1440, 1024, 768, 390 and 360 px
 
 - What the API must keep for the web app to work, screen by screen: [Building the backend](#building-the-backend-what-the-web-app-depends-on)
   at the end of this file. Shared functions and the behaviour of the agent: `docs/api-and-agent-notes.md`. Read both before Phases 4 to 7.
-- Accepted decisions for the API, not built yet: `docs/adr/0004` (HTTP boundary), `0005` (runs) and `0006` (live Google content).
+- Decisions for the API: `docs/adr/0004` (HTTP boundary), `0005` (runs) and `0008` (structure and storage) are built,
+  `0006` (live Google content) not yet.
 - The design and its rules: `docs/design/DESIGN.md`. What the reviews changed and what was declined:
   `docs/design/reviews.md`.
 - How edits are saved and how Koper's stream works: `docs/adr/0003-edit-queue-and-replayable-runs.md`.
@@ -69,7 +75,7 @@ They were checked by eye in headless Chromium at 1440, 1024, 768, 390 and 360 px
 
 ## Next step
 
-1. Phase 4: migrations and the API core, then trips, edits and undo, then sign-in and intents.
+1. Phase 5: fares, Google routes and places, the agent loop, booking files. The provider contract suite then runs over HTTP.
 2. The owner fills in `DEEPSEEK_API_KEY` and runs `scripts/spikes/deepseek.mjs` (ADR 0007).
 3. Fourteen of the 26 curated trips are still to be written (content ledger in `implementationPhases.md`).
 

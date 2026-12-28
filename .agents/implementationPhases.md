@@ -200,15 +200,15 @@ Because the entire frontend is built before the backend, these six safeguards pr
 **Status:** `in_progress` | **Target:** Dec 31 | **Dependencies:** Phase 0
 
 #### 4.1 NestJS Modular Core, PostgreSQL 17 Migrations & Observability
-**Status:** `in_progress`
+**Status:** `done` 28 Dec 2026
 - **Deliverables:**
   - NestJS modular skeleton (`auth`, `intents`, `trips`, `runs`, `approvals`, `kiwi`, `maps`, `proofs`, `feed`, `stories`, `remix`, `media`, `health`) using Kysely + `pg`.
-  - Forward-only SQL migrations (`0001_init.sql`…): `users`, `pending_intents`, `trips` (JSONB + `version`), `trip_ops`, derived `bookings` index, `agent_runs`, `run_events`, `approvals`, `offers`, `booking_documents`, `place_coords_cache` (with `coords_fetched_at`), `kiwi_cache`, `stories`, `feed_entries`, `story_reports`, `saves`, `sku_usage_counters`. The finished web app also needs `draft_photos`, `handoff_checks`, the publication state of a trip and the origin of a copied trip (see `sessionHandoff.md`, Building the backend).
+  - Forward-only SQL migrations (`0001_init.sql`…): `users`, `pending_intents`, `trips` (JSONB + `version`), `trip_ops`, derived `bookings` index, `agent_runs`, `run_events`, `approvals`, `booking_documents`, `place_coords_cache` (with `coords_fetched_at`), `kiwi_cache`, `stories`, `feed_entries`, `story_reports`, `saves`, `sku_usage_counters`. The finished web app also needs `draft_photos`, `handoff_checks`, the publication state of a trip and the origin of a copied trip (see `sessionHandoff.md`, Building the backend).
   - `GET /api/health` and `GET /api/ready` verifying Postgres connectivity, applied migration checksums, and reporting `RELEASE_SHA`.
 - **Acceptance Checks:** Fresh Docker `postgres:17-alpine` migration runs cleanly; `/api/ready` returns HTTP 200 with `RELEASE_SHA` (`NFR-07`).
 
 #### 4.2 Google OAuth 2.0, Sessions, Guest Intent Handoff & Ownership Guards
-**Status:** `not_started`
+**Status:** `done` 28 Dec 2026, with a replaced Google in tests; a real sign-in waits for the OAuth client
 - **Deliverables:**
   - Google OAuth 2.0 login/callback + signed HttpOnly session cookies + `/api/auth/me` + sign-out + same-origin `returnTo` validation.
   - Rate-limited `POST /api/intents` binding `intentId` to OAuth `state` (24h TTL); transactional single-use claim committing `resultTripId` atomically on callback.
@@ -216,7 +216,7 @@ Because the entire frontend is built before the backend, these six safeguards pr
 - **Acceptance Checks:** Integration tests prove two concurrent OAuth callbacks create exactly 1 trip, cancelled login preserves intent, and cross-user access returns `404` (`FR-01`, `FR-02`, `NFR-04`).
 
 #### 4.3 Trips CRUD, Field-Group `applyOps`, Server-Enforced Approvals & Selective Undo
-**Status:** `not_started`
+**Status:** `in_progress`: code and tests done, under review
 - **Deliverables:**
   - `GET/POST/DELETE /api/trips`, `POST /api/trips/:id/ops` (executing shared `applyOps` in a single Postgres transaction with `clientMutationId` idempotency, writing `trip_ops`, updating derived `bookings` index), `POST /api/trips/:id/undo/turn/:turnId` and `undo/mutation/:mutationId`.
   - Approval endpoints (`POST /api/approvals/:id/approve|reject`) verifying exact op hash + targeted field-group revisions + dates/destination staleness; direct user endpoints execute immediately while `actor = 'agent'` gated ops return `NEEDS_APPROVAL`.

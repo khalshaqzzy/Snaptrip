@@ -1,7 +1,8 @@
 import 'reflect-metadata';
-import { NestFactory } from '@nestjs/core';
-import { AppModule } from './app.module.js';
+import { createApp } from './app.module.js';
+import { readConfig } from './config.js';
 
-const app = await NestFactory.create(AppModule, { logger: ['error', 'warn'] });
+const config = readConfig(process.env);
+const app = await createApp(config);
 app.enableShutdownHooks();
-await app.listen(Number(process.env.PORT ?? 3000), process.env.HOST ?? '127.0.0.1');
+await app.listen(config.port, config.host);
