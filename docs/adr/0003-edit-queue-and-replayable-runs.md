@@ -64,4 +64,5 @@ contract suite must pass against the real API before it replaces the mock.
 
 ## Follow-up work
 
-Store run events in PostgreSQL and test reconnecting through the production proxy.
+Store run events in PostgreSQL and test reconnecting through the production proxy. What the server must
+guarantee about runs is in [ADR 0005](0005-run-lifecycle-and-persistence.md).

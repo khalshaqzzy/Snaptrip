@@ -5,7 +5,13 @@ from `packages/shared`. This page lists what the API and the real agent must do 
 working when they replace it. The types are in `packages/shared/src/endpoints.ts`, `sse.ts` and `social.ts`;
 the behaviour is checked by `apps/web/test/contract`, which the API must pass too.
 
-Saving and streaming are described in [ADR 0003](adr/0003-edit-queue-and-replayable-runs.md).
+Related documents:
+
+- [ADR 0003](adr/0003-edit-queue-and-replayable-runs.md): saving and streaming.
+- [ADR 0004](adr/0004-http-boundary-between-web-and-api.md), [0005](adr/0005-run-lifecycle-and-persistence.md) and
+  [0006](adr/0006-live-google-context.md), all proposed: requests and errors, runs, and live Google content.
+- [Session handoff](../.agents/sessionHandoff.md), “Building the backend”: the states and flows of each screen, the gaps to
+  settle first, and the order of work.
 
 ## 1. Use the shared functions
 

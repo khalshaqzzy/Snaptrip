@@ -86,8 +86,8 @@ Do not reopen these without a reason from the user.
 | `apps/api` | NestJS health check only, plus `migrations/` (empty) |
 | `scripts` | `verify.mjs`, database helpers, bundle and secret checks, `spikes/` for live providers |
 | `AGENTS.md`, `CLAUDE.md` | Entry points for coding agents; they point to `.agents/` |
-| `docs/adr`, `docs/spikes` | Decisions and provider findings |
-| `docs/api-and-agent-notes.md` | What the API and the real agent must do so the web app keeps working |
+| `docs/adr`, `docs/spikes` | Decisions and provider findings. ADRs 0004 to 0006 (HTTP boundary, runs, live Google content) are proposed, not approved |
+| `docs/api-and-agent-notes.md` | What the API and the real agent must do so the web app keeps working. Screen by screen: “Building the backend” in `sessionHandoff.md` |
 | `docs/design` | The design (`DESIGN.md`) and what the reviews changed or declined (`reviews.md`) |
 
 `deploy` and `.github/workflows` are still empty.
@@ -119,6 +119,11 @@ Do not reopen these without a reason from the user.
 - `TripSetup` is what the traveler chose in the form. Its facts are `stated`; whatever is left open stays `assumed`.
 - To add an endpoint: change `EndpointRegistry`, the mock handler and the contract suite together. The
   provider methods are generated from the registry.
+- `EndpointRegistry` decides paths and methods. Another document that names a different path is wrong.
+- The API answers a refused edit with `status: error`. An HTTP error keeps it in the queue and blocks every later edit.
+- Every ended run needs one stored terminal event, or a reloaded trip page waits over a minute for it.
+- All flight offers of one search share one `capturedAt`; the comparison shows only the newest search.
+- Error messages reach the traveler word for word.
 - Prices of stops in Ideas are not counted (`countedBookings`), and airport rides do not count towards the
   commute warning.
 - Thresholds: offers go stale after 30 min; replacing more than 40% of items needs approval; commute
@@ -160,6 +165,8 @@ Full results: `docs/spikes/provider-findings.md`.
 - The Maps key accepts `localhost:5173` only. On another port the map falls back to its list of rides.
 - Vite allows one dev server per folder. A second one needs a copy of the repository.
 - Anything that waits for Koper to finish must stay mounted while it works, or it forgets what was there before.
+- The contract suite needs changes before it can run over HTTP: its images are 12 bytes and its messages choose mock scripts.
+- Airports, regions, ground routes and the step from blueprint to story exist only in the mock.
 - Fixtures must be written by hand. Never save real Google responses.
 - The secret scan and `git diff` cannot tell whether an email or project ID is private. Check for them
   before pushing.

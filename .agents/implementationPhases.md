@@ -203,7 +203,7 @@ Because the entire frontend is built before the backend, these six safeguards pr
 **Status:** `not_started`
 - **Deliverables:**
   - NestJS modular skeleton (`auth`, `intents`, `trips`, `runs`, `approvals`, `kiwi`, `maps`, `proofs`, `feed`, `stories`, `remix`, `media`, `health`) using Kysely + `pg`.
-  - Forward-only SQL migrations (`0001_init.sql`…): `users`, `pending_intents`, `trips` (JSONB + `version`), `trip_ops`, derived `bookings` index, `agent_runs`, `run_events`, `approvals`, `offers`, `booking_documents`, `place_coords_cache` (with `coords_fetched_at`), `kiwi_cache`, `stories`, `feed_entries`, `story_reports`, `saves`, `sku_usage_counters`.
+  - Forward-only SQL migrations (`0001_init.sql`…): `users`, `pending_intents`, `trips` (JSONB + `version`), `trip_ops`, derived `bookings` index, `agent_runs`, `run_events`, `approvals`, `offers`, `booking_documents`, `place_coords_cache` (with `coords_fetched_at`), `kiwi_cache`, `stories`, `feed_entries`, `story_reports`, `saves`, `sku_usage_counters`. The finished web app also needs `draft_photos`, `handoff_checks`, the publication state of a trip and the origin of a copied trip (see `sessionHandoff.md`, Building the backend).
   - `GET /api/health` and `GET /api/ready` verifying Postgres connectivity, applied migration checksums, and reporting `RELEASE_SHA`.
 - **Acceptance Checks:** Fresh Docker `postgres:17-alpine` migration runs cleanly; `/api/ready` returns HTTP 200 with `RELEASE_SHA` (`NFR-07`).
 
@@ -218,7 +218,7 @@ Because the entire frontend is built before the backend, these six safeguards pr
 #### 4.3 Trips CRUD, Field-Group `applyOps`, Server-Enforced Approvals & Selective Undo
 **Status:** `not_started`
 - **Deliverables:**
-  - `GET/POST/DELETE /api/trips`, `POST /api/trips/:id/ops` (executing shared `applyOps` in a single Postgres transaction with `clientMutationId` idempotency, writing `trip_ops`, updating derived `bookings` index), `POST /api/trips/:id/undo/:turnId`.
+  - `GET/POST/DELETE /api/trips`, `POST /api/trips/:id/ops` (executing shared `applyOps` in a single Postgres transaction with `clientMutationId` idempotency, writing `trip_ops`, updating derived `bookings` index), `POST /api/trips/:id/undo/turn/:turnId` and `undo/mutation/:mutationId`.
   - Approval endpoints (`POST /api/approvals/:id/approve|reject`) verifying exact op hash + targeted field-group revisions + dates/destination staleness; direct user endpoints execute immediately while `actor = 'agent'` gated ops return `NEEDS_APPROVAL`.
 - **Acceptance Checks:** Integration tests prove user edits beat stale agent ops, agent cannot set `paid`/unlock or bypass cumulative 40% limit, stale approvals fail cleanly, and persistence completes ≤500 ms p95 (`FR-03`, `FR-04`, `FR-05`, `FR-08`, `FR-09`, `NFR-02`).
 
@@ -252,7 +252,7 @@ Because the entire frontend is built before the backend, these six safeguards pr
 #### 5.4 Private Media Storage & Zero-Tool Multimodal Booking Proof Engine
 **Status:** `not_started`
 - **Deliverables:**
-  - `uploads_private` storage adapter with magic-byte validation (PNG/JPEG/WebP/PDF, ≤10 MB, ≤20 pages, ≤5 files/batch), encrypted-PDF rejection, SHA-256 deduplication, owner-checked `GET /api/documents/:id`, ref-counted deletion (0 linked bookings/items + 24h Undo window closed, or immediate user/trip delete), and 24h unconfirmed upload sweeper.
+  - `uploads_private` storage adapter with magic-byte validation (PNG/JPEG/WebP/PDF, ≤10 MB, ≤20 pages, ≤5 files/batch), encrypted-PDF rejection, SHA-256 deduplication, owner-checked `GET /api/proofs/:id/file`, ref-counted deletion (0 linked bookings/items + 24h Undo window closed, or immediate user/trip delete), and 24h unconfirmed upload sweeper.
   - Dedicated **zero-tool** Gemini multimodal extraction (`VERTEX_MODEL_FAST`) returning strict-schema `bookings[]` with `segments[]`, excluding passport/NIK/card numbers, candidate item scorer, reconciliation preview (including downstream `diagnoseTrip` impact), and authenticated user confirm endpoint committing via `edit_trip` with masked PNR (`K7••••`).
 - **Acceptance Checks:** Integration tests verify fake/encrypted PDF rejection, round-trip 2-segment PDF → 1 Booking total, zero passport/ID/unmasked PNR in DB/logs, cross-user download `404`, and ref-counted deletion (`FR-16`, `FR-17`, `NFR-04`).
 
@@ -265,7 +265,7 @@ Because the entire frontend is built before the backend, these six safeguards pr
 **Status:** `not_started`
 - **Deliverables:**
   - Idempotent seed importer (`pnpm seed:import`) loading curated blueprints from `content/blueprints/` into `stories` + derived `feed_entries` (Trip Blueprint, Day Spotlight, Route Guide) referencing static WebP assets in `uploads_public/seed/<slug>/`.
-  - `GET /api/feed` with keyset cursor pagination `(frozenSortKey, publishedAt, id)`, filters (destination, duration, IDR budget tier, vibe, sort), and `POST/DELETE /api/saves/:storyId` + `GET /api/saves`.
+  - `GET /api/feed` with keyset cursor pagination `(frozenSortKey, publishedAt, id)`, filters (destination, duration, IDR budget tier, vibe, sort), and `POST/DELETE /api/saves/:slug` + `GET /api/saves`.
 - **Acceptance Checks:** Cursor remains duplicate-free under concurrent publishes; `/api/feed` triggers zero Maps/Vertex calls and responds ≤500 ms p95 (`FR-18`, `NFR-02`, `NFR-05`).
 
 #### 6.2 Option A Live AI Remix Orchestration
@@ -278,7 +278,7 @@ Because the entire frontend is built before the backend, these six safeguards pr
 **Status:** `not_started`
 - **Deliverables:**
   - Private draft story photo upload (`uploads_private/story-drafts/`), allowlist-sanitized `POST /api/trips/:id/publish-preview` and `POST /api/trips/:id/publish` running automated content-safety check + `sharp` EXIF/GPS-stripped WebP copy to `uploads_public/stories/<storyId>/`, minting `/t/:slug`, and inserting into `feed_entries`.
-  - Owner `POST /api/stories/:id/unpublish`, user `POST /api/stories/:id/report`, and operator `POST /api/stories/:id/hide`: immediately removes Explore entry, deletes public WebP directory, makes `GET /api/stories/:slug` return **HTTP `410 Gone`**, blocks republish while `hidden_by_operator`, and mints a new slug on valid republish.
+  - Owner `POST /api/stories/:slug/unpublish`, user `POST /api/stories/:slug/report`, and operator `POST /api/stories/:slug/hide`: immediately removes Explore entry, deletes public WebP directory, makes `GET /api/stories/:slug` return **HTTP `410 Gone`**, blocks republish while `hidden_by_operator`, and mints a new slug on valid republish.
 - **Acceptance Checks:** Allowlist test proves zero PNRs/receipts/notes/emails in public snapshot; EXIF/GPS verified absent from published WebP; Unpublish returns `410` and deletes public files (`FR-17`, `FR-20`).
 
 #### 6.4 Backend Rate Limiting, Spend Caps, Telemetry & Contract Gate
