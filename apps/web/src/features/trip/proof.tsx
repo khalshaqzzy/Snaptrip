@@ -630,7 +630,10 @@ function CheckBooking({
     booking.segments.at(-1)?.departDate ?? booking.stay?.checkOut,
   ];
   const [start, end] = [doc.days[0]?.date, doc.days.at(-1)?.date];
-  const outside = from && to && start && end && (from < start || to > end) && dateSpan(from, to);
+  const outside =
+    from && to && start && end && (from < start || to > end)
+      ? { startDate: from, endDate: to }
+      : null;
   const unknown = booking.segments
     .flatMap((s) => [s.from, s.to])
     .find((code) => airportZone(code) === null);
@@ -667,7 +670,10 @@ function CheckBooking({
         throw new SnaptripError(result.error.code, result.error.message);
       acceptTrip(result.trip);
       if (result.status === 'conflict') {
-        throw new SnaptripError('CONFLICT', 'Your plan changed in another tab. Check this again');
+        throw new SnaptripError(
+          'CONFLICT',
+          'Your plan changed in another window. Check this again',
+        );
       }
       return mutation;
     },
@@ -721,10 +727,10 @@ function CheckBooking({
       {outside && (
         <Notice
           tone="warn"
-          title={`This booking is for ${outside}`}
+          title={`This booking is for ${dateSpan(outside.startDate, outside.endDate)}`}
           action={
-            <Button size="sm" variant="secondary" onClick={() => openDialog({ kind: 'brief' })}>
-              Change trip dates
+            <Button size="sm" onClick={() => openDialog({ kind: 'brief', dates: outside })}>
+              Use these dates
             </Button>
           }
         >
@@ -741,7 +747,14 @@ function CheckBooking({
           tone="warn"
           title={`${old.title} is already booked`}
           action={
-            <Button size="sm" variant="secondary" onClick={() => setItemIds(null)}>
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => {
+                setItemIds(null);
+                confirm.reset();
+              }}
+            >
               Add as another booking
             </Button>
           }
@@ -789,7 +802,11 @@ function CheckBooking({
         slots={slots}
         candidates={candidates}
         value={itemIds}
-        onChange={setItemIds}
+        onChange={(ids) => {
+          setItemIds(ids);
+          // What was wrong with the last choice says nothing about this one.
+          confirm.reset();
+        }}
       />
 
       <div>

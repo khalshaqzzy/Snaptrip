@@ -61,7 +61,8 @@ export function BriefLine({
   const { doc, settling } = useTrip();
   const { brief } = doc;
   const copy = useIsCopy(doc.id);
-  const { value: dates } = brief.dates;
+  const asked = useDesk((s) => (s.dialog?.kind === 'brief' ? s.dialog.dates : undefined));
+  const dates = asked ?? brief.dates.value;
   const { value: budget } = brief.targetBudgetIdr;
   const { value: origin } = brief.origin;
   const { value: party } = brief.travelers;

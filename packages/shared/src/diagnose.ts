@@ -359,17 +359,18 @@ function diagnose(doc: TripDocument, live: EphemeralLiveContext, fixes: boolean)
     const leaving = departures(legs, live);
     for (const leg of legs) {
       const { travelMin, bufferMin } = legTiming(leg, live);
-      if (travelMin === null) continue;
+      const isFlight = leg.from.type === 'flight' || leg.to.type === 'flight';
+      // Bags and check-in take their time however long the road is, so a flight is looked at anyway.
+      if (travelMin === null && !isFlight) continue;
       // The way to and from an airport is not something another plan would shorten.
-      if (leg.from.type !== 'flight' && leg.to.type !== 'flight') commute += travelMin;
+      if (!isFlight) commute += travelMin ?? 0;
       const from = leg.kind === 'from_stay' ? null : (leaving.get(leg.from.id) ?? null);
       const to = leg.kind === 'to_stay' || leg.to.type === 'stay' ? null : itemStart(leg.to);
       if (from === null || to === null || overlapping.has(`${leg.from.id}>${leg.to.id}`)) continue;
-      const spare = (to - from) / MINUTE_MS - travelMin - bufferMin;
+      const spare = (to - from) / MINUTE_MS - (travelMin ?? 0) - bufferMin;
       const ids = [leg.from.id, leg.to.id];
-      const isFlight = leg.from.type === 'flight' || leg.to.type === 'flight';
       if (spare < 0) {
-        const late = span(Math.ceil(-spare));
+        const late = `${travelMin === null ? 'at least ' : ''}${span(Math.ceil(-spare))}`;
         add(
           isFlight ? 'FLIGHT_BUFFER_MISSED' : 'IMPOSSIBLE_TRANSFER',
           'error',
@@ -388,7 +389,7 @@ function diagnose(doc: TripDocument, live: EphemeralLiveContext, fixes: boolean)
                 : `You would arrive ${late} late`,
           },
         );
-      } else if (spare < TIGHT_MIN) {
+      } else if (travelMin !== null && spare < TIGHT_MIN) {
         const left = Math.floor(spare);
         const room = left ? `Only ${left} min to spare` : 'No time to spare';
         add('TIGHT_CONNECTION', 'warning', day.id, ids, `${room} before ${leg.to.label}`, {

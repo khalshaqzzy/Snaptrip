@@ -39,7 +39,7 @@ import { FindingLine, stopFindings } from './findings.js';
 import { copyStop, removeStop, useMove } from './move.js';
 import { timeText } from './when.js';
 import { PlaceSearch } from './place.js';
-import { PriceButton, sourceText, STATUS_LABELS } from './price.js';
+import { PriceButton, sourceText, STATUS_LABELS, wrongFareOf } from './price.js';
 
 const HOURS: Record<HoursState, string> = {
   open: 'Open when you arrive',
@@ -115,6 +115,7 @@ export function Stop({
     );
   }
   const price = booking?.amountIdr ?? null;
+  const wrong = booking && wrongFareOf(doc, booking);
   return (
     <article
       id={`stop-${item.id}`}
@@ -196,6 +197,7 @@ export function Stop({
                 </span>
               </span>
             )}
+            {wrong && !shared && <span className="block font-medium text-warn">{wrong}</span>}
             {/* Only what is settled is worth a word on every row. */}
             <span
               className={cx(

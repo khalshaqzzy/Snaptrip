@@ -101,6 +101,7 @@ export function MoneyStrip({
   inside = false,
   pending = false,
   unpriced = 0,
+  wrong = null,
   ...m
 }: Money & {
   className?: string;
@@ -108,6 +109,8 @@ export function MoneyStrip({
   pending?: boolean;
   /** Stops that are not in the total because nobody knows their price yet. */
   unpriced?: number;
+  /** Why the total is not right as it stands. */
+  wrong?: string | null;
   ticks?: number;
   /** With what the colours mean on a line of its own. */
   tall?: boolean;
@@ -126,7 +129,7 @@ export function MoneyStrip({
   const guess = m.open > 0 && !m.paid && !m.later;
   /** The rides may use up what is left. A phone says so on the line below. */
   const tight = m.budget !== null && m.rides != null && left > 0 && left < m.rides.maxIdr;
-  const missing = pending ? 0 : unpriced;
+  const missing = pending || wrong ? 0 : unpriced;
   // One colour across the whole bar would read as money that is gone. Without a budget, and with
   // nothing booked, it says what the money is for.
   const parts = (
@@ -196,7 +199,7 @@ export function MoneyStrip({
       <div
         className={cx(
           'mt-2 flex flex-wrap justify-between gap-x-3 gap-y-0.5 text-xs @max-[24rem]:text-2xs',
-          !tall && '@min-[40rem]:hidden',
+          !tall && !wrong && '@min-[40rem]:hidden',
           // Its line is there from the start, so the page below does not move when it fills.
           pending && 'min-h-[1lh]',
         )}
@@ -211,6 +214,7 @@ export function MoneyStrip({
             {tight ? `Rides up to ${shortIdr(m.rides!.maxIdr)}` : 'before rides'}
           </p>
         )}
+        {wrong && <p className="font-medium text-[#ffb35c]">{wrong}</p>}
         {missing > 0 && (
           <p className="text-white/75">
             <span className="@max-[34rem]:hidden">{plural(missing, 'stop')} without a price</span>
@@ -341,7 +345,7 @@ export function CostPanel({
       <p className="display mt-0.5 pr-14 text-3xl whitespace-nowrap">{formatIdr(perPersonIdr)}</p>
       {(basis === 'partial' || without) && (
         <p className="mt-0.5 pr-10 text-sm text-white/75">
-          {basis === 'partial' ? 'Many stops here have no price yet.' : `Without ${without}.`}
+          {basis === 'partial' ? 'Some prices are still missing.' : `Without ${without}.`}
         </p>
       )}
       <TickBar

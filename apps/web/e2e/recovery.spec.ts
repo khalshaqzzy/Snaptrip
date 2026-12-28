@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { button, closeKoper, expect, koper, signIn, tell, test } from './app.js';
+import { button, closeKoper, expect, isPhone, koper, signIn, tell, test, view } from './app.js';
 
 /** Makes the mock server fail the way a poor connection or an old session does. */
 const flags = (page: Page, value: object) =>
@@ -97,4 +97,45 @@ test('asks about the booking when the traveler returns from the booking site', a
   );
   await expect(page.getByText(/Did you book/).first()).toBeVisible();
   await expect(page.getByRole('article').first()).toBeVisible();
+});
+
+test('goes back from what lies over the plan before it leaves the trip', async ({ page }) => {
+  await signIn(page);
+  await page.getByRole('link', { name: '4 days in Bali' }).click();
+  await page.waitForURL(/\/trip\//);
+  const trip = page.url();
+  await expect(page.getByRole('article').first()).toBeVisible();
+  await closeKoper(page);
+  if (isPhone(page)) {
+    await button(page, /Koper$/).click();
+    await expect(koper(page)).toBeVisible();
+    await page.goBack();
+    await expect(koper(page)).toBeHidden();
+    expect(page.url()).toBe(trip);
+    await view(page, 'Budget');
+    await page.goBack();
+    await expect(page.getByRole('article').first()).toBeVisible();
+    expect(page.url()).toBe(trip);
+  }
+  await button(page, /^Add a stop|^Add stop/).click();
+  const dialog = page.getByRole('dialog', { name: 'Add a stop' });
+  await expect(dialog).toBeVisible();
+  await page.goBack();
+  await expect(dialog).toBeHidden();
+  expect(page.url()).toBe(trip);
+  await page.goBack();
+  await page.waitForURL('**/trips');
+});
+
+test('adds a stop once, however often it is pressed', async ({ page }) => {
+  await signIn(page);
+  await page.getByRole('link', { name: '4 days in Bali' }).click();
+  await page.waitForURL(/\/trip\//);
+  await closeKoper(page);
+  await button(page, /^Add a stop|^Add stop/).click();
+  const dialog = page.getByRole('dialog', { name: 'Add a stop' });
+  await dialog.getByLabel('Name').fill('Batik workshop');
+  await button(dialog, 'Add stop').dblclick();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole('article', { name: /Batik workshop/ })).toHaveCount(1);
 });

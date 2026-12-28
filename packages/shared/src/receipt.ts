@@ -108,6 +108,13 @@ const onlyMoney = (was: Entity, is: Entity) =>
     ([group, fields]) => group === 'money' || deepEqual(pick(was, fields), pick(is, fields)),
   );
 
+/** Another hour of the same day. */
+const onlyTime = (was: Entity, is: Entity) =>
+  (was as { startTime?: unknown }).startTime !== (is as { startTime?: unknown }).startTime &&
+  groupsOf('item').every(
+    ([group, fields]) => group === 'time' || deepEqual(pick(was, fields), pick(is, fields)),
+  );
+
 type Fact = z.infer<typeof FactSchema>;
 /** The one number or date a row is about, or null when it is about something else. */
 function factOf(doc: TripDocument, entity: EntityKind, id: string): Fact {
@@ -148,7 +155,10 @@ export function buildReceipt(
     else if (entity === 'item' && change.group === 'position') {
       action = change.after.dayId === null && change.before.dayId !== null ? 'parked' : 'moved';
     } else action = 'changed';
-    if (action === 'changed' && entity === 'item' && onlyMoney(was!, is!)) action = 'priced';
+    if (action === 'changed' && entity === 'item') {
+      if (onlyMoney(was!, is!)) action = 'priced';
+      else if (onlyTime(was!, is!) && before.items[id]!.type !== 'stay') action = 'moved';
+    }
     const key = `${entity}:${id}`;
     const row = rows.get(key);
     if (row && (!['changed', 'priced'].includes(row.action) || action === 'changed')) continue;

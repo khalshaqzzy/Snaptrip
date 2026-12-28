@@ -1,7 +1,8 @@
-import { QueryClient } from '@tanstack/react-query';
+import { focusManager, QueryClient } from '@tanstack/react-query';
 import { SnaptripError, type SnaptripDataProvider } from '@snaptrip/shared';
 import { sentence } from '../format.js';
 import { loadDataProvider, type ProviderHooks } from './provider.js';
+import { Unreachable } from './unreachable.js';
 
 let provider: SnaptripDataProvider | null = null;
 
@@ -28,6 +29,17 @@ const isFinal = (error: unknown) =>
 /** A page asks for its content before it opens. What was refused then is not asked once more by the page. */
 const JUST_MS = 3000;
 
+// Two windows side by side are both visible the whole time. The one that is used next catches up.
+focusManager.setEventListener((check) => {
+  const back = () => check();
+  addEventListener('focus', back);
+  document.addEventListener('visibilitychange', back);
+  return () => {
+    removeEventListener('focus', back);
+    document.removeEventListener('visibilitychange', back);
+  };
+});
+
 export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
@@ -49,12 +61,30 @@ export function errorCode(error: unknown): SnaptripError['code'] | null {
 
 /** Wording for the traveler. Unknown failures never show internal text. */
 export function errorText(error: unknown): string {
-  return error instanceof SnaptripError
-    ? error.message
+  if (error instanceof SnaptripError) return error.message;
+  return error instanceof Unreachable
+    ? 'Snaptrip could not be reached. Check your connection and try again'
     : 'Something went wrong on our side. Try again';
 }
 /** The same where other sentences stand next to it. */
 export const errorSentence = (error: unknown) => sentence(errorText(error));
+
+const AGAIN_MS = [500, 1500];
+/**
+ * Sends a request that carries an id of its own, and sends it again when no proper answer came. The
+ * server knows the id, so one that did arrive the first time still counts once.
+ */
+export async function persist<T>(send: () => Promise<T>): Promise<T> {
+  for (const wait of AGAIN_MS) {
+    try {
+      return await send();
+    } catch (error) {
+      if (errorCode(error) !== null || !navigator.onLine) throw error;
+      await new Promise((resolve) => setTimeout(resolve, wait));
+    }
+  }
+  return send();
+}
 
 export function newId(prefix: string): string {
   return `${prefix}-${crypto.randomUUID()}`;

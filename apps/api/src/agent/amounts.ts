@@ -98,9 +98,18 @@ export function unfounded(
     Math.abs(today.perPersonIdr - then.perPersonIdr),
     ...read.flatMap((text) => amountsIn(text.replace(TOTALS, ''), false).map((a) => a.idr)),
   ];
-  const wrong = written.filter(
-    ({ idr, step }) => !known.some((k) => Math.abs(k - idr) < Math.max(step, 2)),
-  );
+  const means =
+    ({ idr, step }: Amount) =>
+    (k: number) =>
+      Math.abs(k - idr) < Math.max(step, 2);
+  const names = (...all: number[]) => written.some((a) => all.some(means(a)));
+  // What was left before the change is only right next to what is left now.
+  const left = [then, today].map((l) => Math.abs(l.remainingIdr ?? 0)) as [number, number];
+  const over = left[0] !== left[1] && !names(left[1]) ? [left[0]] : [];
+  const wrong = written.filter((amount) => {
+    if (amountsOf(now).some(means(amount))) return false;
+    return over.some(means(amount)) || !known.some(means(amount));
+  });
   return [...new Set(wrong.map((a) => a.text))];
 }
 

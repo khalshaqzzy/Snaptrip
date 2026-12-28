@@ -214,6 +214,17 @@ describe('schedule rules', () => {
     ]);
   });
 
+  it('keeps the time at the airport when nobody knows the road there', () => {
+    const doc = plan((d) => stop('dinner', d, '17:00'), flight('f', '18:30', '19:20'));
+    const [found] = diagnoseTrip(doc, live()).filter((d) => d.severity === 'error');
+    expect(found).toMatchObject({
+      code: 'FLIGHT_BUFFER_MISSED',
+      onStop: 'You would be at the airport at least 1 h 30 min late',
+    });
+    const early = plan((d) => stop('lunch', d, '12:00'), flight('f', '18:30', '19:20'));
+    expect(codes(early, live())).toEqual([]);
+  });
+
   it('names the stop, not the flight, when a landing comes later than planned', () => {
     const doc = plan((d) => stop('walk', d, '15:30'), flight('f', '15:00', '18:00'));
     const [found] = diagnoseTrip(doc, live()).filter((d) => d.severity === 'error');

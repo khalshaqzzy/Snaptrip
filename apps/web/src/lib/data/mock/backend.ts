@@ -15,6 +15,7 @@ import {
   proofConfirmOps,
   remixDiff,
   restoreStopOps,
+  stopTimes,
   SnaptripError,
   storyCards,
   tripFromSetup,
@@ -875,6 +876,7 @@ export class MockBackend {
     const originals = Object.fromEntries(Object.values(doc.items).map((i) => [i.id, i.label]));
     const record = this.addTrip(doc, {
       originals,
+      times: stopTimes(doc),
       checked: [],
       reasons: {},
       source: { slug, title: story.title, costs: story.costSummary },
@@ -1536,7 +1538,7 @@ export class MockBackend {
         const record = this.trip(tripId);
         const original = record.remix?.originals[itemId];
         if (!original) throw new SnaptripError('NOT_FOUND', 'There is no original stop to restore');
-        const ops = restoreStopOps(record.doc, itemId, original);
+        const ops = restoreStopOps(record.doc, itemId, original, record.remix?.times?.[itemId]);
         return this.userMutation(record, ops, clientMutationId, record.doc.version);
       },
     },

@@ -165,6 +165,8 @@ export const RemixDiffSchema = z.strictObject({
       state: z.enum(['kept', 'adapted', 'needs_attention']),
       progress: z.enum(['carried_over', 'checked', 'adapted', 'not_checked']),
       originalLabel: z.string().nullable(),
+      /** When the original had this stop, if it is at another time or on another day now. */
+      was: z.strictObject({ day: z.int(), time: z.string().nullable() }).nullable(),
       reason: z.string().nullable(),
     }),
   ),

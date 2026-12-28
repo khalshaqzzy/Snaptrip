@@ -1,7 +1,7 @@
 import type { LatLng, ModePreference, TravelMode } from './common.js';
 import { isIndonesianZone } from './geography.js';
 import type { EphemeralLiveContext, LiveLeg } from './live.js';
-import { deriveLegs, leaveFrom, type DerivedLeg } from './schedule.js';
+import { deriveLegs, itemsInDay, leaveFrom, type DerivedLeg } from './schedule.js';
 import { fromInstant, itemEnd, itemStart, MINUTE_MS } from './time.js';
 import type { Item, TripDocument } from './trip.js';
 
@@ -100,6 +100,28 @@ export function lateLanding(flight: Item): string | null {
   return time >= LATE_LANDING[flight.flight?.international ? 'international' : 'domestic']
     ? time
     : null;
+}
+
+/** Before this hour a flight home leaves no time on its day, after the way there and check-in. */
+export const EARLY_FLIGHT = { domestic: '12:00', international: '14:00' } as const;
+/**
+ * The flight that takes a whole day for itself, or null: a late landing or a night on the plane on
+ * the first day, an early flight home on the last.
+ */
+export function travelDay(doc: TripDocument, index: number): Item | null {
+  const day = doc.days[index];
+  if (!day) return null;
+  const flights = itemsInDay(doc, day.id).filter((i) => i.type === 'flight' && i.startTime);
+  const [first, last] = [flights[0], flights.at(-1)];
+  if (index === 0 && first) {
+    const overnight = first.startDate && first.endDate && first.endDate > first.startDate;
+    if (overnight || lateLanding(first)) return first;
+  }
+  if (index > 0 && index === doc.days.length - 1 && last) {
+    const latest = EARLY_FLIGHT[last.flight?.international ? 'international' : 'domestic'];
+    if (last.startTime! < latest) return last;
+  }
+  return null;
 }
 
 export interface LegTiming {

@@ -7,17 +7,19 @@ import {
   SignOutIcon,
 } from '@phosphor-icons/react';
 import { useMutation } from '@tanstack/react-query';
-import { useEffect, type ReactNode } from 'react';
+import { useCallback, useEffect, type ReactNode } from 'react';
 import {
   Link,
   NavLink,
   Outlet,
   ScrollRestoration,
+  useBlocker,
   useLocation,
   useMatch,
   useNavigate,
 } from 'react-router';
 import { data, errorText, queryClient } from '../lib/data/client.js';
+import { closeTop, onOpened, somethingOpen } from '../ui/back.js';
 import { Button } from '../ui/button.js';
 import { cx } from '../ui/cx.js';
 import { Logo } from '../ui/logo.js';
@@ -38,6 +40,7 @@ export function Root() {
         Skip to content
       </a>
       <ObjectLight />
+      <BackCloses />
       <Outlet />
       <IntentResume />
       <SignInDialog />
@@ -45,6 +48,34 @@ export function Root() {
       <ScrollRestoration getKey={(l) => (l.pathname.startsWith('/trip/') ? l.pathname : l.key)} />
     </>
   );
+}
+
+/** Going back closes what lies over the page first, as an app does. */
+function BackCloses() {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const blocker = useBlocker(
+    useCallback(
+      ({ historyAction }: { historyAction: string }) => historyAction === 'POP' && somethingOpen(),
+      [],
+    ),
+  );
+  useEffect(() => {
+    if (blocker.state !== 'blocked') return;
+    blocker.reset();
+    closeTop();
+  }, [blocker]);
+  // A trip opened from a link or by signing in is the first page here, and the one before it belongs
+  // to somebody else. Going back from it cannot be held, so it gets an entry of its own.
+  useEffect(
+    () =>
+      onOpened(() => {
+        if (!location.pathname.startsWith('/trip/') || history.state?.idx) return;
+        void navigate(location, { state: location.state, preventScrollReset: true });
+      }),
+    [navigate, location],
+  );
+  return null;
 }
 
 const LINKS = [

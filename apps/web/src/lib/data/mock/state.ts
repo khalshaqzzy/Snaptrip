@@ -11,6 +11,7 @@ import type {
   Publication,
   PublicStorySnapshot,
   Run,
+  StopTime,
   RunEvent,
   Session,
   TripDocument,
@@ -72,6 +73,7 @@ export interface TripRecord {
   /** Labels of forked stops at fork time, and which of them the Remix pass has verified. */
   remix: {
     originals: Record<string, string>;
+    times?: Record<string, StopTime>;
     checked: string[];
     reasons: Record<string, string>;
     source: { slug: string; title: string; costs: CostSummary | null };

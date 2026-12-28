@@ -5,7 +5,7 @@ import { Keyed } from '../core/crypto.js';
 import { Agent, type Finished } from '../runs/agent.js';
 import type { Turn } from '../runs/turn.js';
 import { unfounded, without } from './amounts.js';
-import { nextSteps, readAnswer } from './answer.js';
+import { draftHeadline, isIndonesian, nextSteps, readAnswer } from './answer.js';
 import { freeDays, todayOf } from './changes.js';
 import type { History } from './history.js';
 import { dayOfWeek, moneyForModel, quote, stopForModel } from './plan-view.js';
@@ -167,7 +167,11 @@ export class Koper extends Agent {
     } catch (error) {
       if (turn.signal.aborted) throw error;
     }
-    return without(answer, await wrongIn(answer));
+    const still = await wrongIn(answer);
+    if (still.length) {
+      this.services.log.warn('amounts left out', { run: turn.id, count: still.length });
+    }
+    return without(answer, still);
   }
 
   /** Lookups run next to each other, changes one after the other. Every call gets its answer. */
@@ -283,7 +287,16 @@ export class Koper extends Agent {
     if (turn.kind === 'remix' && remix) await turn.noteRemix(Object.keys(remix.originals));
     if (tools.asked) return { headline: 'One question first', suggestions: [] };
     await tools.progress.finish(doc);
-    const { headline, text, suggestions } = readAnswer(written);
+    const answer = readAnswer(written);
+    const { suggestions } = answer;
+    let { headline, text } = answer;
+    const draft = isEmpty(start) && !isEmpty(doc);
+    const indonesian = isIndonesian(turn.prompt);
+    if (draft && !text && !turn.held) {
+      // One sentence about a whole plan is a remark, not a headline.
+      text = headline ?? '';
+      headline = draftHeadline(doc, indonesian);
+    }
     if (text) await turn.emit({ type: 'text.delta', data: { text } });
     const empty = tools.edited
       ? 'Your plan is updated'
@@ -294,7 +307,8 @@ export class Koper extends Agent {
       suggestions: turn.held
         ? suggestions.slice(0, 1)
         : nextSteps(doc, suggestions, {
-            draft: isEmpty(start) && !isEmpty(doc),
+            draft,
+            indonesian,
             copy: turn.kind === 'remix',
             edited: tools.edited,
             fares: tools.searchedFlights,

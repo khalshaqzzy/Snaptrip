@@ -19,6 +19,7 @@ import { Link, useLocation, useNavigate, useParams, useViewTransitionState } fro
 import { AccountMenu, dockItem, TabDock } from '../../app/shell.js';
 import { useMediaQuery, useTitle } from '../../lib/hooks.js';
 import { GoogleMark, useSessionEnded, useSignIn } from '../../app/session.js';
+import { useClosedByBack } from '../../ui/back.js';
 import { Button, IconButton } from '../../ui/button.js';
 import { cx } from '../../ui/cx.js';
 import { EmptyState, Notice } from '../../ui/feedback.js';
@@ -29,6 +30,7 @@ import { Menu, MenuItem } from '../../ui/overlay.js';
 import { Segmented } from '../../ui/segmented.js';
 import { errorCode } from '../../lib/data/client.js';
 import { mediaUrl } from '../../lib/data/media.js';
+import { plural } from '../../lib/format.js';
 import { usePlacePhoto } from '../explore/queries.js';
 import { SignedInOnly, SignedOut } from '../account/gate.js';
 import { AddDialog } from './add.js';
@@ -36,6 +38,7 @@ import { askKoper } from './ask.js';
 import { BriefLine, BriefDialog } from './brief.js';
 import { approvalTitle } from './changes.js';
 import { BudgetView, moneyOf, unpricedStops } from './budget.js';
+import { wrongFare } from './price.js';
 import {
   openDialog,
   setDesk,
@@ -50,7 +53,16 @@ import { useProofs } from './files.js';
 import { FlightsDialog } from './flights.js';
 import { StaysDialog } from './stays.js';
 import { DayPanel } from './day.js';
-import { retrySaving, settleClash, undo, useEdits, useShownTrip, useTripQuery } from './edits.js';
+import { clashView } from './clash.js';
+import {
+  retrySaving,
+  settleClash,
+  undo,
+  useEdits,
+  useShownTrip,
+  useTripQuery,
+  withClash,
+} from './edits.js';
 import {
   FirstQuestion,
   KoperPanel,
@@ -183,11 +195,15 @@ function Desk({
   // Plan, map and Koper need a large screen to stand side by side. On a laptop the map steps back.
   const wide = useMediaQuery(talking ? '(min-width: 90rem)' : '(min-width: 64rem)');
   // Below this width it lies over the page, which cannot be used then.
-  const covered = useMediaQuery('(max-width: 63.99rem)') && talking;
+  const small = useMediaQuery('(max-width: 63.99rem)');
+  const covered = small && talking;
   useBackAfterReload(doc, talking, scroll);
   const dialog = useDesk((s) => s.dialog);
   // The map stands beside the plan on wide screens, so it has no view of its own there.
   const view: View = wide && chosen === 'map' ? 'plan' : chosen;
+  // On a phone these are pages of their own, so going back leads to the plan first.
+  useClosedByBack(small && view !== 'plan', () => setDesk({ view: 'plan' }));
+  useClosedByBack(covered, () => setDesk({ koper: false }));
   useTitle(doc.brief.title.value);
   useShortcuts(tripId);
   useKeptScroll(view);
@@ -772,6 +788,7 @@ function Cost({
         <MoneyStrip
           {...moneyOf(trip)}
           unpriced={unpricedStops(trip.doc).length}
+          wrong={wrongFare(trip.doc)}
           pending={trip.planning.size > 0 || trip.settling}
           inside
           ticks={ticks}
@@ -792,14 +809,15 @@ function Attention({ tripId, koper }: { tripId: string; koper: KoperState }) {
   const last = koper.turns.at(-1);
   // “Nothing is paid yet” is wrong once something is, so an answer from before a change is no news.
   const [opened] = useState(doc.version);
-  const about = last?.end?.version ?? Infinity;
+  // Runs of before the version was kept say nothing about the plan of now.
+  const about = last?.end ? (last.end.version ?? 0) : Infinity;
   const approvals = useApprovals().data;
   // An open proposal comes before newer news.
   const open = koper.active ? undefined : openTurn(koper.turns, approvals);
   const pending = waiting(open, approvals);
   const back = useReturnCheck();
   const unread = useProofs(tripId).data?.find((p) => p.status === 'pending_confirmation');
-  const { clash, failure } = useEdits(tripId);
+  const { clash, failure, queue } = useEdits(tripId);
   const { signIn, busy } = useSignIn({
     title: 'Sign in to save your changes',
     next: 'Your changes are kept in this tab.',
@@ -830,27 +848,7 @@ function Attention({ tripId, koper }: { tripId: string; koper: KoperState }) {
     );
   }
   if (clash) {
-    const name = doc.items[clash.conflicts[0]?.id ?? '']?.label;
-    return (
-      <Notice
-        tone="warn"
-        role="alert"
-        className="mt-2.5"
-        title={`${name ?? 'This trip'} was also changed in another tab`}
-        action={
-          <span className="flex gap-1.5">
-            <Button size="sm" onClick={() => settleClash(tripId, 'mine')}>
-              Use this change
-            </Button>
-            <Button size="sm" variant="secondary" onClick={() => settleClash(tripId, 'theirs')}>
-              Keep the other
-            </Button>
-          </span>
-        }
-      >
-        Your change here: {clash.edit.label}.
-      </Notice>
-    );
+    return <ClashNotice tripId={tripId} clash={clash} later={queue.length} />;
   }
   if (ended) {
     return (
@@ -905,6 +903,61 @@ function Attention({ tripId, koper }: { tripId: string; koper: KoperState }) {
     );
   }
   return null;
+}
+
+/** The same thing was changed in two windows, and only the traveler knows which one counts. */
+function ClashNotice({
+  tripId,
+  clash,
+  later,
+}: {
+  tripId: string;
+  clash: NonNullable<ReturnType<typeof useEdits>['clash']>;
+  /** Changes made since, which wait for the choice. */
+  later: number;
+}) {
+  const { doc } = useTrip();
+  const { name, removed, values } = clashView(doc, withClash(doc, clash), clash.conflicts);
+  return (
+    <Notice
+      tone="warn"
+      role="alert"
+      className="mt-2.5"
+      title={`${name ?? 'This trip'} was ${removed ? 'removed' : 'also changed'} in another window`}
+      action={
+        removed ? (
+          <Button size="sm" onClick={() => settleClash(tripId, 'theirs')}>
+            OK
+          </Button>
+        ) : (
+          <span className="flex gap-1.5">
+            <Button size="sm" onClick={() => settleClash(tripId, 'mine')}>
+              Use this change
+            </Button>
+            <Button size="sm" variant="secondary" onClick={() => settleClash(tripId, 'theirs')}>
+              Keep the other
+            </Button>
+          </span>
+        )
+      }
+    >
+      {removed ? (
+        `Your change here no longer applies: ${clash.edit.label}.`
+      ) : values ? (
+        <>
+          <span className="block">This change: {values.mine}</span>
+          <span className="block">The other: {values.other}</span>
+        </>
+      ) : (
+        `Your change here: ${clash.edit.label}.`
+      )}
+      {later > 0 && (
+        <span className="block">
+          {plural(later, 'later change')} {later === 1 ? 'waits' : 'wait'} for your choice.
+        </span>
+      )}
+    </Notice>
+  );
 }
 
 /** The strip of a run that has just been asked for. */
@@ -972,7 +1025,7 @@ function KoperNews({
       className={cx(
         // As high while Koper works as after it, so the plan below stays where it is.
         'relative mt-2.5 flex min-h-15.5 items-center gap-x-2.5 overflow-hidden rounded-xl bg-paper pr-2 pl-3 shadow-card',
-        working && turn.steps.length > 0 ? 'pt-1 pb-3' : 'py-1.5',
+        working && turn.steps.length > 0 ? 'pt-1 pb-3' : 'py-1 sm:py-1.5',
       )}
     >
       <Koper
@@ -989,7 +1042,14 @@ function KoperNews({
         }
         className="size-7 shrink-0"
       />
-      <p role="status" className={cx('min-w-0 flex-1 font-medium', !working && 'line-clamp-2')}>
+      <p
+        role="status"
+        className={cx(
+          'min-w-0 flex-1 font-medium',
+          // An answer ends in its amount, which a phone would cut in half.
+          !working && 'line-clamp-2 max-sm:line-clamp-3 max-sm:text-sm max-sm:leading-4.5',
+        )}
+      >
         {working ? (
           <>
             <span className="block truncate leading-5">{text}</span>

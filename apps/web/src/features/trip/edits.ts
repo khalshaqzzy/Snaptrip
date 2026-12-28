@@ -17,6 +17,7 @@ import {
   errorSentence,
   errorText,
   newId,
+  persist,
   queryClient,
 } from '../../lib/data/client.js';
 import { dropToast, toast } from '../../ui/toast.js';
@@ -41,6 +42,8 @@ interface Saved {
   undo?: () => Promise<void>;
   /** What it changed, so taking it back shows at once. */
   changes?: Change[];
+  /** Id of an undo whose answer never came. Asked again it is the same one. */
+  undoId?: string;
 }
 type Clash = Extract<MutationResult, { status: 'conflict' }>['conflicts'];
 
@@ -63,6 +66,7 @@ const EMPTY: TripEdits = {
   undoing: false,
 };
 const storageKey = (tripId: string) => `unsaved:${tripId}`;
+const clashKey = (tripId: string) => `clash:${tripId}`;
 
 const useEditStore = create<Record<string, TripEdits>>(() => ({}));
 
@@ -70,13 +74,15 @@ function stateOf(tripId: string): TripEdits {
   const known = useEditStore.getState()[tripId];
   if (known) return known;
   let queue: Edit[] = [];
+  let clash: TripEdits['clash'] = null;
   try {
     queue = JSON.parse(sessionStorage.getItem(storageKey(tripId)) ?? '[]') as Edit[];
+    clash = JSON.parse(sessionStorage.getItem(clashKey(tripId)) ?? 'null') as TripEdits['clash'];
   } catch {
     // An unreadable entry cannot be recovered.
   }
-  const fresh = { ...EMPTY, queue };
-  if (queue.length) unsavedTrips.add(tripId);
+  const fresh = { ...EMPTY, queue, clash };
+  if (queue.length || clash) unsavedTrips.add(tripId);
   useEditStore.setState({ [tripId]: fresh });
   return fresh;
 }
@@ -86,6 +92,8 @@ function patch(tripId: string, change: Partial<TripEdits>): void {
   // A change that waits for the traveler's choice is not saved either.
   if (next.queue.length || next.clash) unsavedTrips.add(tripId);
   else unsavedTrips.delete(tripId);
+  if (next.clash) sessionStorage.setItem(clashKey(tripId), JSON.stringify(next.clash));
+  else sessionStorage.removeItem(clashKey(tripId));
   if (!change.queue) return;
   if (next.queue.length) {
     sessionStorage.setItem(storageKey(tripId), JSON.stringify(next.queue));
@@ -234,12 +242,14 @@ async function send(tripId: string): Promise<void> {
       const saved = savedDoc(tripId);
       const entry = stateOf(tripId).queue[0];
       if (!saved || !entry) break;
-      const result = await data().trips.applyOps({
-        tripId,
-        clientMutationId: entry.id,
-        baseVersion: saved.version,
-        ops: entry.ops,
-      });
+      const result = await persist(() =>
+        data().trips.applyOps({
+          tripId,
+          clientMutationId: entry.id,
+          baseVersion: saved.version,
+          ops: entry.ops,
+        }),
+      );
       if (result.status === 'conflict') {
         acceptTrip(result.trip);
         const rest = stateOf(tripId).queue.slice(1);
@@ -323,6 +333,12 @@ export function settleClash(tripId: string, keep: 'mine' | 'theirs'): void {
   void send(tripId);
 }
 
+/** The trip with the change that waits for a choice, to show what it would do. */
+export function withClash(doc: TripDocument, clash: NonNullable<TripEdits['clash']>): TripDocument {
+  const result = withEdit(doc, clash.edit);
+  return result.status === 'applied' ? result.doc : doc;
+}
+
 const idle = (tripId: string) =>
   new Promise<void>((resolve) => {
     const done = (s: TripEdits) => !s.sending;
@@ -381,21 +397,28 @@ export async function undo(tripId: string): Promise<void> {
       unsavedTrips.add(tripId);
       said(true);
     }
+    const clientMutationId = last.undoId ?? newId('undo');
+    patch(tripId, {
+      history: stateOf(tripId).history.map((h) =>
+        h.id === last.id ? { ...h, undoId: clientMutationId } : h,
+      ),
+    });
     try {
-      const result = await data().trips.undoMutation({
-        tripId,
-        mutationId: last.id,
-        clientMutationId: newId('undo'),
-      });
+      const result = await persist(() =>
+        data().trips.undoMutation({ tripId, mutationId: last.id, clientMutationId }),
+      );
       acceptTrip(result.trip);
       patch(tripId, { history: stateOf(tripId).history.filter((h) => h.id !== last.id) });
       if (!guess || !result.revertedCount) said(result.revertedCount > 0);
     } catch (error) {
       if (guess && savedDoc(tripId) === guess) queryClient.setQueryData(tripKey(tripId), before);
+      // It can have arrived all the same.
+      void queryClient.invalidateQueries({ queryKey: tripKey(tripId) });
       throw error;
     }
   } catch (error) {
-    toast({ message: errorText(error), tone: 'problem' });
+    // In place of “Undid”, which was said too soon.
+    toast({ message: errorText(error), tone: 'problem', key: 'trip' });
   } finally {
     patch(tripId, { undoing: false });
     if (!stateOf(tripId).queue.length) unsavedTrips.delete(tripId);

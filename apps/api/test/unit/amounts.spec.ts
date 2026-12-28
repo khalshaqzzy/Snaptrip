@@ -69,6 +69,12 @@ describe('the amounts in an answer', () => {
     expect(check('Drafted, Rp 638.818 to spare', ...read)).toEqual(['Rp 638.818']);
   });
 
+  it('may not be what was left before the change, unless it says both', () => {
+    const read = ['Koper: Drafted, Rp 700.000 to spare'];
+    expect(check('Added. You still have Rp 700.000', ...read)).toEqual(['Rp 700.000']);
+    expect(check('Added. From Rp 700.000 to Rp 548.818 left', ...read)).toEqual([]);
+  });
+
   it('may not be made up', () => {
     expect(check('Rp 451.182 in all. A driver costs Rp 680 rb')).toEqual(['Rp 680 rb']);
     expect(check('Sisa 680 ribu untuk oleh-oleh')).toEqual(['680 ribu']);

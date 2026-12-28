@@ -1,4 +1,11 @@
-import { bookingOf, computeLedger, isBooked, type Item, type TripDocument } from '@snaptrip/shared';
+import {
+  bookingOf,
+  computeLedger,
+  formatIdr,
+  isBooked,
+  type Item,
+  type TripDocument,
+} from '@snaptrip/shared';
 import { freeDays } from './changes.js';
 
 const HEADLINE = 140;
@@ -20,6 +27,14 @@ export function readAnswer(written: string): Written {
         // The page shows plain text.
         .replace(/^\s*#+\s*/, '')
         .replace(/\*\*|__|`/g, '')
+        // One way of writing rupiah on the whole page: “Rp 2.965.915”, in English answers too.
+        .replace(
+          /\b(?:Rp|IDR)\.?\s?(\d{1,3}(?:,\d{3})+)(?![.,]?\d)/g,
+          (_, digits: string) => `Rp ${digits.replaceAll(',', '.')}`,
+        )
+        .replace(/\bRp (?=\d)/g, 'Rp\u00a0')
+        // What the model calls fares and stops among themselves means nothing to the traveler.
+        .replace(/\s?\((?:fare |offer |stop )?[os]\d{1,2}\)/g, '')
         .trimEnd(),
     );
   const suggestions = lines
@@ -40,7 +55,36 @@ export function readAnswer(written: string): Written {
     .join('\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
-  return { headline: headline || null, text, suggestions };
+  return { headline: headline ? short(headline) : null, text, suggestions };
+}
+
+/** A headline has two short lines on a phone. The exact amount is in the answer and on the page. */
+const short = (headline: string) =>
+  headline.replace(/\bRp\u00a0(\d{1,3}(?:\.\d{3}){2,})(?![.,]?\d)/g, (_, digits: string) => {
+    const millions = Number(digits.replaceAll('.', '')) / 1e6;
+    return `Rp\u00a0${ID_NUMBER.format(millions)}\u00a0jt`;
+  });
+const ID_NUMBER = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 1 });
+
+const INDONESIAN =
+  /\b(?:yang|dari|untuk|buat|hari|malam|tidak|nggak|enggak|gak|ga|aja|saja|saya|aku|kami|kita|dan|sama|dengan|berangkat|tanggal|tolong|bisa|mau|juta|liburan|orang|berdua|bertiga|ke|di|jadi|ganti|tambah\w*|hapus|pindah\w*|lebih|murah)\b/gi;
+/** Buttons are in the language of the message, and one word can be a name. */
+export const isIndonesian = (message: string): boolean =>
+  new Set(message.toLowerCase().match(INDONESIAN)).size >= 2;
+
+/** What a first plan is, when the model did not say so itself. */
+export function draftHeadline(doc: TripDocument, indonesian: boolean): string {
+  const { remainingIdr } = computeLedger(doc);
+  const place = doc.brief.destinations.value[0];
+  const n = doc.days.length;
+  const amount = short(formatIdr(Math.abs(remainingIdr ?? 0)));
+  const over = remainingIdr !== null && remainingIdr < 0;
+  if (indonesian) {
+    const money = remainingIdr === null ? '' : over ? `, lewat ${amount}` : `, sisa ${amount}`;
+    return `${n} hari${place ? ` di ${place}` : ''} tersusun${money}`;
+  }
+  const money = remainingIdr === null ? '' : `, ${amount} ${over ? 'over' : 'left'}`;
+  return `${n} ${n === 1 ? 'day' : 'days'}${place ? ` in ${place}` : ''} drafted${money}`;
 }
 
 const shorten = (sentence: string) =>
@@ -55,22 +99,30 @@ export function nextSteps(
     copy,
     edited,
     fares,
-  }: { draft: boolean; copy: boolean; edited: boolean; fares: boolean },
+    indonesian,
+  }: { draft: boolean; copy: boolean; edited: boolean; fares: boolean; indonesian: boolean },
 ): string[] {
+  const say = (english: string, other: string) => (indonesian ? other : english);
   const { remainingIdr } = computeLedger(doc);
   const free = freeDays(doc).map((day) => `Day ${day}`);
-  const over = remainingIdr !== null && remainingIdr < 0 ? ['Bring it under budget'] : [];
+  const over =
+    remainingIdr !== null && remainingIdr < 0
+      ? [say('Bring it under budget', 'Buat muat di budget')]
+      : [];
   // The page reads these words: they open the comparison or carry on with the empty days.
   const fill = free.length
-    ? [`Fill ${new Intl.ListFormat('en-GB', { type: 'conjunction' }).format(free)}`]
+    ? [
+        `${say('Fill', 'Isi')} ${new Intl.ListFormat(say('en-GB', 'id-ID'), { type: 'conjunction' }).format(free)}`,
+      ]
     : [];
-  if (copy) return [...over, 'Review changes', 'Compare flights'].slice(0, 2);
+  const flights = say('Compare flights', 'Bandingkan penerbangan');
+  if (copy) return [...over, say('Review changes', 'Lihat perubahan'), flights].slice(0, 2);
   if (!edited && !draft) return written.slice(0, 2);
   const open = (type: Item['type']) =>
     Object.values(doc.items).some((i) => i.type === type && !isBooked(bookingOf(doc, i)));
   const compare = [
-    ...(fares && open('flight') ? ['Compare flights'] : []),
-    ...(open('stay') ? ['Compare stays'] : []),
+    ...(fares && open('flight') ? [flights] : []),
+    ...(open('stay') ? [say('Compare stays', 'Bandingkan penginapan')] : []),
   ];
   const all = draft
     ? [...over, ...fill, ...compare, ...written]

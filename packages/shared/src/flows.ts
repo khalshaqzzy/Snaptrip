@@ -103,17 +103,20 @@ export function proofConfirmOps(
   const title = booking.provider || 'Booking';
   const ids = input.itemIds ?? Array.from({ length: slots }, () => input.newId());
   const placed: Placed[] = Object.values(doc.items);
-  const ops: TripOp[] = ids.map((itemId, i) => {
+  const ops: TripOp[] = ids.flatMap((itemId, i): TripOp | TripOp[] => {
     const segment = booking.segments[i];
     const patch = segment ? segmentFields(segment, title) : stayFields(booking);
     if (input.itemIds) {
       // The hotel on the file is where the traveler sleeps, whatever the plan called it before.
       const renamed = booking.stay && !segment && doc.items[itemId]?.label !== title;
-      return {
-        type: 'update_item',
-        itemId,
-        patch: { ...patch, ...(renamed && { label: title, placeId: null }) },
-      };
+      return [
+        {
+          type: 'update_item',
+          itemId,
+          patch: { ...patch, ...(renamed && { label: title, placeId: null }) },
+        },
+        ...(segment ? inOrder(doc, itemId, segment) : []),
+      ];
     }
     const dayId = doc.days.find((d) => d.date === patch.startDate)?.id ?? null;
     const type = segment ? 'flight' : booking.stay ? 'stay' : 'activity';
@@ -139,6 +142,11 @@ export function proofConfirmOps(
   const foreign = booking.currency !== null && booking.currency !== 'IDR' && booking.total !== null;
   const { bookingId: existing, left } = coveredBooking(doc, input.itemIds ?? []);
   const bookingId = existing ?? input.newId();
+  // The file says nothing about the other half of a return fare, so that is not paid by it. It comes
+  // off first, or it would be locked together with what is paid.
+  for (const { id: itemId } of left) {
+    ops.push({ type: 'link_booking', target: { kind: 'item', itemId }, bookingId: null });
+  }
   ops.push({
     type: 'upsert_booking',
     bookingId,
@@ -153,10 +161,6 @@ export function proofConfirmOps(
       ...(foreign && { originalAmount: booking.total, originalCurrency: booking.currency }),
     },
   });
-  // The file says nothing about the other half of a return fare, so that is not paid by it.
-  for (const { id: itemId } of left) {
-    ops.push({ type: 'link_booking', target: { kind: 'item', itemId }, bookingId: null });
-  }
   for (const itemId of ids) {
     if (doc.items[itemId]?.bookingId !== bookingId) {
       ops.push({ type: 'link_booking', target: { kind: 'item', itemId }, bookingId });
@@ -196,36 +200,49 @@ export function checkInAfter(
   if (landing.arriveDate > date) return '23:30';
   if (landing.arriveDate < date) return usual;
   const at = Date.parse(`${date}T${landing.arriveTime}:00Z`) + AFTER_LANDING_MS;
-  const from = fromInstant(at, 'UTC');
+  const step = 30 * MINUTE_MS;
+  const from = fromInstant(Math.ceil(at / step) * step, 'UTC');
   if (from.date > date) return '23:30';
-  const half = `${from.time.slice(0, 3)}${from.time.slice(3) < '30' ? '00' : '30'}`;
-  return half > usual ? half : usual;
+  return from.time > usual ? from.time : usual;
 }
 
-/** Puts the room of the night after the flight that leads to it. A booked or locked one stays. */
+/**
+ * Puts the first room after the flight that leads to it, on the day it lands. A booked or locked one
+ * stays.
+ */
 function checkInOps(
   doc: TripDocument,
   flightId: string,
   flight: { departDate: string; departTime: string; arriveDate: string; arriveTime: string },
 ): TripOp[] {
-  const day = doc.days.find((d) => d.date === flight.departDate);
   // The flight home has no room behind it.
-  const stay = itemsInDay(doc, day?.id ?? null).find(
-    (i) => i.type === 'stay' && i.startDate === day?.date,
-  );
-  if (!day || !stay || isProtected(doc, stay)) return [];
+  const [found] = [flight.arriveDate, flight.departDate].flatMap((date) => {
+    const day = doc.days.find((d) => d.date === date);
+    const stay = itemsInDay(doc, day?.id ?? null).find(
+      (i) => i.type === 'stay' && i.startDate === date,
+    );
+    return day && stay ? [{ day, stay }] : [];
+  });
+  if (!found || isProtected(doc, found.stay)) return [];
+  const { day, stay } = found;
+  const sameDay = day.date === flight.departDate;
   const usual = stay.startTime ?? '14:00';
   const startTime = checkInAfter(flight, day.date, usual);
-  if (startTime === usual && usual > flight.departTime) return [];
+  const here = itemsInDay(doc, day.id).map((i) => i.id);
+  // By the clock it can be right while the day still lists the room first, from an earlier flight.
+  const first = here.includes(flightId) && here.indexOf(stay.id) < here.indexOf(flightId);
+  if (startTime === usual && (!sameDay || usual > flight.departTime) && !first) return [];
   const others: Placed[] = itemsInDay(doc, day.id).filter(
     (i) => i.id !== stay.id && i.id !== flightId,
   );
-  others.push({
-    id: flightId,
-    dayId: day.id,
-    startDate: flight.departDate,
-    startTime: flight.departTime,
-  });
+  if (sameDay) {
+    others.push({
+      id: flightId,
+      dayId: day.id,
+      startDate: flight.departDate,
+      startTime: flight.departTime,
+    });
+  }
   return [
     ...(startTime === usual
       ? []
@@ -240,9 +257,26 @@ function checkInOps(
       type: 'move_item',
       itemId: stay.id,
       dayId: day.id,
-      afterItemId: lastBefore(others, day.id, `${day.date}T${startTime}`) ?? flightId,
+      afterItemId:
+        lastBefore(others, day.id, `${day.date}T${startTime}`) ?? (sameDay ? flightId : null),
     },
   ];
+}
+
+/** Puts a flight that got another time where the clock has it, if it is not there already. */
+function inOrder(
+  doc: TripDocument,
+  itemId: string,
+  flight: { departDate: string; departTime: string },
+): TripOp[] {
+  const dayId = doc.days.find((d) => d.date === flight.departDate)?.id;
+  const others = Object.values(doc.items).filter((i) => i.id !== itemId);
+  const after = dayId && lastBefore(others, dayId, `${flight.departDate}T${flight.departTime}`);
+  if (!dayId || after === undefined) return [];
+  const day = itemsInDay(doc, dayId);
+  const at = day.findIndex((i) => i.id === itemId);
+  if (at >= 0 && (day[at - 1]?.id ?? null) === after) return [];
+  return [{ type: 'move_item', itemId, dayId, afterItemId: after }];
 }
 
 type Placed = Pick<Item, 'id' | 'dayId' | 'startDate' | 'startTime'>;
@@ -321,11 +355,8 @@ export function chooseOfferOps(doc: TripDocument, offer: Offer, newId: () => str
     const after = dayId ? lastBefore(others, dayId, start) : null;
     if (old) {
       ops.push({ type: 'update_item', itemId, patch });
-      const day = itemsInDay(doc, dayId);
-      const before = day[day.findIndex((i) => i.id === itemId) - 1]?.id ?? null;
-      if (old.dayId !== dayId || (dayId && before !== after)) {
-        ops.push({ type: 'move_item', itemId, dayId, afterItemId: after });
-      }
+      if (dayId) ops.push(...inOrder(doc, itemId, first));
+      else if (old.dayId) ops.push({ type: 'move_item', itemId, dayId, afterItemId: after });
     } else {
       ops.push({
         type: 'add_item',

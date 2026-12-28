@@ -267,6 +267,8 @@ export class Draft {
   private setTrip(change: Request<'set_trip'>): string {
     const { brief } = this.doc;
     const stated = new Set(change.stated);
+    // Koper never makes up a budget, whether or not it says where this one is from.
+    if (change.budget_idr) stated.add('budget_idr');
     const patch: OpOf<'set_meta'>['patch'] = {};
     const set = <K extends BriefKey>(
       key: K,
@@ -543,7 +545,7 @@ export class Draft {
   private checkIn(date: string, usual: string): string {
     const day = this.doc.days[0];
     const flight = itemsInDay(this.doc, day?.id ?? null).find((i) => i.type === 'flight');
-    if (!flight?.endDate || !flight.endTime || day?.date !== date) return usual;
+    if (!flight?.endDate || !flight.endTime) return usual;
     return checkInAfter({ arriveDate: flight.endDate, arriveTime: flight.endTime }, date, usual);
   }
 

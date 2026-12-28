@@ -602,8 +602,12 @@ describe('a copy', () => {
 
     const { original, entries } = await provider.remix.diff({ tripId: trip.id });
     expect(original).toMatchObject({ slug: 'bali-temples-and-coffee' });
-    const [changed, ...more] = entries.filter((e) => e.state === 'adapted');
-    expect(more).toEqual([]);
+    const adapted = entries.filter((e) => e.state === 'adapted');
+    const changed = adapted.find((e) => e.originalLabel);
+    // The room of the first night waits for the landing, so its hour is another one.
+    expect(adapted.filter((e) => e !== changed)).toMatchObject([
+      { originalLabel: null, was: { day: 1 } },
+    ]);
     expect(changed).toMatchObject({
       label: 'Museum Puri Lukisan',
       reason: 'The first place is closed on your dates',

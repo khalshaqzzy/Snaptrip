@@ -145,9 +145,10 @@ function Editor({ doc }: { doc: TripDocument }) {
       await photosSaved();
       return data().stories.publish({ tripId, ...choices, title: choices.title.trim() });
     },
+    // Before the answer: a title that is refused at once was sent as well.
+    onMutate: () => set({ sent: choices.title }),
     onSuccess: () => {
       setFixed(false);
-      set({ sent: choices.title });
       return queryClient.invalidateQueries({ queryKey: ['publication', tripId] });
     },
   });
@@ -172,10 +173,13 @@ function Editor({ doc }: { doc: TripDocument }) {
   const about = state === 'rejected' ? (publication.data?.about ?? 'other') : null;
   const badPhoto = about === 'photo' ? (publication.data?.photoId ?? null) : null;
   // Refused by the server before anyone had to look at it.
-  const complaint = publish.isError ? errorSentence(publish.error) : null;
-  const badTitle =
-    (about === 'title' || (complaint?.startsWith('The title ') ?? false)) &&
-    (sent === null || sent === choices.title);
+  // A session that ended has its own message, which goes once the traveler is back.
+  const failed = publish.isError && errorCode(publish.error) !== 'UNAUTHORIZED';
+  const answer = failed ? errorSentence(publish.error) : null;
+  const sameTitle = sent === null || sent === choices.title;
+  const onTitle = answer?.startsWith('The title ') ?? false;
+  const complaint = onTitle && !sameTitle ? null : answer;
+  const badTitle = (about === 'title' || onTitle) && sameTitle;
   const refused =
     badTitle ||
     about === 'stop' ||
@@ -255,7 +259,7 @@ function Editor({ doc }: { doc: TripDocument }) {
             tripId={tripId}
             onTakeDown={() => setTakeDown(true)}
           />
-          {publish.isError && !signedOut && (
+          {complaint && !signedOut && (
             <Notice tone="stop" role="alert" title="Not published">
               {complaint}
             </Notice>
@@ -411,6 +415,8 @@ function Editor({ doc }: { doc: TripDocument }) {
           kind="unpublish"
           open={takeDown}
           onClose={() => setTakeDown(false)}
+          // A phone shows one side at a time, and what comes next is written on this one.
+          onDone={() => setSide('edit')}
         />
       )}
     </div>

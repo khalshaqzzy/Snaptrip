@@ -61,9 +61,12 @@ export const REPEATED =
   'You have asked exactly this before and nothing has changed since. Use the answer you have, or finish.';
 export const CUT_OFF =
   'Your message was too long and was cut off, so nothing of it was done. Send fewer changes at once.';
+/** The traveler sees only the last answer, not the one that these words came after. */
+const WHOLE =
+  'Then write the whole answer to the message, headline first: nothing you wrote before this was shown.';
 export const repair = (problems: string[]) =>
-  `Before you answer: your changes left problems that were not there before.\n${problems.join('\n')}\nSolve them if you can do it without touching what the traveler chose. Otherwise finish, and say what does not fit.`;
+  `Before you answer: your changes left problems that were not there before.\n${problems.join('\n')}\nSolve them if you can do it without touching what the traveler chose. Otherwise finish, and say what does not fit. ${WHOLE}`;
 export const unplanned = (days: number[]) =>
-  `Before you answer: ${days.map((n) => `Day ${n}`).join(', ')} ${days.length === 1 ? 'has' : 'have'} no stops yet. Plan ${days.length === 1 ? 'it' : 'them'} now with well-known places, also when the map cannot find them, or add a note that says why the day stays free.`;
+  `Before you answer: ${days.map((n) => `Day ${n}`).join(', ')} ${days.length === 1 ? 'has' : 'have'} no stops yet. Plan ${days.length === 1 ? 'it' : 'them'} now with well-known places, also when the map cannot find them, or add a note that says why the day stays free. ${WHOLE}`;
 export const correct = (amounts: string[], money: string) =>
   `Your answer names amounts that are not in the plan as it is now: ${amounts.join(', ')}. The plan now: ${money}. Write the whole answer again, in the same language and form, with the right amounts or without them. Do not mention this correction.`;

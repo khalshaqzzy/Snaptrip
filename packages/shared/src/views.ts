@@ -60,9 +60,24 @@ export function aboutTheSame(a: readonly ApprovalTarget[], b: readonly ApprovalT
 
 // --- a trip made from a story --------------------------------------------------------------------
 
+export interface StopTime {
+  day: number;
+  time: string | null;
+}
+/** When every stop is, to be compared with later. */
+export function stopTimes(doc: TripDocument): Record<string, StopTime> {
+  return Object.fromEntries(
+    doc.days.flatMap((day, i) =>
+      itemsInDay(doc, day.id).map((item) => [item.id, { day: i + 1, time: item.startTime }]),
+    ),
+  );
+}
+
 export interface RemixOrigin {
   /** Names of the stops as the story had them, by item id. */
   originals: Record<string, string>;
+  /** When they were, on which day of the trip. Copies of before this was kept have none. */
+  times?: Record<string, StopTime>;
   /** Stops that were looked at and kept or changed on purpose. */
   checked: string[];
   reasons: Record<string, string>;
@@ -77,16 +92,24 @@ export function remixDiff(
   running: boolean,
 ): RemixDiff {
   if (!remix) return { original: null, entries: [] };
+  const now = stopTimes(doc);
   return {
     original: remix.source,
     entries: Object.entries(remix.originals).map(([itemId, original]) => {
       const item = doc.items[itemId];
-      const adapted = item !== undefined && item.label !== original;
+      const renamed = item !== undefined && item.label !== original;
+      const [then, today] = [remix.times?.[itemId], now[itemId]];
+      const retimed =
+        then !== undefined &&
+        today !== undefined &&
+        (then.day !== today.day || then.time !== today.time);
+      const adapted = renamed || retimed;
       const checked = remix.checked.includes(itemId);
       return {
         itemId,
         label: item?.label ?? original,
-        originalLabel: adapted || !item ? original : null,
+        originalLabel: renamed || !item ? original : null,
+        was: retimed ? then : null,
         // A stop that ended up in Ideas is not part of the trip, whatever its name is.
         state:
           !item || item.dayId === null || (!checked && !adapted)
@@ -109,11 +132,31 @@ export function remixDiff(
   };
 }
 
-/** Puts back the name a stop had in the story, or the stop itself as an idea. */
-export function restoreStopOps(doc: TripDocument, itemId: string, original: string): TripOp[] {
+/**
+ * Puts back what a stop was in the story: its name, or its hour when only that is another one. A stop
+ * that is gone comes back as an idea.
+ */
+export function restoreStopOps(
+  doc: TripDocument,
+  itemId: string,
+  original: string,
+  then?: StopTime,
+): TripOp[] {
   const item = doc.items[itemId];
   if (!item) {
     return [{ type: 'add_item', itemId, dayId: null, item: { type: 'activity', label: original } }];
+  }
+  const day = then && doc.days[then.day - 1];
+  if (item.label === original && then?.time && day) {
+    const { time: startTime } = then;
+    const patch = { startTime, flexibility: item.flexibility };
+    const before = itemsInDay(doc, day.id).filter(
+      (i) => i.id !== itemId && i.startTime !== null && i.startTime <= startTime,
+    );
+    return [
+      { type: 'move_item', itemId, dayId: day.id, afterItemId: before.at(-1)?.id ?? null },
+      { type: 'update_item', itemId, patch },
+    ];
   }
   // A story does not say where its stops are, and the place in the plan is that of the other stop.
   const patch = { label: original, ...(item.label !== original && { placeId: null }) };
@@ -163,22 +206,40 @@ export const FEED_BUDGETS = {
 const within = (value: number, [least, most]: readonly [number, number]) =>
   value >= least && value <= most;
 
-/** Other names of places, as people in Indonesia type them. */
+/** Other names of places, and the regions they are in, as people in Indonesia type them. */
 const OTHER_NAMES: Record<string, string> = {
   jogja: 'yogyakarta',
   jogjakarta: 'yogyakarta',
   jogyakarta: 'yogyakarta',
   singapura: 'singapore',
   kl: 'kuala lumpur',
-  'danau toba': 'lake toba',
+  korea: 'seoul',
   'korea selatan': 'seoul',
+  'south korea': 'seoul',
+  jepang: 'tokyo',
+  japan: 'tokyo',
+  turki: 'istanbul',
+  turkey: 'istanbul',
+  'jawa barat': 'bandung',
+  'west java': 'bandung',
+  'jawa timur': 'malang',
+  'east java': 'malang',
+  flores: 'labuan bajo',
+  ntt: 'labuan bajo',
+  ntb: 'lombok',
+  papua: 'raja ampat',
+  'sumatera utara': 'toba',
+  'north sumatra': 'toba',
 };
+/** “Gunung Bromo”, “Mount Bromo” and “Bromo” are one place. */
+const KIND = /^(?:gunung|mount|mt\.?|danau|lake|pulau|island of|kota|pantai)\s+(?=\S{3})/;
 /** What a search for a place looks for in titles and destinations. */
 export function feedNeedle(destination: string | null | undefined): string {
-  const typed = destination?.trim().toLowerCase() ?? '';
-  const known = Object.keys(OTHER_NAMES).find(
-    (name) => name === typed || (typed.length > 3 && name.startsWith(typed)),
-  );
+  const typed = (destination ?? '').trim().toLowerCase().replace(/\s+/g, ' ').replace(KIND, '');
+  const known =
+    typed in OTHER_NAMES
+      ? typed
+      : Object.keys(OTHER_NAMES).find((name) => typed.length > 3 && name.startsWith(typed));
   return known ? OTHER_NAMES[known]! : typed;
 }
 

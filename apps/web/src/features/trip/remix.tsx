@@ -1,4 +1,10 @@
-import type { Booking, CostSummary, EndpointOutput, EndpointRegistry } from '@snaptrip/shared';
+import type {
+  Booking,
+  CostSummary,
+  EndpointOutput,
+  EndpointRegistry,
+  Item,
+} from '@snaptrip/shared';
 import { ArrowCounterClockwiseIcon } from '@phosphor-icons/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { data, errorText, newId, queryClient } from '../../lib/data/client.js';
@@ -191,9 +197,29 @@ function CostThen({
   );
 }
 
+/** “Day 4, 09:00, now 08:15”: the day only when it is another one. */
+function Retimed({ was, item }: { was: NonNullable<Entry['was']>; item: Item | undefined }) {
+  const { doc } = useTrip();
+  const day = doc.days.findIndex((d) => d.id === item?.dayId) + 1;
+  const [then, now] = [
+    [was.day !== day && `Day ${was.day}`, was.time],
+    [was.day !== day && `Day ${day}`, item?.startTime],
+  ].map((parts) => parts.filter(Boolean).join(', '));
+  if (!then) return <>Now at {now}</>;
+  return (
+    <>
+      <span className="line-through decoration-ink/40">{then}</span>
+      {now && ` ${now}`}
+    </>
+  );
+}
+
 function EntryRow({ entry }: { entry: Entry }) {
   const { id, doc } = useTrip();
   const item = doc.items[entry.itemId];
+  const renamed = entry.originalLabel !== null && entry.originalLabel !== entry.label;
+  // A flight has its new name and hours from a real fare, and another fare is what changes them.
+  const canPutBack = item?.type !== 'flight' && (renamed || !item || Boolean(entry.was?.time));
   const restore = useMutation({
     mutationFn: async () => {
       await savedVersion(id);
@@ -231,12 +257,20 @@ function EntryRow({ entry }: { entry: Entry }) {
           {entry.label}
         </button>
         <p className="text-sm text-slate">
-          {entry.originalLabel && entry.originalLabel !== entry.label && (
-            <span className="line-through decoration-ink/40">{entry.originalLabel}</span>
-          )}
-          {entry.originalLabel && entry.originalLabel !== entry.label && entry.reason ? '. ' : ''}
-          {(entry.state === 'kept' ? null : entry.reason) ??
-            (entry.state === 'needs_attention' ? 'Not checked for your dates' : '')}
+          {[
+            renamed && (
+              <span key="name" className="line-through decoration-ink/40">
+                {entry.originalLabel}
+              </span>
+            ),
+            entry.was && <Retimed key="time" was={entry.was} item={item} />,
+            entry.state === 'kept'
+              ? null
+              : (entry.reason ??
+                (entry.state === 'needs_attention' ? 'Not checked for your dates' : null)),
+          ]
+            .filter(Boolean)
+            .flatMap((part, i) => (i ? ['. ', part] : [part]))}
         </p>
       </div>
       {item && (
@@ -246,7 +280,7 @@ function EntryRow({ entry }: { entry: Entry }) {
       )}
       {/* On a phone the action gets its own line, so the names keep theirs. */}
       <span className="empty:hidden max-sm:basis-full max-sm:pl-11.5">
-        {entry.originalLabel ? (
+        {canPutBack ? (
           <Button
             size="sm"
             variant="soft"

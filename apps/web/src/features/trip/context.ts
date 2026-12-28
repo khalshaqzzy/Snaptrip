@@ -37,7 +37,8 @@ interface Desk {
   dialog: Dialogs | null;
 }
 export type Dialogs =
-  | { kind: 'brief' }
+  /** With `dates`, the form starts with those instead of the ones of the trip. */
+  | { kind: 'brief'; dates?: { startDate: string; endDate: string } }
   | { kind: 'add'; dayId: string | null; type?: ItemType }
   | { kind: 'ride'; legId: string }
   | { kind: 'flights' }

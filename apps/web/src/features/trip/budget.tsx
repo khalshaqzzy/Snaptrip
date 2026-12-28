@@ -70,6 +70,8 @@ function owners(doc: TripDocument): Owner[] {
   }));
 }
 
+const needsBooking = (i: Item) => i.type === 'flight' || i.type === 'stay';
+
 export function BudgetView() {
   const trip = useTrip();
   const { doc, ledger } = trip;
@@ -79,6 +81,8 @@ export function BudgetView() {
   const ideas = owners(doc).filter((o) => !counted.has(o.booking));
   const shown = all.filter((o) => MATCH[filter](o.booking));
   const bare = unpricedStops(doc);
+  // A flight or stay without a price is still something to book.
+  const unpriced = filter === 'open' ? bare.filter(needsBooking) : filter === 'all' ? bare : [];
   const count = (f: Filter) => all.filter((o) => MATCH[f](o.booking)).length;
   const money = moneyOf(trip);
   return (
@@ -154,7 +158,7 @@ export function BudgetView() {
             >
               Prices appear here as soon as the plan has flights, a stay or stops.
             </EmptyState>
-          ) : shown.length === 0 ? (
+          ) : shown.length + unpriced.length === 0 ? (
             <p className="mt-3 rounded-2xl bg-paper p-6 text-center shadow-card">
               {filter === 'open' ? 'Everything is booked.' : 'Nothing here yet.'}
             </p>
@@ -208,11 +212,11 @@ export function BudgetView() {
               </ul>
             </section>
           )}
-          {filter === 'all' && bare.length > 0 && (
+          {unpriced.length > 0 && (
             <section aria-label="Without a price" className="mt-3 rounded-2xl bg-paper shadow-card">
               <h3 className="px-3 pt-3 pb-1 font-semibold sm:px-4">Without a price</h3>
               <ul className="divide-y divide-rule px-3 sm:px-4">
-                {bare.map((item) => (
+                {unpriced.map((item) => (
                   <li key={item.id} className="flex min-h-11 items-center gap-2.5 py-1">
                     <DayDot doc={doc} dayId={item.dayId} />
                     <button
@@ -222,6 +226,15 @@ export function BudgetView() {
                     >
                       {item.label}
                     </button>
+                    {needsBooking(item) && (
+                      <Button
+                        size="sm"
+                        variant="soft"
+                        onClick={() => openDialog({ kind: 'book', itemId: item.id })}
+                      >
+                        Book<span className="sr-only"> {item.label}</span>
+                      </Button>
+                    )}
                     <PriceButton
                       target={{ kind: 'item', item }}
                       booking={null}

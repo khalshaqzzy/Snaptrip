@@ -1,4 +1,11 @@
-import { createBrowserRouter, isRouteErrorResponse, Link, useRouteError } from 'react-router';
+import { useEffect } from 'react';
+import {
+  createBrowserRouter,
+  isRouteErrorResponse,
+  Link,
+  useNavigate,
+  useRouteError,
+} from 'react-router';
 import { Button } from '../ui/button.js';
 import { EmptyState } from '../ui/feedback.js';
 import { Koper } from '../ui/koper.js';
@@ -89,9 +96,13 @@ export function NotFound() {
   );
 }
 
+/** A part of the app that could not be fetched, in the words of each browser. */
+const NOT_FETCHED = /dynamically imported module|importing a module script|unable to preload/i;
+
 function Broken() {
   const error = useRouteError();
   if (isRouteErrorResponse(error) && error.status === 404) return <NotFound />;
+  if (error instanceof Error && NOT_FETCHED.test(error.message)) return <NotReached />;
   return (
     <div className="px-4">
       <EmptyState
@@ -106,6 +117,38 @@ function Broken() {
         }
       >
         Your saved trips are safe. Reload the page, or open another trip.
+      </EmptyState>
+    </div>
+  );
+}
+
+/** The page itself never arrived. Reloading without a connection would only end at the browser's error. */
+function NotReached() {
+  const navigate = useNavigate();
+  useEffect(() => {
+    const again = () => location.reload();
+    addEventListener('online', again);
+    return () => removeEventListener('online', again);
+  }, []);
+  const offline = !navigator.onLine;
+  return (
+    <div className="px-4">
+      <EmptyState
+        title={offline ? 'You are offline' : 'This page could not be loaded'}
+        action={
+          <>
+            {!offline && <Button onClick={() => location.reload()}>Try again</Button>}
+            {history.state?.idx > 0 && (
+              <Button variant={offline ? 'primary' : 'secondary'} onClick={() => void navigate(-1)}>
+                Go back
+              </Button>
+            )}
+          </>
+        }
+      >
+        {offline
+          ? 'This page opens by itself once you are connected again.'
+          : 'Snaptrip could not be reached. Your saved trips are safe.'}
       </EmptyState>
     </div>
   );

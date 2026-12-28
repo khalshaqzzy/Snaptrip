@@ -6,6 +6,7 @@ import {
 } from '@snaptrip/shared';
 import { bindEndpoints } from './bind.js';
 import { readRunEvents, type ReadOptions } from './run-events.js';
+import { Unreachable } from './unreachable.js';
 
 export interface HttpOptions {
   /** Empty in the browser, where the API has the same origin. */
@@ -23,7 +24,11 @@ export function createHttpProvider(options: HttpOptions = {}): SnaptripDataProvi
   const send = options.fetch ?? ((...args: Parameters<typeof fetch>) => fetch(...args));
 
   async function request(path: string, init: RequestInit): Promise<Response> {
-    const answer = await send(baseUrl + path, { credentials: 'same-origin', ...init });
+    const answer = await send(baseUrl + path, { credentials: 'same-origin', ...init }).catch(
+      (error: unknown) => {
+        throw init.signal?.aborted ? error : new Unreachable('No answer', { cause: error });
+      },
+    );
     if (answer.ok) return answer;
     const error = await readError(answer);
     if (error instanceof SnaptripError && error.code === 'UNAUTHORIZED') onSessionEnded?.();

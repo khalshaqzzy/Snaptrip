@@ -14,7 +14,7 @@ import {
 } from '@phosphor-icons/react';
 import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { data, errorSentence, errorText, queryClient } from '../../lib/data/client.js';
+import { data, errorSentence, errorText, persist, queryClient } from '../../lib/data/client.js';
 import { useSessionEnded } from '../../app/session.js';
 import { useMediaQuery } from '../../lib/hooks.js';
 import { mediaUrl } from '../../lib/data/media.js';
@@ -60,6 +60,8 @@ import {
   sendMessage,
   stopRun,
   toUndo,
+  asksToUndo,
+  catchUp,
   undoTurn,
 } from './runs.js';
 import { LeftBar } from './leftbar.js';
@@ -633,7 +635,7 @@ function TurnView({
                 <div className="flex flex-wrap gap-1.5">
                   {open.length > 0 && <PlanRest days={open} />}
                   {end.suggestions
-                    .filter((s) => !(open.length && /^fill /i.test(s)))
+                    .filter((s) => !(open.length && /^(fill|isi) /i.test(s)))
                     .slice(0, open.length ? 1 : 2)
                     .filter(
                       (s) => possible(trip, s) && !(turn.offers && /^compare flights/i.test(s)),
@@ -740,21 +742,21 @@ function LooseEnds({ findings }: { findings: Diagnostic[] }) {
   );
 }
 
+const STAYS = /^((compare|find a cheaper) stay|bandingkan penginapan)/i;
 /** Whether a suggestion still has something to work on. */
-const possible = ({ doc }: Trip, text: string) =>
-  !/^(compare|find a cheaper) stay/i.test(text) || openStay(doc) !== undefined;
+const possible = ({ doc }: Trip, text: string) => !STAYS.test(text) || openStay(doc) !== undefined;
 
 /** A suggestion the page can do itself opens that place; anything else is the next message. */
 function followUp(trip: Trip, text: string, scope: RunScope | null = null): void {
   const stay = openStay(trip.doc);
-  if (/^compare flights/i.test(text)) openDialog({ kind: 'flights' });
-  else if (stay && /^(compare|find a cheaper) stay/i.test(text)) {
+  if (/^(compare flights|bandingkan penerbangan)/i.test(text)) openDialog({ kind: 'flights' });
+  else if (stay && STAYS.test(text)) {
     openDialog({ kind: 'stays', itemId: stay.id });
   } else if (/^book the (stay|flights)/i.test(text)) {
     const type = /stay/i.test(text) ? 'stay' : 'flight';
     const item = Object.values(trip.doc.items).find((i) => i.type === type);
     if (item) openDialog({ kind: 'book', itemId: item.id });
-  } else if (/^review changes/i.test(text)) openDialog({ kind: 'remix' });
+  } else if (/^(review changes|lihat perubahan)/i.test(text)) openDialog({ kind: 'remix' });
   else void sendMessage(trip.id, text, scope);
 }
 
@@ -1424,7 +1426,7 @@ function keptText(doc: TripDocument, approval: Approval): string {
 /** Answers a proposal, by its button or in words. */
 async function decideOn(tripId: string, turn: Turn, approvalId: string, how: 'approve' | 'reject') {
   await savedVersion(tripId);
-  const { approval, trip } = await data().approvals[how]({ approvalId });
+  const { approval, trip } = await persist(() => data().approvals[how]({ approvalId }));
   const asked = turn.approvals.find((a) => a.id === approvalId);
   // The answer and the changed plan arrive together, or the card would show the plan of afterwards as
   // a proposal without any change.
@@ -1443,6 +1445,20 @@ async function decideOn(tripId: string, turn: Turn, approvalId: string, how: 'ap
     rememberEdit(tripId, turn.run.turnId, outcomeText(trip, approval, asked?.receipt), () =>
       undoTurn(tripId, turn),
     );
+  }
+  // Answered the other way in another window, which counts.
+  if (how === 'reject' && approval.status === 'approved') {
+    toast({
+      message: 'You approved this in another window already. Undo takes it back',
+      tone: 'info',
+      key: 'trip',
+    });
+  } else if (how === 'approve' && approval.status === 'rejected') {
+    toast({
+      message: 'You kept your plan in another window already. Ask again to change it',
+      tone: 'info',
+      key: 'trip',
+    });
   }
   void queryClient.invalidateQueries({ queryKey: ['approvals', tripId] });
 }
@@ -1739,7 +1755,19 @@ function Composer({ koper }: { koper: KoperState }) {
   const submit = async () => {
     const message = text.trim();
     if (!message || sending) return;
+    // What came before decides what a short answer is about, so it waits for that.
+    if (koper.loading) return useCompose.setState({ send: true });
     useCompose.setState({ text: '', scope: null, send: false });
+    // In a window that was left open, the last change on screen may not be the last one.
+    if (asksToUndo(message) && (await catchUp(trip.id))) {
+      useCompose.setState({ text: message, scope });
+      toast({
+        message: 'There is a newer answer from another window. Send again to undo that one',
+        tone: 'info',
+        key: 'trip',
+      });
+      return;
+    }
     const last = koper.turns.at(-1);
     // "Yes" answers a proposal, also after a question in between. A bare "ok" only right below it.
     const open = openTurn(koper.turns, approvals);
@@ -1886,7 +1914,11 @@ function Composer({ koper }: { koper: KoperState }) {
           />
           <SendButton
             mode={!active ? 'send' : text.trim() ? 'both' : 'stop'}
-            busy={sending !== null || (active !== null && stopping === active.run.id)}
+            busy={
+              sending !== null ||
+              (send && koper.loading) ||
+              (active !== null && stopping === active.run.id)
+            }
             disabled={!active && !text.trim()}
           />
         </div>

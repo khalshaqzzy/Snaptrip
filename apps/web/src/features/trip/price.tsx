@@ -37,13 +37,8 @@ const CATEGORY_OF: Record<Item['type'], Booking['category']> = {
 
 /** Where the amount comes from, in the traveler's words. */
 export function sourceText(booking: Booking, now: string, doc?: TripDocument): string {
-  const asked = doc && outdatedOffer(doc, booking);
-  if (asked) {
-    const people = countTravelers(doc);
-    return asked.travelers !== people
-      ? `Fare for ${plural(asked.travelers, 'traveler')}`
-      : 'Fare for other dates';
-  }
+  const wrong = doc && wrongFareOf(doc, booking);
+  if (wrong) return wrong;
   switch (booking.priceSource) {
     case 'ai_estimate':
       return 'Estimate';
@@ -67,6 +62,24 @@ const outdatedOffer = (doc: TripDocument, booking: Booking) => {
     ? offer
     : null;
 };
+/** Why the fare in the plan is not the price of this trip any more. */
+export function wrongFareOf(doc: TripDocument, booking: Booking): string | null {
+  const asked = outdatedOffer(doc, booking);
+  if (!asked) return null;
+  return asked.travelers !== countTravelers(doc)
+    ? `Fare for ${plural(asked.travelers, 'traveler')}`
+    : 'Fare for other dates';
+}
+/** What is wrong with a total that has a fare for other people or dates in it. */
+export function wrongFare(doc: TripDocument): string | null {
+  const offer = Object.values(doc.bookings)
+    .map((b) => outdatedOffer(doc, b))
+    .find(Boolean);
+  if (!offer) return null;
+  return offer.travelers !== countTravelers(doc)
+    ? `Flights priced for ${offer.travelers}`
+    : 'Flights priced for other dates';
+}
 export const isStaleFare = (booking: Booking, now: string, doc?: TripDocument) =>
   (doc !== undefined && outdatedOffer(doc, booking) !== null) ||
   (booking.priceSource === 'kiwi_quote' &&

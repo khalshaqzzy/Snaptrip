@@ -67,15 +67,17 @@ function Flights() {
   const stale = offers.length > 0 && offers.every((o) => isOfferStale(o, live.now));
   // Opening the comparison is the request, so an empty one searches by itself.
   const { mutate } = search;
+  const flights = Object.values(doc.items).filter((i) => i.type === 'flight');
+  const booked = flights.some((i) => isBooked(bookingOf(doc, i)));
+  // One way is paid and the other is not. Fares here are for the whole trip, so they do not help.
+  const alone = booked ? flights.find((i) => !isBooked(bookingOf(doc, i))) : undefined;
   const nothing = offers.length === 0;
   // Fares for other dates or people answer another question.
   const other = !nothing && offers.every((o) => o.outdated);
   useEffect(() => {
-    if (ready && (nothing || other)) mutate();
-  }, [ready, nothing, other, mutate]);
+    if (ready && !alone && (nothing || other)) mutate();
+  }, [ready, alone, nothing, other, mutate]);
 
-  const flights = Object.values(doc.items).filter((i) => i.type === 'flight');
-  const booked = flights.some((i) => isBooked(bookingOf(doc, i)));
   const current = flights.map((i) => bookingOf(doc, i)).find(Boolean) ?? null;
   const way = flights.find((i) => i.bookingId === current?.id) ?? flights[0];
   // A new search gives the same flight a new reference.
@@ -92,6 +94,13 @@ function Flights() {
   const [clicked, setPicked] = useState<string | null>(null);
   const picked = clicked ?? inPlan;
   const chosen = offers.find((o) => o.offerRef === picked);
+  /** The same flight for another price, after a new search or with other people. */
+  const repriced =
+    chosen !== undefined &&
+    chosen.offerRef === inPlan &&
+    !chosen.outdated &&
+    current?.amountIdr != null &&
+    chosen.amountIdr !== current.amountIdr;
 
   if (!ready) {
     return (
@@ -104,6 +113,30 @@ function Flights() {
         }
       >
         Fares need the city you leave from, a destination and dates.
+      </Notice>
+    );
+  }
+  if (alone) {
+    return (
+      <Notice
+        title={`${alone.label} is still to book`}
+        action={
+          <>
+            <Button size="sm" onClick={() => openDialog({ kind: 'book', itemId: alone.id })}>
+              Look on booking sites
+            </Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => openDialog({ kind: 'booked', itemId: alone.id })}
+            >
+              I booked it
+            </Button>
+          </>
+        }
+      >
+        Your other flight is booked already. Fares here are for both ways together, so look for this
+        one by itself.
       </Notice>
     );
   }
@@ -158,7 +191,7 @@ function Flights() {
   const use = () => {
     if (!chosen) return;
     const ops = chooseOfferOps(doc, chosen, () => newId('item'));
-    if (!edit(ops, `Flights with ${chosen.outbound[0]!.carrier}`)) return;
+    if (!edit(ops, `Flights with ${carriersOf(chosen)}`)) return;
     const first = ops.find((op) => op.type === 'update_item' || op.type === 'add_item');
     if (first && 'itemId' in first) openDialog({ kind: 'book', itemId: first.itemId, fresh: true });
     else closeDialog();
@@ -210,14 +243,16 @@ function Flights() {
       </ul>
       {chosen && !stale && !booked && (
         <div className="sticky -bottom-5 -mx-4 -mb-5 flex flex-col gap-2.5 foot bg-paper px-4 pt-3 pb-4 md:rounded-b-2xl md:-bottom-6 md:-mx-6 md:-mb-6 md:px-6">
-          {chosen.offerRef === inPlan && way ? (
+          {chosen.offerRef === inPlan && way && !repriced ? (
             <Button onClick={() => openDialog({ kind: 'book', itemId: way.id })}>
               Book this flight
             </Button>
           ) : (
             <>
               <Impact ops={chooseOfferOps(doc, chosen, () => newId('item'))} />
-              <Button onClick={use}>Use this flight</Button>
+              <Button onClick={use}>
+                {repriced ? `Update to ${formatIdr(chosen.amountIdr)}` : 'Use this flight'}
+              </Button>
             </>
           )}
         </div>
@@ -238,6 +273,12 @@ function clash({ doc, live }: Trip, offer: Offer): string | null {
   return preview.receipt.live.introduced.find((d) => d.severity === 'error')?.message ?? null;
 }
 
+/** Both ways are one fare, but not always one airline. */
+const carriersOf = (offer: Offer) =>
+  new Intl.ListFormat('en-GB').format([
+    ...new Set([...offer.outbound, ...offer.inbound].map((s) => s.carrier)),
+  ]);
+
 function OfferRow({
   offer,
   inPlan,
@@ -257,11 +298,11 @@ function OfferRow({
   problem: string | null;
   onPick: () => void;
 }) {
-  const first = offer.outbound[0]!;
+  const carriers = carriersOf(offer);
   return (
     <ChoiceCard name="offer" checked={checked} disabled={disabled} onChange={onPick}>
       <span className="flex items-center gap-2">
-        <span className="min-w-0 flex-1 truncate font-semibold">{first.carrier}</span>
+        <span className="min-w-0 flex-1 truncate font-semibold">{carriers}</span>
         {inPlan && <Tag tone="ok">In your plan</Tag>}
         <span className="display text-lg whitespace-nowrap">{formatIdr(offer.amountIdr)}</span>
       </span>
@@ -274,7 +315,7 @@ function OfferRow({
           <BriefcaseIcon aria-hidden className="size-3.5" />
           {offer.checkedBags ? plural(offer.checkedBags, 'checked bag') : 'Hand luggage only'}
         </span>
-        {difference !== null && difference !== 0 && !inPlan && (
+        {difference !== null && difference !== 0 && (
           <span className={cx('ml-auto font-medium', difference < 0 && !problem && 'text-ok')}>
             {formatIdr(Math.abs(difference))} {difference > 0 ? 'more' : 'less'} than now
           </span>
