@@ -742,11 +742,11 @@ function LooseEnds({ findings }: { findings: Diagnostic[] }) {
   );
 }
 
-const STAYS = /^((compare|find a cheaper) stay|bandingkan penginapan)/i;
+const STAYS = /^((compare (the )?|find a cheaper )stays?|bandingkan (penginapan|hotel))$/i;
 /** Another look at the fares for this trip. With more words, such as other hours, it is for Koper. */
 const FARES =
-  /^(compare flights|bandingkan penerbangan|(search|find|check|look for) (the )?(flights|fares)( again| now)?$|(cek|cari) (tiket|penerbangan|pesawat|tiket pesawat)( lagi)?$)/i;
-const BOOK = /^(book the (stay|flights)|pesan (penginapan|hotel|penerbangan|tiket pesawat))/i;
+  /^(compare (the )?(flights|fares)|bandingkan (penerbangan|tiket)|(search|find|check|look for) (the )?(flights|fares)( again| now)?|(cek|cari) (tiket|penerbangan|pesawat|tiket pesawat)( lagi)?)$/i;
+const BOOK = /^(book the (stay|flights)|pesan (penginapan|hotel|penerbangan|tiket pesawat))$/i;
 /** Whether a suggestion still has something to work on. */
 const possible = ({ doc }: Trip, text: string) => !STAYS.test(text) || openStay(doc) !== undefined;
 
@@ -758,7 +758,15 @@ function followUp(trip: Trip, text: string, scope: RunScope | null = null): void
   else void sendMessage(trip.id, text, scope);
 }
 /** The window that does what these words ask for. */
-function placeOf(doc: TripDocument, text: string): Parameters<typeof openDialog>[0] | null {
+function placeOf(doc: TripDocument, said: string): Parameters<typeof openDialog>[0] | null {
+  // “Compare stays in Bali” says nothing new on a trip to Bali. Any other word is a wish.
+  const text = doc.brief.destinations.value
+    .reduce(
+      (rest, city) =>
+        rest.toLowerCase().endsWith(` ${city.toLowerCase()}`) ? rest.slice(0, -city.length) : rest,
+      said.trim().replace(/[.!?]+$/, ''),
+    )
+    .replace(/\s+(?:in|to|for|di|ke|untuk)\s*$/i, '');
   if (FARES.test(text)) return { kind: 'flights' };
   const stay = openStay(doc);
   if (stay && STAYS.test(text)) return { kind: 'stays', itemId: stay.id };

@@ -210,7 +210,7 @@ export class Places {
    * always answers with something, so what it found has to look like what was asked for, and it has to
    * be where the trip is.
    */
-  async byName(query: string, near: LatLng[], city = ''): Promise<Found<string | null>> {
+  async byName(query: string, near: LatLng[], cities: string[]): Promise<Found<string | null>> {
     return this.idOf(
       query,
       areaOf(near),
@@ -221,8 +221,11 @@ export class Places {
         if (!answer.ok) return answer;
         const match = answer.value.find(
           (place) =>
-            isMeant(query, place.displayName, city) &&
-            (!near.length || near.some((at) => distanceKm(at, place.location) < FAR_AWAY_KM)),
+            isMeant(query, place.displayName, cities.join(' ')) &&
+            (near.length
+              ? near.some((at) => distanceKm(at, place.location) < FAR_AWAY_KM)
+              : // Nobody knows where the city is, so the address has to name it.
+                cities.some((city) => fold(place.address ?? '').includes(fold(city)))),
         );
         return { ok: true, value: match?.placeId ?? null };
       },
@@ -230,11 +233,11 @@ export class Places {
   }
 
   /** The id for a name in an area, from memory, from the table, or from Google in each way to ask. */
-  private idOf(
+  private idOf<Way>(
     query: string,
     area: string,
-    ways: string[],
-    ask: (way: string) => Promise<Found<string | null>>,
+    ways: Way[],
+    ask: (way: Way) => Promise<Found<string | null>>,
   ): Promise<Found<string | null>> {
     const name = query.toLowerCase().replace(/\s+/g, ' ').trim();
     return this.named.get(
@@ -277,9 +280,11 @@ export class Places {
   async city(name: string): Promise<LatLng | null> {
     const airport = airportLocation(airportForCity(name) ?? '');
     if (airport) return airport;
-    // “Nara” alone finds a coffee shop near the server, “Nara city” the town in Japan.
-    const found = await this.idOf(name, CITIES, [name, `${name} city`], async (query) => {
-      const answer = await this.ask(query, [], 3);
+    // “Nara” alone finds a coffee shop near the server, “Nara city” the town in Japan. In English,
+    // Pulau Seribu are the Thousand Islands.
+    const ways = [[name], [`${name} city`], [name, 'id']] as [string, string?][];
+    const found = await this.idOf(name, CITIES, ways, async ([query, language]) => {
+      const answer = await this.ask(query, [], 3, language);
       if (!answer.ok) return answer;
       const match = answer.value.find((p) => p.isArea && isMeant(name, p.displayName));
       return { ok: true, value: match?.placeId ?? null };
@@ -357,6 +362,15 @@ const bare = (location: LatLng): LivePlace => ({
   rating: null,
   attribution: ATTRIBUTION,
 });
+
+/** “Đà Lạt” and “Da Lat” are one city. */
+const fold = (text: string) =>
+  text
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .replace(/[đĐ]/g, 'd')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]/gu, '');
 
 const FAR_AWAY_KM = 200;
 /** The names of cities stand beside those of stops, in an area of their own. */

@@ -25,6 +25,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { Sweeper } from '../../src/core/sweeper.js';
 import { Publications } from '../../src/publish/publications.js';
 import type { TestBrowser } from '../support/browser.js';
+import { ModelRefused } from '../../src/ai/chat-model.js';
 import { createTestDatabase, type TestDatabase } from '../support/database.js';
 import { fakeChatModel, toolAnswers } from '../support/chat-model.js';
 import { fakeGoogleMaps, SENTINEL } from '../support/google-maps.js';
@@ -415,6 +416,22 @@ describe('publishing', () => {
     await expect(provider.stories.publish({ tripId: trip.id, ...choices })).rejects.toMatchObject({
       code: 'UPSTREAM_DEGRADED',
     });
+  });
+
+  it('does not wait for a check that nobody can do, and says so', async () => {
+    server.reader.reply = () => {
+      throw new ModelRefused(402);
+    };
+    const over = await publish(trip);
+    expect(over).toMatchObject({
+      state: 'rejected',
+      about: 'other',
+      reason: expect.stringContaining('Yours stays private'),
+    });
+    expect(server.reader.asked).toHaveLength(1);
+    // Once somebody can look again, so can the traveler ask again.
+    says('none');
+    expect((await publish(trip)).state).toBe('published_public');
   });
 
   it('asks once for a verdict although the disk fails', async () => {

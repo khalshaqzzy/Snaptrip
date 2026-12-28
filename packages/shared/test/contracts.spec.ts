@@ -198,6 +198,8 @@ describe('change receipt', () => {
     ]);
     const all = [...priced.changes, ...pinned.changes];
     expect(actionOf(buildReceipt(before, pinned.doc, all, live))).toBe('priced');
+    const alone = buildReceipt(priced.doc, pinned.doc, pinned.changes, live);
+    expect(alone.stored.changes).toEqual([]);
     const renamed = applied(priced.doc, [
       { type: 'update_item', itemId: 'a', patch: { label: 'Another stop' } },
     ]);

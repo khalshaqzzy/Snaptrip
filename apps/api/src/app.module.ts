@@ -175,7 +175,7 @@ const services = (settings: Config): FactoryProvider[] => [
     useFactory: (c: Config) => new PrivateFiles(c.privateDir),
   },
   provide(Photos, db, Units, Runtime, TripStore, PrivateFiles),
-  provide(Proofs, db, Units, Runtime, Log, TripStore, PrivateFiles, Reader),
+  provide(Proofs, db, Units, Runtime, Log, TripStore, PrivateFiles, Reader, Places),
   provide(
     Publications,
     db,

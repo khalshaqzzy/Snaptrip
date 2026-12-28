@@ -29,6 +29,7 @@ const LONG = new Set([
   'travel.routeLeg',
   'travel.lookupPlaces',
   'proofs.upload',
+  'proofs.confirm',
   'proofs.file',
   'photos.upload',
   'stories.publish',

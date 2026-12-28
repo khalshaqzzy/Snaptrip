@@ -259,6 +259,52 @@ describe('a first plan', () => {
     expect(server.web.to('places:searchText').length).toBeLessThanOrEqual(2);
   });
 
+  it('checks in after the ferry, not after the drive to the port', async () => {
+    const transfer = (label: string, start_time: string, duration_min: number) => ({
+      ...add(label, 1, start_time, { duration_min }),
+      type: 'transfer',
+    });
+    const asked = fakeChatModel(
+      server.web,
+      edit({
+        do: 'set_trip',
+        origin: 'Semarang',
+        destination: 'Karimunjawa',
+        start_date: '2027-02-12',
+        days: 2,
+      }),
+      edit(
+        { do: 'set_stay', label: 'Homestay', nightly_min_idr: 300_000, nightly_max_idr: 400_000 },
+        // The way to the port at home is short, and still a transfer.
+        transfer('Taxi in Semarang to the terminal', '04:45', 30),
+        transfer('Drive to Jepara', '05:30', 150),
+        transfer('Ferry to Karimunjawa', '10:00', 300),
+        transfer('Evening boat around the bay', '20:00', 60),
+      ),
+      { text: 'Drafted' },
+      { text: 'Drafted' },
+    );
+    await say('2 days in Karimunjawa from Semarang');
+    expect(toolAnswers(asked[2]!).join()).not.toContain('NOT done');
+    const stay = Object.values(trip.items).find((i) => i.type === 'stay')!;
+    expect(stay.startTime).toBe('15:00');
+  });
+
+  it('keeps the facts of the first sentence when the model cannot be reached', async () => {
+    server.web.on('chat/completions', () => new Response('{}', { status: 402 }));
+    const events = await say('Bali with 3 friends for 4 days from Bandung, max 8 juta');
+    expect(events.at(-1)).toMatchObject({ type: 'run.error', data: { retryable: false } });
+    expect(trip.brief).toMatchObject({
+      destinations: { value: ['Bali'], provenance: 'stated' },
+      origin: { value: 'Bandung' },
+      travelers: { value: { adults: 4, children: 0, infants: 0 } },
+      targetBudgetIdr: { value: 8_000_000 },
+      // Nobody said when.
+      dates: { provenance: 'assumed' },
+    });
+    expect(trip.days).toHaveLength(4);
+  });
+
   it('goes on with a long plan as long as every answer fills some days', async () => {
     const day = (n: number) => edit(add(`Walk ${n}`, n, '10:00'));
     const asked = fakeChatModel(
@@ -382,6 +428,7 @@ describe('the names of places', () => {
             id: `${name} ${latitude}`,
             displayName: { text: name },
             location: { latitude, longitude },
+            formattedAddress: `${name}, a street`,
             types: name === 'Karimunjawa' ? ['island', 'natural_feature'] : ['cafe'],
           })),
       };
@@ -415,6 +462,31 @@ describe('the names of places', () => {
       { name: 'amore kitchen', area: '-6,110' },
       { name: 'karimunjawa', area: 'cities' },
     ]);
+  });
+
+  it('are looked for around the cities the change adds', async () => {
+    googleKnows(['Kinkaku-ji', 35.04, 135.73]);
+    const place = add('Kinkaku-ji', 2, '09:00', { place: 'Kinkaku-ji' });
+    fakeChatModel(
+      server.web,
+      edit({ do: 'set_trip', destination: 'Tokyo', start_date: '2027-02-12', days: 3 }),
+      edit({ do: 'set_trip', and_then: ['Kyoto'] }, place),
+      { text: 'Drafted' },
+    );
+    await say('Tokyo and Kyoto in 3 days');
+    expect(pins()).toEqual({ 'Kinkaku-ji': 'Kinkaku-ji 35.04' });
+  });
+
+  it('count only with the city in the address when nobody knows where that is', async () => {
+    googleKnows(['Crazy House', 40.7, -74], ['Lat Market', 11.94, 108.43]);
+    fakeChatModel(
+      server.web,
+      edit({ do: 'set_trip', destination: 'Unheard', start_date: '2027-02-12', days: 1 }),
+      edit(add('Crazy House', 1, '09:00', { place: 'Crazy House' })),
+      { text: 'Drafted' },
+    );
+    await say('1 day in Unheard');
+    expect(pins()).toEqual({ 'Crazy House': null });
   });
 
   it('are found in every city of the trip', async () => {
@@ -870,7 +942,7 @@ describe('looking things up', () => {
     );
     await say('Plan the way to Bandung');
     expect(toolAnswers(asked[1]!)[0]).toContain('A transfer needs duration_min');
-    expect(toolAnswers(asked[2]!)[0]).toContain('A transfer needs duration_min');
+    expect(toolAnswers(asked[2]!)[0]).toContain('too short for this way');
     expect(Object.values(trip.items)).toMatchObject([{ type: 'transfer', durationMin: 180 }]);
   });
 

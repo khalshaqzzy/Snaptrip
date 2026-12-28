@@ -28,7 +28,7 @@ import { isFor, type Flights } from '../kiwi/flights.js';
 import type { LiveContexts } from '../maps/live-contexts.js';
 import type { Places } from '../maps/places.js';
 import { TurnClosed, type Turn } from '../runs/turn.js';
-import { Draft, freeDays, makesDays, type ChangeRequest } from './changes.js';
+import { citiesAfter, Draft, freeDays, makesDays, type ChangeRequest } from './changes.js';
 import { describe, findingsForModel, uncheckedForModel } from './findings.js';
 import { Names } from './names.js';
 import { offerForModel, planForModel, quote, ridesForModel, stopForModel } from './plan-view.js';
@@ -422,13 +422,17 @@ export class Toolbox {
     ].filter((name) => !this.names.placeOf(name) && !/^s\d+$/i.test(name));
     if (!wanted.length) return new Map();
     const { doc } = await this.turn.current();
-    const named = changes.find((c) => c.do === 'set_trip' && c.destination);
-    if (named?.do !== 'set_trip') return this.find(doc, wanted);
-    // The plan does not know its new cities yet.
-    const cities = [named.destination!, ...(named.and_then ?? [])];
     const { brief } = doc;
+    // The plan does not know its new cities yet.
+    const cities = changes.reduce<string[] | null>(
+      (known, c) => (c.do === 'set_trip' ? (citiesAfter(doc, c) ?? known) : known),
+      null,
+    );
+    if (!cities) return this.find(doc, wanted);
     const destinations = { ...brief.destinations, value: cities };
-    return this.find({ ...doc, items: {}, brief: { ...brief, destinations } }, wanted);
+    // Stops in the old city say nothing about where the new one is.
+    const items = cities[0] === brief.destinations.value[0] ? doc.items : {};
+    return this.find({ ...doc, items, brief: { ...brief, destinations } }, wanted);
   }
 
   private async find(doc: TripDocument, wanted: string[]): Promise<Map<string, FoundId>> {
@@ -445,7 +449,7 @@ export class Toolbox {
         // Without a point to look around, the name of the city has to do.
         const [city] = cities;
         const query = near.length || !city || name.includes(city) ? name : `${name}, ${city}`;
-        const place = await places.byName(query, there ? [there] : near, cities.join(' '));
+        const place = await places.byName(query, there ? [there] : near, cities);
         return [name, place.ok ? place.value : undefined] as const;
       }),
     );

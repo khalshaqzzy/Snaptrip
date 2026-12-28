@@ -882,7 +882,14 @@ function Attention({ tripId, koper }: { tripId: string; koper: KoperState }) {
   if (!talking && last) {
     const asks = pending !== undefined || (last.question !== null && koper.unseen !== null);
     const cut = last.end?.status === 'interrupted';
-    if (koper.active || asks || cut || (koper.unseen && !back.check && opened <= about)) {
+    // It changed nothing, so it has no version, and is still news.
+    const failed = last.end?.status === 'failed';
+    if (
+      koper.active ||
+      asks ||
+      cut ||
+      (koper.unseen && !back.check && (failed || opened <= about))
+    ) {
       return (
         <KoperNews
           turn={open ?? last}
@@ -890,7 +897,7 @@ function Attention({ tripId, koper }: { tripId: string; koper: KoperState }) {
           pending={pending}
           asks={asks}
           lost={koper.lost}
-          old={doc.version > about}
+          old={!failed && doc.version > about}
           onDismiss={asks || cut || koper.active ? null : () => markSeen(tripId, last.run.id)}
         />
       );

@@ -44,6 +44,8 @@ import type { Names } from './names.js';
 const AHEAD_DAYS = 45;
 /** The fastest way over land there is, a train that stops nowhere. */
 const FASTEST_KMH = 250;
+/** Between two parts of one way, such as a drive to the port and the ferry. */
+const LONGEST_WAIT = 4 * 3_600_000;
 
 const Text = z.string().trim().min(1).max(200);
 const Time = z
@@ -175,6 +177,17 @@ export const ChangeSchema = z.discriminatedUnion('do', [
 export type ChangeRequest = z.infer<typeof ChangeSchema>;
 type Request<T extends ChangeRequest['do']> = Extract<ChangeRequest, { do: T }>;
 
+/** The cities of the trip once this change is made, or null when it does not name one. */
+export function citiesAfter(doc: TripDocument, change: Request<'set_trip'>): string[] | null {
+  const [first, ...further] = doc.brief.destinations.value;
+  if (!change.destination && !(change.and_then && first)) return null;
+  // What the plan says already stays as the traveler wrote it.
+  const again = plain(change.destination ?? first!) === plain(first ?? '');
+  // "In Yogyakarta" for a trip that goes on to Solo is no reason to forget Solo.
+  const others = change.and_then ?? (again ? further : []);
+  return [...new Set([again ? first! : change.destination!, ...others])];
+}
+
 const no = (message: string): never => {
   throw new SnaptripError('VALIDATION', message);
 };
@@ -295,18 +308,11 @@ export class Draft {
         [key]: { value, provenance: stated.has(as) || stated.has(key) ? 'stated' : 'assumed' },
       });
     if (change.origin) set('origin', change.origin, 'origin');
-    const [first, ...further] = brief.destinations.value;
-    if (change.destination || (change.and_then && first)) {
-      // What the plan says already stays as the traveler wrote it.
-      const again = plain(change.destination ?? first!) === plain(first ?? '');
-      const cities = [
-        again ? first! : change.destination!,
-        // "In Yogyakarta" for a trip that goes on to Solo is no reason to forget Solo.
-        ...(change.and_then ?? (again ? further : [])),
-      ];
+    const cities = citiesAfter(this.doc, change);
+    if (cities) {
       const news = JSON.stringify(cities) !== JSON.stringify(brief.destinations.value);
       if (news || brief.destinations.provenance !== 'stated') {
-        set('destinations', [...new Set(cities)], 'destination');
+        set('destinations', cities, 'destination');
       }
       const zone = zoneForCity(cities[0]) ?? validZone(change.time_zone);
       if (zone) set('timeZone', zone, 'time_zone');
@@ -484,10 +490,15 @@ export class Draft {
       airportLocation(airportForCity(city ?? undefined) ?? ''),
     );
     // A ferry between two islands says nothing about the way from home.
-    const home = origin.value && label.toLowerCase().includes(origin.value.toLowerCase());
-    const least = Math.max(15, home && from && to ? (distanceKm(from, to) / FASTEST_KMH) * 60 : 0);
-    if (durationMin === undefined || durationMin <= least) {
+    const names = (city: string | null | undefined) =>
+      Boolean(city) && label.toLowerCase().includes(city!.toLowerCase());
+    // The way to the port at home is a short one.
+    const whole = names(origin.value) && destinations.value.some(names);
+    const least = Math.max(15, whole && from && to ? (distanceKm(from, to) / FASTEST_KMH) * 60 : 0);
+    if (durationMin === undefined) {
       no('A transfer needs duration_min: how long the whole way takes, from door to door');
+    } else if (durationMin < least) {
+      no(`${durationMin} minutes is too short for this way. Give duration_min from door to door`);
     }
   }
 
@@ -603,7 +614,7 @@ export class Draft {
 
   /** Rooms are ready from two, but nobody checks in before the landing or before the train is there. */
   private checkIn(date: string, usual: string): string {
-    const there = this.waysOn(date)[0];
+    const there = this.arrivalOn(date);
     const end = there && itemEnd(there);
     const arrives = end ? fromInstant(Math.ceil(end / HALF_HOUR) * HALF_HOUR, there.endZone) : null;
     const from = arrives?.date === date && arrives.time > usual ? arrives.time : usual;
@@ -616,7 +627,15 @@ export class Draft {
     return checkInAfter({ arriveDate, arriveTime, international }, date, from);
   }
 
-  /** The trains, ferries and drives of a day, the first one first. A later one is the way back. */
+  /** The last ride of the way there: a drive to the port and the ferry are one way, an evening ride back is not. */
+  private arrivalOn(date: string): Item | undefined {
+    return this.waysOn(date).reduce<Item | undefined>((last, way) => {
+      if (!last) return way;
+      return itemStart(way)! - (itemEnd(last) ?? itemStart(last)!) <= LONGEST_WAIT ? way : last;
+    }, undefined);
+  }
+
+  /** The trains, ferries and drives of a day, the first one first. */
   private waysOn(date: string): Item[] {
     const day = this.doc.days.find((d) => d.date === date);
     return itemsInDay(this.doc, day?.id ?? null)

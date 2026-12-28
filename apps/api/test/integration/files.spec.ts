@@ -7,6 +7,7 @@ import { Photos } from '../../src/media/photos.js';
 import { Proofs } from '../../src/proofs/proofs.js';
 import type { TestBrowser } from '../support/browser.js';
 import { createTestDatabase, type TestDatabase } from '../support/database.js';
+import { fakeGoogleMaps } from '../support/google-maps.js';
 import { startServer, type TestServer } from '../support/server.js';
 import { apply, newId, plannedTrip, stop } from '../support/trips.js';
 
@@ -27,7 +28,7 @@ beforeAll(async () => {
 afterAll(() => database.drop());
 beforeEach(async () => {
   await database.empty();
-  server = await startServer(database);
+  server = await startServer(database, { env: { GOOGLE_MAPS_SERVER_API_KEY: 'a-test-key' } });
   ana = server.browser();
   await ana.signIn('ana');
   provider = ana.provider;
@@ -224,6 +225,37 @@ describe('booking files', () => {
       dayId: result.trip.days[0]!.id,
       locked: true,
     });
+  });
+
+  it('put a hotel on the map when it is known there, and go on without it otherwise', async () => {
+    const hotel = {
+      ...flight,
+      category: 'stay',
+      provider: 'Sanur Beach Hotel',
+      confirmation_code: null,
+      segments: [],
+      stay: { check_in: '2027-02-12', check_out: '2027-02-15', check_in_time: '14:00', page: 1 },
+    };
+    const other = { ...hotel, provider: 'Quiet Garden Inn' };
+    reads(hotel, other);
+    fakeGoogleMaps(server.web, { 'Sanur Beach Hotel': { lat: -8.69, lng: 115.26 } });
+    const proof = await upload();
+    const placeOf = async (bookingIndex: number, label: string) => {
+      const { version } = await provider.trips.get({ tripId: trip.id });
+      const result = await provider.proofs.confirm({
+        proofId: proof.id,
+        bookingIndex,
+        paymentStatus: 'paid',
+        itemIds: null,
+        amountIdr: null,
+        clientMutationId: newId('m'),
+        baseVersion: version,
+      });
+      if (result.status !== 'applied') throw new Error(result.status);
+      return Object.values(result.trip.items).find((i) => i.label === label)?.placeId;
+    };
+    expect(await placeOf(0, 'Sanur Beach Hotel')).toBe('Sanur Beach Hotel');
+    expect(await placeOf(1, 'Quiet Garden Inn')).toBeNull();
   });
 
   it('lose every long number and code, however it is written', async () => {

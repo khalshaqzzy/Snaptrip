@@ -2,7 +2,7 @@ import {
   FEED_BUDGETS,
   FEED_DAYS,
   FeedFiltersSchema,
-  feedNeedle,
+  feedNeedles,
   SnaptripError,
   type EndpointOutput,
   type EndpointRegistry,
@@ -104,11 +104,15 @@ function filtered<O>(
   query: SelectQueryBuilder<Tables, 'feed_entries' | 'stories' | 'saves', O>,
   { destination, duration, budget, tag }: FeedFilters,
 ) {
-  const needle = feedNeedle(destination);
+  const needles = feedNeedles(destination);
   let q = query;
   // Days and routes are for browsing. A search lists each trip once.
-  if (needle || duration || budget || tag) q = q.where('feed_entries.kind', '=', 'trip');
-  if (needle) q = q.where(sql<boolean>`strpos(feed_entries.search, ${needle}) > 0`);
+  if (needles.length || duration || budget || tag) q = q.where('feed_entries.kind', '=', 'trip');
+  if (needles.length) {
+    q = q.where((eb) =>
+      eb.or(needles.map((needle) => sql<boolean>`strpos(feed_entries.search, ${needle}) > 0`)),
+    );
+  }
   if (duration) {
     const [least, most] = FEED_DAYS[duration];
     q = q.where('feed_entries.duration_days', '>=', least);

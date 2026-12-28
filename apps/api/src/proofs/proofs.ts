@@ -19,6 +19,7 @@ import type { Log } from '../core/log.js';
 import { DAY_MS, MINUTE_MS, type Runtime } from '../core/runtime.js';
 import type { Database } from '../core/schema.js';
 import type { Units } from '../core/unit.js';
+import type { Places } from '../maps/places.js';
 import type { PrivateFiles } from '../media/files.js';
 import { problemOf, typeOf } from '../media/inspect.js';
 import { toMutationResult, type TripStore } from '../trips/trip-store.js';
@@ -41,6 +42,7 @@ export class Proofs implements OnApplicationBootstrap {
     private readonly store: TripStore,
     private readonly files: PrivateFiles,
     private readonly reader: Reader,
+    private readonly places: Places,
   ) {}
 
   /** A restart ends every reading under way. The file is still there to look at. */
@@ -170,8 +172,24 @@ export class Proofs implements OnApplicationBootstrap {
     return rows.map(toProof);
   }
 
+  /** Where the hotel of a file is, so the rides to it are known. Without an answer it has no pin yet. */
+  private async hotelOnMap(userId: string, tripId: string, input: Confirm): Promise<string | null> {
+    const row = await this.db
+      .selectFrom('booking_documents')
+      .select('extraction')
+      .where('id', '=', input.proofId)
+      .executeTakeFirst();
+    const booking = row?.extraction?.bookings[input.bookingIndex];
+    if (!booking?.stay || !booking.provider) return null;
+    const { doc } = await this.store.owned(userId, tripId);
+    const cities = doc.brief.destinations.value;
+    const found = await this.places.byName(booking.provider, await this.places.around(doc), cities);
+    return found.ok ? found.value : null;
+  }
+
   async confirm(userId: string, input: Confirm): Promise<MutationResult> {
     const { trip_id: tripId } = await this.owned(userId, input.proofId);
+    const placeId = await this.hotelOnMap(userId, tripId, input);
     return this.units.run(async ({ tx }) => {
       const trip = await this.store.lock(tx, userId, tripId);
       if (await this.store.wasApplied(tx, tripId, input.clientMutationId)) {
@@ -195,6 +213,7 @@ export class Proofs implements OnApplicationBootstrap {
         amountIdr: input.amountIdr,
         documentId: row.id,
         newId: () => this.runtime.id('item'),
+        placeId,
       });
       const applied = await this.store.apply(tx, trip, ops, {
         actor: 'user',

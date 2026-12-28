@@ -1,5 +1,6 @@
 import { applyOps } from './apply.js';
 import { hoursAt, rippleDay, TIGHT_MIN } from './diagnose.js';
+import { ownCheckIn } from './flows.js';
 import type { EphemeralLiveContext } from './live.js';
 import type { OpOf, TripOp } from './ops.js';
 import { deriveLegs, isProtected, itemsInDay, leaveFrom } from './schedule.js';
@@ -192,6 +193,22 @@ export function retimeOps(doc: TripDocument, update: OpOf<'update_item'>, now: s
       afterItemId: previous?.id ?? null,
     },
   ];
+}
+
+/** Takes a stop out. A room that only waited for the flight there can be entered at the usual time again. */
+export function removeOps(doc: TripDocument, itemId: string, now: string): TripOp[] {
+  const remove: TripOp = { type: 'remove_item', itemId };
+  const first = itemsInDay(doc, doc.days[0]?.id ?? null).find((i) => i.type === 'flight');
+  if (first?.id !== itemId) return [remove];
+  const back = Object.values(doc.items)
+    .filter((i) => i.type === 'stay' && i.dayId !== null && !isProtected(doc, i))
+    .flatMap((stay): TripOp[] => {
+      const startTime = ownCheckIn(doc, stay);
+      if (!stay.startTime || startTime === stay.startTime) return [];
+      const patch = { startTime, flexibility: stay.flexibility };
+      return retimeOps(doc, { type: 'update_item', itemId: stay.id, patch }, now);
+    });
+  return [...back, remove];
 }
 
 /** Where a stop belongs in a day by its time: the stop it follows, null for first. Never after the flight home. */

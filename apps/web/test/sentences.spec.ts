@@ -32,6 +32,14 @@ describe('how people write in Indonesian', () => {
     ['5 days in Tokyo with my wife, our son and daughter', 2, 2],
     ['Bali for 2 adults, 2 kids and a toddler', 2, 3],
     ['Bali 3 days, me and my son', 1, 1],
+    ['Bali with 3 friends for 4 days', 4, 0],
+    ['Bali sama 3 teman', 4, 0],
+    ['4 days in Bali for 4 friends', 4, 0],
+    ['2 couples to Lombok 3 days', 4, 0],
+    ['Saya, istri dan 2 anak ke Belitung 3 hari', 2, 2],
+    ['Me, my husband and son to Bali 4 days', 2, 1],
+    ['Aku, suami, sama 2 anak ke Bali', 2, 2],
+    ['Bali 4 days with my parents', 3, 0],
   ])('counts who goes in “%s”', (words, adults, children) => {
     expect(read(words).party).toMatchObject({ adults, children });
   });
@@ -67,8 +75,35 @@ describe('how people write in Indonesian', () => {
     ['5 days in Jakarta to relax', null, 'Jakarta', []],
     ['Bali to Ubud 3 days', null, 'Bali', []],
     ['solo to Bali 3 days', null, 'Bali', []],
+    ['I live in Jakarta and want to go to Labuan Bajo', 'Jakarta', 'Labuan Bajo', []],
+    ["I'm in Surabaya, take me to Bali", 'Surabaya', 'Bali', []],
+    ['Aku tinggal di Bandung, mau ke Jogja', 'Bandung', 'Yogyakarta', []],
+    ['Nusa Penida day trip from Bali', 'Bali', 'Nusa Penida', []],
+    ['5 hari di Karimunjawa berangkat dari Semarang', 'Semarang', 'Karimunjawa', []],
+    ['ke Bogor pakai mobil pribadi', null, 'Bogor', []],
+    ['Trip to Nara, Kyoto and Osaka', null, 'Nara', ['Kyoto', 'Osaka']],
+    ['Penang then Kuala Lumpur', null, 'Penang', ['Kuala Lumpur']],
+    ['Rome, Florence and Venice in 10 days', null, 'Rome', []],
   ])('knows where “%s” starts and where it goes', (words, origin, destination, others) => {
     expect(read(words)).toMatchObject({ origin, destination, others });
+  });
+
+  it('reads dates as they are written with slashes and as “5th”', () => {
+    const dates = { startDate: '2027-02-01', endDate: '2027-02-05' };
+    expect(read('Bali 01/02/2027 - 05/02/2027').dates).toEqual(dates);
+    expect(read('Bali Feb 1st to 5th').dates).toEqual(dates);
+    expect(wishesIn('Bali Feb 1st to 5th')).toBe('');
+    expect(read('Rome and Venice in 10 days').days).toBe(10);
+    expect(read('leaving in 10 days to Bali').days).toBeNull();
+  });
+
+  it('keeps in words what no field can hold', () => {
+    expect(wishesIn('Bali 4 days 12 people')).toBe('12 people in all');
+    expect(wishesIn('Tokyo 5 days budget $2000 for two')).toBe('budget $2000');
+    expect(read('Tokyo budget $2 m').budgetIdr).toBeNull();
+    expect(wishesIn('Singapore 3 days budget 800 SGD')).toBe('budget 800 SGD');
+    expect(wishesIn('Bali 25/12 to 30/12')).toBe('25/12 to 30/12');
+    expect(wishesIn('Bali 5 days, 2 adults and my parents')).toBe('parents');
   });
 
   it('starts from Solo', () => {

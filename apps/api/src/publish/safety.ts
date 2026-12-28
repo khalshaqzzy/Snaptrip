@@ -50,7 +50,10 @@ export function refusePersonalData(story: PublicStorySnapshot): void {
     ['The title', story.title],
     ...story.destinations.map((text): [string, string] => ['A destination', text]),
     ...story.tags.map((text): [string, string] => ['An interest of the trip', text]),
-    ...photosOf(story).map((photo): [string, string] => ['A photo caption', photo.caption]),
+    ...photosOf(story).map((photo): [string, string] => [
+      `The caption “${photo.caption.length > 40 ? `${photo.caption.slice(0, 40)}…` : photo.caption}”`,
+      photo.caption,
+    ]),
     ...story.days.flatMap((day) =>
       day.stops.map((stop): [string, string] => [`A stop on Day ${day.number}`, stop.label]),
     ),

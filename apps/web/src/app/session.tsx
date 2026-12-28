@@ -380,7 +380,10 @@ const refused = (error: unknown) => toast({ message: errorText(error), tone: 'pr
 async function claimIntent(intentId: string): Promise<string | null> {
   const { resultTripId, action } = await data().intents.claim({ intentId });
   if (action.kind === 'plan_prompt') forgetDrafts();
-  if (action.kind === 'save') void queryClient.invalidateQueries({ queryKey: ['saved'] });
+  if (action.kind === 'save') {
+    void queryClient.invalidateQueries({ queryKey: ['saves'] });
+    void queryClient.invalidateQueries({ queryKey: ['feed'] });
+  }
   if (resultTripId) return `/trip/${resultTripId}`;
   return action.kind === 'save' ? `/t/${action.slug}` : null;
 }

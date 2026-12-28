@@ -270,11 +270,16 @@ function count(question: Question, message: AssistantMessage, usage: Usage | nul
   };
 }
 
-export const unavailable = () =>
-  new SnaptripError(
-    'UPSTREAM_DEGRADED',
-    'Koper is not available right now. You can still edit the plan by hand',
-  );
+/** An empty account, a wrong key or a request it does not accept. Asking again changes nothing. */
+export class ModelRefused extends SnaptripError {
+  constructor(readonly status?: number) {
+    super(
+      'UPSTREAM_DEGRADED',
+      'Koper is not available right now. You can still edit the plan by hand',
+    );
+  }
+}
+export const unavailable = () => new ModelRefused();
 
 /** DeepSeek checks what it is sent, and says so with the status of a mistake. */
 const isRefusal = (error: unknown) =>
@@ -291,5 +296,5 @@ function translate(error: unknown): unknown {
     return new TryAgain(`status ${status}`, Number.isFinite(seconds) ? seconds * 1000 : undefined);
   }
   // 402 is an empty account, 401 a wrong key, 400 and 422 a mistake of ours. None gets better.
-  return Object.assign(unavailable(), { cause: `status ${status}` });
+  return Object.assign(new ModelRefused(status), { cause: `status ${status}` });
 }

@@ -110,6 +110,13 @@ const onlyMoney = (was: Entity, is: Entity) =>
     return deepEqual(pick(was, fields), pick(is, fields));
   });
 
+/** Found on the map, and otherwise as it was. Nobody has to read that. */
+const onlyPin = (was: Entity, is: Entity) =>
+  groupsOf('item').every(([, all]) => {
+    const fields = all.filter((f) => f !== 'placeId');
+    return deepEqual(pick(was, fields), pick(is, fields));
+  });
+
 /** Another hour of the same day. */
 const onlyTime = (was: Entity, is: Entity) =>
   (was as { startTime?: unknown }).startTime !== (is as { startTime?: unknown }).startTime &&
@@ -150,6 +157,7 @@ export function buildReceipt(
     // Several edits read as one: only what differs between the two documents counts.
     const [was, is] = [getEntity(before, entity, id), getEntity(after, entity, id)];
     if (!was && !is) continue;
+    if (entity === 'item' && was && is && !deepEqual(was, is) && onlyPin(was, is)) continue;
     let action: StoredReceipt['changes'][number]['action'];
     if (!was) action = 'added';
     else if (!is) action = 'removed';

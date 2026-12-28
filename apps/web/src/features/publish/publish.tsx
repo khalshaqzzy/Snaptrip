@@ -108,6 +108,7 @@ function Editor({ doc }: { doc: TripDocument }) {
   const [side, setSide] = useState<'edit' | 'preview'>('edit');
   const [takeDown, setTakeDown] = useState(false);
   const [fixed, setFixed] = useState(false);
+  const [tried, setTried] = useState('');
   const signedOut = useSessionEnded();
   const online = useOnline();
   // What people would see is the saved plan, and something taken out since would still be in it.
@@ -149,6 +150,12 @@ function Editor({ doc }: { doc: TripDocument }) {
     document.documentElement.style.setProperty('--dock', '3.5rem');
     return () => void document.documentElement.style.removeProperty('--dock');
   }, []);
+  /** Everything of the plan that people would read. */
+  const words = JSON.stringify([
+    doc.brief.destinations.value,
+    Object.values(doc.items).map((i) => [i.dayId, i.label]),
+    photos.data?.map((p) => p.caption),
+  ]);
   const publish = useMutation({
     mutationFn: async () => {
       // The button does not wait for an edit on its way, so this does.
@@ -167,6 +174,8 @@ function Editor({ doc }: { doc: TripDocument }) {
     },
     // Before the answer: a title that is refused at once was sent as well.
     onMutate: () => set({ sent: choices.title }),
+    // Only now: a caption that was still being saved was sent as well.
+    onError: () => setTried(words),
     onSuccess: () => {
       setFixed(false);
       return queryClient.invalidateQueries({ queryKey: ['publication', tripId] });
@@ -201,11 +210,14 @@ function Editor({ doc }: { doc: TripDocument }) {
   const answer = failed ? errorSentence(publish.error) : null;
   const sameTitle = sent === null || sent === choices.title;
   const onTitle = answer?.startsWith('The title ') ?? false;
+  // A stop or a caption was refused at once. After it changed, the refusal says nothing anymore.
+  const rewritten =
+    publish.isError && errorCode(publish.error) === 'VALIDATION' && !onTitle && tried !== words;
   // Read once more since the answer was lost, the trip is known to be public or not.
   const lost = publish.error instanceof Unconfirmed;
   const unsure = lost && publication.dataUpdatedAt <= (publish.error as Unconfirmed).at;
   const complaint =
-    checking || live || (onTitle && !sameTitle)
+    checking || live || (onTitle && !sameTitle) || rewritten
       ? null
       : lost && !unsure
         ? 'The connection was lost before it arrived. Your trip is still private, so you can publish it again.'

@@ -12,6 +12,7 @@ import {
   type TripDocument,
 } from '@snaptrip/shared';
 import { randomInt } from 'node:crypto';
+import { ModelRefused } from '../ai/chat-model.js';
 import type { Reader } from '../ai/reader.js';
 import type { Spend } from '../ai/spend.js';
 import type { Config } from '../config.js';
@@ -49,6 +50,8 @@ const PRIVATE: Publication = {
   about: null,
   photoId: null,
 };
+const NOBODY =
+  'Trips cannot be checked for publishing right now. Yours stays private. Try again later';
 const UNFINISHED = {
   reason: 'The check did not come to an end. Publish again to start a new one',
   about: 'other' as const,
@@ -172,10 +175,7 @@ export class Publications implements BeforeApplicationShutdown {
   /** Better to say so at once than to let the traveler wait for a check that cannot happen. */
   private async canCheck(userId: string): Promise<void> {
     if (!this.reader.ready) {
-      throw new SnaptripError(
-        'UPSTREAM_DEGRADED',
-        'Trips cannot be checked for publishing right now. Yours stays private. Try again later',
-      );
+      throw new SnaptripError('UPSTREAM_DEGRADED', NOBODY);
     }
     await this.spend.check(this.keyed.hash('model', userId)).catch((error: unknown) => {
       if (!(error instanceof SnaptripError)) throw error;
@@ -244,10 +244,29 @@ export class Publications implements BeforeApplicationShutdown {
         return await this.check(tripId, known);
       } catch (error) {
         if (signal.aborted) return;
+        // Nobody can look at the trip until the owner does something, so it is not kept waiting.
+        if (error instanceof ModelRefused && (await this.giveUp(tripId))) return;
         this.log.error('publishing not finished yet', error, { trip: tripId, attempt });
       }
       const pause = PAUSES_MS[Math.min(attempt, PAUSES_MS.length - 1)]!;
       await this.runtime.pause(pause, signal).catch(() => undefined);
+    }
+  }
+
+  private async giveUp(tripId: string): Promise<boolean> {
+    try {
+      const row = await this.db
+        .selectFrom('publications')
+        .select('pending')
+        .where('trip_id', '=', tripId)
+        .where('state', '=', 'checking')
+        .executeTakeFirst();
+      const verdict = { ok: false, reason: NOBODY, about: 'other', photoId: null } as const;
+      if (row?.pending) await this.refuse(tripId, row.pending.id, verdict);
+      return true;
+    } catch (error) {
+      this.log.error('a trip could not be made private', error, { trip: tripId });
+      return false;
     }
   }
 

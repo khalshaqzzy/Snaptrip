@@ -130,6 +130,8 @@ export function proofConfirmOps(
     amountIdr: number | null;
     documentId: string;
     newId: () => string;
+    /** The hotel of the file on the map, where it was found. */
+    placeId?: string | null;
   },
 ): TripOp[] {
   const slots = booking.segments.length || 1;
@@ -149,7 +151,7 @@ export function proofConfirmOps(
         {
           type: 'update_item',
           itemId,
-          patch: { ...patch, ...(renamed && { label: title, placeId: null }) },
+          patch: { ...patch, ...(renamed && { label: title, placeId: input.placeId ?? null }) },
         },
         ...(segment
           ? inOrder(doc, itemId, segment)
@@ -187,7 +189,12 @@ export function proofConfirmOps(
       itemId,
       dayId,
       ...(after !== undefined && { afterItemId: after }),
-      item: { type, label, ...patch },
+      item: {
+        type,
+        label,
+        ...patch,
+        ...(booking.stay && input.placeId && { placeId: input.placeId }),
+      },
     };
   });
   const isIdr = booking.currency === 'IDR' && booking.total !== null;
@@ -310,6 +317,20 @@ export function checkInAfter(landing: Landing, date: string, usual: string): str
   return from.time > usual ? from.time : usual;
 }
 
+const USUAL_CHECK_IN = '14:00';
+/** The hour of a stay without the flight in the plan: one that only waited for its landing is the usual one. */
+export function ownCheckIn(doc: TripDocument, stay: Item): string {
+  const start = stay.startTime ?? USUAL_CHECK_IN;
+  const flight = itemsInDay(doc, doc.days[0]?.id ?? null).find((i) => i.type === 'flight');
+  if (!stay.startDate || !flight?.endDate || !flight.endTime) return start;
+  const landing = {
+    arriveDate: flight.endDate,
+    arriveTime: flight.endTime,
+    international: flight.flight?.international,
+  };
+  return checkInAfter(landing, stay.startDate, USUAL_CHECK_IN) === start ? USUAL_CHECK_IN : start;
+}
+
 /**
  * Puts the first room after the flight that leads to it, on the day it lands. A booked or locked one
  * stays.
@@ -337,13 +358,15 @@ function checkInOps(
   if (!found || isProtected(doc, found.stay)) return [];
   const { day, stay } = found;
   const sameDay = day.date === flight.departDate;
-  const usual = stay.startTime ?? '14:00';
+  const usual = ownCheckIn(doc, stay);
   const international = crossesBorder(flight.from, flight.to);
   const startTime = checkInAfter({ ...flight, international }, day.date, usual);
   const here = itemsInDay(doc, day.id).map((i) => i.id);
   // By the clock it can be right while the day still lists the room first, from an earlier flight.
   const first = here.includes(flightId) && here.indexOf(stay.id) < here.indexOf(flightId);
-  if (startTime === usual && (!sameDay || usual > flight.departTime) && !first) return [];
+  if (startTime === stay.startTime && (!sameDay || startTime > flight.departTime) && !first) {
+    return [];
+  }
   const others: Placed[] = itemsInDay(doc, day.id).filter(
     (i) => i.id !== stay.id && i.id !== flightId,
   );
@@ -356,7 +379,7 @@ function checkInOps(
     });
   }
   return [
-    ...(startTime === usual
+    ...(startTime === stay.startTime
       ? []
       : [
           {

@@ -7,7 +7,7 @@ import {
   deriveLegs,
   diagnoseTrip,
   emptyLiveContext,
-  feedNeedle,
+  feedNeedles,
   flightsElsewhere,
   forkStory,
   itemsInDay,
@@ -16,12 +16,14 @@ import {
   proofConfirmOps,
   proofItems,
   remixDiff,
+  removeOps,
   restoreStopOps,
   sensibleOrder,
   stopTimes,
   travelDay,
   type ExtractedBooking,
   type Offer,
+  type TripOp,
 } from '../src/index.js';
 import { applied, newId, NOW, stop, trip } from './helpers.js';
 
@@ -516,6 +518,8 @@ describe('the room of the first night', () => {
     capturedAt: NOW,
     outdated: false,
   };
+  /** An offer that is not in the plan can only be tried for its times. */
+  const isPlan = (op: TripOp) => op.type !== 'upsert_booking' && op.type !== 'link_booking';
   const withStay = () => {
     const doc = trip({ destinations: ['Bali'] });
     return applied(
@@ -608,6 +612,28 @@ describe('the room of the first night', () => {
     expect(travelDay(after, 1)).toBeNull();
   });
 
+  it('goes back to its usual time with an earlier flight, or without one', () => {
+    const night = structuredClone(offer);
+    Object.assign(night.outbound[0]!, { arriveDate: '2027-02-13', arriveTime: '10:10' });
+    const doc = withStay();
+    const late = applied(doc, chooseOfferOps(doc, night, newId).filter(isPlan)).doc;
+    expect(late.items.stay!.startTime).toBe('23:30');
+
+    const morning = structuredClone(offer);
+    Object.assign(morning.outbound[0]!, { departTime: '06:00', arriveTime: '09:00' });
+    const early = applied(late, chooseOfferOps(late, morning, newId).filter(isPlan)).doc;
+    expect(early.items.stay!.startTime).toBe('14:00');
+
+    const flight = itemsInDay(late, late.days[0]!.id).find((i) => i.type === 'flight')!;
+    const without = applied(late, removeOps(late, flight.id, NOW)).doc;
+    expect(without.items.stay!.startTime).toBe('14:00');
+    // A time the traveler chose has nothing to do with the flight.
+    const own = applied(late, [
+      { type: 'update_item', itemId: 'stay', patch: { startTime: '22:15' } },
+    ]).doc;
+    expect(removeOps(own, flight.id, NOW)).toEqual([{ type: 'remove_item', itemId: flight.id }]);
+  });
+
   it('stays where it is when the traveler booked or locked it', () => {
     const doc = applied(withStay(), [{ type: 'set_lock', itemId: 'stay', locked: true }]).doc;
     const planned = applied(doc, chooseOfferOps(doc, doc.offers.late!, newId)).doc;
@@ -627,6 +653,25 @@ describe('the room of the first night', () => {
       'stay',
       'fly',
     ]);
+  });
+
+  it('is not the only thing nobody drives from to that airport', () => {
+    const base = trip({ destinations: ['Bali'] });
+    const [first, last] = [base.days[0]!.id, base.days.at(-1)!.id];
+    const fly = (id: string, dayId: string, from: string, to: string) =>
+      stop(id, dayId, '16:10', 175, {
+        type: 'flight',
+        label: `${from} to ${to}`,
+        flight: { from, to, number: null, international: false },
+      });
+    const doc = applied(base, [
+      stop('lunch', first, '12:00', 60, { type: 'food' }),
+      fly('there', first, 'CGK', 'DPS'),
+      stop('market', last, '12:00'),
+      fly('home', last, 'DPS', 'CGK'),
+    ]).doc;
+    expect(deriveLegs(doc, doc.days[0]!)).toEqual([]);
+    expect(deriveLegs(doc, doc.days.at(-1)!).map((l) => l.id)).toEqual(['market--home']);
   });
 });
 
@@ -756,13 +801,16 @@ it('says that a stop of a copy that ended up in Ideas needs a look', () => {
 });
 
 it('knows the names people type for a place', () => {
-  expect(feedNeedle('Jogja ')).toBe('yogyakarta');
-  expect(feedNeedle('KL')).toBe('kuala lumpur');
-  expect(feedNeedle('Gunung Bromo')).toBe('bromo');
-  expect(feedNeedle('Danau  Toba')).toBe('toba');
-  expect(feedNeedle('jawa barat')).toBe('bandung');
-  expect(feedNeedle('kota')).toBe('kota');
-  expect(feedNeedle('k')).toBe('k');
-  expect(feedNeedle('Bali')).toBe('bali');
-  expect(feedNeedle(null)).toBe('');
+  expect(feedNeedles('Jogja ')).toEqual(['yogyakarta']);
+  expect(feedNeedles('KL')).toEqual(['kuala lumpur']);
+  expect(feedNeedles('Gunung Bromo')).toEqual(['bromo']);
+  expect(feedNeedles('Danau  Toba')).toEqual(['toba']);
+  expect(feedNeedles('jawa barat')).toEqual(['bandung']);
+  expect(feedNeedles('kota')).toEqual(['kota']);
+  expect(feedNeedles('k')).toEqual(['k']);
+  expect(feedNeedles('Bali')).toEqual(['bali']);
+  expect(feedNeedles(null)).toEqual([]);
+  expect(feedNeedles('Bali, Indonesia')).toEqual(['bali']);
+  expect(feedNeedles('liburan ke bali 3 hari')).toEqual(['bali']);
+  expect(feedNeedles('Indonesia')).toContain('yogyakarta');
 });

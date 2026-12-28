@@ -4,6 +4,7 @@ import type { Approval, TripOp } from './ops.js';
 import { itemsInDay } from './schedule.js';
 import type { CostSummary, FeedEntry, FeedFilters } from './social.js';
 import type { TripDocument } from './trip.js';
+import { KNOWN_PLACES } from './understand.js';
 
 // What the lists and comparisons show about a trip or a story, worked out the same way everywhere.
 
@@ -236,9 +237,30 @@ const OTHER_NAMES: Record<string, string> = {
 };
 /** “Gunung Bromo”, “Mount Bromo” and “Bromo” are one place. */
 const KIND = /^(?:gunung|mount|mt\.?|danau|lake|pulau|island of|kota|pantai)\s+(?=\S{3})/;
-/** What a search for a place looks for in titles and destinations. */
-export function feedNeedle(destination: string | null | undefined): string {
-  const typed = (destination ?? '').trim().toLowerCase().replace(/\s+/g, ' ').replace(KIND, '');
+/** “Liburan ke Bali 3 hari” and “4 days in Bali” look for Bali. */
+const FILLER =
+  /\b(?:\d+\s*(?:hari|malam|days?|nights?)|liburan|wisata|jalan[- ]jalan|holidays?|trips?|travel|ke|di|in|to)\b/g;
+/** Trips are kept by their places. “Solo” is left out, because it is also a way to travel. */
+const INDONESIA = [
+  ...KNOWN_PLACES.filter((p) => p.country === 'Indonesia' && p.name !== 'Solo').map((p) =>
+    p.name.toLowerCase(),
+  ),
+  ...['toba', 'ubud', 'komodo', 'bromo'],
+];
+
+/** What a search for a place looks for in titles and destinations: one of these. */
+export function feedNeedles(destination: string | null | undefined): string[] {
+  const typed = (destination ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+  const plain = typed.replace(FILLER, ' ').replace(/\s+/g, ' ').trim() || typed;
+  // “Bali, Indonesia” is Bali.
+  const [place = '', ...where] = plain.split(/\s*,\s*/).filter(Boolean);
+  if (!where.length && place.length > 3 && 'indonesia'.startsWith(place)) return INDONESIA;
+  const needle = feedNeedle(place);
+  return needle ? [needle] : [];
+}
+
+function feedNeedle(place: string): string {
+  const typed = place.replace(KIND, '');
   const known =
     typed in OTHER_NAMES
       ? typed
@@ -248,14 +270,15 @@ export function feedNeedle(destination: string | null | undefined): string {
 
 export function matchesFeedFilters(e: FeedEntry, f: Omit<FeedFilters, 'sort'>): boolean {
   const cost = e.perPersonIdr;
-  const needle = feedNeedle(f.destination);
+  const needles = feedNeedles(f.destination);
   // Days and routes are for browsing. A search lists each trip once.
-  const searching = Boolean(needle || f.duration || f.budget || f.tag);
+  const searching = Boolean(needles.length || f.duration || f.budget || f.tag);
   return (
     (!searching || e.kind === 'trip') &&
-    (!needle ||
-      e.destinations.some((d) => d.toLowerCase().includes(needle)) ||
-      e.title.toLowerCase().includes(needle)) &&
+    (!needles.length ||
+      needles.some((needle) =>
+        [e.title, ...e.destinations].some((text) => text.toLowerCase().includes(needle)),
+      )) &&
     (!f.duration || within(e.durationDays, FEED_DAYS[f.duration])) &&
     (!f.budget || (cost !== null && within(cost, FEED_BUDGETS[f.budget]))) &&
     (!f.tag || e.tags.includes(f.tag))

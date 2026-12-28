@@ -1,4 +1,10 @@
-import { SnaptripError, type RemixOrigin, type TripDocument, type TripOp } from '@snaptrip/shared';
+import {
+  parseTripPrompt,
+  SnaptripError,
+  type RemixOrigin,
+  type TripDocument,
+  type TripOp,
+} from '@snaptrip/shared';
 import { unavailable, type ChatMessage, type ChatModel, type ToolCall } from '../ai/chat-model.js';
 import type { Config } from '../config.js';
 import { Keyed } from '../core/crypto.js';
@@ -65,8 +71,37 @@ export class Koper extends Agent {
       { role: 'system', content: SYSTEM_PROMPT },
       { role: 'user', content: await this.opening(turn, tools, start, remix, unfinished) },
     ];
-    const answer = await this.loop(turn, tools, messages, isDraft);
+    let answer: string;
+    try {
+      answer = await this.loop(turn, tools, messages, isDraft);
+    } catch (error) {
+      if (isDraft && !turn.signal.aborted) await this.keepFacts(turn, tools);
+      throw error;
+    }
     return this.finish(turn, tools, start, await this.checked(turn, start, messages, answer));
+  }
+
+  /** Without the model a new trip still gets the facts of its first sentence, to go on with by hand. */
+  private async keepFacts(turn: Turn, tools: Toolbox): Promise<void> {
+    if ((await turn.current()).doc.brief.destinations.value.length) return;
+    const said = parseTripPrompt(turn.prompt, this.services.runtime.now().getTime());
+    if (!said.destination) return;
+    const facts = {
+      destination: said.destination,
+      ...(said.others.length && { and_then: said.others.slice(0, 3) }),
+      ...(said.origin && { origin: said.origin }),
+      ...(said.dates && { start_date: said.dates.startDate }),
+      ...(said.days && { days: said.days }),
+      ...said.party,
+      ...(said.budgetIdr && { budget_idr: said.budgetIdr }),
+    };
+    const change = { do: 'set_trip', ...facts, stated: Object.keys(facts) };
+    await tools
+      .run('edit_trip', JSON.stringify({ changes: [change] }))
+      // What went wrong before is what the traveler has to hear.
+      .catch((error: unknown) =>
+        this.services.log.warn('facts not kept', { run: turn.id, reason: String(error) }),
+      );
   }
 
   private async loop(

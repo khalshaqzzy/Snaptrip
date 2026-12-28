@@ -11,6 +11,7 @@ import {
   type TripOp,
 } from '@snaptrip/shared';
 import type { Approvals } from '../approvals/approvals.js';
+import { ModelRefused } from '../ai/chat-model.js';
 import type { Config } from '../config.js';
 import { json, type Db, type Tx } from '../core/db.js';
 import { notFound, toApiError } from '../core/errors.js';
@@ -444,7 +445,10 @@ export class Runs implements OnModuleInit, BeforeApplicationShutdown {
       if (!known) this.logger.error('run failed', ending.error);
       const error = known ? body : { ...body, message: 'Koper stopped unexpectedly' };
       // The same words would only be refused again, and a day that is used up stays so.
-      const retryable = error.code !== 'VALIDATION' && error.code !== 'RATE_LIMITED';
+      const retryable =
+        error.code !== 'VALIDATION' &&
+        error.code !== 'RATE_LIMITED' &&
+        !(ending.error instanceof ModelRefused);
       return { type: 'run.error', data: { error, retryable } };
     }
     const finished =

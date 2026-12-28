@@ -3,6 +3,7 @@ import {
   itemsInDay,
   moveOps,
   previewOps,
+  removeOps,
   slotInDay,
   type Item,
   type TripDocument,
@@ -36,13 +37,20 @@ function neighbourOf(doc: TripDocument, item: Item): string | undefined {
 }
 
 /** Takes a stop out, says so, and offers it back. */
-export function removeStop({ id, doc, edit }: Trip, item: Item): void {
+export function removeStop({ id, doc, live, edit }: Trip, item: Item): void {
   const next = neighbourOf(doc, item);
-  if (!edit([{ type: 'remove_item', itemId: item.id }], `Deleted ${item.label}`)) return;
+  // A return fare is one price for both ways.
+  const other =
+    item.type === 'flight' && item.bookingId && doc.bookings[item.bookingId]?.amountIdr
+      ? Object.values(doc.items).find((i) => i.id !== item.id && i.bookingId === item.bookingId)
+      : undefined;
+  if (!edit(removeOps(doc, item.id, live.now), `Deleted ${item.label}`)) return;
   focusStop(next);
   const takeBack = undoLast(id);
   toast({
-    message: `Deleted ${item.label}`,
+    message: other
+      ? `Deleted ${item.label}. ${other.label} keeps the price of both flights`
+      : `Deleted ${item.label}`,
     key: 'trip',
     action: { label: 'Undo', run: () => void takeBack().then(() => focusStop(item.id)) },
   });
