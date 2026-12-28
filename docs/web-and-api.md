@@ -183,10 +183,11 @@ that in the dialog.
 ## 6. Travel and booking
 
 **Routes and hours** are in ADR 0006. For the screens: every ride of every day needs an entry in `legs`, and an unavailable one needs `message`, because
-the page prints it. `openingPeriods: null` means not verified, an empty list means closed.
+the page prints it. A ride without an entry is shown as “Not checked yet”. `openingPeriods: null` means not verified, an empty list means closed.
 
 **Flights**
 
+- The comparison orders fares with `sensibleOrder`: one that saves almost nothing and takes hours longer goes behind.
 - The window searches by itself when the trip has no fares, or only fares for other dates. It shows the **newest search only**, and
   recognises it by `capturedAt`: all offers of one search must have the same value, to the millisecond.
 - An outage is `unavailable`, never an error and never an empty `live`. With older fares it is `cached`, with their own `capturedAt`.
@@ -210,6 +211,8 @@ Opening a site is never a purchase. Checks outlive a reload.
 
 - The page says that reading takes up to half a minute and that it can be closed. So finish the work when the connection is gone, and
   keep proxy and server from cutting it before 60 seconds.
+- A booking of the file has `segments` (flights), `stay` with an optional `checkInTime`, or `ride` (train, bus). A ride is confirmed as a stop
+  of the type transfer.
 - Which booking comes next is counted from the bookings in the trip that have this file as `documentId`. Write it in the same
   operation as the booking, and set the file to `confirmed` only after the last one.
 - “Leave this one out” on a later booking calls `proofs.discard` for the whole file, of which one booking is already in the plan. That booking

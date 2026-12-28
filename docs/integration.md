@@ -235,3 +235,42 @@ and giving Koper the prices of the original as fixed ones, because they belong t
 Checked live after the round: Seoul by metro (57 s, 18 of 20 rides with a time, the others go to a place without a pin), a copy of the
 Singapore trip (every ride between known places has a time), two days Malang and one Batu (75 s, the drive counted once), and a file with
 flights to Bali on the Singapore trip. Kiwi did not answer in this hour, so these plans have no fares and say so.
+
+### Round 5
+
+**A, planning.** Changed:
+
+- The budget page says “before flights” like the plan does, and is not green before the flights are counted. On a phone the money left and
+  what it leaves out stand on two lines, so neither is cut off.
+- Notes are not counted as stops in what Koper changed.
+- What Koper said about a proposal that was declined stays under its answer. Koper names the buttons “Approve” and “Keep my plan” as they are.
+- “Search flights again”, “Cek tiket pesawat lagi” and “pesan penginapan” open the comparison without a run.
+
+Declined: “Day 15:00”, a slip of the model that nothing in the code writes.
+
+**B, booking, publishing and copying.** Changed:
+
+- A stop or a night before the landing is found. With more than two such stops the day says it once. A night before the landing is offered as
+  “Start on 13 Feb”.
+- A fare that saves 3% at most and takes six hours longer or more goes behind the others. Koper says so when the fare it chose costs over 5%
+  more than the cheapest, or gets home after the last day.
+- A file with a train or bus ticket becomes a ride with its times (`content/samples/sample-train.pdf`), and a hotel file brings its check-in time.
+- A check-in after midnight says “after you land” with the day.
+- A copy looks up two things at most, as a first plan does.
+
+**C, the connection.** Changed:
+
+- A button pressed without a connection was kept by the query library and ran once the connection was back, also after “Keep trip”. Now it
+  fails at once and nothing runs later. While a deletion is on its way the dialog stays, because it cannot be called back.
+- “Undo” in a message takes back the change that the message is about, or nothing. After a clash, the message is replaced by one that leads to the
+  choice. Before, it took back an older change that was saved.
+- Publishing waits for edits that are not saved, and says so.
+- The page says that it is offline. Nothing turns without an end then: a ride that nobody looked up is “not checked yet”, and a search that
+  cannot be asked for does not show the trips of the last one.
+- “Not saved yet” in Koper's panel goes once the changes are saved.
+- When the first sentence of an answer is too long for a headline and the plan was changed, the headline says that it was updated.
+- Opening the budget from its card moves the focus to the total.
+
+Checked live after the round: two days in Malang by train, asked in Indonesian (43 s), the sample train ticket on it (read in 5 s, matched
+to the ride in the plan, which got its times, price and lock), an edit without a connection that was saved once it was back, and five days
+in Seoul (65 s, rides by metro with their times). Kiwi did not answer again, so the new order of fares is covered by tests only.

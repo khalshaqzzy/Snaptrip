@@ -39,6 +39,8 @@ Do not write these rules again in the API.
 - New dates take an open flight home, an open flight out and a stay for the whole trip along. Locked and
   booked ones stay. A booking for a day that no longer exists waits in Ideas.
 - Rides nobody chose are derived. A late landing is carried through the stay to the next stops.
+- `STILL_FLYING` is a day with more than two stops before the landing, and stands for all of them. `NIGHT_BEFORE_LANDING` is a warning on a stay
+  that starts the day before you arrive, with its fix. `findings.ts` puts both into words for the agent.
 - `HIGH_COMMUTE_LOAD` leaves out rides to and from an airport.
 - `Diagnostic.onStop` is the short text next to the stop, `message` stands alone, and `quickFix` holds ready
   operations.

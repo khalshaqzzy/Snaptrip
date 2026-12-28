@@ -149,6 +149,9 @@ Do not reopen these without a reason from the user.
 - Koper hears outcomes only. Anything new it is told about a place or ride goes through `findings.ts`, never as Google's own figures.
 - `LiveContexts.of(doc)` without `for` asks nobody and uses what is in memory. With it, calls count against that person.
 - `publications.pending` holds what was agreed to. Never build a public page from the trip as it is later.
+- Mutations run with `networkMode: 'always'`. The default of TanStack Query keeps a button pressed offline and runs it later, even after
+  the traveler changed their mind.
+- The Undo of a message comes from `undoLast` (`edits.ts`), taken when the message is made. A bare `undo` takes back whatever is last by then.
 - Every request has a time limit (`LONG` in `lib/data/http.ts` lists those that wait for a provider). Put a new slow endpoint there, or it is cut off after 12 s.
 - A trip can have several cities. `destinations[0]` is where the flights and the map start; show all of them with `join`.
 - A story keeps the lengths of its stops (`durationMin`). Without a length nothing can be checked against the next stop or the flight home.
@@ -195,6 +198,7 @@ Full results: `docs/spikes/provider-findings.md`.
 - Vitest writes no decorator metadata, so NestJS cannot guess dependencies: use `provide(Class, ...dependencies)`.
 - Integration tests copy the migrated `snaptrip_test` database. After changing a migration run `pnpm db:test:reset` and
   `pnpm db:test:migrate`, or they use the old tables.
+- A unit test measures speed (`diagnose.spec.ts`, 300 ms). It fails when the browser tests run beside it, so run those apart.
 - Never run `tsc` without `--noEmit` in `apps/api`: it puts `.js` files next to the sources, and tests then use those.
 - DeepSeek, Kiwi and Google Maps are reached through `core/web.ts`, which tests replace (`test/support/web.ts`). The reader of files (`test/support/reader.ts`) and the sign-in have doubles of their own.
 - Build `packages/shared` before starting an app, because apps import its compiled output.
