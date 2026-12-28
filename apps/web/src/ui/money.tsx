@@ -44,6 +44,8 @@ export function budgetLine(
   amount = formatIdr,
 ): string {
   if (budget === null) return 'No budget set';
+  // Without a cost there is nothing left over yet.
+  if (total === 0) return `Budget ${formatIdr(budget)}`;
   const left = budget - total;
   if (left < 0) return `${formatIdr(-left)} over your budget`;
   if (left === 0) return 'Exactly on budget';
@@ -53,7 +55,7 @@ export function budgetLine(
 }
 /** Money left that the rides may use up is not green. */
 const budgetTone = (total: number, budget: number | null, rides?: Money['rides']) =>
-  budget === null
+  budget === null || total === 0
     ? 'text-white/70'
     : total > budget
       ? 'text-[#ffa391]'
@@ -99,6 +101,7 @@ export function MoneyStrip({
   ticks = 48,
   tall = false,
   flush = false,
+  inside = false,
   pending = false,
   unpriced = 0,
   ...m
@@ -113,6 +116,8 @@ export function MoneyStrip({
   tall?: boolean;
   /** Part of a card that already has the corners. */
   flush?: boolean;
+  /** Inside a button, whose name is then made of the words here. */
+  inside?: boolean;
 }) {
   const total = m.paid + m.later + m.open;
   const over = m.budget !== null && total > m.budget;
@@ -132,9 +137,10 @@ export function MoneyStrip({
       ? kindsOf(m.kinds).map((k) => ({ ...k, short: k.label }))
       : segmentsOf(m)
   ).filter((p) => p.value > 0);
+  const Box = inside ? 'div' : 'section';
   return (
-    <section
-      aria-label="Trip cost"
+    <Box
+      {...(!inside && { 'aria-label': 'Trip cost' })}
       className={cx(
         ground,
         '@container px-3.5',
@@ -174,8 +180,8 @@ export function MoneyStrip({
           <span className="@min-[27rem]:hidden">
             {early
               ? ''
-              : left > 0 || over
-                ? `${shortIdr(Math.abs(left))} ${over ? 'over budget' : m.rides && !tight && !guess ? 'left before rides' : 'left'}`
+              : total > 0 && (left > 0 || over)
+                ? `${shortIdr(Math.abs(left))} ${over ? 'over' : m.rides && !tight && !guess ? 'left before rides' : 'left'}`
                 : budgetLine(total, m.budget)}
           </span>
         </p>
@@ -215,7 +221,7 @@ export function MoneyStrip({
           </p>
         )}
       </div>
-    </section>
+    </Box>
   );
 }
 

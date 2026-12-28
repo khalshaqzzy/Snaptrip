@@ -12,7 +12,7 @@ import { ArrowsClockwiseIcon, BriefcaseIcon, WarningIcon } from '@phosphor-icons
 import { useMutation } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 import { data, errorText, newId } from '../../lib/data/client.js';
-import { ago, dayMonth, formatIdr, minutes, plural, signedIdr, weekday } from '../../lib/format.js';
+import { ago, dayMonth, formatIdr, minutes, plural, weekday } from '../../lib/format.js';
 import { Button } from '../../ui/button.js';
 import { cx } from '../../ui/cx.js';
 import { Notice, Skeleton } from '../../ui/feedback.js';
@@ -268,7 +268,7 @@ function OfferRow({
         </span>
         {difference !== null && difference !== 0 && !inPlan && (
           <span className={cx('ml-auto font-medium', difference < 0 && 'text-ok')}>
-            {signedIdr(difference)} against your plan
+            {formatIdr(Math.abs(difference))} {difference > 0 ? 'more' : 'less'} than now
           </span>
         )}
       </span>

@@ -40,6 +40,7 @@ import { askKoper } from './ask.js';
 import { numbered, openDialog, stripDays, setDesk, useDesk, useTrip } from './context.js';
 import { dayFindings, FindingIcon, FindingLine, rideFinding } from './findings.js';
 import { moveStop } from './move.js';
+import { PlannedSoon } from './opening.js';
 import { RideLine } from './ride.js';
 import { MODES } from '../../lib/modes.js';
 import { ridesOfDay, roadTime, unsettled } from './rides.js';
@@ -239,14 +240,16 @@ export function DayPanel() {
           )}
           {day && <DayMenu dayId={day.id} number={number} />}
         </div>
-        <DayStrip
-          // Right under the header, whose edge is a pixel of its own.
-          className="sticky top-[3.3125rem] z-20 rounded-lg bg-tint md:top-[3.8125rem]"
-          value={number}
-          target={dropDay}
-          onChange={(day) => setDesk({ day, open: null })}
-          days={stripDays(doc, planning, findings)}
-        />
+        {(doc.days.length > 1 || itemsInDay(doc, null).length > 0) && (
+          <DayStrip
+            // Right under the header, whose edge is a pixel of its own.
+            className="sticky top-[3.3125rem] z-20 rounded-lg bg-tint md:top-[3.8125rem]"
+            value={number}
+            target={dropDay}
+            onChange={(day) => setDesk({ day, open: null })}
+            days={stripDays(doc, planning, findings)}
+          />
+        )}
         {day &&
           dayFindings(findings, day.id)
             .filter((d) => d.severity !== 'info')
@@ -276,8 +279,10 @@ export function DayPanel() {
                 return (
                   <li
                     key={item.id}
-                    className={cx(order >= 0 && 'animate-rise')}
+                    className={cx('relative', order >= 0 && 'animate-rise')}
                     style={order > 0 ? { animationDelay: `${order * 80}ms` } : undefined}
+                    // It arrives once. A row that changes place would play it again.
+                    onAnimationEnd={() => known.current!.set(item.id, -1)}
                   >
                     <DragStop item={item} number={n} />
                     {line(next) ?? (number ? <span className="block h-1" /> : null)}
@@ -431,19 +436,6 @@ function NextDay({ number, className }: { number: number; className: string }) {
       {object && <Obj name={object} className="size-9 shrink-0" />}
       <CaretRightIcon weight="bold" className="size-4 shrink-0" aria-hidden />
     </button>
-  );
-}
-
-/** Holds the place of a stop that is on its way. */
-export function PlannedSoon() {
-  return (
-    <div className="flex animate-breathe items-center gap-2.5 rounded-lg bg-white/60 p-1.5">
-      <span className="size-10 shrink-0 rounded-sm bg-tint" />
-      <span className="flex flex-1 flex-col gap-1.5">
-        <span className="h-3 w-2/5 rounded-xs bg-deep/15" />
-        <span className="h-2.5 w-1/5 rounded-xs bg-deep/10" />
-      </span>
-    </div>
   );
 }
 

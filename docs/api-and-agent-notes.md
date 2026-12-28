@@ -81,6 +81,12 @@ A receipt is stored with the run. It must stay true when the plan changes again.
 - A fact sent with `stopAndSend` while the first draft is under way changes that draft, and the rest of it is planned.
 - “Check times and budget” is what the app sends when a draft was stopped after its last day.
 - `Run.scope` and `runs.stopAndSend.scope` keep which stop or day a message was about.
+- `Run.endedAt` is set when a run ends in any way. After a reload the page says from it how long the work took.
+- `run.finished.message` is also a headline of two short lines on a phone, so it uses short amounts (“14 days drafted,
+  Rp 3,1 jt over”). The answer itself has the exact ones.
+- A trip of one day has no stay. Its stops go between the two flights, and nothing in the answer mentions a hotel.
+- `run.error.retryable` decides if “Try again” is offered. It is false when the same message would be refused again.
+- A run that was stopped says what is there: “Everything already added is saved” only when a stop was added.
 - `run.finished.suggestions` has at most two entries, and `ask_user.choices` two to four.
 
 ### Stories, feed and copies
@@ -129,6 +135,9 @@ belongs in the agent's instructions and its tests.
 - When only a country is named, ask where in it, and keep the days, people and budget said before.
 - Match a stop by name only when one fits clearly better. When several fit, show them and carry out the first
   request with the one chosen. When none fits, change nothing.
+- Understand everyday Indonesian: “tambahin tempat kopi sore hari 1”, “pindahin”, “berapa harga hotelnya?”, “hari ke-2 ada
+  apa aja”. “Only 3 days please” and “3 hari saja” are the length of the trip.
+- A question about a plan that is still empty gets an answer. It does not start one.
 - Read hours by what they are for: “dinner at 8” and “makan malam jam 8” are at 20:00.
 - A dish or place that was named goes in under that name.
 - “Add a free day” is a question about the days, not a stop: ask which day becomes free, or whether the trip gets

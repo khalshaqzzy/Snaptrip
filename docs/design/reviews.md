@@ -22,9 +22,13 @@ The design itself is in [DESIGN.md](DESIGN.md).
 ## Second round of design work
 
 After pass 8 the start of a trip, Koper's states and the motion were reworked, following advice from three outside
-readers who studied the product and its references first. Its reviews are listed below as passes 9 to 11.
+readers who studied the product and its references first. These are its reviews.
+
+| Pass | What was fixed |
+| --- | --- |
 | 9 | Children and infants on the new trip page and in a sentence, a single day understood as a date, one row for when, how long and who, a calendar that opens where days are left, an outline that waits for the place, a budget error only after sending, a name that is not doubled between pages, an answer that no longer jumps while it is written, days of the route with date and stops, stopped lookups that are not ticked, the days left after a stop offered first, a question that is not shown twice, ride times that stay known while Koper changes something small, both times of a moved stop, several clashes on one day as one line, story photos without a second fade |
 | 10 | Enter that takes the suggested place instead of sending half a name, a draft that never plans a stop twice after an interruption and goes on when a fact changes on the way, a check offered after the last day instead of starting again, first days written after another word (“starting 3 March”), a country asked down to a place in the form, a planning trip that goes on after leaving and coming back, words that no longer lie over the photo between pages, a reload that comes back as one page, a strip on phones that keeps its height, days marked done only with all their stops, a first plan shown as its days however full the form was, a field that stays under the thumb, a cost bar by kind without a budget, one signal per place in the day strip |
+| 11 | Budget and bookings that follow the room beside Koper, the whole map and Google's credit in view on phones, Enter on a place that leads to the next question, a form that holds still while it is sent, a trip of one day planned between its flights, dates and travelers in fewer words instead of cut, place names written as they are, a trip page with its bars, strip and dates in place from the first frame, a way through Google's sign-in that keeps photo and name, Undo that shows at once, a moved row that never vanishes, everyday Indonesian in Koper's requests, questions about an empty plan answered, added stops that make no later stop late, “Not planned” apart from “Free”, one line for a trip that moved to other dates, choices on `/new` as sheets on phones |
 
 ## Declined, and why
 
@@ -67,3 +71,8 @@ place is needed, and one line already separates what is needed from what is not)
 
 **Pass 10.** Easing the height of the card under the step on Koper's route (it follows its words as they open, and would
 otherwise let them stand outside of it for a moment).
+
+**Pass 11.** A budget that is lost when typed last (it was always saved in every try at 1440 and 390 px; what could be
+typed while the form was being sent is now held back), approval for new dates when the old ones were only assumed (the
+traveler never chose those), and a second line that says the trip can be edited while Koper works (the first one
+says it).

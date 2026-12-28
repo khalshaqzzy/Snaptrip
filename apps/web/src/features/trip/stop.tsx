@@ -31,7 +31,7 @@ import { cx } from '../../ui/cx.js';
 import { StopNumber } from '../../ui/day.js';
 import { Input, Select, Textarea } from '../../ui/fields.js';
 import { Koper } from '../../ui/koper.js';
-import { Reveal } from '../../ui/motion.js';
+import { followInto, Reveal } from '../../ui/motion.js';
 import { ObjTile, objectFor } from '../../ui/objects.js';
 import { Menu, MenuItem, MenuRule, MenuSub } from '../../ui/overlay.js';
 import { openDialog, setDesk, useDesk, useTrip } from './context.js';
@@ -76,17 +76,7 @@ export function Stop({
   const hours = place && start !== null ? hoursAt(place, start, item.startZone) : null;
   const toggle = () => {
     setDesk({ open: open ? null : item.id });
-    // What opened near the bottom would be under the tab bar.
-    if (!open) {
-      setTimeout(
-        () =>
-          document
-            .getElementById(`stop-${item.id}`)
-            ?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }),
-        // Once it has its full height.
-        300,
-      );
-    }
+    if (!open) followInto(`stop-${item.id}`);
   };
   // A round trip has one price, shown on its first flight.
   const shared =

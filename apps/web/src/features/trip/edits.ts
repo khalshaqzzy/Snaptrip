@@ -1,10 +1,19 @@
-import { applyOps, type MutationResult, type TripDocument, type TripOp } from '@snaptrip/shared';
+import {
+  applyOps,
+  undo as takeBack,
+  type Change,
+  type MutationResult,
+  type TripDocument,
+  type TripOp,
+} from '@snaptrip/shared';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo } from 'react';
 import { create } from 'zustand';
+import { sessionQuery } from '../../app/session.js';
 import { unsavedTrips } from '../../app/unsaved.js';
 import { data, errorCode, errorText, newId, queryClient } from '../../lib/data/client.js';
 import { dropToast, toast } from '../../ui/toast.js';
+import { lookFor } from './opening.js';
 
 /**
  * Direct edits. The page shows the saved trip plus every edit still on its way, applied by the same
@@ -16,6 +25,13 @@ export interface Edit {
   /** What it did, for the undo message: "Moved Lunch". */
   label: string;
 }
+interface Saved {
+  id: string;
+  label: string;
+  undo?: () => Promise<void>;
+  /** What it changed, so taking it back shows at once. */
+  changes?: Change[];
+}
 type Clash = Extract<MutationResult, { status: 'conflict' }>['conflicts'];
 
 interface TripEdits {
@@ -25,7 +41,7 @@ interface TripEdits {
   failure: { reason: string; signIn: boolean } | null;
   clash: { edit: Edit; conflicts: Clash } | null;
   /** Saved changes of this tab, newest last. Koper's bring their own way back. */
-  history: { id: string; label: string; undo?: () => Promise<void> }[];
+  history: Saved[];
   undoing: boolean;
 }
 const EMPTY: TripEdits = {
@@ -110,11 +126,29 @@ export const useTripQuery = (tripId: string) =>
  * Gets the trip before its page opens, so the photo that was pressed can grow into it. A slow
  * connection waits on the page itself, where it can be seen.
  */
-export const warmTrip = (tripId: string) =>
-  Promise.race([
-    queryClient.prefetchQuery(tripQuery(tripId)),
+export function warmTrip(tripId: string): Promise<unknown> {
+  const look = lookFor(tripId);
+  if (look?.photo) queryClient.setQueryData(['place-photo', look.place], look.photo);
+  return Promise.race([
+    Promise.all([
+      queryClient.prefetchQuery(sessionQuery),
+      queryClient.prefetchQuery(tripQuery(tripId)).then(() => {
+        const trip = savedDoc(tripId);
+        // Not waited for, but on its way while the page opens.
+        if (trip) void queryClient.prefetchQuery(liveQuery(tripId, trip.version));
+      }),
+    ]),
     new Promise((resolve) => setTimeout(resolve, 600)),
   ]);
+}
+
+/** Routes, opening hours and the rest that is looked up for a version of the trip. */
+export const liveQuery = (tripId: string, version: number) => ({
+  queryKey: ['live', tripId, version] as const,
+  queryFn: () => data().trips.getLiveContext({ tripId }),
+  staleTime: 10 * 60_000,
+  gcTime: 60_000,
+});
 
 export function useEdits(tripId: string): TripEdits {
   return useEditStore((s) => s[tripId]) ?? stateOf(tripId);
@@ -182,7 +216,8 @@ function renameDays(queue: Edit[], shown: TripDocument, saved: TripDocument): Ed
 
 async function send(tripId: string): Promise<void> {
   const start = stateOf(tripId);
-  if (start.sending || start.clash || !start.queue.length) return;
+  // A change made while another is taken back waits for the version that comes out of it.
+  if (start.sending || start.undoing || start.clash || !start.queue.length) return;
   patch(tripId, { sending: true });
   try {
     for (;;) {
@@ -216,7 +251,14 @@ async function send(tripId: string): Promise<void> {
       const rest = queue.slice(1);
       patch(tripId, {
         queue: shown.status === 'applied' ? renameDays(rest, shown.doc, result.trip) : rest,
-        history: [...history, { id: entry.id, label: entry.label }].slice(-50),
+        history: [
+          ...history,
+          {
+            id: entry.id,
+            label: entry.label,
+            ...(shown.status === 'applied' && { changes: shown.changes }),
+          },
+        ].slice(-50),
         failure: null,
       });
     }
@@ -263,6 +305,21 @@ const idle = (tripId: string) =>
     });
   });
 
+/** The trip without that change, or null when it is not that simple. */
+function undoneHere(doc: TripDocument, id: string, changes: Change[]): TripDocument | null {
+  try {
+    const result = takeBack(
+      doc,
+      changes,
+      { kind: 'mutation', mutationId: id },
+      { mutationId: newId('undo'), newId: () => newId('day') },
+    );
+    return result.reverted.length ? result.doc : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Takes back the last change, whoever made it. */
 export async function undo(tripId: string): Promise<void> {
   if (stateOf(tripId).undoing) return;
@@ -279,22 +336,40 @@ export async function undo(tripId: string): Promise<void> {
     const last = history.at(-1);
     if (!last) return;
     if (last.undo) return await last.undo();
-    const result = await data().trips.undoMutation({
-      tripId,
-      mutationId: last.id,
-      clientMutationId: newId('undo'),
-    });
-    acceptTrip(result.trip);
-    patch(tripId, { history: stateOf(tripId).history.filter((h) => h.id !== last.id) });
-    toast(
-      result.revertedCount
-        ? { message: `Undid: ${last.label}`, key: 'trip' }
-        : { message: 'Nothing to undo. It was changed again since', tone: 'info', key: 'trip' },
-    );
+    const said = (some: boolean) =>
+      toast(
+        some
+          ? { message: `Undid: ${last.label}`, key: 'trip' }
+          : { message: 'Nothing to undo. It was changed again since', tone: 'info', key: 'trip' },
+      );
+    // The page goes back at once, by the same engine as the server, which has the last word.
+    const before = savedDoc(tripId);
+    const guess = before && last.changes && undoneHere(before, last.id, last.changes);
+    if (guess) {
+      queryClient.setQueryData(tripKey(tripId), guess);
+      // Closing the page now would keep the change.
+      unsavedTrips.add(tripId);
+      said(true);
+    }
+    try {
+      const result = await data().trips.undoMutation({
+        tripId,
+        mutationId: last.id,
+        clientMutationId: newId('undo'),
+      });
+      acceptTrip(result.trip);
+      patch(tripId, { history: stateOf(tripId).history.filter((h) => h.id !== last.id) });
+      if (!guess || !result.revertedCount) said(result.revertedCount > 0);
+    } catch (error) {
+      if (guess && savedDoc(tripId) === guess) queryClient.setQueryData(tripKey(tripId), before);
+      throw error;
+    }
   } catch (error) {
     toast({ message: errorText(error), tone: 'problem' });
   } finally {
     patch(tripId, { undoing: false });
+    if (!stateOf(tripId).queue.length) unsavedTrips.delete(tripId);
+    void send(tripId);
   }
 }
 

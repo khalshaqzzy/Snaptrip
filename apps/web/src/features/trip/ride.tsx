@@ -61,7 +61,13 @@ export function RideLine({ ride, finding }: { ride: Ride; finding?: Diagnostic |
           onClick={() => openDialog({ kind: 'ride', legId: leg.id })}
           className="hit relative -mx-1.5 flex min-h-7 w-[calc(100%+0.75rem)] items-center pr-5.5 gap-x-2 rounded-sm px-1.5 text-left transition-colors hover:bg-white/50"
         >
-          <span className={cx('font-semibold whitespace-nowrap', updating && 'animate-breathe')}>
+          <span
+            className={cx(
+              'font-semibold whitespace-nowrap',
+              // A route that is known within a moment is not announced first.
+              updating && (ride.minutes === null ? 'animate-late' : 'animate-breathe'),
+            )}
+          >
             {time}
             {by && (
               <span

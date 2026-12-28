@@ -12,9 +12,10 @@ import {
 } from '@snaptrip/shared';
 import { CopyIcon, PencilSimpleIcon } from '@phosphor-icons/react';
 import { useState } from 'react';
-import { dateSpan, formatIdr, plural, shortIdr } from '../../lib/format.js';
+import { dateSpan, formatIdr, plural, shortIdr, shortSpan } from '../../lib/format.js';
 import { Button } from '../../ui/button.js';
 import { cx } from '../../ui/cx.js';
+import { Fit } from '../../ui/fit.js';
 import { CountField, Field, Input, Select } from '../../ui/fields.js';
 import { Notice } from '../../ui/feedback.js';
 import { Dialog } from '../../ui/overlay.js';
@@ -60,20 +61,40 @@ export function BriefLine({
   const { value: dates } = brief.dates;
   const { value: budget } = brief.targetBudgetIdr;
   const { value: origin } = brief.origin;
+  const { value: party } = brief.travelers;
   const facts: { key: BriefKey; text: string | null; short?: string; missing: string }[] = [
     { key: 'destinations', text: brief.destinations.value.join(', '), missing: 'Where to?' },
     {
       key: 'dates',
       text: dates && dateSpan(dates.startDate, dates.endDate),
-      ...(dates && { short: dateSpan(dates.startDate, dates.endDate).replace(/ \d{4}$/, '') }),
+      ...(dates && { short: shortSpan(dates.startDate, dates.endDate) }),
       missing: 'Add dates',
     },
-    { key: 'travelers', text: travelersText(doc), missing: '' },
-    // A phone leaves out what the traveler knows best.
-    { key: 'origin', text: origin && `from ${origin}`, short: '', missing: 'Leaving from?' },
+    {
+      key: 'travelers',
+      text: travelersText(doc),
+      short: plural(party.adults + party.children + party.infants, 'person', 'people'),
+      missing: '',
+    },
+    { key: 'origin', text: origin && `from ${origin}`, missing: 'Leaving from?' },
   ];
   const guessed = (key: BriefKey) => brief[key].provenance === 'assumed';
   const known = facts.filter((f) => f.text && !guessed(f.key));
+  /** The same facts in fewer words. What the traveler knows best goes first. */
+  const say = (shorter: readonly BriefKey[], without?: BriefKey) =>
+    sentence(
+      known
+        .filter((f) => f.key !== without)
+        .map((f) => (shorter.includes(f.key) && f.short) || f.text)
+        .join(', '),
+    );
+  const ways = [
+    say([]),
+    say(['dates']),
+    say(['dates', 'travelers']),
+    say(['dates'], 'origin'),
+    say(['dates', 'travelers'], 'origin'),
+  ];
   const candidates = [
     ...facts.filter((f) => !f.text || guessed(f.key)),
     // The cost next to the photo says when there is none, and leads to where it is set.
@@ -104,7 +125,7 @@ export function BriefLine({
   ];
   const edit = () => openDialog({ kind: 'brief' });
   return (
-    <div className={cx('flex flex-wrap items-center gap-1.5 py-0.5', className)}>
+    <div data-fit className={cx('flex flex-wrap items-center gap-1.5 py-0.5', className)}>
       {known.length > 0 && (
         <button
           type="button"
@@ -114,17 +135,8 @@ export function BriefLine({
             onPhoto ? 'hover:bg-white/15' : 'hover:bg-ink/5',
           )}
         >
-          <span className="truncate sm:hidden">
-            {sentence(
-              known
-                .map((f) => f.short ?? f.text)
-                .filter(Boolean)
-                .join(', '),
-            )}
-          </span>
-          <span className="truncate max-sm:hidden">
-            {sentence(known.map((f) => f.text).join(', '))}
-          </span>
+          <span className="sr-only">Change trip details: </span>
+          <Fit texts={ways} />
           <PencilSimpleIcon
             className={cx(
               'size-4 shrink-0',
@@ -132,7 +144,6 @@ export function BriefLine({
             )}
             aria-hidden
           />
-          <span className="sr-only">. Change trip details</span>
         </button>
       )}
       {open.map((f) => (
@@ -155,6 +166,19 @@ export function BriefLine({
           )}
         </button>
       ))}
+      {/* The dates come a moment later, and nothing below may move when they do. */}
+      {settling && !doc.days.length && !dates && (
+        <span
+          className={cx(
+            'flex h-8 animate-breathe items-center rounded-full px-3 text-sm font-medium',
+            // As wide as what takes its place, so it is on the same line.
+            origin ? 'min-w-38' : 'min-w-58',
+            onPhoto ? 'bg-ink/45 ring-1 ring-white/40 ring-inset' : 'bg-well text-slate',
+          )}
+        >
+          {origin ? 'Choosing dates' : 'Choosing dates and airport'}
+        </span>
+      )}
       {copy && !news && (
         <button
           type="button"

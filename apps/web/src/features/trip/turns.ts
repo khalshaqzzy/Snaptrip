@@ -35,6 +35,8 @@ export interface Turn {
     status: 'completed' | 'stopped' | 'interrupted' | 'failed';
     message: string | null;
     suggestions: string[];
+    /** The same request can work the next time. */
+    retry?: boolean;
   } | null;
   undone: { reverted: number; kept: number } | null;
 }
@@ -138,7 +140,12 @@ export function advance(turn: Turn, event: RunEvent): Turn {
       return {
         ...next,
         tools: halted(turn.tools),
-        end: { status: 'failed', message: event.data.error.message, suggestions: [] },
+        end: {
+          status: 'failed',
+          message: event.data.error.message,
+          suggestions: [],
+          retry: event.data.retryable,
+        },
       };
   }
 }

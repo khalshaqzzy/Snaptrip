@@ -25,6 +25,10 @@ describe('what a message says about the trip itself', () => {
     ['Extend the trip by a day', { about: 'length', days: null, by: 1 }],
     ['I want to stay 2 more nights', { about: 'length', days: null, by: 2 }],
     ['Make it 6 days', { about: 'length', days: 6, by: 0 }],
+    ['Only 3 days please', { about: 'length', days: 3, by: 0 }],
+    ['Actually, just three days', { about: 'length', days: 3, by: 0 }],
+    ['3 hari saja', { about: 'length', days: 3, by: 0 }],
+    ['We only have 2 nights', { about: 'length', days: 3, by: 0 }],
     ['Shorten the trip by a day', { about: 'length', days: null, by: -1 }],
     ['Remove day 3', { about: 'dropDay', day: 3 }],
     ['Move the trip a week later', { about: 'shift', days: 7 }],
@@ -39,6 +43,8 @@ describe('what a message says about the trip itself', () => {
   it.each([
     'Add dinner for 3 people on day 2',
     'Add a 2 day trek',
+    'Another day',
+    'Only 2 days have a dinner',
     'Bring it under budget',
     'Find a budget hotel',
     'Start day 2 an hour later',
@@ -221,5 +227,20 @@ describe('Koper and the trip details', () => {
     const { id } = await p.trips.create({ clientMutationId: 'tokyo', setup: null });
     const { text } = await say('5 days in Tokyo for 2', id);
     expect(text).toContain('You land at 17:00, so Day 1 is only the hotel.');
+  });
+
+  it('plans a trip of one day between its two flights', async () => {
+    const { id } = await p.trips.create({ clientMutationId: 'one-day', setup: null });
+    const { title, text } = await say('1 day in Yogyakarta from Jakarta by plane for 2', id);
+    const doc = await p.trips.get({ tripId: id });
+    expect(doc.brief.title.value).toBe('1 day in Yogyakarta');
+    expect(title).toBe('Your day is drafted');
+    expect(text).toContain('The day fits');
+    expect(text).not.toContain('hotel');
+    const types = itemsInDay(doc, doc.days[0]!.id).map((i) => i.type);
+    expect(types[0]).toBe('flight');
+    expect(types.at(-1)).toBe('flight');
+    expect(types.length).toBeGreaterThan(2);
+    expect(types).not.toContain('stay');
   });
 });

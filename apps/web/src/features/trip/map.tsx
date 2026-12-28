@@ -86,7 +86,12 @@ function LiveMap({ full = false, size, className }: MapProps) {
   return (
     <section
       aria-label="Map"
-      className={cx('relative overflow-hidden rounded-2xl bg-well shadow-card', size, className)}
+      className={cx(
+        // Google writes into the lower corners, which a rounder one would cut.
+        'relative overflow-hidden rounded-t-2xl rounded-b-sm bg-well shadow-card',
+        size,
+        className,
+      )}
     >
       <APIProvider apiKey={KEY}>
         <Loaded full={full} mapId={MAP_ID} onFail={() => setFailed(true)} />

@@ -193,6 +193,16 @@ describe('run scenarios', () => {
     },
   );
 
+  it('takes a number of days on its own as the new length of the draft', async () => {
+    const run = await start('4 days in Bali');
+    await h.advance(4500);
+    await p.runs.stop({ runId: run.id });
+    await finish('Only 3 days please');
+    const doc = await p.trips.get({ tripId: trip.id });
+    expect(doc.days).toHaveLength(3);
+    for (const day of doc.days) expect(itemsInDay(doc, day.id).length).toBeGreaterThan(0);
+  });
+
   it('only checks a draft that was stopped after its last day', async () => {
     const run = await start('4 days in Bali');
     await h.advance(8600);

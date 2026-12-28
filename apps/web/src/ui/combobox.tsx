@@ -15,6 +15,7 @@ export function Combobox({
   options,
   start,
   waits = false,
+  onDone,
   className,
   inputClassName,
   ...rest
@@ -26,6 +27,8 @@ export function Combobox({
   start?: ReactNode;
   /** Suggests nothing before the first letter, because the page shows the same answers itself. */
   waits?: boolean;
+  /** Enter with an answer in the field leads on, instead of sending the whole form. */
+  onDone?: () => void;
   className?: string;
   inputClassName?: string;
   id: string;
@@ -87,9 +90,12 @@ export function Combobox({
             const next = shown ? marked + (e.key === 'ArrowDown' ? 1 : -1) : 0;
             setOpen(true);
             setActive((next + matches.length) % Math.max(1, matches.length));
-          } else if (e.key === 'Enter' && shown && matches[marked]) {
-            e.preventDefault();
-            pick(matches[marked]);
+          } else if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+            const choice = shown ? matches[marked] : undefined;
+            if (choice) pick(choice);
+            if (choice || (onDone && typed)) e.preventDefault();
+            // After the answer is on the page, because what comes next may depend on it.
+            if (onDone && typed) requestAnimationFrame(() => onDone());
           } else if (e.key === 'Escape' && shown) {
             e.preventDefault();
             setOpen(false);

@@ -12,7 +12,16 @@ interface Request {
 }
 
 /** Makes a trip, starts planning it and opens it. A guest signs in first and loses nothing. */
-export function useStartTrip({ returnTo, onStarted }: { returnTo: string; onStarted: () => void }) {
+export function useStartTrip({
+  returnTo,
+  onStarted,
+  onLeave,
+}: {
+  returnTo: string;
+  onStarted: () => void;
+  /** The page goes to Google first and comes back to the finished trip. */
+  onLeave?: () => void;
+}) {
   const gate = useGate();
   const navigate = useNavigate();
   // One id per request, so a second try after an error cannot leave a second trip.
@@ -40,7 +49,12 @@ export function useStartTrip({ returnTo, onStarted }: { returnTo: string; onStar
     start: (request: Request) => {
       if (start.isPending) return;
       gate(
-        { ...intentText('plan_prompt'), action: { kind: 'plan_prompt', ...request }, returnTo },
+        {
+          ...intentText('plan_prompt'),
+          action: { kind: 'plan_prompt', ...request },
+          returnTo,
+          ...(onLeave && { onLeave }),
+        },
         () => start.mutate(request),
       );
     },

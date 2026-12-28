@@ -1,8 +1,18 @@
 import { CheckIcon, XIcon } from '@phosphor-icons/react';
 import { Dialog as RDialog, DropdownMenu, Popover as RPopover } from 'radix-ui';
-import { useRef, useState, type ComponentProps, type ReactNode } from 'react';
-import { IconButton } from './button.js';
+import {
+  cloneElement,
+  useEffect,
+  useRef,
+  useState,
+  type ComponentProps,
+  type ReactElement,
+  type ReactNode,
+} from 'react';
+import { useMediaQuery } from '../lib/hooks.js';
+import { Button, IconButton } from './button.js';
 import { cx } from './cx.js';
+import { passToasts } from './toast.js';
 
 /** What opened a dialog. A menu item is gone by the time it closes, so its menu button stands in. */
 function openedBy(): HTMLElement | null {
@@ -41,6 +51,11 @@ export function Dialog({
   if (open) kept.current = { title, description, children, footer };
   const shown = kept.current;
   if (open !== opener.open) setOpener({ open, element: open ? openedBy() : opener.element });
+  const began = useRef(open);
+  useEffect(() => {
+    if (began.current !== open) passToasts();
+    began.current = open;
+  }, [open]);
   return (
     <RDialog.Root open={open} onOpenChange={onOpenChange}>
       <RDialog.Portal>
@@ -107,8 +122,9 @@ export function Dialog({
 }
 export const DialogClose = RDialog.Close;
 
+/** Over the messages in the corner, which would hide its last choices. */
 const surface =
-  'z-50 animate-pop rounded-lg bg-paper p-1.5 shadow-float focus:outline-none data-[state=closed]:animate-pop-out';
+  'z-65 animate-pop rounded-lg bg-paper p-1.5 shadow-float focus:outline-none data-[state=closed]:animate-pop-out';
 
 export function Menu({
   trigger,
@@ -273,3 +289,54 @@ export function Popover({
   );
 }
 export const PopoverClose = RPopover.Close;
+
+/** Sets the value of a form field: next to the field, or as a sheet on phones like every dialog. */
+export function Picker({
+  open,
+  onOpenChange,
+  trigger,
+  label,
+  children,
+  actions,
+  ...rest
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  trigger: ReactElement<ComponentProps<'button'>>;
+  label: string;
+  children: ReactNode;
+  /** Beside Done. */
+  actions?: (size: 'sm' | 'md') => ReactNode;
+  align?: 'start' | 'end';
+  foot?: boolean;
+}) {
+  const sheet = useMediaQuery('(max-width: 47.99rem)');
+  const body = <div className="flex flex-col gap-3">{children}</div>;
+  const foot = (size: 'sm' | 'md') => (
+    <>
+      {actions?.(size)}
+      <Button size={size} className="ml-auto" onClick={() => onOpenChange(false)}>
+        Done
+      </Button>
+    </>
+  );
+  if (sheet)
+    return (
+      <>
+        {cloneElement(trigger, {
+          onClick: () => onOpenChange(true),
+          'aria-haspopup': 'dialog',
+          'aria-expanded': open,
+        })}
+        <Dialog open={open} onOpenChange={onOpenChange} title={label} footer={foot('md')}>
+          {body}
+        </Dialog>
+      </>
+    );
+  return (
+    <Popover open={open} onOpenChange={onOpenChange} trigger={trigger} label={label} {...rest}>
+      {body}
+      <div className="mt-2.5 flex items-center gap-2 border-t border-rule pt-2.5">{foot('sm')}</div>
+    </Popover>
+  );
+}

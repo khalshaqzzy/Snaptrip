@@ -20,6 +20,7 @@ const run: Run = {
   prompt: 'Plan it',
   scope: null,
   lastSeq: 0,
+  endedAt: null,
   createdAt: NOW,
 };
 type Row = StoredReceipt['changes'][number];
@@ -169,12 +170,23 @@ describe('what changed', () => {
         row('brief', 'dates', 'changed', 'Dates'),
         row('brief', 'targetBudgetIdr', 'changed', 'Budget'),
         row('booking', 'b1', 'changed', 'Hotel'),
-        row('item', 'i1', 'changed', 'Hotel'),
+        { ...row('item', 'i1', 'changed', 'Hotel'), value: { was: 3, is: 4 } },
         row('leg', 'x--y', 'removed', 'Ride'),
       ]),
     );
     expect(rows.map((r) => r.label)).toEqual(['Hotel', 'Dates and budget']);
     expect(countText(rows)).toBe('1 changed');
+  });
+
+  it('does not list stops that only went along with new dates', () => {
+    const rows = tellingChanges(
+      receipt([
+        row('brief', 'dates', 'changed', 'Dates'),
+        row('item', 'i1', 'changed', 'Tanah Lot'),
+        row('item', 'i2', 'changed', 'Dinner'),
+      ]),
+    );
+    expect(rows.map((r) => r.label)).toEqual(['Dates']);
   });
 
   it('says exactly what is different', () => {

@@ -53,6 +53,8 @@ export const RunSchema = z.strictObject({
   scope: RunScopeSchema.nullable(),
   lastSeq: z.int().min(0),
   createdAt: IsoInstantSchema,
+  /** Null while it is going on. */
+  endedAt: IsoInstantSchema.nullable(),
 });
 export type Run = z.infer<typeof RunSchema>;
 

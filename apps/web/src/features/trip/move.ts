@@ -6,6 +6,7 @@ import {
   slotInDay,
   type Item,
 } from '@snaptrip/shared';
+import { leadMove } from '../../ui/flip.js';
 import { toast } from '../../ui/toast.js';
 import { setDesk, useTrip, type Trip } from './context.js';
 import { undo } from './edits.js';
@@ -31,6 +32,7 @@ export function moveStop(
     { actor: 'user', baseVersion: doc.version, now: live.now },
     live,
   );
+  leadMove(item.id);
   if (!edit(ops, `Moved ${item.label}`)) return;
   // Said at once, because the stop may now be on a day that is not on screen.
   const before = new Set(diagnoseTrip(doc, live).map((d) => d.id));

@@ -97,6 +97,11 @@ Sentence case everywhere.
 - One content width: the `page` class, 1280 px, with 16 px margins on phones and 28 px from 768 px.
 - Actions that stay at the bottom of a scrolling dialog stand on the `foot` utility, which fades what passes
   under them.
+- A value is never cut in the middle. `Fit` holds the same fact in fewer and fewer words and takes the longest that
+  fits: first without the year, then “4 people” instead of the list. Money and budget warnings have a short form.
+- The place decides, not the screen: with Koper open a laptop gives the budget the room of a tablet, so its columns are
+  container queries.
+- `Picker` sets the value of a field: beside the field from 768 px, as a sheet under it. Both end with “Done”.
 - Touch targets are at least 44 px. `hit` extends a smaller control without changing how it looks.
 
 ## 5. Signature parts
@@ -164,7 +169,8 @@ The suitcase (Indonesian: *koper*) is the brand mark and the face of the assista
 - A run that ended early keeps its route open, because it says how far it came. A lookup that was cut off gets a dash,
   not a tick. After a stopped first draft the first suggestion is “Plan the other 2 days”, or “Check times
   and budget” when every day has its stops. A draft that goes on never plans a stop twice, and a fact given in the
-  meantime (“make it 5 days instead”) changes the draft and carries on with it.
+  meantime (“make it 5 days instead”) changes the draft and carries on with it. While days are left, planning them stays
+  the first suggestion under every answer. Such a day is “Not planned”; “Free” is a day Koper left open on purpose.
 - An answer is written out in whole words at a steady pace, however the network cuts it. What was there before the page
   opened is not written again.
 - “Left for you” lists what remains: confirm assumed dates, fill free days, book flights and stays. One line while
@@ -176,7 +182,7 @@ The suitcase (Indonesian: *koper*) is the brand mark and the face of the assista
 - An answer keeps showing what it changed at that moment. When the stop changed again, it says “Replaced since”
   or “Moved since”.
 - Budget, people and dates can be changed in words. A changed fact is one line: what it was, what it is, Undo
-  (“Budget Rp 8.500.000 → Rp 5.000.000”). The unit is written once: “3 → 4 nights”.
+  (“Budget Rp 8.500.000 → Rp 5.000.000”). Stops that only went along with new dates are not listed. The unit is written once: “3 → 4 nights”.
 - New dates are a question with the old and new ones on top, then what moves along, then the bookings that stay
   on the old dates. When a booking would be left behind, “Keep my plan” is the main button. “Work around it” is
   not offered, because there is no other way to have new dates. A day that would come after the flight home is
@@ -189,7 +195,7 @@ The suitcase (Indonesian: *koper*) is the brand mark and the face of the assista
 - An answer starts with the fact that was asked for (“You land at 17:00”), and the text adds what the title
   does not say.
 - What still does not fit after a turn stands under it, each with its fix. Koper only smiles when the
-  days it touched work. The plan moves to the changed day and marks the new stops for a moment.
+  days it touched work, and an older answer keeps that look for as long as it is true. The plan moves to the changed day and marks the new stops for a moment.
 - An approval asks one question as its title (“Move your booked flight?”), then shows old and new. When
   the change breaks something, “Work around it” is the main button and approving is second.
 - An open approval is never buried: a line above the message box names it once its card is out of view, and
@@ -245,7 +251,8 @@ CSS and a few small helpers in `apps/web/src/ui`.
 | `Stream` | Writes an answer out in whole words |
 | `Rolling` | Turns the digits of an amount to their new value |
 | `useSlider` | Moves the pill of tabs, views, days and the main navigation to the chosen entry |
-| `useFlip` | Lets rows glide to their new place when their order changes |
+| `useFlip` | Lets rows glide to their new place when their order changes. The moved row (`leadMove`) lifts and passes over the others; the rides between them come back once it has landed |
+| `followInto` | Scrolls along with something that opens near the foot of the screen, so it is one movement |
 
 - Every press shows its result at once and is corrected if the server refuses. Results that are being
   replaced stay in place, dimmed, until the new ones are here.
@@ -259,6 +266,9 @@ CSS and a few small helpers in `apps/web/src/ui`.
 - Another day comes in from the side it is on. A moved stop glides there; a dragged one is there already.
 - The map waits behind a quiet panel until the first stop has a place, so it never shows a whole continent.
 - Dialogs, sheets and menus leave faster than they come, and keep their words until they are gone.
+- Coming back from Google's sign-in opens the trip with the photo and the name it had on `/new`, where the page will have
+  them. The colour of the page is there before anything has loaded.
+- Undo goes back at once, by the same engine as the server, and is corrected if the server decides otherwise.
 - A reload shows the same page again: the head is dark from the start, the panel is open if it was, and what Koper says
   comes together with the plan.
 - Not animated: scrolling, cards that load, typing, errors, the map, and anything after a reload.
@@ -290,6 +300,9 @@ CSS and a few small helpers in `apps/web/src/ui`.
 
 Everything works at 360 px, with a keyboard and without dragging.
 
+The map under 1024 px takes the height that the bar, the head and the tabs leave, so its lower edge with Google's
+name and terms is in view without scrolling. Its lower corners are nearly square, because Google writes into them.
+
 A story shows two days side by side from 1088 px, read left to right, and panels in a row are equally
 high. The last of an odd number takes the whole row. On phones a strip with the days stays at the top
 while reading. Without photos the days are the cover: one panel per day in its colour, with the object of that
@@ -305,7 +318,8 @@ rows with a 48 px photo, and with their date where no photo exists. The room for
 loads, so nothing jumps.
 
 While a dialog is open, messages appear at the top of the screen, clear of its buttons, and their Undo works
-without closing it. The check of a booking file shows the file and the details side by side from 768 px. Each
+without closing it. Messages from before a dialog opened or closed are gone, except for problems. Menus lie over
+messages, and where Koper's panel covers the page they stand above its message box. The check of a booking file shows the file and the details side by side from 768 px. Each
 scrolls on its own and the buttons stay in view.
 
 A dialog opens with focus on itself, or on its first field with a keyboard at hand. Closing it returns
@@ -337,6 +351,7 @@ button. Anything that can be taken back offers Undo instead of asking first.
 - “Fill in the details” on Home opens the page with everything the sentence already says. What is left of the sentence
   becomes the note.
 - What was filled in survives a reload and signing in.
+- Dates leave out the year under 640 px, where they would be cut.
 
 ### The trip page
 
@@ -385,7 +400,8 @@ button. Anything that can be taken back offers Undo instead of asking first.
   a day, and the budget lists them apart.
 - A day without stops is a white panel with a dashed edge in its colour, so a free day never looks planned.
 - Messages about an action appear at the bottom, beside Koper and never over it.
-- A stop that is opened scrolls until all of it is in view.
+- A stop that is opened scrolls until all of it is in view, while it opens.
+- Travel times are asked for as soon as the trip is known. “Finding the route” appears only when that takes a moment.
 - Before a trip has a day, the page is one question or one invitation. It has no view switch, strip or
   Publish button until there is something behind them.
 - A day with something to fix has a small orange mark in the strip (`warn-mark`). A finding comes with its

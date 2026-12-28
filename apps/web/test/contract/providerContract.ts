@@ -317,6 +317,9 @@ export function describeProviderContract(name: string, create: () => Promise<Pro
         expect(await p.runs.active({ tripId: trip.id })).toBeNull();
         expect(await collect(run.id, 3)).toEqual(events.slice(3));
         const history = await p.runs.list({ tripId: trip.id });
+        const { createdAt, endedAt } = history[0]!;
+        expect(Date.parse(endedAt!)).toBeGreaterThanOrEqual(Date.parse(createdAt));
+        expect(run.endedAt).toBeNull();
         expect(history.map((r) => r.id)).toEqual([run.id]);
       });
 

@@ -63,10 +63,15 @@ const stopsOf = (doc: TripDocument, [from, to]: [number, number]): Item[] =>
     .filter((i) => i.type !== 'note');
 
 /** What a planned day came to. */
-function dayText(doc: TripDocument, days: [number, number], working: boolean): string | null {
+function dayText(
+  doc: TripDocument,
+  days: [number, number],
+  working: boolean,
+  finished: boolean,
+): string | null {
   const stops = stopsOf(doc, days);
   // While Koper works, the step can be done before the trip with its stops has arrived.
-  if (!stops.length) return working ? null : 'Free';
+  if (!stops.length) return working ? null : finished ? 'Free' : 'Not planned';
   const cost = stops.reduce(
     (sum, i) => sum + (i.type === 'flight' ? 0 : (bookingOf(doc, i)?.amountIdr ?? 0)),
     0,
@@ -183,7 +188,11 @@ export function Route({ turn, working }: { turn: Turn; working: boolean }) {
             key={row.id}
             row={row}
             object={objectOf(row, objects)}
-            detail={row.days && row.state === 'done' ? dayText(doc, row.days, working) : null}
+            detail={
+              row.days && row.state === 'done'
+                ? dayText(doc, row.days, working, turn.end?.status === 'completed')
+                : null
+            }
             date={
               row.days && row.days[0] === row.days[1]
                 ? (doc.days[row.days[0] - 1]?.date ?? null)

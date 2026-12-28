@@ -1,4 +1,4 @@
-import type { StoryPhoto } from '@snaptrip/shared';
+import { placeName, type StoryPhoto } from '@snaptrip/shared';
 import { useState, type ReactNode } from 'react';
 import { mediaUrl } from '../../lib/data/media.js';
 import { addDays, dateSpan, dayOfMonth, formatIdr, plural, weekday } from '../../lib/format.js';
@@ -28,7 +28,7 @@ export function Outline({
   moving: boolean;
   action: ReactNode;
 }) {
-  const where = draft.where.trim();
+  const where = placeName(draft.where);
   const people = peopleIn(draft);
   const dates = draft.startDate
     ? dateSpan(draft.startDate, addDays(draft.startDate, draft.days - 1))
@@ -41,7 +41,8 @@ export function Outline({
       <div
         className={cx(
           'relative isolate flex min-h-24 flex-col justify-end overflow-hidden rounded-[1.25rem] px-3.5 pt-5 pb-2.5 transition-colors duration-280 lg:min-h-44 lg:px-4 lg:pb-3.5',
-          photo ? 'bg-ink text-white' : 'day-1 tinted text-deep',
+          // The photo leaves on its own, and nothing dark stays behind.
+          photo ? cx('text-white', !moving && 'bg-ink') : 'day-1 tinted text-deep',
         )}
       >
         {photo ? (
@@ -89,7 +90,7 @@ export function Outline({
       <dl className="mt-3 flex flex-col gap-2 px-3 text-sm max-lg:hidden">
         <Row label="Travelers">{plural(people, 'person', 'people')}</Row>
         <Row label="Leaving from" open="Koper makes a first guess">
-          {draft.origin.trim()}
+          {placeName(draft.origin)}
         </Row>
         <Row label="Budget" open="Koper estimates the cost">
           {budgetIdr !== null && <Rolling>{formatIdr(budgetIdr)}</Rolling>}
@@ -121,8 +122,10 @@ function Row({ label, open, children }: { label: string; open?: string; children
 /** One tile per day. The colours are the ones the days keep in the plan. */
 function Days({ draft }: { draft: Draft }) {
   const { days, startDate } = draft;
-  // The first tiles come in one after the other. One that is added later is there at once.
-  const [first] = useState(days);
+  // The first tiles come in one after the other. One that is added later is there at once, and a
+  // trip that was filled in before stands as it was left.
+  const [first] = useState(draft.where ? 0 : days);
+  const [kept] = useState(draft.where ? days : 0);
   return (
     <ol
       aria-label={plural(days, 'day')}
@@ -139,7 +142,8 @@ function Days({ draft }: { draft: Draft }) {
             style={{ animationDelay: i < first ? `${i * 30}ms` : '0ms' }}
             className={cx(
               dayClass(i + 1),
-              'flex h-10 min-w-0 animate-land flex-col items-center justify-center rounded-md bg-tint text-deep first:rounded-bl-[1.125rem] last:rounded-br-[1.125rem] lg:h-14 lg:rounded-lg',
+              i >= kept && 'animate-land',
+              'flex h-10 min-w-0 flex-col items-center justify-center rounded-md bg-tint text-deep first:rounded-bl-[1.125rem] last:rounded-br-[1.125rem] lg:h-14 lg:rounded-lg',
               days > 7 && 'rounded-md! lg:h-11',
             )}
           >

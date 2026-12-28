@@ -54,6 +54,7 @@ import {
 } from './proofs.js';
 import { buildLiveContext, routeSingleLeg } from './routing.js';
 import { getScenario, pickScenarioKey, type ScenarioApi } from './scenarios.js';
+import { plainWords } from './requests.js';
 import { seedDemoAccount } from './seed.js';
 import {
   defaultPublication,
@@ -393,7 +394,7 @@ export class MockBackend {
     receipt: StoredReceipt | null = null,
     suggestions: string[] = [],
   ): void {
-    this.state.runs[runId]!.status = status;
+    Object.assign(this.state.runs[runId]!, { status, endedAt: this.now() });
     this.emit(runId, 'run.finished', { status, receipt, message, suggestions });
   }
 
@@ -423,6 +424,7 @@ export class MockBackend {
       prompt,
       lastSeq: 0,
       createdAt: this.now(),
+      endedAt: null,
       events: [],
       scenario,
       scope: opts.scope ?? null,
@@ -481,7 +483,7 @@ export class MockBackend {
     };
 
     const api: ScenarioApi = {
-      prompt: run.prompt,
+      prompt: plainWords(run.prompt),
       scope: run.scope,
       emit,
       wait,
@@ -558,7 +560,7 @@ export class MockBackend {
           .at(-1);
         const asked = before?.events.findLast((e) => e.type === 'ask_user');
         return asked?.type === 'ask_user'
-          ? { question: asked.data.question, prompt: before!.prompt }
+          ? { question: asked.data.question, prompt: plainWords(before!.prompt) }
           : null;
       },
       unfinished: () => {
@@ -585,21 +587,24 @@ export class MockBackend {
         this.finishRun(
           run.id,
           'stopped',
-          receipt.changes.length
+          receipt.changes.some((c) => c.entity === 'item')
             ? 'Stopped. Everything already added is saved.'
-            : 'Stopped. Nothing changed.',
+            : receipt.changes.length
+              ? 'Stopped. No stop was added yet.'
+              : 'Stopped. Nothing changed.',
           receipt,
         );
         return;
       }
       const known = error instanceof SnaptripError;
-      run.status = 'failed';
+      Object.assign(run, { status: 'failed', endedAt: this.now() });
       this.emit(run.id, 'run.error', {
         error: {
           code: known ? error.code : 'UPSTREAM_DEGRADED',
           message: known ? error.message : 'Koper stopped unexpectedly',
         },
-        retryable: true,
+        // The same words would only be refused again.
+        retryable: !known || error.code !== 'VALIDATION',
       });
       if (!known) throw error;
     } finally {

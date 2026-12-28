@@ -48,13 +48,15 @@ interface GateRequest {
   /** Set when the request already exists, for example from a copied link. */
   intentId?: string;
   returnTo?: string;
+  /** Runs as the page leaves for Google. */
+  onLeave?: () => void;
 }
 
 const useGateStore = create<{ request: GateRequest | null }>(() => ({ request: null }));
 export const askToSignIn = (request: GateRequest) => useGateStore.setState({ request });
 const closeGate = () => useGateStore.setState({ request: null });
 
-const sessionQuery = { queryKey: ['session'], queryFn: () => data().session.get({}) };
+export const sessionQuery = { queryKey: ['session'], queryFn: () => data().session.get({}) };
 export function useSession() {
   return useQuery(sessionQuery);
 }
@@ -112,7 +114,10 @@ export function SignInDialog() {
       const returnTo = r.returnTo ?? location.pathname + location.search;
       return data().session.signIn({ returnTo, intentId });
     },
-    onSuccess: ({ redirectUrl }) => location.assign(redirectUrl),
+    onSuccess: ({ redirectUrl }, { onLeave }) => {
+      onLeave?.();
+      location.assign(redirectUrl);
+    },
   });
   const copyLink = useMutation({
     mutationFn: async (r: GateRequest) => {

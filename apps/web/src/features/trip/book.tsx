@@ -1,9 +1,11 @@
 import {
   bookingOf,
+  computeLedger,
   type EndpointOutput,
   type EndpointRegistry,
   type Item,
   type PaymentStatus,
+  type TripDocument,
 } from '@snaptrip/shared';
 import { ArrowSquareOutIcon, CopyIcon, PaperclipIcon, XIcon } from '@phosphor-icons/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
@@ -58,6 +60,15 @@ function facts(item: Item, people: number): string {
 
 // --- leaving for a booking site --------------------------------------------------------------------
 
+/** The stops that one booking pays for, in the order of the trip. */
+function partsOf(doc: TripDocument, item: Item): Item[] {
+  const booking = bookingOf(doc, item);
+  if (!booking) return [item];
+  return Object.values(doc.items)
+    .filter((i) => i.type === item.type && i.bookingId === booking.id)
+    .sort((a, b) => ((a.startDate ?? '') < (b.startDate ?? '') ? -1 : 1));
+}
+
 export function BookDialog() {
   const dialog = useDesk((s) => s.dialog);
   const { doc } = useTrip();
@@ -90,10 +101,7 @@ function Book({ item }: { item: Item }) {
         check,
       ]),
   });
-  const pair = Object.values(doc.items)
-    .filter((i) => i.type === item.type && booking && i.bookingId === booking.id)
-    .sort((a, b) => ((a.startDate ?? '') < (b.startDate ?? '') ? -1 : 1));
-  const shown = pair.length ? pair : [item];
+  const shown = partsOf(doc, item);
   // Booking.com is for places to stay; the other two sell both.
   const sites = links.data?.filter((l) => item.type === 'stay' || l.ota !== 'booking') ?? [];
   const filled = sites.some((l) => l.prefilled);
@@ -199,7 +207,7 @@ export function ReturnCheck({ check, onLater }: { check: Check; onLater: () => v
     >
       <Obj name={item.type === 'stay' ? 'bed' : 'plane'} className="size-7 shrink-0" />
       <p className="min-w-40 flex-1">
-        <span className="block font-semibold">Did you book {item.label}?</span>
+        <span className="block font-semibold">Did you book {bookingName(doc, item).short}?</span>
         <span className="block text-sm text-slate">
           You opened {list.format(check.openedOtas.map((o) => OTA[o]))}
         </span>
@@ -249,6 +257,21 @@ export function useReturnCheck(): { check: Check | null; later: () => void } {
   return { check: asked ? null : (checks?.at(-1) ?? null), later: () => setAsked(true) };
 }
 
+/** Everything one booking pays for, by name: a return ticket is two flights. */
+function bookingName(doc: TripDocument, item: Item) {
+  const parts = partsOf(doc, item);
+  const first = parts[0] ?? item;
+  const both = parts.length > 1;
+  const people = plural(computeLedger(doc).travelers, 'traveler');
+  const there = first.label;
+  return {
+    both,
+    title: both ? 'Your flights' : item.label,
+    short: both ? 'your flights' : item.label,
+    about: both ? `${there} and back, ${people}` : facts(item, computeLedger(doc).travelers),
+  };
+}
+
 export function BookedDialog() {
   const dialog = useDesk((s) => s.dialog);
   const { doc } = useTrip();
@@ -258,8 +281,12 @@ export function BookedDialog() {
     <Dialog
       open={open}
       onOpenChange={(next) => !next && closeDialog()}
-      title={item?.label ?? 'Your booking'}
-      description="Write down what you paid or found. The plan never assumes it."
+      title={item ? bookingName(doc, item).title : 'Your booking'}
+      description={
+        item
+          ? `${bookingName(doc, item).about}. Write down what you paid or found.`
+          : 'Write down what you paid or found.'
+      }
     >
       {item && open && <BookedForm key={item.id} item={item} checkId={dialog.checkId ?? null} />}
     </Dialog>
@@ -285,6 +312,7 @@ export function BookedForm({
 }) {
   const { id, doc, edit } = useTrip();
   const booking = bookingOf(doc, item);
+  const named = bookingName(doc, item);
   const checks = useChecks().data;
   const amount = useAmount(booking?.amountIdr ?? null, nightsOf(item));
   const [status, setStatus] = useState<PaymentStatus | null>(null);
@@ -301,7 +329,7 @@ export function BookedForm({
           ...(priced && { amountIdr: amount.value }),
           ...(changed && { paymentStatus: status }),
         }),
-        `${item.label}: ${STATUS_LABELS[status].toLowerCase()}`,
+        `${named.both ? 'Your flights' : item.label}: ${STATUS_LABELS[status].toLowerCase()}`,
       );
       if (!done) return;
     }
@@ -314,8 +342,8 @@ export function BookedForm({
     toast({
       message:
         status === 'unbooked'
-          ? `Price of ${item.label} saved`
-          : `${item.label} is booked and locked`,
+          ? `Price of ${named.short} saved`
+          : `${named.both ? 'Both flights are' : `${item.label} is`} booked and locked`,
       key: 'trip',
     });
   };

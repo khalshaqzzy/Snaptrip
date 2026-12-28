@@ -72,6 +72,19 @@ export const KNOWN_PLACES: readonly { name: string; country: string }[] = [
   { name: 'London', country: 'England' },
 ];
 
+/** A place written as its name is, however it was typed. Other capitals are the traveler's own. */
+export function placeName(text: string): string {
+  const place = text.trim();
+  const known = KNOWN_PLACES.find((p) => p.name.toLowerCase() === place.toLowerCase());
+  if (known) return known.name;
+  return place === place.toLowerCase()
+    ? place.replace(
+        /(^|[\s-])(\p{L})/gu,
+        (_, gap: string, letter: string) => gap + letter.toUpperCase(),
+      )
+    : place;
+}
+
 /** Countries, and the places in them that can be planned. */
 const COUNTRIES: [RegExp, string, string[]][] = [
   [/\b(japan|jepang)\b/i, 'Japan', ['Tokyo', 'Kyoto', 'Osaka']],

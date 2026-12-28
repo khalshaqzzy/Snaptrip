@@ -1,25 +1,27 @@
-import { countryIn, KNOWN_PLACES, MAX_SETUP_DAYS, setupPrompt } from '@snaptrip/shared';
+import { countryIn, KNOWN_PLACES, MAX_SETUP_DAYS, placeName, setupPrompt } from '@snaptrip/shared';
 import { ArrowLeftIcon, CalendarBlankIcon, CaretDownIcon, UsersIcon } from '@phosphor-icons/react';
 import { useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { errorText } from '../../lib/data/client.js';
 import { mediaUrl } from '../../lib/data/media.js';
-import { addDays, dateSpan, plural, shortIdr } from '../../lib/format.js';
+import { addDays, dateSpan, plural, shortIdr, shortSpan } from '../../lib/format.js';
 import { useMediaQuery, useTitle } from '../../lib/hooks.js';
 import { Button } from '../../ui/button.js';
 import { TripCalendar } from '../../ui/calendar.js';
 import { Combobox } from '../../ui/combobox.js';
 import { cx } from '../../ui/cx.js';
+import { Fit } from '../../ui/fit.js';
 import { Notice } from '../../ui/feedback.js';
 import { CountField, Field, Select, Textarea } from '../../ui/fields.js';
 import { Reveal } from '../../ui/motion.js';
 import { Obj } from '../../ui/objects.js';
-import { Popover } from '../../ui/overlay.js';
+import { Picker } from '../../ui/overlay.js';
 import { Segmented } from '../../ui/segmented.js';
 import { INTERESTS } from '../explore/interests.js';
 import { usePlacePhoto, usePopularPlaces } from '../explore/queries.js';
 import { MODE_LABELS, ORIGINS, today } from '../remix/setup.js';
 import { PACES } from '../trip/brief.js';
+import { keepLook } from '../trip/opening.js';
 import { BudgetField } from './budget.js';
 import { budgetOf, peopleIn, setupOf, useNewTrip, type Draft } from './draft.js';
 import { Outline, tripName } from './outline.js';
@@ -35,7 +37,6 @@ export default function NewTripPage() {
   const { draft, set, clear } = useNewTrip();
   const [tried, setTried] = useState(false);
   const form = useRef<HTMLFormElement>(null);
-  const { start, busy, error } = useStartTrip({ returnTo: '/new', onStarted: clear });
 
   // A draft from last week may start on a day that has passed.
   const shown: Draft =
@@ -49,8 +50,20 @@ export default function NewTripPage() {
   const [typing, setTyping] = useState(false);
   // A country is no place to stay in either. The page asks for a part of it.
   const country = countryIn(where) ?? (where ? null : countryIn(shown.country));
-  const place = country || (typing && !nameOf(where)) ? '' : where;
+  const place = country || (typing && !nameOf(where)) ? '' : placeName(where);
   const photo = usePlacePhoto(nameOf(place) ?? (place || undefined)) ?? null;
+
+  const { start, busy, error } = useStartTrip({
+    returnTo: '/new',
+    onStarted: clear,
+    onLeave: () =>
+      keepLook({
+        title: tripName(place, shown.days),
+        place,
+        photo,
+        open: !shown.startDate && !shown.origin.trim(),
+      }),
+  });
 
   const wide = useMediaQuery(WIDE);
 
@@ -77,7 +90,12 @@ export default function NewTripPage() {
       )}
       <Button type="submit" form={FORM} size="lg" busy={busy} className="w-full">
         <span className="truncate">
-          {place ? `Plan ${tripName(place, shown.days)}` : 'Plan this trip'}
+          {!place
+            ? 'Plan this trip'
+            : place.length > 18
+              ? // The outline says the rest. Half a name on a button says less than none.
+                `Plan ${plural(shown.days, 'day')}`
+              : `Plan ${tripName(place, shown.days)}`}
         </span>
       </Button>
     </>
@@ -111,6 +129,8 @@ export default function NewTripPage() {
           id={FORM}
           ref={form}
           noValidate
+          // What is changed after the request has left would be lost.
+          inert={busy}
           onSubmit={(e) => {
             e.preventDefault();
             submit();
@@ -129,6 +149,10 @@ export default function NewTripPage() {
             }
             onChange={(next) => set({ where: next })}
             onTyping={setTyping}
+            onDone={() => {
+              if (country) submit();
+              else form.current?.querySelector<HTMLElement>('[data-next=where]')?.focus();
+            }}
           />
           {/* It opens under the field, so the field stays under the thumb that chose the place. */}
           {!wide && <Reveal open={place !== ''}>{outline}</Reveal>}
@@ -159,6 +183,9 @@ export default function NewTripPage() {
                   {...p}
                   value={shown.origin}
                   onChange={(origin) => set({ origin })}
+                  onDone={() =>
+                    form.current?.querySelector<HTMLElement>('[data-next=origin]')?.focus()
+                  }
                   options={ORIGIN_OPTIONS}
                   maxLength={100}
                   placeholder="e.g. Jakarta"
@@ -224,7 +251,7 @@ export default function NewTripPage() {
               plural(shown.days, 'day'),
               plural(people, 'person', 'people'),
               known !== null && `${shortIdr(known)} for everyone`,
-              shown.origin.trim() && `from ${shown.origin.trim()}`,
+              shown.origin.trim() && `from ${placeName(shown.origin)}`,
             ]
               .filter(Boolean)
               .join(', ')}
@@ -272,6 +299,7 @@ function Where({
   error,
   onChange,
   onTyping,
+  onDone,
 }: {
   value: string;
   /** Named instead of a place in it. */
@@ -279,6 +307,8 @@ function Where({
   error: string | undefined;
   onChange: (value: string) => void;
   onTyping: (typing: boolean) => void;
+  /** Enter on an answer leads on to the next question. */
+  onDone: () => void;
 }) {
   const popular = usePopularPlaces();
   const photoOf = (name: string) => popular?.find((p) => p.name === name)?.photo;
@@ -299,8 +329,14 @@ function Where({
     );
   };
   return (
-    <div className="flex flex-col gap-2.5">
-      <div onFocus={() => onTyping(true)} onBlur={() => onTyping(false)}>
+    <div className="group/where flex flex-col gap-2.5">
+      <div
+        onFocus={() => onTyping(true)}
+        onBlur={() => {
+          onTyping(false);
+          if (value !== placeName(value)) onChange(placeName(value));
+        }}
+      >
         <Field
           label="City or island"
           hint={country ? `Which part of ${country.name}?` : undefined}
@@ -315,6 +351,7 @@ function Where({
                 onTyping(true);
                 onChange(next);
               }}
+              onDone={onDone}
               options={KNOWN_PLACES.map(({ name, country }) => ({
                 value: name,
                 detail: country,
@@ -334,7 +371,8 @@ function Where({
       <div
         role="group"
         aria-label={country ? `Places in ${country.name}` : 'Popular places'}
-        className="rail -mx-4 flex gap-1.5 overflow-x-auto px-4 py-0.5 sm:-mx-5 sm:px-5"
+        // As wide as the suggestions while those lie over it, so nothing looks out beside them.
+        className="rail -mx-4 flex gap-1.5 overflow-x-auto px-4 py-0.5 group-has-[[aria-expanded=true]]/where:mx-0 group-has-[[aria-expanded=true]]/where:px-0 sm:-mx-5 sm:px-5"
       >
         {!names
           ? Array.from({ length: 5 }, (_, i) => (
@@ -373,38 +411,38 @@ function When({ draft, onChange }: { draft: Draft; onChange: (startDate: string)
   const wide = useMediaQuery(WIDE);
   const [open, setOpen] = useState(false);
   const { startDate, days } = draft;
-  const text = startDate ? dateSpan(startDate, addDays(startDate, days - 1)) : 'Any dates';
+  const last = startDate && addDays(startDate, days - 1);
+  const text = startDate ? dateSpan(startDate, last) : 'Any dates';
   return (
     <Field label="When">
       {(p) => (
-        <Popover
+        <Picker
           open={open}
           onOpenChange={setOpen}
           label="Choose the first day"
           foot={!wide}
           trigger={
-            <button id={p.id} type="button" aria-label={`When: ${text}`} className={opener}>
+            <button
+              id={p.id}
+              data-next="where"
+              type="button"
+              aria-label={`When: ${text}`}
+              className={opener}
+            >
               <CalendarBlankIcon
                 className="size-4 shrink-0 text-slate max-[24rem]:hidden"
                 aria-hidden
               />
-              <span className={cx('min-w-0 flex-1 truncate', !startDate && 'text-slate')}>
-                {text}
-              </span>
+              <Fit
+                texts={startDate ? [text, shortSpan(startDate, last)] : [text]}
+                className={cx('flex-1', !startDate && 'text-slate')}
+              />
               <CaretDownIcon weight="bold" className="size-3 shrink-0 text-slate" aria-hidden />
             </button>
           }
-        >
-          <TripCalendar
-            start={startDate || null}
-            near={draft.around || null}
-            days={days}
-            min={today()}
-            onPick={(date) => onChange(date)}
-          />
-          <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-rule pt-2.5">
+          actions={(size) => (
             <Button
-              size="sm"
+              size={size}
               variant="quiet"
               disabled={!startDate}
               onClick={() => {
@@ -414,11 +452,16 @@ function When({ draft, onChange }: { draft: Draft; onChange: (startDate: string)
             >
               Any dates
             </Button>
-            <Button size="sm" onClick={() => setOpen(false)}>
-              Done
-            </Button>
-          </div>
-        </Popover>
+          )}
+        >
+          <TripCalendar
+            start={startDate || null}
+            near={draft.around || null}
+            days={days}
+            min={today()}
+            onPick={(date) => onChange(date)}
+          />
+        </Picker>
       )}
     </Field>
   );
@@ -427,6 +470,7 @@ function When({ draft, onChange }: { draft: Draft; onChange: (startDate: string)
 /** One field for the whole group. Most trips never have to open it. */
 function Who({ draft, onChange }: { draft: Draft; onChange: (patch: Partial<Draft>) => void }) {
   const wide = useMediaQuery(WIDE);
+  const [open, setOpen] = useState(false);
   const { adults, children, infants } = draft;
   const text = [
     plural(adults, 'adult'),
@@ -435,19 +479,26 @@ function Who({ draft, onChange }: { draft: Draft; onChange: (patch: Partial<Draf
   ]
     .filter(Boolean)
     .join(', ');
+  const all = plural(peopleIn(draft), 'person', 'people');
   return (
     <div className="max-sm:col-span-2">
       <Field label="Who">
         {(p) => (
-          <Popover
+          <Picker
+            open={open}
+            onOpenChange={setOpen}
             label="Who is going"
             align="end"
             foot={!wide}
-            className="flex flex-col gap-3"
             trigger={
-              <button id={p.id} type="button" aria-label={`Who: ${text}`} className={opener}>
+              <button
+                id={p.id}
+                type="button"
+                aria-label={`Who: ${children || infants ? `${all}, ` : ''}${text}`}
+                className={opener}
+              >
                 <UsersIcon className="size-4 shrink-0 text-slate max-[24rem]:hidden" aria-hidden />
-                <span className="min-w-0 flex-1 truncate">{text}</span>
+                <Fit texts={[text, all]} className="flex-1" />
                 <CaretDownIcon weight="bold" className="size-3 shrink-0 text-slate" aria-hidden />
               </button>
             }
@@ -479,7 +530,7 @@ function Who({ draft, onChange }: { draft: Draft; onChange: (patch: Partial<Draf
               value={infants}
               onChange={(infants) => onChange({ infants })}
             />
-          </Popover>
+          </Picker>
         )}
       </Field>
     </div>
@@ -491,11 +542,12 @@ function Likes({ value, onChange }: { value: string[]; onChange: (value: string[
     <fieldset className="min-w-0">
       <legend className="pb-1.5 text-sm font-semibold">What you like</legend>
       <div className="flex flex-wrap gap-1.5">
-        {INTERESTS.map(({ tag, label, icon }) => {
+        {INTERESTS.map(({ tag, label, icon }, i) => {
           const on = value.includes(tag);
           return (
             <button
               key={tag}
+              data-next={i ? undefined : 'origin'}
               type="button"
               aria-pressed={on}
               onClick={() => onChange(on ? value.filter((t) => t !== tag) : [...value, tag])}

@@ -72,6 +72,7 @@ import {
   namesCost,
   ownWords,
   partOfDay,
+  plainWords,
   shiftBy,
   swapIn,
   timeIn,
@@ -469,9 +470,12 @@ function planStops(
     let cursor =
       day === 0 && byLand
         ? '11:00'
-        : day === 0 && flies
-          ? ['15:30', addMinutes(flies.lands, flies.abroad ? 210 : 150)].sort().at(-1)!
-          : '05:00';
+        : day === 0 && flies && totalDays === 1
+          ? // Nobody checks in for a day, so it starts at the airport.
+            addMinutes(flies.lands, flies.abroad ? 120 : 75)
+          : day === 0 && flies
+            ? ['15:30', addMinutes(flies.lands, flies.abroad ? 210 : 150)].sort().at(-1)!
+            : '05:00';
     const last = day === totalDays - 1 && flies ? addMinutes(flies.leaves, -280) : '20:30';
     // Landing this late leaves time for the bed only.
     if (
@@ -575,6 +579,12 @@ function dayList(days: number[]): string {
 }
 
 /** What the plan says about money, in the fewest words. */
+/** "Rp 16,8 jt", where the last rupiah does not matter. */
+const shortAmount = (amount: number) =>
+  amount < 999_500
+    ? `Rp\u00a0${Math.max(1, Math.round(amount / 1000))}\u00a0rb`
+    : `Rp\u00a0${new Intl.NumberFormat('id-ID', { maximumFractionDigits: 1 }).format(amount / 1_000_000)}\u00a0jt`;
+
 function budgetWords(
   doc: TripDocument,
   live?: EphemeralLiveContext,
@@ -724,7 +734,10 @@ const coldStart: Scenario = async (api) => {
     {
       type: 'set_meta',
       patch: {
-        title: { value: `${dayCount} days in ${destination}`, provenance: 'assumed' },
+        title: {
+          value: `${dayCount === 1 ? '1 day' : `${dayCount} days`} in ${destination}`,
+          provenance: 'assumed',
+        },
         destinations: {
           value: [destination],
           provenance: parsed.destination ? 'stated' : existing.brief.destinations.provenance,
@@ -900,8 +913,15 @@ const coldStart: Scenario = async (api) => {
       text: `I assumed ${new Intl.ListFormat('en-GB').format(assumptions)}. Change that in the trip details. `,
     });
   }
-  if (!groundOnly && !visitsOn(finalDoc, finalDoc.days[0]!.id).some((i) => VISITS.has(i.type))) {
-    api.emit('text.delta', { text: `You land at ${lands}, so Day 1 is only the hotel. ` });
+  const single = finalDoc.days.length === 1;
+  const landsLate =
+    !groundOnly && !visitsOn(finalDoc, finalDoc.days[0]!.id).some((i) => VISITS.has(i.type));
+  if (landsLate) {
+    api.emit('text.delta', {
+      text: single
+        ? `You land at ${lands} and fly home the same day, which leaves no time for a stop. `
+        : `You land at ${lands}, so Day 1 is only the hotel. `,
+    });
   }
   const free = freeDays(finalDoc);
   const elsewhere = parsed.others.length
@@ -913,24 +933,28 @@ const coldStart: Scenario = async (api) => {
     });
   } else if (elsewhere) {
     api.emit('text.delta', { text: elsewhere });
-  } else if (!findings.some((f) => f.severity !== 'info' && f.dayId)) {
-    api.emit('text.delta', { text: 'Every day fits, with time for the rides.' });
+  } else if (!(single && landsLate) && !findings.some((f) => f.severity !== 'info' && f.dayId)) {
+    api.emit('text.delta', {
+      text: `${single ? 'The day' : 'Every day'} fits, with time for the rides.`,
+    });
   }
 
   const suggestions = [
     ...(money.over ? ['Bring it under budget'] : []),
     ...(free.length ? [`Fill ${dayList(free)}`] : []),
     ...(groundOnly ? [] : ['Compare flights']),
-    'Compare stays',
+    ...(single ? [] : ['Compare stays']),
   ];
+  const drafted = single ? 'Your day is drafted' : `Your ${days.length} days are drafted`;
   return done(
     parsed.others.length
       ? `${destination} is planned, ${new Intl.ListFormat('en-GB').format(parsed.others)} ${parsed.others.length > 1 ? 'are' : 'is'} not`
       : money.over
-        ? `Your ${days.length} days are drafted, ${formatIdr(money.over)} over your budget`
+        ? // The answer has the exact amount. This line is also a headline on a phone.
+          `${single ? 'Day' : `${days.length} days`} drafted, ${shortAmount(money.over)} over`
         : free.length
           ? `${days.length - free.length} of your ${days.length} days are drafted`
-          : `Your ${days.length} days are drafted`,
+          : drafted,
     suggestions.slice(0, 2),
   );
 };
@@ -1062,10 +1086,9 @@ function seek(
   const length = itemDurationMin(item) ?? 60;
   const minute = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
   // What is already wrong is not this stop's doing. Anything new is.
+  const { [item.id]: _, ...others } = doc.items;
   const known = new Set(
-    diagnoseTrip(doc, api.live())
-      .filter((f) => !f.itemIds.includes(item.id))
-      .map((f) => `${f.code} ${f.dayId}`),
+    diagnoseTrip({ ...doc, items: others }, api.live()).map((f) => `${f.code} ${f.dayId}`),
   );
   let tries = 0;
   for (const day of days) {
@@ -1094,7 +1117,8 @@ function seek(
             ? f.severity === 'error' ||
               f.code === 'CLOSES_SOON' ||
               (!tight && f.code === 'TIGHT_CONNECTION')
-            : f.severity !== 'info' && !known.has(`${f.code} ${f.dayId}`)),
+            : (f.severity === 'error' || (!tight && f.severity !== 'info')) &&
+              !known.has(`${f.code} ${f.dayId}`)),
       );
       if (!trouble) return true;
     }
@@ -1680,6 +1704,7 @@ async function addStops(
   let checked = false;
   for (const stop of chosen) {
     const itemId = api.newId();
+    const wrong = new Set(diagnoseTrip(api.read(), api.live()).map((f) => f.id));
     const flightHome = (i: Item) => i.type === 'flight' && targetDay.id === doc.days.at(-1)?.id;
     const before = timedItems(api.read(), targetDay.id)
       .filter((i) => !flightHome(i))
@@ -1713,7 +1738,10 @@ async function addStops(
     const placed = api.read().items[itemId]!;
     const [earliest, latest] = window ?? sensibleStart(placed.label);
     const trouble = diagnoseTrip(api.read(), api.live()).some(
-      (f) => f.itemIds.includes(itemId) && f.severity !== 'info',
+      (f) =>
+        (f.severity !== 'info' && f.itemIds.includes(itemId)) ||
+        // Nor may it make the traveler late for what comes after it.
+        (f.severity === 'error' && !wrong.has(f.id)),
     );
     if (trouble || placed.startTime! > latest || placed.startTime! < earliest) {
       const rest = doc.days.filter((d) => d.id !== targetDay.id);
@@ -1742,9 +1770,12 @@ async function addStops(
       .filter((i) => i.startTime! < there.startTime!)
       .at(-1);
     const elsewhere = askedDay && there.dayId !== askedDay.id;
+    const late = diagnoseTrip(now, api.live()).some(
+      (f) => f.severity !== 'info' && f.itemIds.includes(there.id),
+    );
     const missed = part && (there.startTime! < part.window[0] || there.startTime! > part.window[1]);
     api.emit('text.delta', {
-      text: `${elsewhere ? `Day ${doc.days.indexOf(askedDay) + 1} has no good time for it. ` : missed ? `Nothing was free ${part.said}. ` : ''}It is on Day ${dayOf(there)} at ${there.startTime}${ahead ? `, after ${ahead.label}` : ''}${there.placeId ? ', with time for the ride' : ''}.${there.placeId ? '' : ' Open it to set the place, so the ride is counted.'}`,
+      text: `${elsewhere ? `Day ${doc.days.indexOf(askedDay) + 1} has no good time for it. ` : missed ? `Nothing was free ${part.said}. ` : ''}It is on Day ${dayOf(there)} at ${there.startTime}${ahead ? `, after ${ahead.label}` : ''}${there.placeId && !late ? ', with time for the ride' : ''}.${there.placeId ? '' : ' Open it to set the place, so the ride is counted.'}`,
     });
     return done(
       elsewhere
@@ -2126,10 +2157,15 @@ async function directRequest(
   if (askedDay === undefined && FREE_DAY.test(prompt) && doc.days.length > 1) {
     const calm = doc.days
       .map((d, i) => ({ n: i + 1, stops: visitsOn(doc, d.id) }))
-      .filter((d) => d.stops.some((i) => mayMove(doc, i) && i.type !== 'flight'))
-      .sort((a, b) => a.stops.length - b.stops.length)
-      .slice(0, 3)
-      .sort((a, b) => a.n - b.n);
+      .filter((d) => d.stops.some((i) => mayMove(doc, i) && i.type !== 'flight'));
+    // Four answers fit. With every day among them, one more day is left to say in words.
+    const choices =
+      calm.length === 4
+        ? calm
+        : calm
+            .sort((a, b) => a.stops.length - b.stops.length)
+            .slice(0, 3)
+            .sort((a, b) => a.n - b.n);
     if (calm.length) {
       const out = (stops: Item[]) =>
         stops.filter((i) => mayMove(doc, i) && i.type !== 'flight').length;
@@ -2137,14 +2173,21 @@ async function directRequest(
         questionId: api.newId(),
         question: WHICH_DAY,
         choices: [
-          ...calm.map((d) => ({
+          ...choices.map((d) => ({
             id: `day-${d.n}`,
             label: `Day ${d.n}`,
             detail: `${out(d.stops) === 1 ? '1 stop goes' : `${out(d.stops)} stops go`} to Ideas`,
           })),
-          { id: 'longer', label: 'One more day', detail: 'Your trip gets a day longer' },
+          ...(calm.length === 4
+            ? []
+            : [{ id: 'longer', label: 'One more day', detail: 'Your trip gets a day longer' }]),
         ],
       });
+      if (calm.length > 3) {
+        api.emit('text.delta', {
+          text: calm.length === 4 ? 'Or say “add one more day”.' : 'Or name another day.',
+        });
+      }
       return done('Tell me which day to keep free');
     }
   }
@@ -2870,6 +2913,18 @@ async function answer(
     i.dayId ? `${dayOf(i)}${i.startTime ? ` at ${i.startTime}` : ''}` : 'Ideas';
   await api.wait(300);
 
+  if (!Object.keys(doc.items).length) {
+    say(
+      asksForFlight(prompt) || /\b(?:land|fly|arrive|mendarat|terbang|tiba)\b/i.test(prompt)
+        ? 'There is no flight in it, so there are no times yet.'
+        : 'Once it has stops, I can tell you about their times, their costs and the way between them.',
+    );
+    return done(
+      'Your plan is still empty',
+      doc.days.length ? [`Fill ${dayList(doc.days.map((_, i) => i + 1))}`] : [],
+    );
+  }
+
   if (asksWeather(prompt)) {
     const day = askedDay ?? doc.days.find((d) => visitsOn(doc, d.id).some((i) => mayMove(doc, i)));
     say('I can look for something with a roof in case it rains.');
@@ -3045,7 +3100,9 @@ async function answer(
       return done(`There is no ${want.one} on ${day}`, [`Add a ${want.one} on ${day}`]);
     }
     if (
-      /^(?:what(?:'s| is| are| do)\b(?!.*\btime\b)|apa (?:saja|aja|yang)\b)/i.test(prompt) &&
+      /^what(?:'s| is| are| do)\b(?!.*\btime\b)|\b(?:ada apa|apa (?:saja|aja|yang))\b/i.test(
+        prompt,
+      ) &&
       count
     ) {
       say(
@@ -3433,7 +3490,13 @@ const SCENARIOS: Record<ScenarioKey, Scenario> = {
 export function pickScenarioKey(prompt: string, doc: TripDocument): ScenarioKey {
   const tag = TAG_MAP.find(([t]) => prompt.includes(t));
   if (tag) return tag[1];
-  return Object.keys(doc.items).length > 0 ? 'revise' : 'cold_start';
+  if (Object.keys(doc.items).length > 0) return 'revise';
+  // A question about a trip that is still empty gets an answer. It is no wish to have it planned.
+  const asks =
+    doc.brief.destinations.value.length > 0 &&
+    isQuestion(plainWords(prompt)) &&
+    !parseTripPrompt(prompt, Date.now()).destination;
+  return asks ? 'revise' : 'cold_start';
 }
 
 export function getScenario(key: ScenarioKey): Scenario {

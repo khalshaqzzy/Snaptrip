@@ -5,6 +5,7 @@ import {
   monthIn,
   parseIdr,
   parseTripPrompt,
+  placeName,
   wishesIn,
   type ModePreference,
   type TripSetup,
@@ -104,11 +105,11 @@ export function budgetOf(text: string, travelers: number) {
 
 export function setupOf(draft: Draft): TripSetup {
   return {
-    destination: draft.where.trim(),
+    destination: placeName(draft.where),
     days: draft.days,
     startDate: draft.startDate || null,
     travelers: { adults: draft.adults, children: draft.children, infants: draft.infants },
-    origin: draft.origin.trim() || null,
+    origin: placeName(draft.origin) || null,
     targetBudgetIdr: budgetOf(draft.budget, peopleIn(draft)).idr,
     interests: draft.likes,
     // The middle one is what everyone gets, so it says nothing about this traveler.

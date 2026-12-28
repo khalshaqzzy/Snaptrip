@@ -285,3 +285,74 @@ it('never shows a stop in a first draft that it takes out again', async () => {
     expect([...seen].filter((item) => !items[item])).toEqual([]);
   }
 });
+
+describe('everyday Indonesian', () => {
+  const fresh = async () => {
+    const trip = await p.trips.create({ clientMutationId: 'mut-new', setup: null });
+    await say('4 days in Bali for 2 people', trip.id);
+    return trip.id;
+  };
+  const wrong = async (id: string) => {
+    const doc = await p.trips.get({ tripId: id });
+    const live = await p.trips.getLiveContext({ tripId: id });
+    return diagnoseTrip(doc, live).filter((f) => f.severity === 'error');
+  };
+
+  it('adds a stop where it makes nobody late', async () => {
+    const id = await fresh();
+    const { title } = await say('tambahin tempat kopi sore hari 1', id);
+    expect(title).toMatch(/^Added/);
+    expect(await wrong(id)).toEqual([]);
+  });
+
+  it('does not add a meal that should have been moved', async () => {
+    const id = await fresh();
+    const before = await plan(id);
+    await say('pindahin makan malam hari 1 ke jam 20:00', id);
+    expect((await plan(id)).flat()).toHaveLength(before.flat().length);
+  });
+
+  it.each([
+    ['berapa harga hotelnya?', /for the stay$/],
+    ['hari ke-2 ada apa aja?', /^Day 2 has \d stops$/],
+    ['hari ke-2 ada apa aja', /^Day 2 has \d stops$/],
+  ])('%s', async (words, title) => {
+    const id = await fresh();
+    const before = await plan(id);
+    expect((await say(words, id)).title).toMatch(title);
+    expect(await plan(id)).toEqual(before);
+  });
+});
+
+it('answers a question about an empty plan without planning it', async () => {
+  const trip = await p.trips.create({
+    clientMutationId: 'mut-empty',
+    setup: {
+      destination: 'Bali',
+      days: 4,
+      startDate: '2027-02-11',
+      travelers: { adults: 2, children: 0, infants: 0 },
+      origin: null,
+      targetBudgetIdr: null,
+      interests: [],
+      pace: null,
+      transportPreference: 'AUTO',
+      note: '',
+    },
+  });
+  expect((await say('what time do I land?', trip.id)).title).toBe('Your plan is still empty');
+  expect((await plan(trip.id)).flat()).toEqual([]);
+  expect((await say('4 days in Bali for 2 people', trip.id)).title).toBe('Your 4 days are drafted');
+});
+
+it('offers every day of a short trip as the free one', async () => {
+  const trip = await p.trips.create({ clientMutationId: 'mut-free', setup: null });
+  await say('4 days in Bali for 2 people', trip.id);
+  const run = await p.runs.start({ tripId: trip.id, prompt: 'add a free day', scope: null });
+  await h.advance(9000);
+  for await (const e of p.runs.events({ runId: run.id, afterSeq: 0 })) {
+    if (e.type !== 'ask_user') continue;
+    expect(e.data.choices.map((c) => c.label)).toEqual(['Day 1', 'Day 2', 'Day 3', 'Day 4']);
+  }
+  expect.hasAssertions();
+});

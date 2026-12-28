@@ -15,6 +15,7 @@ import {
 import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { data, errorText, queryClient } from '../../lib/data/client.js';
+import { useMediaQuery } from '../../lib/hooks.js';
 import { mediaUrl } from '../../lib/data/media.js';
 import { formatIdr, minutes, plural, shortIdr, signedIdr, dateSpan } from '../../lib/format.js';
 import { Button, IconButton } from '../../ui/button.js';
@@ -135,6 +136,23 @@ export function KoperPanel({ koper }: { koper: KoperState }) {
     if (shown && last?.end) markSeen(trip.id, last.run.id);
   }, [shown, last, trip.id]);
 
+  // Where the panel covers the page, messages stand over its message box and list.
+  const foot = useRef<HTMLDivElement>(null);
+  const over = useMediaQuery('(max-width: 63.99rem)') && shown;
+  useEffect(() => {
+    if (!foot.current || !over) return;
+    const { style } = document.documentElement;
+    const before = style.getPropertyValue('--dock');
+    const observer = new ResizeObserver(([e]) =>
+      style.setProperty('--dock', `${Math.round(e!.target.getBoundingClientRect().height)}px`),
+    );
+    observer.observe(foot.current);
+    return () => {
+      observer.disconnect();
+      style.setProperty('--dock', before);
+    };
+  }, [over]);
+
   // A new exchange is what matters now, wherever the traveler was reading.
   const newest = last?.run.id;
   useEffect(() => {
@@ -235,10 +253,16 @@ export function KoperPanel({ koper }: { koper: KoperState }) {
       {open && open !== last && !sending && !openInView && (
         <StillOpen approval={waiting(open, approvals)!} runId={open.run.id} />
       )}
-      {!trip.settling && !active && !sending && !asks && Object.keys(trip.doc.items).length > 0 && (
-        <LeftBar />
-      )}
-      <Composer koper={koper} />
+      <div ref={foot} className="shrink-0">
+        {/* Once the plan has what the last run did, so the list starts from there. */}
+        {!trip.settling &&
+          !active &&
+          !sending &&
+          !asks &&
+          trip.doc.version >= (last?.version ?? 0) &&
+          Object.keys(trip.doc.items).length > 0 && <LeftBar />}
+        <Composer koper={koper} />
+      </div>
       <Announcer turn={last} asks={asks} />
     </aside>
   );
@@ -445,13 +469,13 @@ function TurnView({
   const answered = approvals?.find((a) => a.id === turn.approvals[0]?.id);
   const asks = (last && turn.question !== null) || pending !== undefined;
   // While a proposal waits, it is the only question on the table.
-  const loose =
-    last && !pending && end?.status === 'completed' && !turn.undone ? looseEnds(trip, turn) : [];
+  const ends = !pending && end?.status === 'completed' && !turn.undone ? looseEnds(trip, turn) : [];
+  const loose = last ? ends : [];
   const mood: KoperMood = working
     ? 'busy'
     : asks
       ? 'asking'
-      : end?.status === 'failed' || loose.some((d) => d.severity === 'error')
+      : end?.status === 'failed' || ends.some((d) => d.severity === 'error')
         ? 'worried'
         : last && end?.status === 'completed'
           ? wayOver(trip)
@@ -469,6 +493,14 @@ function TurnView({
   // A first plan that was stopped halfway goes on with the days that are still empty.
   const rest = end?.status === 'stopped' && daysIn(turn) ? daysToFill(trip.doc) : [];
   const resume = rest.length > 0 && Object.keys(trip.doc.items).length > 0;
+  // It stays the first thing to do, whatever was asked in between.
+  const open =
+    last &&
+    !turn.question &&
+    end?.status === 'completed' &&
+    koper.turns.some((t) => t.end?.status === 'stopped' && daysIn(t))
+      ? daysToFill(trip.doc)
+      : [];
   // Stopped after the last day, only the check is left to do.
   const unchecked = end?.status === 'stopped' && daysIn(turn) && !rest.length;
   return (
@@ -527,21 +559,14 @@ function TurnView({
               />
             ))}
             {loose.length > 0 && <LooseEnds findings={loose} />}
-            {last && end && end.status !== 'completed' && (
+            {last && end && end.status !== 'completed' && end.retry !== false && (
               <div>
                 {end.status === 'interrupted' ? (
                   <Button size="sm" onClick={() => void resumeRun(trip.id, run)}>
                     Continue
                   </Button>
                 ) : resume ? (
-                  <Button
-                    size="sm"
-                    onClick={() => void sendMessage(trip.id, `Fill ${NAMES.format(rest)}`)}
-                  >
-                    {rest.length === 1
-                      ? `Plan ${rest[0]}`
-                      : `Plan ${rest.length === trip.doc.days.length ? 'all' : 'the other'} ${rest.length} days`}
-                  </Button>
+                  <PlanRest days={rest} />
                 ) : unchecked ? (
                   <Button size="sm" onClick={() => void sendMessage(trip.id, CHECK)}>
                     {CHECK}
@@ -553,9 +578,12 @@ function TurnView({
                 )}
               </div>
             )}
-            {last && !pending && end && end.suggestions.length > 0 && (
+            {last && !pending && end && end.suggestions.length + open.length > 0 && (
               <div className="flex flex-wrap gap-1.5">
+                {open.length > 0 && <PlanRest days={open} />}
                 {end.suggestions
+                  .filter((s) => !(open.length && /^fill /i.test(s)))
+                  .slice(0, open.length ? 1 : 2)
                   .filter((s) => possible(trip, s) && !(turn.offers && /^compare flights/i.test(s)))
                   .map((s) => (
                     <Button
@@ -574,6 +602,17 @@ function TurnView({
         )}
       </div>
     </li>
+  );
+}
+
+/** Goes on with the days that are still empty. */
+function PlanRest({ days }: { days: readonly string[] }) {
+  const { id, doc } = useTrip();
+  const many = days.length === doc.days.length ? 'all' : 'the other';
+  return (
+    <Button size="sm" onClick={() => void sendMessage(id, `Fill ${NAMES.format(days)}`)}>
+      {days.length === 1 ? `Plan ${days[0]}` : `Plan ${many} ${days.length} days`}
+    </Button>
   );
 }
 
@@ -693,6 +732,12 @@ const CHECKED: Record<string, string> = {
   get_place_details: 'opening hours',
 };
 
+/** How long a run took, unless that says nothing: it waited for a computer that was asleep. */
+function secondsOf(from: string, to: string | null): number | null {
+  const seconds = to ? Math.round((Date.parse(to) - Date.parse(from)) / 1000) : 0;
+  return seconds > 0 && seconds < 3600 ? seconds : null;
+}
+
 /** What is being done while it happens; one line about it afterwards. */
 function Work({ turn, working, last }: { turn: Turn; working: boolean; last: boolean }) {
   const { steps, tools, end } = turn;
@@ -707,17 +752,17 @@ function Work({ turn, working, last }: { turn: Turn; working: boolean; last: boo
       tools.every((t) => t.state !== 'running')
     );
   const [open, setOpen] = useState(busy || early);
-  // Counted only when it was watched. A replay does not say how long it took.
-  const [took, setTook] = useState<number | null>(null);
+  // The same after a reload, when the run itself says when it ended.
+  const [seen, setSeen] = useState<string | null>(null);
+  const took = secondsOf(turn.run.createdAt, turn.run.endedAt ?? seen);
   const watched = useRef(busy);
   const quiet = useQuiet(turn, working);
   useEffect(() => {
     if (busy || !watched.current) return;
     watched.current = false;
-    const seconds = Math.round((Date.now() - Date.parse(turn.run.createdAt)) / 1000);
-    if (seconds > 0 && seconds < 3600) setTook(seconds);
+    setSeen(new Date().toISOString());
     if (!early) setOpen(false);
-  }, [busy, early, turn.run.createdAt]);
+  }, [busy, early]);
   const waiting = quiet && (
     <p className="mt-2 animate-fade text-sm text-slate">
       Still working. You can leave this page, and the plan will be here.
@@ -735,7 +780,7 @@ function Work({ turn, working, last }: { turn: Turn; working: boolean; last: boo
   const names = all.length > 3 ? all.filter((n) => n !== CHECKED.web_research) : all;
   const checked = names.length
     ? `Checked ${NAMES.format(names)}`
-    : (tools.at(-1)?.text ?? plural(steps.length, 'step'));
+    : ((early ? null : tools.at(-1)?.text) ?? plural(steps.length, 'step'));
   return (
     <div>
       {!busy && (
@@ -828,7 +873,10 @@ function Choices({ turn, onPage = false }: { turn: Turn; onPage?: boolean }) {
           onClick={() => void sendMessage(id, `Use ${c.label}`, turn.run.scope)}
           className="flex items-center gap-2.5 rounded-lg bg-paper px-3 py-2 text-left ring-1 ring-edge/45 transition-[background-color,box-shadow] ring-inset hover:bg-mist hover:ring-ink"
         >
-          <ChoiceArt label={c.label} place={/^where\b/i.test(turn.question!.question)} />
+          <ChoiceArt
+            label={c.label}
+            place={/^(?:where|which area)\b/i.test(turn.question!.question)}
+          />
           <span className="min-w-0 flex-1">
             <span className="block font-semibold">{c.label}</span>
             {c.detail && <span className="block text-sm text-slate">{c.detail}</span>}
@@ -1039,7 +1087,14 @@ function ChangeRow({
 }
 
 /** The days of a new plan, each one a way into it. */
-function DayButtons({ stopsPerDay }: { stopsPerDay: number[] }) {
+function DayButtons({
+  stopsPerDay,
+  none,
+}: {
+  stopsPerDay: number[];
+  /** What a day without a stop is called. */
+  none: string;
+}) {
   const { doc } = useTrip();
   const count = stopsPerDay.length;
   return (
@@ -1072,7 +1127,7 @@ function DayButtons({ stopsPerDay }: { stopsPerDay: number[] }) {
             )}
           >
             <span className="text-sm leading-4.5 font-semibold">Day {i + 1}</span>
-            <span className="text-2xs">{stops ? plural(stops, 'stop') : 'Free'}</span>
+            <span className="text-2xs">{stops ? plural(stops, 'stop') : none}</span>
           </button>
         );
       })}
@@ -1190,7 +1245,12 @@ function Receipt({ turn }: { turn: Turn }) {
         )}
         {single && undo}
       </header>
-      {draft && <DayButtons stopsPerDay={stopsPerDay} />}
+      {draft && (
+        <DayButtons
+          stopsPerDay={stopsPerDay}
+          none={turn.end?.status === 'completed' ? 'Free' : 'Not planned'}
+        />
+      )}
       {!details && (!draft || all) && (
         <ul className={cx('flex flex-col gap-1', single ? 'mt-1.5 -ml-1' : 'mt-2')}>
           {(all ? rows : rows.slice(0, SHORT)).map((row) => (

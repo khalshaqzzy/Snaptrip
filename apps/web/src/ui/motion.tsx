@@ -53,6 +53,25 @@ export function Reveal({
   );
 }
 
+/**
+ * Keeps something that is opening clear of what covers the foot of the screen, in step with it, so
+ * it grows and moves as one.
+ */
+export function followInto(id: string): void {
+  const began = performance.now();
+  const step = (now: number) => {
+    const box = document.getElementById(id);
+    if (!box) return;
+    const { top, bottom } = box.getBoundingClientRect();
+    const { scrollMarginTop, scrollMarginBottom } = getComputedStyle(box);
+    const under = bottom + parseFloat(scrollMarginBottom) - innerHeight;
+    const by = Math.min(under, top - parseFloat(scrollMarginTop));
+    if (by > 0) scrollBy({ top: by, behavior: 'instant' });
+    if (now - began < 360) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
 /** Text that is replaced in place: the new words come up as the old ones are gone. */
 export function Swap({ children, className }: { children: string; className?: string }) {
   return (

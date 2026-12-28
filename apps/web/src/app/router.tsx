@@ -2,6 +2,7 @@ import { createBrowserRouter, isRouteErrorResponse, Link, useRouteError } from '
 import { Button } from '../ui/button.js';
 import { EmptyState } from '../ui/feedback.js';
 import { Koper } from '../ui/koper.js';
+import { lookFor, TripSkeleton, tripInPath } from '../features/trip/opening.js';
 import { BrowseLayout, Root } from './shell.js';
 
 const page = <T,>(load: () => Promise<{ default: React.ComponentType<T> }>) => ({
@@ -57,6 +58,10 @@ export const createRouter = () =>
 
 /** Only seen when the first page takes a moment, such as after signing in on a slow connection. */
 function Starting() {
+  // A trip is drawn as it will be, with the photo it had on the page before.
+  const tripId = tripInPath();
+  if (tripId) return <TripSkeleton />;
+  lookFor(null);
   return (
     <div role="status" aria-label="Loading" className="grid min-h-dvh place-items-center">
       <Koper mood="busy" className="size-14 animate-fade [animation-delay:350ms]" />

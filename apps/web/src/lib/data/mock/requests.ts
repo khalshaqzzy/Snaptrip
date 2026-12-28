@@ -4,6 +4,20 @@ import { dayIn, parseTripPrompt, type Travelers } from '@snaptrip/shared';
 
 export type Window = [from: string, to: string];
 
+const SPOKEN: Record<string, string> = {
+  ...{ tambah: 'tambahkan', masuk: 'tambahkan', pindah: 'pindahkan', hapus: 'hapus' },
+  ...{ ganti: 'ganti', cari: 'carikan', buat: 'buatkan', pesan: 'pesan', geser: 'geser' },
+  ...{ kurang: 'kurangi', turun: 'turunkan', kosong: 'kosongkan', isi: 'isi', tukar: 'tukar' },
+};
+/**
+ * Everyday Indonesian as the rules below know it: "tambahin" is "tambahkan", and "hotelnya" is the
+ * hotel. What the traveler wrote stays as it is on the page.
+ */
+export const plainWords = (words: string) =>
+  words
+    .replace(/\b(\p{L}+?)in\b/giu, (said, verb: string) => SPOKEN[verb.toLowerCase()] ?? said)
+    .replace(/\b(\p{Ll}{3,})nya\b/gu, '$1');
+
 const PARTS: [RegExp, string, Window][] = [
   [/\b(?:early )?morning\b|\bpagi\b/i, 'in the morning', ['08:00', '11:00']],
   [/\bafternoon\b|\bsiang\b|\bsore\b/i, 'in the afternoon', ['13:00', '17:00']],
@@ -225,7 +239,7 @@ const TELLS = new RegExp(
   'i',
 );
 const ASKS =
-  /\?\s*$|^(?:check|how|what|which|when|where|who|why|is|are|am|was|do|does|did|can|could|will|would|should|have|has|cek|berapa|apa|apakah|kapan|di ?mana|mana|kenapa|siapa|bagaimana|gimana)\b/i;
+  /\?\s*$|\b(?:ada )?apa (?:saja|aja)\b|^(?:check|how|what|which|when|where|who|why|is|are|am|was|do|does|did|can|could|will|would|should|have|has|cek|berapa|apa|apakah|kapan|di ?mana|mana|kenapa|siapa|bagaimana|gimana)\b/i;
 /** Names a stop to put somewhere else, even when it does not say where. */
 export const asksToMove = (words: string) =>
   /^(?:(?:please|tolong|can you|could you) )?(?:move|shift|put|pindah(?:kan)?|geser)\b/i.test(
@@ -292,6 +306,8 @@ export type TripFact =
   | { about: 'dropDay'; day: number };
 
 const COUNT = '(\\d{1,2}|an?|one|another|two|three|four|five|six|satu|dua|tiga|empat|lima|enam|se)';
+/** Without "a day" and "another day", which add one. */
+const NUMBER = '(\\d{1,2}|one|two|three|four|five|six|satu|dua|tiga|empat|lima|enam)';
 const COUNTS: Record<string, number> = {
   ...{ two: 2, three: 3, four: 4, five: 5, six: 6 },
   ...{ dua: 2, tiga: 3, empat: 4, lima: 5, enam: 6 },
@@ -406,7 +422,21 @@ export function tripFact(message: string, nowMs: number): TripFact | null {
     `^(?:please |tolong )?(?:make|change|set|jadikan|ubah|buat)\\b.*?\\b(\\d{1,2})[ -]?(?:days?|hari)(?: trip)?${ENDS}`,
     'i',
   ).exec(words);
+  // "Only 3 days please", "3 hari saja": the whole message is the length.
+  const only =
+    new RegExp(
+      `^(?:(?:no|wait|actually|sorry|oh|eh|tunggu|maaf)[, ]+)?(?:(?:only|just|cuma|hanya)\\s+|(?:for|untuk)\\s+)?${NUMBER}[ -]?${UNIT}(?:\\s+(?:only|instead|in total|saja|aja))?(?:[, ]+(?:please|ya|dong|tolong))?\\s*[.!]*$`,
+      'i',
+    ).exec(words) ??
+    new RegExp(
+      `\\b(?:only have|only|just|cuma(?: punya)?|hanya(?: punya)?)\\s+${NUMBER}[ -]?${UNIT}${ENDS}`,
+      'i',
+    ).exec(words);
   if (length) return { about: 'length', days: Number(length[1]), by: 0 };
+  if (only) {
+    const n = inDays(count(only[1]), only[2]!);
+    return { about: 'length', days: /^(?:night|malam)/i.test(only[2]!) ? n + 1 : n, by: 0 };
+  }
   return null;
 }
 

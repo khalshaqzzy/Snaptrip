@@ -30,6 +30,10 @@ export function dateSpan(startDate: string, endDate: string): string {
   return `${start} – ${DAY_MONTH_YEAR.format(at(endDate))}`;
 }
 
+/** Without the year, which a trip within the next twelve months can do without. */
+export const shortSpan = (startDate: string, endDate: string): string =>
+  dateSpan(startDate, endDate).replace(/ \d{4}$/, '');
+
 export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 export function dayCount(startDate: string, endDate: string): number {

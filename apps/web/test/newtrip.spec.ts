@@ -1,5 +1,6 @@
 import {
   KNOWN_PLACES,
+  placeName,
   parseTripPrompt,
   setupPrompt,
   tripFromSetup,
@@ -183,5 +184,18 @@ describe('who goes and when, from a sentence', () => {
       parseTripPrompt('5 days in Bali, 28 Feb 2027', Date.parse('2026-12-28T00:00:00Z')).dates,
     ).toEqual({ startDate: '2027-02-28', endDate: '2027-03-04' });
     expect(draftFromPrompt('4 days in Bali, 28 Feb 2027')).toMatchObject({ days: 4, note: '' });
+  });
+});
+
+describe('the name of a place', () => {
+  it.each([
+    ['bali', 'Bali'],
+    [' KUALA LUMPUR ', 'Kuala Lumpur'],
+    ['kepulauan karimunjawa', 'Kepulauan Karimunjawa'],
+    ['nusa tenggara-timur', 'Nusa Tenggara-Timur'],
+    ['Pulau Weh', 'Pulau Weh'],
+    ['', ''],
+  ])('writes %j as %j', (typed, name) => {
+    expect(placeName(typed)).toBe(name);
   });
 });

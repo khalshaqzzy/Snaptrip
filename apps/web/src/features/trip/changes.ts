@@ -68,7 +68,13 @@ export function dateEffects(before: TripDocument, after: TripDocument) {
  * dates, and everything about the trip itself fits in one line.
  */
 export function tellingChanges(receipt: StoredReceipt): Row[] {
-  const items = receipt.changes.filter((c) => c.entity === 'item');
+  const dated = receipt.changes.some((c) => c.entity === 'brief' && c.id === 'dates');
+  const items = receipt.changes.filter(
+    (c) =>
+      c.entity === 'item' &&
+      // A stop that only went along with the dates is still on the same day at the same time.
+      !(dated && c.action === 'changed' && !c.from && !c.was && !c.value),
+  );
   const named = new Set(items.map((c) => c.label));
   const newStops = items.some((c) => c.action === 'added');
   const others = receipt.changes.filter(

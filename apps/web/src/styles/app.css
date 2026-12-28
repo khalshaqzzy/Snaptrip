@@ -85,6 +85,7 @@
   --animate-pop-center: pop-center 220ms var(--ease-settle);
   --animate-sheet: sheet 280ms var(--ease-settle);
   --animate-breathe: breathe 1.6s ease-in-out infinite;
+  --animate-late: fade 200ms ease-out 400ms backwards, breathe 1.6s ease-in-out 600ms infinite;
   --animate-rise: rise 420ms var(--ease-settle) backwards;
   --animate-land: land 520ms var(--ease-spring) backwards;
   --animate-hop: hop 900ms ease-in-out infinite;
