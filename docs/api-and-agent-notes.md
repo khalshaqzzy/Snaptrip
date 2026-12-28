@@ -5,7 +5,13 @@ from `packages/shared`. This page lists what the API and the real agent must do 
 working when they replace it. The types are in `packages/shared/src/endpoints.ts`, `sse.ts` and `social.ts`;
 the behaviour is checked by `apps/web/test/contract`, which the API must pass too.
 
-Saving and streaming are described in [ADR 0003](adr/0003-edit-queue-and-replayable-runs.md).
+Related documents:
+
+- [ADR 0003](adr/0003-edit-queue-and-replayable-runs.md): saving and streaming.
+- [ADR 0004](adr/0004-http-boundary-between-web-and-api.md), [0005](adr/0005-run-lifecycle-and-persistence.md) and
+  [0006](adr/0006-live-google-context.md), all accepted: requests and errors, runs, and live Google content.
+- [Session handoff](../.agents/sessionHandoff.md), “Building the backend”: the states and flows of each screen, the gaps to
+  settle first, and the order of work.
 
 ## 1. Use the shared functions
 
@@ -22,6 +28,8 @@ Do not write these rules again in the API.
 | `buildReceipt`, `previewOps` | `receipt.ts` | What a turn changed |
 | `chooseOfferOps`, `proofItems`, `proofConfirmOps`, `forkStory`, `buildStorySnapshot` | `flows.ts` | Choosing a fare, confirming a booking file, copying and publishing a trip |
 | `countedBookings` | `money.ts` | Which prices count |
+| `tripFromSetup`, `setupPrompt` | `flows.ts` | A new trip from the fields of the form, and the same as a message |
+| `parseTripPrompt`, `wishesIn` | `understand.ts` | The facts in a sentence. The browser fills the form with them; the agent reads the message itself |
 
 ## 2. Behaviour behind the contract
 
@@ -54,13 +62,39 @@ A receipt is stored with the run. It must stay true when the plan changes again.
 
 - `changes[].stop` is the stop right after the change, `changes[].was` the old name of a replaced stop.
 - `changes[].value` is what a number or date was and is: budget, travelers, dates, a price, nights.
+- `changes[].from` is the day and time a stop had before it was moved or got another time.
 - `stopsPerDay` and `projectedIdr` are the shape and the total of the plan right after the changes.
 - A stop added and removed in one turn is left out. A change of price alone is `priced`.
 - Receipts hold no Google travel times. The browser adds the live part.
 
+### New trips
+
+- `trips.create` and the `plan_prompt` intent take `setup`: the fields of the form, or `null` when there is only a
+  sentence. With `setup` the trip starts with those facts marked as stated, its days when the first day is known, and
+  the run starts with `setupPrompt(setup)` as its message. A claimed intent does both in one transaction.
+- What is left open stays assumed. The agent fills it in and may change it later without an approval.
+- Children and infants in `setup` are kept, and the pace and interests decide how full the days are.
+
 ### Runs
 
+- `plan` steps named “Day N” become the days of the route and of the plan. Other steps are named by what they do. Send
+  the whole list at once and again whenever a step changes.
+- A tool belongs to the step that is active when it starts. `label` says what it is doing and `summary` what came out
+  of it, both in a few words without internal names.
+- Text may come in pieces of any size. The browser sets the pace. The first text after the steps closes the route, so
+  send no more steps after it.
+- `runs.resume` goes on with a first draft: days that have stops stay as they are, and no stop is planned twice.
+- A fact sent with `stopAndSend` while the first draft is under way changes that draft, and the rest of it is planned.
+- When the first draft was stopped early and the next message asks for something else, that request is carried out and
+  the days that are left are planned in the same run. The answer names both.
+- “Check times and budget” is what the app sends when a draft was stopped after its last day.
 - `Run.scope` and `runs.stopAndSend.scope` keep which stop or day a message was about.
+- `Run.endedAt` is set when a run ends in any way. After a reload the page says from it how long the work took.
+- `run.finished.message` is also a headline of two short lines on a phone, so it uses short amounts (“14 days drafted,
+  Rp 3,1 jt over”). The answer itself has the exact ones.
+- A trip of one day has no stay. Its stops go between the two flights, and nothing in the answer mentions a hotel.
+- `run.error.retryable` decides if “Try again” is offered. It is false when the same message would be refused again.
+- A run that was stopped says what is there: “Everything already added is saved” only when a stop was added.
 - `run.finished.suggestions` has at most two entries, and `ask_user.choices` two to four.
 
 ### Stories, feed and copies
@@ -81,6 +115,8 @@ A receipt is stored with the run. It must stay true when the plan changes again.
 
 ### Approvals in words
 
+A newer proposal about the same stop or fact makes the older one `stale`.
+
 A typed “yes” or “keep my plan” is answered in the browser with `approvals.approve` or `approvals.reject`, the same
 calls as the buttons. The agent never approves anything itself.
 
@@ -98,21 +134,43 @@ belongs in the agent's instructions and its tests.
 - Read budget, people and dates as facts about the trip before looking for a stop.
 - Never report another change as if it were the one that was asked. Name the difference in the title: how many stops
   were added, which days are still empty, which city was left out.
+- When a booking is asked about that the plan does not have, start with that: “Your plan has no flight”.
+- When live fares cannot be checked, the headline says so and the answer says that the plan is unchanged.
 - Say so when something cannot be done, and what can. The time of a flight, for example, changes only by choosing
   another flight.
 
 ### Ask when it is unclear
 
+- Children and infants named in a sentence are their own numbers, not adults. One day with a length is a first and a
+  last day; a day without a length is only roughly when.
+- “Make it 3 days” keeps the first day and moves the last.
 - When only a country is named, ask where in it, and keep the days, people and budget said before.
 - Match a stop by name only when one fits clearly better. When several fit, show them and carry out the first
   request with the one chosen. When none fits, change nothing.
+- Understand everyday Indonesian: “tambahin tempat kopi sore hari 1”, “pindahin”, “berapa harga hotelnya?”, “hari ke-2 ada
+  apa aja”, “pesen hotel”, “hari 3 kosongin aja”. “Only 3 days please” and “3 hari saja” are the length of the trip.
+- A question about a plan that is still empty gets an answer. It does not start one.
 - Read hours by what they are for: “dinner at 8” and “makan malam jam 8” are at 20:00.
 - A dish or place that was named goes in under that name.
+- Carry out several requests in one message in order, facts about the trip first, and name each. When one needs an
+  answer or an approval, stop there and say what still waits.
+- “Extend to a week” is the length, “by a week” adds to it. Three nights are four days. “5 jt each” is per person.
+- A trip has at most 14 days. When more are asked for, say so and plan 14.
+- A place that is not known is planned under its own name. It never moves a trip that has a plan.
+- Words for taking something out never add anything: “bisa hapus kopinya ga?”, “ga usah ngopi deh”, “get rid of the
+  museum”. When the plan has no such stop, say that.
+- “Dinner at 8” and “mundurin dinner sejam” change the dinner that is there. Only a day without one gets another.
+- When a message holds two wishes and only one is carried out, name the other and offer it.
+- Read days the way people say them: “hari ke-2”, “hari kedua”, “the 13th” and “tanggal 13” within the trip, and “next
+  Saturday”, “mulai Jumat” or “first week of March” for a new one.
+- “Undo that” is answered in the browser. It takes back the last change, by hand or by the agent, and never a whole
+  plan: that takes the button under it.
+- Nothing goes in on the first day before the landing.
 - “Add a free day” is a question about the days, not a stop: ask which day becomes free, or whether the trip gets
   one more.
 - A named day is part of the request. When the stop is on another day, say so instead of changing that one.
 - Never say that food is halal, vegetarian or free of something, or that a place is accessible, unless a source says
-  so. Say that it cannot be confirmed.
+  so. Say that it cannot be confirmed, and do not name it on a button either.
 
 ### Protect the traveler's work
 
@@ -128,6 +186,7 @@ belongs in the agent's instructions and its tests.
 - A first draft has no error findings. The first day starts after the landing, and the last one leaves time for the
   airport.
 - Plan the days the agent adds itself.
+- A moved stop that cannot work on the other day at any hour stays where it was, and the answer says why.
 - Give an added stop a place that causes no new problem. If the day has none, use another day and say so.
 - Never offer the same stop twice in a trip, and give stops hours that suit them.
 - When a day is long because of its rides, shorten the rides. Fewer stops alone do not help.

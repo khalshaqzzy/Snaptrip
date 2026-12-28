@@ -48,13 +48,15 @@ interface GateRequest {
   /** Set when the request already exists, for example from a copied link. */
   intentId?: string;
   returnTo?: string;
+  /** Runs as the page leaves for Google. */
+  onLeave?: () => void;
 }
 
 const useGateStore = create<{ request: GateRequest | null }>(() => ({ request: null }));
 export const askToSignIn = (request: GateRequest) => useGateStore.setState({ request });
 const closeGate = () => useGateStore.setState({ request: null });
 
-const sessionQuery = { queryKey: ['session'], queryFn: () => data().session.get({}) };
+export const sessionQuery = { queryKey: ['session'], queryFn: () => data().session.get({}) };
 export function useSession() {
   return useQuery(sessionQuery);
 }
@@ -112,7 +114,14 @@ export function SignInDialog() {
       const returnTo = r.returnTo ?? location.pathname + location.search;
       return data().session.signIn({ returnTo, intentId });
     },
-    onSuccess: ({ redirectUrl }) => location.assign(redirectUrl),
+    onSuccess: ({ redirectUrl }, { onLeave, action }) => {
+      onLeave?.();
+      if (action?.kind === 'plan_prompt') sessionStorage.setItem(ASKED, '1');
+      // The form did its work. Going back to it would look as if the trip was lost.
+      if (action?.kind === 'plan_prompt' && location.pathname === '/new')
+        location.replace(redirectUrl);
+      else location.assign(redirectUrl);
+    },
   });
   const copyLink = useMutation({
     mutationFn: async (r: GateRequest) => {
@@ -192,6 +201,12 @@ const INTENT_TEXT: Record<IntentAction['kind'], { title: string; next: string }>
 };
 export const intentText = (kind: IntentAction['kind']) => INTENT_TEXT[kind];
 
+const ASKED = 'asked-before-sign-in';
+/** The request became a trip, so the form behind it must not make a second one. */
+function forgetDrafts() {
+  for (const key of ['draft:prompt', 'draft:new-trip']) sessionStorage.removeItem(key);
+}
+
 /** Picks up a request that came back from Google or from a link opened in another browser. */
 export function IntentResume() {
   const [params, setParams] = useSearchParams();
@@ -199,6 +214,12 @@ export function IntentResume() {
   const { data: session, isSuccess } = useSession();
   const intentId = params.get('intent');
   const cancelled = params.get('signin') === 'cancelled';
+
+  // Google leads straight to the trip that was made of the request, or back to the form.
+  useEffect(() => {
+    if (sessionStorage.getItem(ASKED) && location.pathname.startsWith('/trip/')) forgetDrafts();
+    sessionStorage.removeItem(ASKED);
+  }, []);
 
   useEffect(() => {
     if (!isSuccess || (!intentId && !cancelled)) return;
@@ -219,6 +240,7 @@ async function resumeIntent(intentId: string, session: Session | null, go: (path
   try {
     if (session) {
       const { resultTripId, action } = await data().intents.claim({ intentId });
+      if (action.kind === 'plan_prompt') forgetDrafts();
       if (resultTripId) go(`/trip/${resultTripId}`);
       else if (action.kind === 'save') go(`/t/${action.slug}`);
       return;

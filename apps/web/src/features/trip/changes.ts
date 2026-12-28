@@ -68,13 +68,24 @@ export function dateEffects(before: TripDocument, after: TripDocument) {
  * dates, and everything about the trip itself fits in one line.
  */
 export function tellingChanges(receipt: StoredReceipt): Row[] {
-  const items = receipt.changes.filter((c) => c.entity === 'item');
+  const dated = receipt.changes.some((c) => c.entity === 'brief' && c.id === 'dates');
+  const items = receipt.changes.filter(
+    (c) =>
+      c.entity === 'item' &&
+      // A stop that only went along with the dates is still on the same day at the same time.
+      !(dated && c.action === 'changed' && !c.from && !c.was && !c.value),
+  );
   const named = new Set(items.map((c) => c.label));
+  // "Hotel" and its booking "Hotel (3 nights)" go together.
+  const gone = items.filter((c) => c.action === 'removed').map((c) => c.label);
   const newStops = items.some((c) => c.action === 'added');
   const others = receipt.changes.filter(
     (c) =>
       (c.entity === 'leg' && c.action !== 'removed') ||
-      (c.entity === 'booking' && !named.has(c.label) && !(newStops && c.action === 'added')),
+      (c.entity === 'booking' &&
+        !named.has(c.label) &&
+        !gone.some((label) => c.label.startsWith(label)) &&
+        !(newStops && c.action === 'added')),
   );
   const brief = receipt.changes.filter((c) => c.entity === 'brief');
   const about = brief.length > 1 ? brief.filter((c) => c.id !== 'title') : brief;
@@ -100,6 +111,22 @@ export const ACTION: Record<Row['action'], string> = {
   changed: 'Changed',
   priced: 'New price',
 };
+
+/** What a proposal would do to a stop, and where that stop is: "Remove from Day 1, 19:00". */
+export function plannedText(doc: TripDocument, after: TripDocument | null, row: Row): string {
+  if (row.action === 'removed' || row.action === 'added') {
+    const verb = row.action === 'removed' ? 'Remove' : 'Add';
+    const item = (row.action === 'removed' ? doc : after)?.items[row.id];
+    if (row.entity !== 'item' || !item) return verb;
+    const where = item.dayId
+      ? `Day ${dayNumber(row.action === 'removed' ? doc : after!, item.dayId)}`
+      : 'Ideas';
+    return `${verb} ${verb === 'Add' ? 'to' : 'from'} ${where}${item.dayId && item.startTime ? `, ${item.startTime}` : ''}`;
+  }
+  return { moved: 'Move', parked: 'Move to Ideas', changed: 'Change', priced: 'New price' }[
+    row.action
+  ];
+}
 
 /** "8 added, 2 moved" */
 export function countText(all: readonly Row[]): string {
@@ -200,17 +227,25 @@ export function approvedTitle(doc: TripDocument, approval: Approval): string {
   if (newDates(approval)) return 'Your trip has new dates';
   const target = targetOf(approval);
   const item = target && doc.items[target.id];
+  if (target?.verb === 'Remove') return 'Stop removed from your plan';
   if (!item || target.verb !== 'Move') return 'Changed, as you approved';
   const thing = item.type === 'flight' ? 'Flight' : item.type === 'stay' ? 'Stay' : 'Stop';
   return `${thing} moved in your plan`;
 }
 
 /** What an approved proposal did: "Flight home now starts at 15:00" */
-export function outcomeText(doc: TripDocument, approval: Approval): string {
+export function outcomeText(
+  doc: TripDocument,
+  approval: Approval,
+  /** What it was to change, which still has the name of a stop that is gone. */
+  receipt?: StoredReceipt,
+): string {
   const dates = newDates(approval);
   if (dates) return `Your trip is ${dateSpan(dates.startDate, dates.endDate)} now`;
   const target = targetOf(approval);
-  if (target?.verb === 'Remove') return 'Removed, as you approved';
+  if (target?.verb === 'Remove') {
+    return `${receipt?.changes.find((c) => c.id === target.id)?.label ?? 'Stop'} removed`;
+  }
   const item = target && doc.items[target.id];
   if (!item) return 'Changed, as you approved';
   if (target.startTime) {

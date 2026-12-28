@@ -63,7 +63,7 @@ export function describeProviderContract(name: string, create: () => Promise<Pro
       return result.trip;
     };
     const planned = async () => {
-      const trip = await p.trips.create({ clientMutationId: id() });
+      const trip = await p.trips.create({ clientMutationId: id(), setup: null });
       return apply(trip, [
         {
           type: 'set_meta',
@@ -133,10 +133,52 @@ export function describeProviderContract(name: string, create: () => Promise<Pro
       });
     });
 
+    describe('a trip from the fields', () => {
+      const setup = {
+        destination: 'Bali',
+        days: 3,
+        startDate: '2027-03-12',
+        travelers: { adults: 2, children: 1, infants: 0 },
+        origin: 'Surabaya',
+        targetBudgetIdr: 9_000_000,
+        interests: ['coffee'],
+        pace: 'relaxed' as const,
+        transportPreference: 'AUTO' as const,
+        note: '',
+      };
+
+      it('starts with what was chosen, marked as said by the traveler', async () => {
+        await signIn('user-1');
+        const clientMutationId = id();
+        const trip = await p.trips.create({ clientMutationId, setup });
+        expect(trip.days.map((d) => d.date)).toEqual(['2027-03-12', '2027-03-13', '2027-03-14']);
+        expect(trip.brief).toMatchObject({
+          destinations: { value: ['Bali'], provenance: 'stated' },
+          travelers: { value: setup.travelers, provenance: 'stated' },
+          targetBudgetIdr: { value: 9_000_000, provenance: 'stated' },
+        });
+        expect((await p.trips.create({ clientMutationId, setup })).id).toBe(trip.id);
+        await expect(
+          p.trips.create({ clientMutationId: id(), setup: { ...setup, days: 40 } }),
+        ).rejects.toMatchObject({ code: 'VALIDATION' });
+      });
+
+      it('survives signing in on the way', async () => {
+        const { intentId } = await p.intents.create({
+          action: { kind: 'plan_prompt', prompt: '3 days in Bali', setup },
+        });
+        await signIn('user-1', intentId);
+        const { resultTripId } = await p.intents.claim({ intentId });
+        const trip = await p.trips.get({ tripId: resultTripId! });
+        expect(trip.brief.travelers.value).toEqual(setup.travelers);
+        expect(trip.brief.origin).toMatchObject({ value: 'Surabaya', provenance: 'stated' });
+      });
+    });
+
     describe('guest intents', () => {
       it('turns a prompt into one trip, however often it is claimed', async () => {
         const { intentId } = await p.intents.create({
-          action: { kind: 'plan_prompt', prompt: '3 days in Bali' },
+          action: { kind: 'plan_prompt', prompt: '3 days in Bali', setup: null },
         });
         const returnTo = await signIn('user-1', intentId);
         const first = await p.intents.claim({ intentId });
@@ -148,7 +190,7 @@ export function describeProviderContract(name: string, create: () => Promise<Pro
       });
 
       it('keeps the guest input when sign-in is cancelled', async () => {
-        const action = { kind: 'plan_prompt' as const, prompt: 'Weekend in Bandung' };
+        const action = { kind: 'plan_prompt' as const, prompt: 'Weekend in Bandung', setup: null };
         const { intentId } = await p.intents.create({ action });
         await p.session.signIn({ returnTo: '/', intentId });
         expect(await p.intents.get({ intentId })).toMatchObject({ status: 'created', action });
@@ -167,8 +209,8 @@ export function describeProviderContract(name: string, create: () => Promise<Pro
 
       it('creates a trip once per client mutation id', async () => {
         const clientMutationId = id();
-        const a = await p.trips.create({ clientMutationId });
-        expect((await p.trips.create({ clientMutationId })).id).toBe(a.id);
+        const a = await p.trips.create({ clientMutationId, setup: null });
+        expect((await p.trips.create({ clientMutationId, setup: null })).id).toBe(a.id);
       });
 
       it('applies, persists and deduplicates edits', async () => {
@@ -275,6 +317,9 @@ export function describeProviderContract(name: string, create: () => Promise<Pro
         expect(await p.runs.active({ tripId: trip.id })).toBeNull();
         expect(await collect(run.id, 3)).toEqual(events.slice(3));
         const history = await p.runs.list({ tripId: trip.id });
+        const { createdAt, endedAt } = history[0]!;
+        expect(Date.parse(endedAt!)).toBeGreaterThanOrEqual(Date.parse(createdAt));
+        expect(run.endedAt).toBeNull();
         expect(history.map((r) => r.id)).toEqual([run.id]);
       });
 
@@ -602,7 +647,7 @@ export function describeProviderContract(name: string, create: () => Promise<Pro
       expect(day[0]!.type).toBe('flight');
       expect(day.filter((i) => i.type === 'stay')).toHaveLength(1);
 
-      const own = await p.trips.create({ clientMutationId: id() });
+      const own = await p.trips.create({ clientMutationId: id(), setup: null });
       expect(await p.remix.diff({ tripId: own.id })).toEqual({ original: null, entries: [] });
     });
   });

@@ -86,7 +86,12 @@ function LiveMap({ full = false, size, className }: MapProps) {
   return (
     <section
       aria-label="Map"
-      className={cx('relative overflow-hidden rounded-2xl bg-well shadow-card', size, className)}
+      className={cx(
+        // Google writes into the lower corners, which a rounder one would cut.
+        'relative overflow-hidden rounded-t-2xl rounded-b-sm bg-well shadow-card',
+        size,
+        className,
+      )}
     >
       <APIProvider apiKey={KEY}>
         <Loaded full={full} mapId={MAP_ID} onFail={() => setFailed(true)} />
@@ -95,14 +100,67 @@ function LiveMap({ full = false, size, className }: MapProps) {
   );
 }
 
+interface Waiting {
+  idle?: boolean;
+  /** There are places, and where they are is on its way. */
+  loading?: boolean;
+  /** There are places, but Google did not say where they are. */
+  unknown?: boolean;
+}
+
+function says({ idle, loading, unknown }: Waiting): string {
+  if (loading) return 'Finding your stops on the map';
+  if (!idle) return 'The map fills in as stops get their place';
+  return unknown
+    ? 'These stops have no location on the map yet'
+    : 'Stops with a place show up here';
+}
+
+/** Holds the place of the map while nothing on it has a place yet. */
+export function MapSoon({ idle = false, loading = false, unknown = false }: Waiting) {
+  return (
+    <div className="absolute inset-0 flex flex-col items-center justify-center gap-2.5 bg-well px-6 text-center">
+      <Obj name="map" className="size-16" />
+      <p className="max-w-56 text-sm font-medium text-slate">{says({ idle, loading, unknown })}</p>
+    </div>
+  );
+}
+
+/** Goes away slowly, after the map behind it has moved to where the stops are. */
+function Fading({ on, children }: { on: boolean; children: ReactNode }) {
+  const [here, setHere] = useState(on);
+  if (on && !here) setHere(true);
+  useEffect(() => {
+    if (on || !here) return;
+    const timer = setTimeout(() => setHere(false), 900);
+    return () => clearTimeout(timer);
+  }, [on, here]);
+  if (!here) return null;
+  return (
+    <div
+      className={cx(
+        'pointer-events-none absolute inset-0 transition-opacity delay-400 duration-420',
+        !on && 'opacity-0',
+      )}
+    >
+      {children}
+    </div>
+  );
+}
+
 function Loaded({ full, mapId, onFail }: { full: boolean; mapId: string; onFail: () => void }) {
   const status = useApiLoadingStatus();
-  const { doc } = useTrip();
+  const { settling, checking, doc } = useTrip();
   const { pins, missing, day } = usePins();
   const open = useDesk((s) => s.open);
   const chosen = open ? doc.items[open] : undefined;
   const mine = pins.filter((p) => p.day === day);
   const center = (mine[0] ?? pins[0])?.at ?? { lat: -2.5, lng: 117.5 };
+  const placed = Object.values(doc.items).some((i) => i.placeId && i.dayId);
+  const waiting: Waiting = { idle: !settling, loading: checking && placed, unknown: placed };
+  // While it fades it goes on saying what it said, so the last thing read is not a false alarm.
+  const [shown, setShown] = useState(waiting);
+  if (!pins.length && says(shown) !== says(waiting)) setShown(waiting);
   useEffect(() => {
     if (status === 'FAILED') onFail();
   }, [status]);
@@ -127,8 +185,12 @@ function Loaded({ full, mapId, onFail }: { full: boolean; mapId: string; onFail:
           <StopPin key={p.item.id} pin={p} active={p.day === day} />
         ))}
         <DayLine day={day} pins={mine} />
-        <Camera day={day} pins={mine} />
+        <Camera day={day} pins={mine} empty={!pins.length} />
       </GoogleMap>
+      {/* Until the first stop has a place there is only a continent to see. */}
+      <Fading on={!pins.length}>
+        <MapSoon {...shown} />
+      </Fading>
       <div className="pointer-events-none absolute inset-x-2.5 top-2.5 flex flex-col items-start gap-2 *:pointer-events-auto">
         {full && doc.days.length > 1 && (
           <div className={cx(dayClass(day), 'tinted w-full rounded-lg px-1 shadow-float')}>
@@ -268,7 +330,7 @@ function DayLine({ day, pins }: { day: number; pins: readonly Pin[] }) {
 }
 
 /** Frames the day when the day changes. Your own panning stops that until you ask for it again. */
-function Camera({ day, pins }: { day: number; pins: readonly Pin[] }) {
+function Camera({ day, pins, empty }: { day: number; pins: readonly Pin[]; empty: boolean }) {
   const map = useMap();
   const [free, setFree] = useState(false);
   const latest = useRef(pins);
@@ -303,8 +365,9 @@ function Camera({ day, pins }: { day: number; pins: readonly Pin[] }) {
     setFree(true);
     map?.setZoom((map.getZoom() ?? 12) + by);
   };
+  if (empty) return null;
   return (
-    <div className="absolute right-2.5 bottom-7 z-10 flex flex-col items-end gap-1.5">
+    <div className="absolute right-2.5 bottom-7 z-10 flex animate-fade flex-col items-end gap-1.5">
       {free && (
         <Button
           size="sm"

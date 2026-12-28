@@ -88,7 +88,7 @@ function Saved() {
   if (!saved.data.length) {
     return (
       <EmptyState
-        art={<Koper mood="asking" className="size-16" />}
+        art={<Koper className="size-16" />}
         title="Nothing saved yet"
         action={
           <Button asChild>

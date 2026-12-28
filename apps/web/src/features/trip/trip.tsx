@@ -1,4 +1,4 @@
-import type { Approval, TripDocument } from '@snaptrip/shared';
+import { parseTripPrompt, type Approval, type TripDocument } from '@snaptrip/shared';
 import {
   ArrowCounterClockwiseIcon,
   ArrowLeftIcon,
@@ -15,17 +15,19 @@ import {
   XIcon,
 } from '@phosphor-icons/react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { Link, useLocation, useNavigate, useParams, useViewTransitionState } from 'react-router';
 import { AccountMenu, dockItem, TabDock } from '../../app/shell.js';
 import { useMediaQuery, useTitle } from '../../lib/hooks.js';
 import { GoogleMark, useSignIn } from '../../app/session.js';
 import { Button, IconButton } from '../../ui/button.js';
 import { cx } from '../../ui/cx.js';
-import { EmptyState, Notice, Skeleton } from '../../ui/feedback.js';
+import { EmptyState, Notice } from '../../ui/feedback.js';
 import { Koper } from '../../ui/koper.js';
 import { MoneyStrip } from '../../ui/money.js';
+import { leaving, Swap } from '../../ui/motion.js';
 import { Menu, MenuItem } from '../../ui/overlay.js';
 import { Segmented } from '../../ui/segmented.js';
+import { mediaUrl } from '../../lib/data/media.js';
 import { usePlacePhoto } from '../explore/queries.js';
 import { SignedInOnly } from '../account/gate.js';
 import { AddDialog } from './add.js';
@@ -46,15 +48,31 @@ import { BookDialog, BookedDialog, ReturnCheck, useReturnCheck } from './book.js
 import { useProofs } from './files.js';
 import { FlightsDialog } from './flights.js';
 import { StaysDialog } from './stays.js';
-import { DayPanel, PlannedSoon } from './day.js';
+import { DayPanel } from './day.js';
 import { retrySaving, settleClash, undo, useEdits, useShownTrip, useTripQuery } from './edits.js';
-import { FirstQuestion, KoperPanel, moodOf, openTurn, useApprovals, waiting } from './koper.js';
-import { TripMap } from './map.js';
+import {
+  FirstQuestion,
+  KoperPanel,
+  moodOf,
+  openTurn,
+  ReadingRequest,
+  useApprovals,
+  waiting,
+} from './koper.js';
+import { MapSoon, TripMap } from './map.js';
+import { COLUMNS, keepLook, lookFor, opened, PlannedSoon, TripSkeleton, wasAt } from './opening.js';
 import { ProofDialog } from './proof.js';
 import { RemixDialog, useIsCopy } from './remix.js';
 import { RideDialog } from './ride.js';
-import { markSeen, useKoper, type Koper as KoperState } from './runs.js';
-import { activity, daysToPlan, isWorking, type Turn } from './turns.js';
+import { pathColor, ToolDot } from './route.js';
+import {
+  markSeen,
+  resumeRun,
+  useConversationRead,
+  useKoper,
+  type Koper as KoperState,
+} from './runs.js';
+import { activity, daysIn, daysToPlan, isWorking, routeOf, type Turn } from './turns.js';
 import { dayNumber } from './when.js';
 import { TripUnavailable } from './unavailable.js';
 
@@ -73,40 +91,92 @@ export default function TripPage() {
 
 function Loaded({ tripId }: { tripId: string }) {
   const query = useTripQuery(tripId);
+  const [again] = useState(opened.again);
+  const [was] = useState(() => wasAt(tripId));
+  useEffect(() => void (opened.again = false), []);
+  // What Koper says stands above the plan, so after a reload both come at once.
+  const talked = useConversationRead(tripId);
   const doc = useShownTrip(tripId, query.data);
   // A trip opens where a trip starts, not where the last one was left.
   useState(() =>
     setDesk({
-      view: 'plan',
-      day: 1,
+      view: was?.view ?? 'plan',
+      day: was?.day ?? 1,
       open: null,
       hint: null,
       fresh: [],
-      koper: false,
+      // Koper stood next to the outline of a new trip already.
+      koper:
+        was?.koper ??
+        (lookFor(tripId)?.tripId === null && matchMedia('(min-width: 64rem)').matches),
       dialog: null,
     }),
   );
-  if (doc && query.data) return <Desk tripId={tripId} doc={doc} version={query.data.version} />;
+  if (doc && query.data && (talked || !again))
+    return (
+      <Desk tripId={tripId} doc={doc} version={query.data.version} scroll={was?.scroll ?? 0} />
+    );
   if (query.isError)
     return <TripUnavailable error={query.error} onRetry={() => void query.refetch()} />;
   return <TripSkeleton />;
 }
 
-const COLUMNS = 'grid-cols-[minmax(0,1fr)_minmax(0,1.04fr)]';
-
-function Desk({ tripId, doc, version }: { tripId: string; doc: TripDocument; version: number }) {
+function Desk({
+  tripId,
+  doc,
+  version,
+  scroll,
+}: {
+  tripId: string;
+  doc: TripDocument;
+  version: number;
+  /** Where the page was before a reload. */
+  scroll: number;
+}) {
   const koper = useKoper(tripId);
-  const planning = useMemo(() => daysToPlan(koper.active), [koper.active]);
+  const blank = Object.keys(doc.items).length === 0;
+  // The days of a new trip are known before Koper has said which one it starts with.
+  const opening =
+    blank && (koper.loading || koper.sending !== null || koper.active?.steps.length === 0);
+  const planning = useMemo(
+    () => (opening ? new Set(doc.days.map((_, i) => i + 1)) : daysToPlan(koper.active)),
+    [opening, doc.days, koper.active],
+  );
+  // A copy is fitted to its new dates in one go. Later requests leave the other days as they are.
+  const copied = useIsCopy(tripId);
+  // After a lost connection the answer can be here before the plan it is about.
+  const last = koper.turns.at(-1);
+  const behind = last !== undefined && daysIn(last) && last.version > version;
   // Until a first plan is finished, its gaps and clashes are still being worked on.
   const settling =
-    koper.active !== null &&
-    (koper.active.steps.length > 0 || koper.active.run.id === koper.turns[0]?.run.id);
+    opening ||
+    behind ||
+    (koper.active !== null &&
+      (daysIn(koper.active) || (copied && koper.active.run.id === koper.turns[0]?.run.id)));
   const trip = useTripModel(tripId, doc, version, planning, settling);
   const chosen = useDesk((s) => s.view);
-  const talking = useDesk((s) => s.koper);
+  const empty = doc.days.length === 0 && Object.keys(doc.items).length === 0;
+  // With nothing planned, Koper's question is the page, and a panel would only repeat it.
+  const question =
+    empty && !koper.active && !koper.sending && koper.turns.at(-1)?.question
+      ? koper.turns.at(-1)
+      : null;
+  // What the traveler asked for stays in view until there is a day to show.
+  const said = koper.sending?.prompt ?? koper.active?.run.prompt ?? null;
+  // The page that led here knows the words before the conversation has been read.
+  const from = (useLocation().state as { prompt?: string } | null)?.prompt;
+  const known = doc.brief.destinations.value.length > 0;
+  // Without a place Koper asks for one first, so no plan is announced that does not come.
+  const heard = said ?? (koper.loading ? from : undefined);
+  const reading =
+    empty && !known && heard !== undefined && parseTripPrompt(heard).destination === null
+      ? heard
+      : null;
+  const talking = useDesk((s) => s.koper) && !question && reading === null;
   // Plan, map and Koper need a large screen to stand side by side. On a laptop the map steps back.
   const wide = useMediaQuery(talking ? '(min-width: 90rem)' : '(min-width: 64rem)');
   const covered = useMediaQuery('(max-width: 47.99rem)') && talking;
+  useBackAfterReload(doc, talking, scroll);
   const dialog = useDesk((s) => s.dialog);
   // The map stands beside the plan on wide screens, so it has no view of its own there.
   const view: View = wide && chosen === 'map' ? 'plan' : chosen;
@@ -124,33 +194,33 @@ function Desk({ tripId, doc, version }: { tripId: string; doc: TripDocument; ver
     if (wide) style.setProperty('--toast-left', talking ? '36vw' : 'calc(50vw + 0.75rem)');
     return () => void style.removeProperty('--toast-left');
   }, [wide, talking]);
-  // The name is on the photo first, and in the bar once that has scrolled away.
-  const [headline, setHeadline] = useState(false);
 
   // Google counts every new map, so it is created once and then only hidden.
   const [mapped, setMapped] = useState(false);
   const onMap = wide ? view === 'plan' : view === 'map';
   if (onMap && !mapped) setMapped(true);
   // A trip that is being planned opens with Koper next to it, where there is room for both.
-  const blank = Object.keys(doc.items).length === 0;
   // A trip without a stop is being planned, so the page has its final shape from the first frame.
   const greet = koper.loading ? (blank ? true : null) : koper.active !== null;
   const greeted = useRef(false);
   useLayoutEffect(() => {
     if (greet === null || greeted.current) return;
     greeted.current = true;
-    if (greet && matchMedia('(min-width: 77.5rem)').matches) setDesk({ koper: true });
+    if (greet && matchMedia('(min-width: 64rem)').matches) setDesk({ koper: true });
   }, [greet]);
   useFresh(koper, doc);
-  const empty = doc.days.length === 0 && Object.keys(doc.items).length === 0;
-  // With nothing planned, Koper's question is the page.
-  const question =
-    empty && !koper.active && koper.turns.at(-1)?.question ? koper.turns.at(-1) : null;
-  // What the traveler asked for stays in view until there is a day to show.
-  const said = koper.sending?.prompt ?? koper.active?.run.prompt ?? null;
   const asking = koper.turns.findLast((t) => t.question && t !== koper.active);
-  const wish = said && (asking?.run.prompt ?? said);
-  const coming = Object.keys(doc.items).length === 0 && (koper.loading || (empty && wish !== null));
+  const wish = said ? (asking?.run.prompt ?? said) : koper.loading ? (from ?? null) : null;
+  const coming = empty && (koper.loading || wish !== null);
+  // The name is on the photo first, and in the bar once that has scrolled away.
+  const [onPhoto, setOnPhoto] = useState(true);
+  const planned = !empty || coming;
+  const headline =
+    onPhoto &&
+    !question &&
+    (!coming || known) &&
+    planned &&
+    (wide ? view !== 'budget' : view === 'plan');
 
   return (
     <TripContext value={trip}>
@@ -161,33 +231,41 @@ function Desk({ tripId, doc, version }: { tripId: string; doc: TripDocument; ver
           wide={wide}
           koper={koper}
           inert={covered}
-          bare={question != null || coming}
+          bare={question != null || (coming && !known)}
+          coming={coming}
           named={!headline}
         />
         <main
           id="main"
           inert={covered}
           className={cx(
-            // Room below the last stop, so a message in the corner never lies on it for good.
-            'page pt-2.5 pb-28 md:pt-3.5 md:pb-20',
+            'page pt-2.5 md:pt-3.5',
+            // The map takes what the bar, the head and the tabs leave, so its whole edge is in view.
+            onMap && !wide
+              ? 'flex min-h-[calc(100dvh-3.3125rem)] flex-col pb-[calc(4rem+max(0.75rem,env(safe-area-inset-bottom)))] md:min-h-[calc(100dvh-3.8125rem)] md:pb-3.5'
+              : // Room below the last stop, so a message in the corner never lies on it for good.
+                'pb-28 md:pb-20',
             // Beside Koper the plan keeps its width instead of pulling names and prices apart.
             talking && !wide && view === 'plan' && 'lg:max-w-184',
           )}
         >
           <h1 className="sr-only">{doc.brief.title.value}</h1>
-          {!question && !coming && (
+          {!question && (!coming || known) && (
             <TripHead
               wide={wide}
-              cost={view !== 'budget' && !empty}
+              cost={view !== 'budget' && planned}
               slim={view === 'map'}
               news={koper.unseen !== null && !talking}
-              onTitle={setHeadline}
+              onTitle={setOnPhoto}
             />
           )}
-          {!question && !coming && <Attention tripId={tripId} koper={koper} />}
+          {coming && !known && reading === null && <RequestHead wish={wish} wide={wide} />}
+          {!question && reading === null && <Attention tripId={tripId} koper={koper} />}
           {empty || coming ? (
-            coming ? (
-              <PlanComing wish={wish} wide={wide} />
+            reading !== null ? (
+              <ReadingRequest words={asking?.run.prompt ?? reading} />
+            ) : coming ? (
+              <PlanComing wide={wide} />
             ) : question ? (
               <FirstQuestion turn={question} />
             ) : (
@@ -199,7 +277,7 @@ function Desk({ tripId, doc, version }: { tripId: string; doc: TripDocument; ver
                 className={cx(
                   'mt-2.5 md:mt-3',
                   view === 'budget' && 'hidden',
-                  'grid items-start gap-3',
+                  onMap && !wide ? 'flex flex-1 flex-col' : 'grid items-start gap-3',
                   wide && COLUMNS,
                 )}
               >
@@ -210,7 +288,7 @@ function Desk({ tripId, doc, version }: { tripId: string; doc: TripDocument; ver
                   <TripMap
                     full={!wide}
                     className={cx('lg:sticky lg:top-18', !onMap && 'hidden')}
-                    size="max-lg:h-[calc(100dvh-13.5rem)] max-lg:min-h-80 max-md:h-[calc(100dvh-13.5rem-env(safe-area-inset-bottom))] lg:h-[calc(100dvh-15rem)] lg:max-h-240 lg:min-h-100"
+                    size={wide ? 'h-[calc(100dvh-15rem)] max-h-240 min-h-100' : 'min-h-80 flex-1'}
                   />
                 )}
               </div>
@@ -222,7 +300,7 @@ function Desk({ tripId, doc, version }: { tripId: string; doc: TripDocument; ver
             </>
           )}
         </main>
-        {!question && !coming && <Dock view={view} koper={koper} />}
+        {!question && (!coming || known) && <Dock view={view} koper={koper} />}
         {talking && (
           <div
             aria-hidden
@@ -271,20 +349,53 @@ function useFresh({ active, turns }: KoperState, doc: TripDocument): void {
     const ended = was.current;
     was.current = null;
     if (last?.run.id !== ended) return;
-    const changed = (last.receipt?.changes ?? []).flatMap((c) =>
+    const changes = last.receipt?.changes ?? [];
+    const changed = changes.flatMap((c) =>
       c.entity === 'item' && c.action !== 'removed' ? (doc.items[c.id] ?? []) : [],
     );
     // A whole new plan was watched as it came in.
     if (!changed.length || changed.length > 6) return;
     const days = changed.map((i) => dayNumber(doc, i.dayId)).sort((a, b) => a - b);
+    // Stops that only went to Ideas are no reason to leave the day they came from.
+    const left = changes.find((c) => c.action === 'parked')?.from?.day;
+    const to = days.find(Boolean) ?? left;
     setDesk((s) => ({
       fresh: changed.map((i) => i.id),
-      ...(!days.includes(s.day) && { day: days.find(Boolean) ?? 0, open: null }),
+      ...(to && !days.includes(s.day) && { day: to, open: null }),
     }));
     const timer = setTimeout(() => setDesk({ fresh: [] }), 2200);
     return () => clearTimeout(timer);
     // Only the end of a run counts, not later edits to the same trip.
   }, [active, last, arrived]);
+}
+
+/** A reload comes back to the same day at the same place, and looks like it while it loads. */
+function useBackAfterReload(doc: TripDocument, talking: boolean, scroll: number) {
+  const photo = usePlacePhoto(doc.brief.destinations.value[0]);
+  useLayoutEffect(() => {
+    if (scroll) scrollTo({ top: scroll });
+  }, []);
+  useEffect(() => {
+    const keep = () => {
+      const { view, day } = useDesk.getState();
+      keepLook({
+        tripId: doc.id,
+        title: doc.brief.title.value,
+        place: doc.brief.destinations.value[0] ?? '',
+        photo: photo ?? null,
+        head: document.getElementById('trip-head')?.offsetHeight ?? null,
+        at: {
+          view,
+          day,
+          scroll: scrollY,
+          koper: talking,
+          strip: document.getElementById('koper-strip') !== null,
+        },
+      });
+    };
+    addEventListener('pagehide', keep);
+    return () => removeEventListener('pagehide', keep);
+  }, [doc, talking, photo]);
 }
 
 /** Each view keeps its own place on the page. */
@@ -329,6 +440,7 @@ function Bar({
   koper: state,
   inert,
   bare,
+  coming,
   named: titled,
 }: {
   tripId: string;
@@ -338,11 +450,14 @@ function Bar({
   inert: boolean;
   /** Koper's first question is the page, and there is nothing to act on yet. */
   bare: boolean;
+  /** The days are on their way, and what acts on them has its place already. */
+  coming: boolean;
   /** Says the name of the trip, unless the page does so right below. */
   named: boolean;
 }) {
-  const { doc } = useTrip();
+  const { doc, settling } = useTrip();
   const named = doc.days.length > 0 || doc.brief.title.provenance !== 'assumed';
+  const dated = doc.days.length > 0 || coming;
   const { history, queue, undoing } = useEdits(tripId);
   const koper = useDesk((s) => s.koper);
   const navigate = useNavigate();
@@ -351,11 +466,12 @@ function Bar({
   return (
     <header
       inert={inert}
-      className="sticky top-0 z-30 border-b border-ink/6 bg-mist/90 backdrop-blur-lg"
+      className="sticky top-0 z-30 border-b border-ink/6 bg-mist md:bg-mist/90 md:backdrop-blur-lg"
     >
       <div className="page flex h-13 items-center gap-1 md:h-15 md:gap-2">
         <Link
           to="/trips"
+          viewTransition
           aria-label="My trips"
           title="My trips"
           className="hit -ml-2.5 grid size-9.5 shrink-0 place-items-center rounded-full hover:bg-ink/6"
@@ -379,7 +495,7 @@ function Bar({
         </div>
         <Segmented<View>
           label="View"
-          className={cx('max-md:hidden', (bare || !doc.days.length) && 'hidden!')}
+          className={cx('max-md:hidden', (bare || !dated) && 'hidden!')}
           value={view}
           onChange={(next) => setDesk({ view: next })}
           options={[
@@ -392,20 +508,28 @@ function Bar({
           <IconButton
             label={undoLabel}
             className={cx(bare && 'hidden!')}
-            disabled={!last || undoing}
+            idle={!last || undoing}
             onClick={() => void undo(tripId)}
           >
             <ArrowCounterClockwiseIcon weight="bold" />
           </IconButton>
-          {doc.days.length > 0 && (
-            <Button asChild variant="secondary" className="max-md:hidden">
-              <Link to={`/trip/${tripId}/publish`}>Publish</Link>
-            </Button>
-          )}
+          {dated &&
+            !bare &&
+            (settling || coming ? (
+              // Half a plan is nothing to show to others.
+              <Button variant="secondary" disabled className="max-md:hidden">
+                Publish
+              </Button>
+            ) : (
+              <Button asChild variant="secondary" className="max-md:hidden">
+                <Link to={`/trip/${tripId}/publish`}>Publish</Link>
+              </Button>
+            ))}
           <Button
             // An open panel has its own way to close, and the title needs the room.
             className={cx('pl-2.5 max-md:hidden', (koper || bare) && 'hidden!')}
             aria-expanded={koper}
+            data-opens-koper
             icon={<KoperFace koper={state} />}
             onClick={() => askKoper('')}
           >
@@ -428,6 +552,7 @@ function Bar({
               {doc.days.length > 0 && (
                 <MenuItem
                   icon={<ShareNetworkIcon />}
+                  disabled={settling}
                   onSelect={() => void navigate(`/trip/${tripId}/publish`)}
                 >
                   Publish
@@ -455,8 +580,8 @@ function SaveState({
   titled: boolean;
   quiet: boolean;
 }) {
-  const { queue, failure } = useEdits(tripId);
-  const waiting = queue.length > 0;
+  const { queue, failure, undoing } = useEdits(tripId);
+  const waiting = queue.length > 0 || undoing;
   return (
     <span
       role="status"
@@ -508,7 +633,11 @@ function TripHead({
 }) {
   const { doc } = useTrip();
   const roomy = useMediaQuery('(min-width: 40rem)');
+  // The photo of the card or the form that led here grows into this one, and back.
+  const moving = useViewTransitionState(`/trip/${doc.id}`);
   const photo = usePlacePhoto(doc.brief.destinations.value[0]);
+  // Dark from the start, so the words do not change colour when the photo is here.
+  const dark = photo !== null;
   // The large opening belongs to the plan. The map needs the height, the budget opens with its total.
   const opening = cost && (wide || !slim);
   const title = useRef<HTMLParagraphElement>(null);
@@ -518,38 +647,48 @@ function TripHead({
       rootMargin: '-60px 0px 0px',
     });
     observer.observe(title.current);
-    return () => {
-      observer.disconnect();
-      onTitle(false);
-    };
+    return () => observer.disconnect();
   }, [opening, onTitle]);
   if (!cost) return <BriefLine onPhoto={false} news={news} />;
   return (
-    <div className={cx('overflow-hidden rounded-xl', opening && wide && `grid gap-3 ${COLUMNS}`)}>
+    <div
+      id="trip-head"
+      className={cx('overflow-hidden rounded-xl', opening && wide && `grid gap-3 ${COLUMNS}`)}
+    >
       <div
         className={cx(
           'relative isolate flex min-w-0 px-3.5',
-          photo ? 'bg-ink text-white [--color-focus:white]' : 'bg-paper',
+          dark
+            ? cx('text-white [--color-focus:white]', !(moving && photo) && 'bg-ink')
+            : 'bg-paper',
           opening
             ? cx(
                 'flex-col justify-end overflow-hidden pb-1.5',
-                wide ? 'min-h-34 rounded-xl pt-6' : photo ? 'min-h-26 pt-8 sm:min-h-30' : 'pt-2.5',
+                wide ? 'min-h-34 rounded-xl pt-6' : dark ? 'min-h-26 pt-8 sm:min-h-30' : 'pt-2.5',
               )
             : 'items-center overflow-hidden py-2.5 md:min-h-18',
         )}
       >
         {photo && (
-          <>
+          <div
+            style={moving ? { viewTransitionName: 'cover' } : undefined}
+            data-cover={moving ? (wide ? 'wide' : 'head') : undefined}
+            className="absolute inset-0 -z-10 bg-ink"
+          >
             <img
-              src={photo.url}
+              src={mediaUrl(photo.url)}
               alt=""
-              className="absolute inset-0 -z-10 size-full animate-fade object-cover"
+              className={cx(
+                'size-full object-cover',
+                // On the way through the sign-in it was here already.
+                photo.url !== lookFor(doc.id)?.photo?.url && 'animate-fade',
+              )}
             />
             {/* Dark where the words are, and the place itself where they end. */}
             <span
               aria-hidden
               className={cx(
-                'absolute inset-0 -z-10',
+                'absolute inset-0',
                 opening
                   ? cx(
                       'bg-linear-to-t from-ink/88',
@@ -559,30 +698,33 @@ function TripHead({
                   : 'bg-ink/50',
               )}
             />
-          </>
+          </div>
         )}
         {opening && (
           <p
             ref={title}
             aria-hidden
+            style={moving ? { viewTransitionName: 'cover-title' } : undefined}
             className={cx(
-              'display truncate text-shadow-photo',
+              'display w-fit max-w-full truncate text-shadow-photo',
               wide ? 'text-3xl leading-9' : 'text-2xl leading-7',
             )}
           >
             {doc.brief.title.value}
           </p>
         )}
-        <BriefLine
-          onPhoto={Boolean(photo)}
-          news={news}
+        <div
+          style={moving ? leaving('words-trip') : undefined}
           className={cx('min-w-0', opening ? 'text-sm' : 'flex-1')}
-        />
+        >
+          <BriefLine onPhoto={dark} news={news} />
+        </div>
       </div>
       {cost && (
         <Cost
           ticks={roomy ? 84 : 48}
           flat={!wide}
+          moving={moving}
           className={cx(slim && !wide && 'max-md:hidden')}
         />
       )}
@@ -590,7 +732,19 @@ function TripHead({
   );
 }
 
-function Cost({ className, ticks, flat }: { className?: string; ticks: number; flat: boolean }) {
+function Cost({
+  className,
+  ticks,
+  flat,
+  moving = false,
+}: {
+  className?: string;
+  ticks: number;
+  /** Hangs under the photo, as one card with it. */
+  flat: boolean;
+  /** The photo is on its way here or away, and this comes after it. */
+  moving?: boolean;
+}) {
   const trip = useTrip();
   return (
     <button
@@ -599,21 +753,25 @@ function Cost({ className, ticks, flat }: { className?: string; ticks: number; f
       className={cx(
         'group block w-full text-left',
         flat
-          ? 'focus-visible:-outline-offset-2 focus-visible:outline-white!'
+          ? // Its ground comes with the page, so there is no hole under the photo on its way here.
+            '-mt-px bg-ink focus-visible:-outline-offset-2 focus-visible:outline-white!'
           : 'rounded-xl transition-transform duration-150 ease-settle active:scale-[0.99]',
         className,
       )}
     >
-      <span className="sr-only">Open the budget. </span>
-      <MoneyStrip
-        {...moneyOf(trip)}
-        unpriced={unpricedStops(trip.doc).length}
-        pending={trip.planning.size > 0 || trip.settling}
-        ticks={ticks}
-        flush={flat}
-        tall={!flat}
-        className={cx(!flat && 'flex h-full flex-col justify-center')}
-      />
+      <span className="sr-only">Open the budget. Trip cost </span>
+      <span className="block h-full" style={moving && flat ? leaving('words-cost') : undefined}>
+        <MoneyStrip
+          {...moneyOf(trip)}
+          unpriced={unpricedStops(trip.doc).length}
+          pending={trip.planning.size > 0 || trip.settling}
+          inside
+          ticks={ticks}
+          flush={flat}
+          tall={!flat}
+          className={cx(flat ? 'rounded-b-xl' : 'flex h-full flex-col justify-center')}
+        />
+      </span>
     </button>
   );
 }
@@ -682,16 +840,22 @@ function Attention({ tripId, koper }: { tripId: string; koper: KoperState }) {
       </Notice>
     );
   }
+  // The strip has its place from the start, so the plan does not move down when it has news.
+  const blank = !Object.keys(doc.items).length;
+  if (!talking && (koper.sending ? !last || blank : koper.loading && !last && blank)) {
+    return <KoperSoon />;
+  }
   if (!talking && last) {
     const asks = pending !== undefined || (last.question !== null && koper.unseen !== null);
-    if (koper.active || asks || (koper.unseen && !back.check)) {
+    const cut = last.end?.status === 'interrupted';
+    if (koper.active || asks || cut || (koper.unseen && !back.check)) {
       return (
         <KoperNews
           turn={open ?? last}
           first={koper.turns.length === 1}
           pending={pending}
           asks={asks}
-          onDismiss={asks || koper.active ? null : () => markSeen(tripId, last.run.id)}
+          onDismiss={asks || cut || koper.active ? null : () => markSeen(tripId, last.run.id)}
         />
       );
     }
@@ -722,6 +886,24 @@ function Attention({ tripId, koper }: { tripId: string; koper: KoperState }) {
   return null;
 }
 
+/** The strip of a run that has just been asked for. */
+function KoperSoon() {
+  return (
+    <div
+      id="koper-strip"
+      className="mt-2.5 flex min-h-15.5 items-center gap-x-2.5 rounded-xl bg-paper pr-2 pl-3 shadow-card"
+    >
+      <Koper mood="busy" className="size-7 shrink-0" />
+      <p role="status" className="min-w-0 flex-1 font-medium">
+        Thinking
+      </p>
+      <Button size="sm" variant="soft" data-opens-koper onClick={() => setDesk({ koper: true })}>
+        Follow
+      </Button>
+    </div>
+  );
+}
+
 /** Koper's latest word while its panel is closed. */
 function KoperNews({
   turn,
@@ -739,33 +921,67 @@ function KoperNews({
 }) {
   const { doc } = useTrip();
   const working = isWorking(turn);
+  const step = turn.steps.find((s) => s.status === 'active');
+  const looking = turn.tools.findLast((t) => t.step === step?.id);
   const failed = turn.end?.status === 'failed';
+  const cut = turn.end?.status === 'interrupted';
   const text = working
-    ? activity(turn)
+    ? // The lookup stands below it then.
+      (step?.label ?? activity(turn))
     : asks
       ? (turn.question?.question ??
         (pending ? approvalTitle(doc, pending) : 'Koper has a question'))
       : (turn.end?.message ?? 'Koper is done');
-  const done = turn.steps.filter((s) => s.status === 'done').length;
   const changed = turn.receipt !== null && turn.receipt.changes.length > 0;
   // A copied trip is measured against its original, not against an empty page.
-  const compare = useIsCopy(doc.id) && first && !working && !asks && !failed;
+  const compare = useIsCopy(doc.id) && first && !working && !asks && !failed && !cut;
   return (
-    <div className="relative mt-2.5 flex items-center gap-2.5 overflow-hidden rounded-xl bg-paper py-2 pr-2 pl-3 shadow-card">
+    <div
+      id="koper-strip"
+      className={cx(
+        // As high while Koper works as after it, so the plan below stays where it is.
+        'relative mt-2.5 flex min-h-15.5 items-center gap-x-2.5 overflow-hidden rounded-xl bg-paper pr-2 pl-3 shadow-card',
+        working && turn.steps.length > 0 ? 'pt-1 pb-3' : 'py-1.5',
+      )}
+    >
       <Koper
-        mood={working ? 'busy' : asks ? 'asking' : failed ? 'worried' : 'happy'}
+        mood={working ? 'busy' : asks ? 'asking' : failed || cut ? 'worried' : 'happy'}
         className="size-7 shrink-0"
       />
-      <p role="status" className="line-clamp-2 min-w-0 flex-1 font-medium">
-        {text}
+      <p role="status" className={cx('min-w-0 flex-1 font-medium', !working && 'line-clamp-2')}>
+        {working ? (
+          <>
+            <span className="block truncate leading-5">{text}</span>
+            {step && (
+              <span
+                aria-hidden
+                className="flex items-center gap-1.5 text-xs leading-4.5 text-slate"
+              >
+                {looking && <ToolDot state={looking.state} />}
+                <Swap className="truncate">
+                  {looking?.text ?? (/^day/i.test(step.label) ? 'Choosing stops' : 'Working on it')}
+                </Swap>
+              </span>
+            )}
+          </>
+        ) : (
+          text
+        )}
       </p>
       <Button
         size="sm"
+        data-opens-koper
         variant={asks ? 'primary' : 'soft'}
-        onClick={() => (compare ? openDialog({ kind: 'remix' }) : setDesk({ koper: true }))}
+        onClick={() => {
+          if (cut) void resumeRun(doc.id, turn.run);
+          if (compare) openDialog({ kind: 'remix' });
+          else setDesk({ koper: true });
+        }}
       >
         {asks ? (
           'Answer'
+        ) : cut ? (
+          'Continue'
         ) : working ? (
           'Follow'
         ) : compare ? (
@@ -790,55 +1006,87 @@ function KoperNews({
         </IconButton>
       )}
       {working && turn.steps.length > 0 && (
-        <span aria-hidden className="absolute inset-x-0 bottom-0 h-0.75 bg-well">
-          <span
-            className="block h-full rounded-r-full bg-koper transition-[width] duration-500 ease-settle"
-            style={{ width: `${Math.max(6, (done / turn.steps.length) * 100)}%` }}
-          />
+        <span aria-hidden className="absolute inset-x-3 bottom-1.5 flex gap-1">
+          {routeOf(turn).map((row) => (
+            <span key={row.id} className="h-1 flex-1 overflow-hidden rounded-full bg-ink/8">
+              <span
+                className={cx(
+                  'block h-full origin-left rounded-full transition-transform duration-420 ease-settle',
+                  row.state === 'active' && 'animate-breathe',
+                )}
+                style={{
+                  background: pathColor(row),
+                  transform: `scaleX(${row.state === 'done' ? 1 : row.state === 'active' ? 0.5 : 0})`,
+                }}
+              />
+            </span>
+          ))}
         </span>
       )}
     </div>
   );
 }
 
-/** The first days are on their way. */
-function PlanComing({ wish, wide }: { wish: string | null; wide: boolean }) {
-  const row = cx('grid gap-3', wide && COLUMNS);
+/** The first days are on their way. Nobody knows yet how many there are, or when. */
+function PlanComing({ wide }: { wide: boolean }) {
   return (
-    <>
-      <div className={row}>
-        <Skeleton className="h-48 rounded-2xl md:h-34" />
-        {wide && <Skeleton className="h-34 rounded-2xl" />}
+    <div className={cx('mt-2.5 grid items-start gap-3 md:mt-3', wide && COLUMNS)}>
+      <section
+        role="status"
+        aria-label="Setting up your trip"
+        className="day-1 tinted rounded-2xl p-2.5 text-deep sm:p-3"
+      >
+        <p className="px-1 text-sm font-medium">Day 1</p>
+        <h2 className="display px-1 pb-3 text-xl sm:text-2xl">Setting up your days</h2>
+        <div className="flex flex-col gap-1.5">
+          {[0, 1, 2, 3].map((i) => (
+            <PlannedSoon key={i} />
+          ))}
+        </div>
+      </section>
+      {wide && (
+        <div className="relative h-[calc(100dvh-15rem)] max-h-240 min-h-100 overflow-hidden rounded-2xl shadow-card">
+          <MapSoon />
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** While the name of the place is on its way, the request itself heads the page. */
+function RequestHead({ wish, wide }: { wish: string | null; wide: boolean }) {
+  return (
+    <div className={cx('overflow-hidden rounded-xl', wide && `grid gap-3 ${COLUMNS}`)}>
+      <div
+        className={cx(
+          'flex flex-col justify-end bg-ink bg-[radial-gradient(120%_120%_at_0%_0%,#2b2e37,#16181d_62%)] px-3.5 text-white',
+          // As high as the head with its photo, so nothing moves when that one comes.
+          wide ? 'min-h-34 rounded-xl py-3.5' : 'min-h-36 pt-4 pb-2.5',
+        )}
+      >
+        <p className="text-sm text-white/75">You asked for</p>
+        <p className={cx('display line-clamp-2', wide ? 'text-2xl' : 'text-xl')}>
+          {wish ?? 'A new trip'}
+        </p>
       </div>
-      <div className={cx(row, 'mt-3 items-start')}>
-        <section
-          role="status"
-          aria-label="Setting up your trip"
-          className="day-1 tinted rounded-2xl p-2.5 text-deep sm:p-3"
-        >
-          <h2 className="display px-1 pt-1 text-xl">Setting up your days</h2>
-          <p className="min-h-5 px-1 pb-3">{wish}</p>
-          <div className="flex flex-col gap-1.5">
-            {[0, 1, 2, 3].map((i) => (
-              <PlannedSoon key={i} />
-            ))}
-          </div>
-        </section>
-        {wide && <Skeleton className="h-[calc(100dvh-15rem)] min-h-100 rounded-2xl" />}
-      </div>
-    </>
+      <Cost ticks={wide ? 84 : 48} flat={!wide} />
+    </div>
   );
 }
 
 /** A trip without a plan yet. */
 function NewTrip() {
+  const { doc } = useTrip();
+  const place = doc.brief.destinations.value[0];
   return (
     <EmptyState
-      art={<Koper mood="asking" className="size-16" />}
+      art={<Koper className="size-16" />}
       title="Nothing planned yet"
       action={
         <>
-          <Button onClick={() => askKoper('')}>Ask Koper to plan it</Button>
+          <Button onClick={() => askKoper('')}>
+            {place ? `Plan ${place}` : 'Describe your trip'}
+          </Button>
           <Button
             variant="secondary"
             icon={<PlusIcon weight="bold" />}
@@ -849,7 +1097,9 @@ function NewTrip() {
         </>
       }
     >
-      Say where you want to go and for how long, or fill in the trip details.
+      {place
+        ? `Tell Koper what you like, and it plans ${place} day by day. You can also fill in the details.`
+        : 'Say where you want to go and for how long, or fill in the trip details.'}
     </EmptyState>
   );
 }
@@ -883,7 +1133,7 @@ function Dock({ view, koper }: { view: View; koper: KoperState }) {
   const open = useDesk((s) => s.koper);
   if (open) return null;
   return (
-    <TabDock label="Views">
+    <TabDock label="Views" active={view}>
       {VIEWS.map((v) => (
         <button
           key={v.value}
@@ -904,27 +1154,5 @@ function Dock({ view, koper }: { view: View; koper: KoperState }) {
         <span className="text-2xs">Koper</span>
       </button>
     </TabDock>
-  );
-}
-
-function TripSkeleton() {
-  return (
-    <div role="status" aria-label="Loading trip">
-      <div className="border-b border-ink/6">
-        <div className="page flex h-13 items-center md:h-15">
-          <Skeleton className="h-6 w-48" />
-        </div>
-      </div>
-      <div className="page pt-3">
-        <div className="grid gap-3 lg:grid-cols-2">
-          <Skeleton className="h-48 rounded-2xl md:h-34" />
-          <Skeleton className="h-34 rounded-2xl max-lg:hidden" />
-        </div>
-        <div className="mt-3 grid gap-3 lg:grid-cols-2">
-          <Skeleton className="h-120 rounded-2xl" />
-          <Skeleton className="h-[calc(100dvh-9rem)] rounded-2xl max-lg:hidden" />
-        </div>
-      </div>
-    </div>
   );
 }

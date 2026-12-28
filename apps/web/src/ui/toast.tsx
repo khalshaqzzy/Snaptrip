@@ -23,6 +23,14 @@ export function dismissToast(id: number): void {
 /** Removes the message about something that has changed again since. */
 export const dropToast = (key: string) =>
   useToasts.setState((s) => ({ toasts: s.toasts.filter((t) => t.key !== key) }));
+/**
+ * A dialog that opens or closes takes the page to another place. What was said before that has been
+ * read, and would only lie on its buttons. A problem stays.
+ */
+export const passToasts = () =>
+  useToasts.setState((s) => ({
+    toasts: s.toasts.filter((t) => t.tone === 'problem' || Date.now() - t.at < 400),
+  }));
 export function toast(input: ToastInput | string): void {
   const value: ToastInput = typeof input === 'string' ? { message: input } : input;
   const item: Toast = { ...value, id: ++next, at: Date.now() };

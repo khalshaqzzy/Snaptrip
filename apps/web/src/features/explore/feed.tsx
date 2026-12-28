@@ -14,21 +14,13 @@ import { Button } from '../../ui/button.js';
 import { cx } from '../../ui/cx.js';
 import { EmptyState, LoadFailed } from '../../ui/feedback.js';
 import { Koper } from '../../ui/koper.js';
-import { Obj, type ObjectName } from '../../ui/objects.js';
+import { Obj } from '../../ui/objects.js';
 import { Dialog, Menu, MenuChoices } from '../../ui/overlay.js';
+import { keepDraft } from '../new/draft.js';
 import { CardSkeleton, FeedCard } from './cards.js';
+import { INTERESTS } from './interests.js';
 import { useFeed } from './queries.js';
 
-const INTERESTS: { tag: string; label: string; icon: ObjectName }[] = [
-  { tag: 'nature', label: 'Nature', icon: 'mountain' },
-  { tag: 'islands', label: 'Islands', icon: 'boat' },
-  { tag: 'beach', label: 'Beach', icon: 'beach' },
-  { tag: 'culture', label: 'Culture', icon: 'gate' },
-  { tag: 'food', label: 'Food', icon: 'bowl' },
-  { tag: 'coffee', label: 'Coffee', icon: 'cup' },
-  { tag: 'city', label: 'City', icon: 'train' },
-  { tag: 'slow travel', label: 'Slow travel', icon: 'palm' },
-];
 const LENGTHS = { '1-2': '1–2 days', '3-4': '3–4 days', '5-7': '5–7 days', '8+': '8 days or more' };
 const BUDGETS = {
   lt3: 'Under Rp 3 juta',
@@ -357,9 +349,8 @@ export function Feed({ state }: { state: ReturnType<typeof useFeedFilters> }) {
   const feed = useFeed(state.filters);
   const navigate = useNavigate();
   const planPlace = () => {
-    sessionStorage.setItem('draft:prompt', `A trip to ${state.filters.destination}`);
-    void navigate('/');
-    scrollTo({ top: 0 });
+    keepDraft({ where: state.filters.destination ?? '' });
+    void navigate('/new');
   };
   const sentinel = useRef<HTMLDivElement>(null);
   const { fetchNextPage, hasNextPage, isFetchingNextPage, isFetchNextPageError } = feed;
@@ -411,7 +402,7 @@ export function Feed({ state }: { state: ReturnType<typeof useFeedFilters> }) {
   if (!entries.length) {
     return (
       <EmptyState
-        art={<Koper mood="asking" className="size-16" />}
+        art={<Koper className="size-16" />}
         title={none}
         action={
           <>
@@ -432,7 +423,7 @@ export function Feed({ state }: { state: ReturnType<typeof useFeedFilters> }) {
         }
       >
         {onlyPlace
-          ? 'Describe one and Snaptrip plans it from the start.'
+          ? 'Say when and with whom, and Snaptrip plans it from the start.'
           : only
             ? 'More are added over time.'
             : 'Remove one of them to see more.'}
@@ -463,7 +454,7 @@ export function Feed({ state }: { state: ReturnType<typeof useFeedFilters> }) {
         <div className="mt-8 flex flex-col items-center gap-2.5 text-center">
           <p className="text-slate">You have seen every trip here.</p>
           <Button asChild variant="secondary" size="sm">
-            <Link to="/">Plan your own</Link>
+            <Link to="/new">Plan your own</Link>
           </Button>
         </div>
       )}

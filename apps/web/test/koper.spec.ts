@@ -20,6 +20,7 @@ const run: Run = {
   prompt: 'Plan it',
   scope: null,
   lastSeq: 0,
+  endedAt: null,
   createdAt: NOW,
 };
 type Row = StoredReceipt['changes'][number];
@@ -65,7 +66,7 @@ describe('a turn with Koper', () => {
     expect(twice).toEqual(once);
     expect(once.text).toBe('Hello there');
     expect(once.tools).toEqual([
-      { id: 'c', tool: 'search_places', text: 'Found 2', state: 'degraded' },
+      { id: 'c', tool: 'search_places', text: 'Found 2', state: 'degraded', step: null },
     ]);
   });
 
@@ -79,6 +80,24 @@ describe('a turn with Koper', () => {
       data: { error: { code: 'RATE_LIMITED', message: 'Busy' }, retryable: true },
     });
     expect(failed.end).toMatchObject({ status: 'failed', message: 'Busy' });
+  });
+
+  it('does not call a lookup done when the run ended before it', () => {
+    const looking: RunEvent = {
+      runId: run.id,
+      seq: 1,
+      type: 'tool.started',
+      data: { callId: 'c', tool: 'search_places', label: 'Looking' },
+    };
+    const stopped = advance(advance(newTurn(run), looking), {
+      runId: run.id,
+      seq: 2,
+      type: 'run.finished',
+      data: { status: 'stopped', message: '', receipt: null, suggestions: [] },
+    });
+    expect(stopped.tools).toEqual([
+      { id: 'c', tool: 'search_places', text: 'Looking', state: 'stopped', step: null },
+    ]);
   });
 
   it('knows which days are still being planned', () => {
@@ -151,12 +170,23 @@ describe('what changed', () => {
         row('brief', 'dates', 'changed', 'Dates'),
         row('brief', 'targetBudgetIdr', 'changed', 'Budget'),
         row('booking', 'b1', 'changed', 'Hotel'),
-        row('item', 'i1', 'changed', 'Hotel'),
+        { ...row('item', 'i1', 'changed', 'Hotel'), value: { was: 3, is: 4 } },
         row('leg', 'x--y', 'removed', 'Ride'),
       ]),
     );
     expect(rows.map((r) => r.label)).toEqual(['Hotel', 'Dates and budget']);
     expect(countText(rows)).toBe('1 changed');
+  });
+
+  it('does not list stops that only went along with new dates', () => {
+    const rows = tellingChanges(
+      receipt([
+        row('brief', 'dates', 'changed', 'Dates'),
+        row('item', 'i1', 'changed', 'Tanah Lot'),
+        row('item', 'i2', 'changed', 'Dinner'),
+      ]),
+    );
+    expect(rows.map((r) => r.label)).toEqual(['Dates']);
   });
 
   it('says exactly what is different', () => {
@@ -221,6 +251,14 @@ describe('an answer to a proposal in words', () => {
     ['keep my plan', 'reject'],
     ['Jangan', 'reject'],
     ['Work around it', 'adapt'],
+    ['jangan deh', 'reject'],
+    ['gak usah', 'reject'],
+    ['cancel that', 'reject'],
+    ['yes remove it', 'approve'],
+    ['iya gapapa', 'approve'],
+    ['ya hapus aja', 'approve'],
+    ['no, remove it', null],
+    ['yes, keep my plan', null],
     ['no, move it to day 3', null],
     ['yes but keep the dinner', null],
     ['Add a coffee stop', null],

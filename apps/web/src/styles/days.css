@@ -2,6 +2,19 @@
  * The seven day colours. `tint` fills a whole panel, `line` draws routes and markers, `deep` is text
  * and pills on the tint. Day 8 starts again at the first colour; the day number is always shown too.
  */
+/* The same colours, strong enough for a thin line: the route Koper follows through the days. */
+:root {
+  --path-1: #7eb0f0;
+  --path-2: #97cb52;
+  --path-3: #ee94bf;
+  --path-4: #e6b93a;
+  --path-5: #6cc5ad;
+  --path-6: #f09c70;
+  --path-7: #ae94ea;
+  --path-0: #b9bfca;
+  --path-end: #4fa06f;
+}
+
 :root,
 .day-1 {
   --day-tint: #b3d6ff;

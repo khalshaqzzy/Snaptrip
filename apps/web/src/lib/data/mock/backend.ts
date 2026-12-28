@@ -11,6 +11,7 @@ import {
   matchProofItems,
   proofConfirmOps,
   SnaptripError,
+  tripFromSetup,
   undo,
   type ApplyContext,
   type ApplyResult,
@@ -31,6 +32,7 @@ import {
   type StoryPhoto,
   type TripDocument,
   type TripOp,
+  type TripSetup,
   type UndoScope,
 } from '@snaptrip/shared';
 import { bindEndpoints, type EndpointHandlers } from '../bind.js';
@@ -52,6 +54,7 @@ import {
 } from './proofs.js';
 import { buildLiveContext, routeSingleLeg } from './routing.js';
 import { getScenario, pickScenarioKey, type ScenarioApi } from './scenarios.js';
+import { plainWords } from './requests.js';
 import { seedDemoAccount } from './seed.js';
 import {
   defaultPublication,
@@ -391,7 +394,7 @@ export class MockBackend {
     receipt: StoredReceipt | null = null,
     suggestions: string[] = [],
   ): void {
-    this.state.runs[runId]!.status = status;
+    Object.assign(this.state.runs[runId]!, { status, endedAt: this.now() });
     this.emit(runId, 'run.finished', { status, receipt, message, suggestions });
   }
 
@@ -421,6 +424,7 @@ export class MockBackend {
       prompt,
       lastSeq: 0,
       createdAt: this.now(),
+      endedAt: null,
       events: [],
       scenario,
       scope: opts.scope ?? null,
@@ -479,7 +483,7 @@ export class MockBackend {
     };
 
     const api: ScenarioApi = {
-      prompt: run.prompt,
+      prompt: plainWords(run.prompt),
       scope: run.scope,
       emit,
       wait,
@@ -556,8 +560,14 @@ export class MockBackend {
           .at(-1);
         const asked = before?.events.findLast((e) => e.type === 'ask_user');
         return asked?.type === 'ask_user'
-          ? { question: asked.data.question, prompt: before!.prompt }
+          ? { question: asked.data.question, prompt: plainWords(before!.prompt) }
           : null;
+      },
+      unfinished: () => {
+        const before = Object.values(this.state.runs)
+          .filter((r) => r.tripId === run.tripId && r.id !== run.id)
+          .at(-1);
+        return before?.scenario === 'cold_start' && before.status === 'stopped';
       },
       remixCosts: () => record.remix?.source.costs?.byCategory ?? null,
     };
@@ -577,21 +587,24 @@ export class MockBackend {
         this.finishRun(
           run.id,
           'stopped',
-          receipt.changes.length
+          receipt.changes.some((c) => c.entity === 'item')
             ? 'Stopped. Everything already added is saved.'
-            : 'Stopped. Nothing changed.',
+            : receipt.changes.length
+              ? 'Stopped. No stop was added yet.'
+              : 'Stopped. Nothing changed.',
           receipt,
         );
         return;
       }
       const known = error instanceof SnaptripError;
-      run.status = 'failed';
+      Object.assign(run, { status: 'failed', endedAt: this.now() });
       this.emit(run.id, 'run.error', {
         error: {
           code: known ? error.code : 'UPSTREAM_DEGRADED',
           message: known ? error.message : 'Koper stopped unexpectedly',
         },
-        retryable: true,
+        // The same words would only be refused again.
+        retryable: !known || error.code !== 'VALIDATION',
       });
       if (!known) throw error;
     } finally {
@@ -625,6 +638,13 @@ export class MockBackend {
       createdAt: this.now(),
       expiresAt: new Date(Date.now() + 24 * HOUR_MS).toISOString(),
     };
+    // Two open proposals about the same thing would leave it unclear which one a “yes” answers.
+    const about = (a: Approval) => new Set(a.targets.map((t) => `${t.entity}:${t.id}:${t.group}`));
+    const mine = about(approval);
+    for (const older of Object.values(this.state.approvals)) {
+      if (older.tripId !== approval.tripId || older.status !== 'pending') continue;
+      if ([...about(older)].some((t) => mine.has(t))) older.status = 'stale';
+    }
     this.state.approvals[approval.id] = approval;
     return approval;
   }
@@ -761,7 +781,7 @@ export class MockBackend {
     }
     const { action } = intent;
     if (action.kind === 'plan_prompt') {
-      const trip = this.newTrip(this.id('mut'));
+      const trip = this.newTrip(this.id('mut'), action.setup);
       intent.resultTripId = trip.doc.id;
       this.startRun(trip.doc.id, action.prompt);
     } else if (action.kind === 'remix') {
@@ -773,10 +793,9 @@ export class MockBackend {
     return intent;
   }
 
-  private newTrip(mutationId: string): TripRecord {
-    return this.addTrip(
-      createTrip({ id: this.id('trip'), mutationId, newId: () => this.id('day') }),
-    );
+  private newTrip(mutationId: string, setup: TripSetup | null): TripRecord {
+    const ids = { id: this.id('trip'), mutationId, newId: () => this.id('day') };
+    return this.addTrip(setup ? tripFromSetup(setup, ids) : createTrip(ids));
   }
 
   // --- stories & publication ---------------------------------------------------------------------
@@ -1013,12 +1032,12 @@ export class MockBackend {
             };
           }),
       get: ({ tripId }) => this.trip(tripId).doc,
-      create: ({ clientMutationId }) => {
+      create: ({ clientMutationId, setup }) => {
         const existing = Object.values(this.state.trips).find(
           (t) =>
             t.ownerId === this.userId && t.doc.brief.title.stamp.mutationId === clientMutationId,
         );
-        return (existing ?? this.newTrip(clientMutationId)).doc;
+        return (existing ?? this.newTrip(clientMutationId, setup)).doc;
       },
       delete: async ({ tripId }) => {
         const { publishedSlug } = this.trip(tripId);

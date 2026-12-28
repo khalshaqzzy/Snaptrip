@@ -4,6 +4,7 @@ import { objectFor, objectForDay, objectsForDays } from '../src/ui/objects.js';
 describe('the object that stands for a stop', () => {
   it.each([
     ['Gedung Sate and Asia-Africa walk', 'building'],
+    ['Nusa Air CGK → LBJ', 'plane'],
     ['National Gallery and Padang walk', 'building'],
     ['Prambanan temple complex before dusk', 'candi'],
     ['Pura Tirta Empul in Tampaksiring', 'spring'],

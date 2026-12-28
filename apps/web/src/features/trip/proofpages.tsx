@@ -80,7 +80,11 @@ function PdfPages({ bytes }: { bytes: Uint8Array }) {
     };
   }, [bytes]);
   if (pdf === 'failed') {
-    return <p className="p-6 text-center text-sm text-slate">This file cannot be shown here.</p>;
+    return (
+      <p data-unshown className="p-6 text-center text-sm text-slate">
+        This file cannot be shown here.
+      </p>
+    );
   }
   if (!pdf) return <Skeleton className="aspect-[1/1.3] rounded-sm" />;
   return (

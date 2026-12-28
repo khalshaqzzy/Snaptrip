@@ -1,0 +1,654 @@
+import { MAX_SETUP_DAYS as MAX_DAYS } from './social.js';
+import { addDays, daysBetween } from './time.js';
+import type { DateRange, Travelers } from './trip.js';
+
+// Reads the plain facts of a message without a model, in English and Indonesian. It fills in the
+// form for a new trip, and it stands in for the model in the mock.
+
+export interface ParsedPrompt {
+  destination: string | null;
+  /** Further places in the same sentence, which the draft does not cover. */
+  others: string[];
+  origin: string | null;
+  days: number | null;
+  /** How many days were asked for, when that is more than a trip can have. `days` is the most. */
+  tooLong: number | null;
+  dates: DateRange | null;
+  /** Where to start when the message names a month or a weekend, but no day. */
+  around: string | null;
+  travelers: number | null;
+  /** The same people by age, when the message names children or infants. */
+  party: Travelers | null;
+  /** For everyone together, also when it was said per person. */
+  budgetIdr: number | null;
+  /** The amount for one person, when it was said that way. */
+  budgetEachIdr: number | null;
+}
+
+/** Numbers as words, up to the longest trip. */
+export const NUMBER_WORDS: Readonly<Record<string, number>> = {
+  ...{ one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9 },
+  ...{ ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14 },
+  ...{ satu: 1, dua: 2, tiga: 3, empat: 4, lima: 5, enam: 6, tujuh: 7, delapan: 8 },
+  ...{ sembilan: 9, sepuluh: 10, sebelas: 11 },
+};
+const LENGTH = `(\\d{1,2}|an?|se|${Object.keys(NUMBER_WORDS).join('|')})`;
+const lengthOf = (said: string) =>
+  /^(?:an?|se)$/i.test(said) ? 1 : (NUMBER_WORDS[said.toLowerCase()] ?? Number(said));
+
+const DESTINATION_ALIASES: [RegExp, string][] = [
+  [/\b(bali|ubud|seminyak|canggu|sanur|uluwatu)\b/i, 'Bali'],
+  [/\b(yogyakarta|jogja|yogya|jogjakarta)\b/i, 'Yogyakarta'],
+  [/\b(singapore|singapura|sgp)\b/i, 'Singapore'],
+  [/\b(bandung|lembang)\b/i, 'Bandung'],
+  [/\b(lombok|gili)\b/i, 'Lombok'],
+  [/\b(labuan bajo|komodo)\b/i, 'Labuan Bajo'],
+  [/\b(malang|bromo|tumpak sewu)\b/i, 'Malang'],
+  [/\b(lake toba|danau toba|toba|samosir)\b/i, 'Lake Toba'],
+  [/\b(raja ampat|waisai)\b/i, 'Raja Ampat'],
+  [/\b(istanbul)\b/i, 'Istanbul'],
+  [/\b(tokyo|shibuya|asakusa)\b/i, 'Tokyo'],
+  [/\b(kyoto)\b/i, 'Kyoto'],
+  [/\b(seoul)\b/i, 'Seoul'],
+  [/\b(paris)\b/i, 'Paris'],
+  [/\b(bangkok)\b/i, 'Bangkok'],
+  [/\b(kuala lumpur)\b/i, 'Kuala Lumpur'],
+  [/\b(jakarta)\b/i, 'Jakarta'],
+  [/\b(surabaya)\b/i, 'Surabaya'],
+  [/\b(london)\b/i, 'London'],
+  [/\b(busan)\b/i, 'Busan'],
+  [/\b(osaka)\b/i, 'Osaka'],
+];
+
+/** Places that can be planned well, with where they are, for suggestions while typing. */
+export const KNOWN_PLACES: readonly { name: string; country: string }[] = [
+  ...(
+    [
+      'Bali',
+      'Yogyakarta',
+      'Bandung',
+      'Lombok',
+      'Labuan Bajo',
+      'Malang',
+      'Lake Toba',
+      'Raja Ampat',
+      'Jakarta',
+      'Surabaya',
+    ] as const
+  ).map((name) => ({ name, country: 'Indonesia' })),
+  { name: 'Singapore', country: 'Singapore' },
+  { name: 'Kuala Lumpur', country: 'Malaysia' },
+  { name: 'Bangkok', country: 'Thailand' },
+  { name: 'Tokyo', country: 'Japan' },
+  { name: 'Kyoto', country: 'Japan' },
+  { name: 'Osaka', country: 'Japan' },
+  { name: 'Seoul', country: 'South Korea' },
+  { name: 'Busan', country: 'South Korea' },
+  { name: 'Istanbul', country: 'Türkiye' },
+  { name: 'Paris', country: 'France' },
+  { name: 'London', country: 'England' },
+];
+
+/** A place written as its name is, however it was typed. Other capitals are the traveler's own. */
+export function placeName(text: string): string {
+  const place = text.trim();
+  const known = KNOWN_PLACES.find((p) => p.name.toLowerCase() === place.toLowerCase());
+  if (known) return known.name;
+  return place === place.toLowerCase()
+    ? place.replace(
+        /(^|[\s-])(\p{L})/gu,
+        (_, gap: string, letter: string) => gap + letter.toUpperCase(),
+      )
+    : place;
+}
+
+/** Countries, and the places in them that can be planned. */
+const COUNTRIES: [RegExp, string, string[]][] = [
+  [/\b(japan|jepang)\b/i, 'Japan', ['Tokyo', 'Kyoto', 'Osaka']],
+  [/\b(south korea|korea|korea selatan)\b/i, 'South Korea', ['Seoul', 'Busan']],
+  [/\b(malaysia)\b/i, 'Malaysia', ['Kuala Lumpur']],
+  [/\b(thailand)\b/i, 'Thailand', ['Bangkok']],
+  [/\b(turkey|türkiye|turkiye|turki)\b/i, 'Türkiye', ['Istanbul']],
+  [/\b(france|prancis)\b/i, 'France', ['Paris']],
+  [/\b(england|united kingdom|uk|inggris)\b/i, 'England', ['London']],
+  [/\b(indonesia)\b/i, 'Indonesia', ['Bali', 'Yogyakarta', 'Lombok', 'Bandung']],
+  [/\b(viet ?nam)\b/i, 'Vietnam', ['Hanoi', 'Ho Chi Minh City', 'Da Nang']],
+  [/\b(philippines|filipina)\b/i, 'the Philippines', ['Manila', 'Cebu', 'Palawan']],
+  [/\b(china|cina|tiongkok)\b/i, 'China', ['Beijing', 'Shanghai', 'Chengdu']],
+  [/\b(india)\b/i, 'India', ['Delhi', 'Jaipur', 'Mumbai']],
+  [/\b(australia)\b/i, 'Australia', ['Sydney', 'Melbourne', 'Perth']],
+  [/\b(new zealand|selandia baru)\b/i, 'New Zealand', ['Auckland', 'Queenstown']],
+  [/\b(italy|italia)\b/i, 'Italy', ['Rome', 'Florence', 'Venice']],
+  [/\b(spain|spanyol)\b/i, 'Spain', ['Barcelona', 'Madrid', 'Seville']],
+  [/\b(germany|jerman)\b/i, 'Germany', ['Berlin', 'Munich', 'Hamburg']],
+  [/\b(netherlands|holland|belanda)\b/i, 'the Netherlands', ['Amsterdam', 'Rotterdam']],
+  [/\b(switzerland|swiss)\b/i, 'Switzerland', ['Zurich', 'Lucerne', 'Interlaken']],
+  [/\b(united states|america|amerika|usa)\b/i, 'the United States', ['New York', 'San Francisco']],
+  [/\b(europe|eropa)\b/i, 'Europe', ['Paris', 'London', 'Rome', 'Istanbul']],
+  [/\b(asia)\b/i, 'Asia', ['Bali', 'Singapore', 'Tokyo', 'Bangkok']],
+];
+
+/** The country a message names when it names no place in it. */
+export function countryIn(prompt: string): { name: string; places: string[] } | null {
+  const found = COUNTRIES.find(([re]) => re.test(parseOrigin(prompt).stripped));
+  return found ? { name: found[1], places: found[2] } : null;
+}
+
+const ORIGIN_CITIES: [RegExp, string][] = [
+  [/\bjakarta\b/i, 'Jakarta'],
+  [/\bsurabaya\b/i, 'Surabaya'],
+  [/\bbandung\b/i, 'Bandung'],
+  [/\byogyakarta|jogja|yogya\b/i, 'Yogyakarta'],
+  [/\bbali|denpasar\b/i, 'Bali'],
+  [/\bsingapore|singapura\b/i, 'Singapore'],
+  [/\bmedan\b/i, 'Medan'],
+  [/\bsemarang\b/i, 'Semarang'],
+  [/\bmakassar\b/i, 'Makassar'],
+  [/\bkuala lumpur\b/i, 'Kuala Lumpur'],
+];
+
+const MONTHS: Record<string, number> = {
+  jan: 1,
+  january: 1,
+  januari: 1,
+  feb: 2,
+  february: 2,
+  februari: 2,
+  mar: 3,
+  march: 3,
+  maret: 3,
+  apr: 4,
+  april: 4,
+  may: 5,
+  mei: 5,
+  jun: 6,
+  june: 6,
+  juni: 6,
+  jul: 7,
+  july: 7,
+  juli: 7,
+  aug: 8,
+  august: 8,
+  agustus: 8,
+  sep: 9,
+  sept: 9,
+  september: 9,
+  oct: 10,
+  october: 10,
+  oktober: 10,
+  nov: 11,
+  november: 11,
+  dec: 12,
+  december: 12,
+  desember: 12,
+};
+
+function isoDate(year: number, month: number, day: number): string | null {
+  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+  const d = new Date(Date.UTC(year, month - 1, day));
+  if (d.getUTCMonth() + 1 !== month || d.getUTCDate() !== day) return null;
+  return d.toISOString().slice(0, 10);
+}
+
+function parseOrigin(prompt: string): { origin: string | null; stripped: string } {
+  const match = /\b(?:from|dari)\s+([a-z]+(?:\s+[a-z]+)?)/i.exec(prompt);
+  if (!match) return { origin: null, stripped: prompt };
+  const candidate = match[1]!;
+  for (const [re, city] of ORIGIN_CITIES) {
+    if (re.test(candidate)) {
+      const stripped =
+        prompt.slice(0, match.index) + ' ' + prompt.slice(match.index + match[0].length);
+      return { origin: city, stripped };
+    }
+  }
+  return { origin: null, stripped: prompt };
+}
+
+/** Kinds of trips and places, which can stand where the name of a place does. */
+const NO_PLACE = new RegExp(
+  `^(?:${[
+    'somewhere|anywhere|nowhere|everywhere|where|place|places|town|city|cities|country|countries|abroad|overseas|home|there|here|total|general|case|mind|advance|luar|mana|sana|tempat|kota',
+    'nature|beach|beaches|sea|seaside|mountains?|island|islands|countryside|jungle|desert|snow|sun|pantai|gunung|pulau|alam|laut',
+    'honeymoon|babymoon|backpacking|relaxing|relaxed|road|food|foodie|hiking|diving|surfing|shopping|culture|cultural|romantic|adventure|budget|luxury|cheap|quick|short|surprise|birthday|anniversary|graduation|company|office|team|friends?|school|business|summer|winter|spring|autumn|ramadan|lebaran|eid|christmas|natal|easter',
+    'eat|relax|rest|surf|dive|hike|walk|shop|explore|celebrate|do|get|have|be|stay|travel|find|chill|escape|makan|main|santai|healing|bulan|hello|hi|halo|hai|hey|ok|okay|yes|no|thanks|test',
+  ].join('|')})$`,
+  'i',
+);
+/** A place this file does not know, by where its name stands: "4 days in Hanoi", "Ho Chi Minh City for 4 days". */
+function unknownPlace(text: string): string | null {
+  const word = "(?!(?:in|to|ke|di)\\b)\\p{L}[\\p{L}'’.-]*";
+  const found =
+    new RegExp(
+      `(?:^|\\s)(?:in|to|ke|di|visit|visiting)\\s+(${word}(?:\\s+${word}){0,3}?)(?=\\s*(?:$|[,.;:!?]|\\d|\\b(?:for|from|with|on|in|next|this|starting|and|by|budget|max|under|around|untuk|buat|dari|dengan|sama|selama|mulai|dan|bulan|trip|solo|berdua)\\b))`,
+      'iu',
+    ).exec(text)?.[1] ??
+    // At the start only a name with capitals, or one that is followed by how long.
+    new RegExp(
+      `^\\s*(\\p{Lu}[\\p{L}'’.-]*(?:\\s+\\p{Lu}[\\p{L}'’.-]*){0,3})(?=\\s*(?:,\\s*)?(?:for\\s+|untuk\\s+|selama\\s+)?(?:\\d|(?:a|an|one|two|three|four|five|six|seven|dua|tiga|empat|lima|enam)\\s+(?:days?|weeks?|hari|minggu)))`,
+      'u',
+    ).exec(text)?.[1];
+  if (!found) return null;
+  const words = found.trim().split(/\s+/);
+  const plain = (w: string) => w.replace(/[^\p{L}]/gu, '');
+  const first = plain(words[0]!);
+  return NO_PLACE.test(first) || CARRIERS.test(first) || words.some((w) => MONTHS[w.toLowerCase()])
+    ? null
+    : placeName(found);
+}
+
+/** The place named first, so "Bali, we did Lombok last year" is about Bali. */
+function parseDestination(text: string): string | null {
+  const named = DESTINATION_ALIASES.flatMap(([re, place]) => {
+    const index = text.search(re);
+    return index < 0 ? [] : [{ place, index }];
+  });
+  return named.sort((a, b) => a.index - b.index)[0]?.place ?? null;
+}
+
+function parseDates(prompt: string, nowMs: number): DateRange | null {
+  // ISO range: 2027-02-12 to 2027-02-15 or 2027-02-12 - 2027-02-15
+  const isoRange = /(\d{4}-\d{2}-\d{2})\s*(?:to|-|–|sampai|s\/d)\s*(\d{4}-\d{2}-\d{2})/i.exec(
+    prompt,
+  );
+  if (isoRange) {
+    const startDate = isoRange[1]!;
+    const endDate = isoRange[2]!;
+    if (startDate <= endDate && daysBetween(startDate, endDate) < 60) {
+      return { startDate, endDate };
+    }
+  }
+
+  const nowDate = new Date(nowMs);
+  const currentYear = nowDate.getUTCFullYear();
+  const pickYear = (month: number, day: number): number => {
+    const thisYear = isoDate(currentYear, month, day);
+    if (!thisYear) return currentYear + 1;
+    return thisYear < nowDate.toISOString().slice(0, 10) ? currentYear + 1 : currentYear;
+  };
+
+  // "30 January - 5 February" and "Jan 30 to Feb 5"
+  const TO = '\\s*(?:-|–|to|until|till|sampai|hingga|s\\/d)\\s*';
+  const across =
+    new RegExp(
+      `\\b(\\d{1,2})\\s+([a-z]{3,9})(?:\\s+(\\d{4}))?${TO}(\\d{1,2})\\s+([a-z]{3,9})(?:\\s+(\\d{4}))?\\b`,
+      'i',
+    ).exec(prompt) ??
+    // The same groups with the month in front.
+    (([all, m1, d1, y1, m2, d2, y2]) => (all ? [all, d1, m1, y1, d2, m2, y2] : null))(
+      new RegExp(
+        `\\b([a-z]{3,9})\\s+(\\d{1,2})(?:,?\\s*(\\d{4}))?${TO}([a-z]{3,9})\\s+(\\d{1,2})(?:,?\\s*(\\d{4}))?\\b`,
+        'i',
+      ).exec(prompt) ?? [],
+    );
+  const [from, to] = [across?.[2], across?.[5]].map((m) =>
+    m ? MONTHS[m.toLowerCase()] : undefined,
+  );
+  if (across && from && to) {
+    const [d1, d2] = [Number(across[1]), Number(across[4])];
+    const said =
+      Number(across[3] ?? 0) || (across[6] ? Number(across[6]) - (to < from ? 1 : 0) : 0);
+    const year = said || pickYear(from, d1);
+    const startDate = isoDate(year, from, d1);
+    const endDate = isoDate(to < from ? year + 1 : year, to, d2);
+    if (startDate && endDate && startDate <= endDate && daysBetween(startDate, endDate) < 60) {
+      return { startDate, endDate };
+    }
+  }
+
+  // "Feb 12-15" or "Feb 12 to 15"
+  const monthFirst =
+    /\b([a-z]{3,9})\s+(\d{1,2})\s*(?:-|–|to|sampai)\s*(\d{1,2})(?:,?\s*(\d{4}))?\b/i.exec(prompt);
+  if (monthFirst) {
+    const m = MONTHS[monthFirst[1]!.toLowerCase()];
+    const d1 = Number(monthFirst[2]);
+    const d2 = Number(monthFirst[3]);
+    if (m && d2 >= d1) {
+      const year = monthFirst[4] ? Number(monthFirst[4]) : pickYear(m, d1);
+      const startDate = isoDate(year, m, d1);
+      const endDate = isoDate(year, m, d2);
+      if (startDate && endDate) return { startDate, endDate };
+    }
+  }
+
+  // "12-15 Feb" or "12 - 15 February"
+  const dayFirst =
+    /\b(\d{1,2})\s*(?:-|–|to|sampai)\s*(\d{1,2})\s+([a-z]{3,9})(?:\s+(\d{4}))?\b/i.exec(prompt);
+  if (dayFirst) {
+    const d1 = Number(dayFirst[1]);
+    const d2 = Number(dayFirst[2]);
+    const m = MONTHS[dayFirst[3]!.toLowerCase()];
+    if (m && d2 >= d1) {
+      const year = dayFirst[4] ? Number(dayFirst[4]) : pickYear(m, d1);
+      const startDate = isoDate(year, m, d1);
+      const endDate = isoDate(year, m, d2);
+      if (startDate && endDate) return { startDate, endDate };
+    }
+  }
+
+  // Single ISO start date with no end
+  const singleIso = /\b(\d{4}-\d{2}-\d{2})\b/.exec(prompt);
+  if (singleIso) {
+    const startDate = singleIso[1]!;
+    return { startDate, endDate: addDays(startDate, 2) };
+  }
+
+  return null;
+}
+
+const DAY_NAMES = [
+  'sun(?:day)?|minggu|ahad',
+  'mon(?:day)?|senin',
+  'tue(?:s(?:day)?)?|selasa',
+  'wed(?:nesday)?|rabu',
+  'thu(?:rs(?:day)?)?|kamis',
+  "fri(?:day)?|jum'?at",
+  'sat(?:urday)?|sabtu',
+];
+/** "Friday to Sunday", "Jumat sampai Minggu" */
+const DAY_RANGE = new RegExp(
+  `(?:\\b(next)\\s+)?\\b(${DAY_NAMES.join('|')})\\s*(?:-|–|to|until|till|through|sampai|hingga)\\s*(${DAY_NAMES.join('|')})\\b(?:\\s+(depan))?`,
+  'i',
+);
+const dayAt = (name: string) =>
+  DAY_NAMES.findIndex((n) => new RegExp(`^(?:${n})$`, 'i').test(name));
+
+/** "3D2N" and "3H2M" are how packages are sold. */
+const PACKAGE = /\b(\d{1,2})\s*[dh]\s*\d{1,2}\s*[nm]\b/i;
+
+/** The length that was asked for, which can be more than a trip can have. */
+function parseDays(prompt: string): number | null {
+  const pack = PACKAGE.exec(prompt)?.[1];
+  if (pack && Number(pack) > 0) return Number(pack);
+  const [, n, unit] =
+    new RegExp(
+      `(?<!\\bin\\s)\\b${LENGTH}[\\s-]*(?:full\\s+|whole\\s+)?(days?|hari|weeks?|minggu|months?|bulan)\\b(?!\\s+(?:later|earlier|before|after|ago|lagi))`,
+      'i',
+    ).exec(prompt) ?? [];
+  // "With a day at the beach" is not how long the trip is.
+  if (n && unit && !(/^an?$/i.test(n) && /^day/i.test(unit) && !/\bday trip\b/i.test(prompt))) {
+    const count =
+      lengthOf(n) * (/^(?:w|minggu)/i.test(unit) ? 7 : /^(?:m|bulan)/i.test(unit) ? 30 : 1);
+    if (count >= 1) return count;
+  }
+  const nights = new RegExp(`\\b${LENGTH}[\\s-]*(?:nights?|malam)\\b`, 'i').exec(prompt)?.[1];
+  if (nights) return lengthOf(nights) + 1;
+  if (/\b(long weekend)\b/i.test(prompt)) return 3;
+  const [, , first, last] = DAY_RANGE.exec(prompt) ?? [];
+  if (first && last) return ((dayAt(last) - dayAt(first) + 7) % 7) + 1;
+  if (/\b(weekend|akhir pekan)\b/i.test(prompt)) return 2;
+  return null;
+}
+
+/** "12 January" and "January 12", the next one that is coming. */
+export function dayIn(prompt: string, nowMs: number): string | null {
+  const today = new Date(nowMs).toISOString().slice(0, 10);
+  const iso = /\b\d{4}-\d{2}-\d{2}\b/.exec(prompt)?.[0];
+  if (iso) return iso;
+  // The second word is only looked at, because in "starting 3 March" it is the first of the next pair.
+  // A number that counts something, as in "in March 3 people", is no day.
+  for (const [, a, b, said] of prompt.matchAll(
+    /\b(\d{1,2}|[a-z]{3,9})\s+(?=(\d{1,2}|[a-z]{3,9})\b(?!\s*(?:people|persons?|pax|adults?|orang|days?|hari|nights?|malam|weeks?|minggu)\b)(?:,?\s+(20\d{2})\b)?)/gi,
+  )) {
+    const [day, name] = /^\d/.test(a!) ? [a!, b!] : [b!, a!];
+    const month = MONTHS[name.toLowerCase()];
+    if (!month || !/^\d/.test(day)) continue;
+    if (said) return isoDate(Number(said), month, Number(day));
+    const year = Number(today.slice(0, 4));
+    const date = isoDate(year, month, Number(day));
+    return date && date <= today ? isoDate(year + 1, month, Number(day)) : date;
+  }
+  return null;
+}
+
+/** The first Saturday on or after a date. */
+const saturday = (date: string) =>
+  addDays(date, (6 - new Date(`${date}T00:00:00Z`).getUTCDay() + 7) % 7);
+
+/** "Next weekend" names its days. "In March" and "a weekend" only say where to look. */
+function parseLoosely(
+  prompt: string,
+  today: string,
+  days: number | null,
+): Pick<ParsedPrompt, 'dates' | 'around'> {
+  const from = (startDate: string, length: number) => ({
+    dates: { startDate, endDate: addDays(startDate, length - 1) },
+    around: null,
+  });
+  if (/\b(?:tomorrow|besok)\b/i.test(prompt)) return from(addDays(today, 1), days ?? 3);
+  const said = Object.keys(MONTHS).filter((m) => m.length > 3 || m === 'may' || m === 'mei');
+  const [, name] =
+    new RegExp(`\\b(?:in|early|mid|late|during|di|bulan)\\s+(${said.join('|')})\\b`, 'i').exec(
+      prompt,
+    ) ?? [];
+  const inMonth = (day: number) => {
+    const month = MONTHS[name!.toLowerCase()]!;
+    const year = Number(today.slice(0, 4));
+    const start = isoDate(year, month, day)!;
+    return start > today ? start : isoDate(year + 1, month, day)!;
+  };
+  // "A weekend, next Saturday" names its day further down.
+  if (/\b(?:weekend|akhir pekan)\b/i.test(prompt) && !WEEKDAY.test(prompt)) {
+    const long = /\blong weekend\b/i.test(prompt);
+    const start = (date: string) => (long ? addDays(date, -1) : date);
+    const coming = saturday(addDays(today, 1));
+    if (/\bnext (?:long )?weekend\b|\bakhir pekan (?:depan|berikutnya)\b/i.test(prompt)) {
+      return from(start(addDays(coming, 7)), days ?? (long ? 3 : 2));
+    }
+    if (/\bthis (?:coming )?(?:long )?weekend\b|\bakhir pekan ini\b/i.test(prompt)) {
+      return from(start(coming), days ?? (long ? 3 : 2));
+    }
+    return { dates: null, around: start(saturday(name ? inMonth(5) : addDays(today, 14))) };
+  }
+  const [range, nextRange, firstDay, , rangeAfter] = DAY_RANGE.exec(prompt) ?? [];
+  if (range && !name) {
+    const day = comingDay(today, dayAt(firstDay!), Boolean(nextRange ?? rangeAfter));
+    return days ? from(day, days) : { dates: null, around: day };
+  }
+  // "From Friday", "next Saturday": a day of the week, which is a date once the length is known.
+  const day = weekdayIn(prompt, today);
+  if (day && !name) return days ? from(day, days) : { dates: null, around: day };
+  return { dates: null, around: name ? inMonth(10) : null };
+}
+const WEEKDAYS = [
+  ['sunday'],
+  ['monday', 'senin'],
+  ['tuesday', 'selasa'],
+  ['wednesday', 'rabu'],
+  ['thursday', 'kamis'],
+  ['friday', 'jumat'],
+  ['saturday', 'sabtu'],
+];
+/** With a word that makes it a start: "Sunday market" and "Friday prayers" are no dates. */
+const WEEKDAY = new RegExp(
+  `\\b(?:from|on|this|coming|(next)|starting|leaving|mulai|hari|dari)\\s+(${WEEKDAYS.flat().join('|')})\\b(?!\\s*(?:markets?|brunch|prayers?|mass|night)\\b)(?:\\s+(depan))?`,
+  'i',
+);
+
+/** The coming one, or the one a week after it. */
+function comingDay(today: string, at: number, later: boolean): string {
+  const soon = addDays(today, 1);
+  const wait = (at - new Date(`${soon}T00:00:00Z`).getUTCDay() + 7) % 7;
+  return addDays(soon, wait + (later ? 7 : 0));
+}
+/** "From Friday", "next Saturday", "mulai Jumat" */
+export function weekdayIn(prompt: string, today: string): string | null {
+  const [, next, weekday, after] = WEEKDAY.exec(prompt) ?? [];
+  if (!weekday) return null;
+  const at = WEEKDAYS.findIndex((names) => names.includes(weekday.toLowerCase()));
+  return comingDay(today, at, Boolean(next ?? after));
+}
+
+const NUMBER = `(\\d|an?|${Object.keys(NUMBER_WORDS).join('|')})`;
+const NUMBERS: Record<string, number> = { a: 1, an: 1, ...NUMBER_WORDS };
+const numberOf = (said: string) => NUMBERS[said.toLowerCase()] ?? Number(said);
+const CHILDREN = new RegExp(
+  `\\b${NUMBER}\\s+(?:small |young |little )?(?:kids?|child(?:ren)?|toddlers?|anak(?:-anak)?|balita)\\b(?!-)`,
+  'i',
+);
+const INFANTS = new RegExp(`\\b${NUMBER}\\s+(?:infants?|baby|babies|bayi)\\b(?!-)`, 'i');
+
+function parseAdults(prompt: string): number | null {
+  const words = Object.keys(NUMBER_WORDS).join('|');
+  const num = new RegExp(
+    `\\b(\\d|${words})\\s*(?:people|persons?|pax|adults?|travelers?|travellers?|orang|dewasa)\\b`,
+    'i',
+  ).exec(prompt);
+  if (num) return numberOf(num[1]!);
+  // "for two", "untuk 4", but not "for 4 days".
+  const party = new RegExp(
+    `\\b(?:for|untuk|buat)\\s+(?:the\\s+)?(\\d|${words})\\b(?!\\s*-?\\s*(?:full\\s+)?(?:days?|nights?|weeks?|months?|hari|malam|minggu|bulan))(?!\\s*(?:million|mil|juta|jt)\\b)(?![.,]\\d)`,
+    'i',
+  ).exec(prompt)?.[1];
+  if (party) return numberOf(party);
+  if (/\b(couple|berdua)\b/i.test(prompt)) return 2;
+  if (/\b(solo|sendiri|alone)\b/i.test(prompt)) return 1;
+  return null;
+}
+
+/** Who goes. Children and infants pay other fares, so they are never counted as adults. */
+function parseParty(prompt: string): Travelers | null {
+  const [kids, babies] = [CHILDREN, INFANTS].map((re) => numberOf(re.exec(prompt)?.[1] ?? '0'));
+  const children = Math.min(8, kids!);
+  const infants = Math.min(4, babies!);
+  const between = (n: number) => Math.max(1, Math.min(9, n));
+  // "A family of 4 with 2 kids" counts everyone. "2 people and 2 kids" counts the adults.
+  const family = /\b(?:family|keluarga)\s+(?:of\s+)?(\d)\b/i.exec(prompt);
+  if (family) return { adults: between(Number(family[1]) - children - infants), children, infants };
+  const adults = parseAdults(prompt.replace(CHILDREN, ' ').replace(INFANTS, ' '));
+  if (adults === null && !children && !infants) return null;
+  return { adults: between(adults ?? 2), children, infants };
+}
+
+function parseBudgetIdr(prompt: string): number | null {
+  // e.g. "max Rp 8.5 million", "8,5 juta", "8.5jt", "10 jt"
+  const mil =
+    /\b(?:max|budget|maks|anggaran|rp\.?)?\s*(?:rp\.?\s*)?(\d+(?:[.,]\d+)?)\s*(?:million|mil|juta|jt|m)\b/i.exec(
+      prompt,
+    );
+  if (mil) {
+    const n = Number(mil[1]!.replace(',', '.'));
+    if (Number.isFinite(n) && n > 0) return Math.round(n * 1_000_000);
+  }
+  // e.g. "Rp 8.500.000" or "8500000"
+  const raw = /\b(?:rp\.?\s*|budget\s+|max\s+)?(\d{1,3}(?:[.,]\d{3}){2,}|\d{6,9})\b/i.exec(prompt);
+  if (raw) {
+    const cleaned = Number(raw[1]!.replace(/[.,]/g, ''));
+    if (Number.isFinite(cleaned) && cleaned >= 500_000) return Math.round(cleaned);
+  }
+  return null;
+}
+
+/** "2 juta per person", "each", "/orang" */
+export const isEach = (prompt: string) =>
+  /\b(?:per (?:person|pax|head|orang|kepala)|each|a head|seorang)\b|\/\s*(?:person|pax|orang|org)\b/i.test(
+    prompt,
+  );
+
+/** Every known place a message names, apart from where it leaves from. */
+export const placesIn = (prompt: string): string[] => {
+  const { stripped } = parseOrigin(prompt);
+  return [
+    ...new Set(DESTINATION_ALIASES.flatMap(([re, city]) => (re.test(stripped) ? [city] : []))),
+  ];
+};
+
+export function parseTripPrompt(prompt: string, nowMs = Date.now()): ParsedPrompt {
+  const { origin, stripped } = parseOrigin(prompt);
+  const destination =
+    parseDestination(stripped) ?? (countryIn(prompt) ? null : unknownPlace(stripped));
+  const others = placesIn(prompt).filter((city) => destination !== null && city !== destination);
+  const asked = parseDays(prompt);
+  const said = asked && Math.min(asked, MAX_DAYS);
+  const loose = parseLoosely(prompt, new Date(nowMs).toISOString().slice(0, 10), said);
+  // "5 days from 28 February" is a range too. Without a length the day only says where to start.
+  const day = dayIn(prompt, nowMs);
+  const range = parseDates(prompt, nowMs);
+  const length = range ? daysBetween(range.startDate, range.endDate) + 1 : asked;
+  const dates = range
+    ? length! > MAX_DAYS
+      ? { ...range, endDate: addDays(range.startDate, MAX_DAYS - 1) }
+      : range
+    : day && said
+      ? { startDate: day, endDate: addDays(day, said - 1) }
+      : loose.dates;
+  const days = dates ? daysBetween(dates.startDate, dates.endDate) + 1 : said;
+  const party = parseParty(prompt);
+  const travelers = party && party.adults + party.children + party.infants;
+  const amount = parseBudgetIdr(prompt);
+  const each = amount !== null && isEach(prompt);
+  return {
+    destination,
+    others,
+    origin,
+    days,
+    tooLong: length && length > MAX_DAYS ? length : null,
+    dates,
+    around: dates ? null : (day ?? loose.around),
+    travelers,
+    party,
+    // A trip is for two when nobody says how many.
+    budgetIdr: each ? amount * (travelers ?? 2) : amount,
+    budgetEachIdr: each ? amount : null,
+  };
+}
+
+/** "In March" or "early March": when a message names a month but no day, so no field can hold it. */
+export const monthIn = (prompt: string): string | null =>
+  new RegExp(
+    `\\b(?:(?:in|early|mid|late|di|bulan|awal|akhir|pertengahan|(?:the )?(?:first|second|third|last) (?:week|half) of)\\s+)?(?:${Object.keys(
+      MONTHS,
+    )
+      .filter((m) => m.length > 3 || m === 'may' || m === 'mei')
+      .join('|')})\\b`,
+    'i',
+  ).exec(prompt)?.[0] ?? null;
+
+/** Words that only carry the facts. What is left of a sentence without them is a wish. */
+const CARRIERS = new RegExp(
+  `^(?:${[
+    'i|we|me|us|our|my|the|a|an|to|in|on|at|for|from|of|and|with|by|around|about|per|each|all|everyone|together',
+    'want|wants|like|would|love|go|going|visit|see|plan|planning|make|please|can|you|help|need|starting|start|starts|leave|leaving',
+    'trip|holiday|vacation|getaway|days?|nights?|weeks?|weekend|long|next|this|coming|early|mid|late|tomorrow',
+    ...WEEKDAYS.flat(),
+    'people|persons?|pax|adults?|travell?ers?|orang|dewasa|kids?|child|children|toddlers?|infants?|baby|babies|anak|balita|bayi|family|couple|solo|alone|small|young|little',
+    'budget|max|maximum|under|maks|anggaran|rp|idr|rupiah|million|mil|juta|jt|m',
+    'semalam|sehari|months?|sebulan|mulai|berangkat|ke|di|dari|untuk|buat|dan|dengan|mau|ingin|liburan|jalan|hari|malam|minggu|seminggu|akhir|pekan|depan|ini|besok|berdua|sendiri|keluarga|bulan|sampai',
+    ...Object.keys(NUMBERS),
+    ...Object.keys(MONTHS),
+    ...KNOWN_PLACES.flatMap((p) => `${p.name} ${p.country}`.toLowerCase().split(' ')),
+    'jepang|selatan|turkey|turki|turkiye|prancis|inggris|uk|united|kingdom',
+    'medan|semarang|makassar|denpasar|jogja|yogya|jogjakarta|singapura',
+  ].join('|')})$`,
+  'i',
+);
+
+/**
+ * What a message says beyond the facts read from it, such as "love coffee". Only words whose fact
+ * has a field are left out, so nothing the traveler wrote is lost.
+ */
+export function wishesIn(message: string): string {
+  // A place that is not in the list above has its field too.
+  const place = parseTripPrompt(message).destination;
+  const named = place ? message.replace(new RegExp(`\\b${place}\\b`, 'i'), ' ') : message;
+  const prompt = named.replace(PACKAGE, ' ').replace(DAY_RANGE, ' ');
+  return prompt
+    .split(/[,.;\n]\s+/)
+    .map((part) => {
+      const words = part
+        .trim()
+        .replace(/[.,;]$/, '')
+        .split(/\s+/);
+      const says = words.map(
+        (w) => /[a-z]/i.test(w) && !CARRIERS.test(w.replace(/[^\p{L}]/gu, '')),
+      );
+      // "Love coffee" says more than "coffee", so a part without a fact stays whole.
+      const facts = holdsFact(part);
+      const first = says.indexOf(true);
+      if (first < 0) return '';
+      return (facts ? words.slice(first, says.lastIndexOf(true) + 1) : words).join(' ');
+    })
+    .filter(Boolean)
+    .join(', ');
+}
+const holdsFact = (part: string) =>
+  Object.values(parseTripPrompt(part)).some((v) => (Array.isArray(v) ? v.length > 0 : v !== null));

@@ -85,10 +85,21 @@
   --animate-pop-center: pop-center 220ms var(--ease-settle);
   --animate-sheet: sheet 280ms var(--ease-settle);
   --animate-breathe: breathe 1.6s ease-in-out infinite;
+  --animate-late: fade 200ms ease-out 400ms backwards, breathe 1.6s ease-in-out 600ms infinite;
   --animate-rise: rise 420ms var(--ease-settle) backwards;
   --animate-land: land 520ms var(--ease-spring) backwards;
   --animate-hop: hop 900ms ease-in-out infinite;
   --animate-look: look 2.4s ease-in-out infinite;
+  --animate-swap: swap 180ms var(--ease-settle);
+  --animate-draw: draw 220ms var(--ease-settle) backwards;
+  --animate-beat: beat 1.6s ease-in-out infinite;
+  --animate-fade-out: fade-out 140ms ease-in forwards;
+  --animate-pop-out: pop-out 120ms ease-in forwards;
+  --animate-sheet-out: sheet-out 180ms ease-in forwards;
+  --animate-from-end: from-end 280ms var(--ease-settle);
+  --animate-from-start: from-start 280ms var(--ease-settle);
+  --animate-stamp: stamp 360ms var(--ease-spring);
+  --animate-shimmer: shimmer 2s linear infinite;
 }
 
 /* How far the edges of a sideways row fade. */
@@ -147,6 +158,66 @@
 @keyframes sheet {
   from {
     transform: translateY(100%);
+  }
+}
+/* Things leave faster than they arrive. */
+@keyframes fade-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes pop-out {
+  to {
+    opacity: 0;
+    scale: 0.98;
+  }
+}
+@keyframes sheet-out {
+  to {
+    transform: translateY(100%);
+  }
+}
+/* A later day comes in from the right, an earlier one from the left. */
+@keyframes from-end {
+  from {
+    opacity: 0;
+    transform: translateX(20px);
+  }
+}
+@keyframes from-start {
+  from {
+    opacity: 0;
+    transform: translateX(-20px);
+  }
+}
+@keyframes stamp {
+  from {
+    scale: 0.6;
+  }
+}
+@keyframes swap {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+}
+/* A check mark written in one stroke. */
+@keyframes draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+@keyframes beat {
+  50% {
+    scale: 0.7;
+  }
+}
+@keyframes shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
   }
 }
 @keyframes breathe {
@@ -293,7 +364,40 @@
   );
   transition: --day-tint 360ms var(--ease-settle);
 }
-/* Keeps white text readable on the lower part of any photo. */
+/* A band of light passes over words that stand for work in progress. */
+@utility shimmer {
+  color: transparent;
+  background: linear-gradient(
+      100deg,
+      var(--color-ink) 40%,
+      color-mix(in oklab, var(--color-ink), white 58%) 50%,
+      var(--color-ink) 60%
+    )
+    100% 0 / 200% 100%;
+  background-clip: text;
+  animation: var(--animate-shimmer);
+  @media (prefers-reduced-motion: reduce) {
+    color: inherit;
+    background: none;
+  }
+}
+/* The same on ink. */
+@utility shimmer-light {
+  color: transparent;
+  background: linear-gradient(
+      100deg,
+      rgb(255 255 255 / 0.62) 40%,
+      #fff 50%,
+      rgb(255 255 255 / 0.62) 60%
+    )
+    100% 0 / 200% 100%;
+  background-clip: text;
+  animation: var(--animate-shimmer);
+  @media (prefers-reduced-motion: reduce) {
+    color: inherit;
+    background: none;
+  }
+}
 /* White type on a bright sky. */
 @utility text-shadow-photo {
   text-shadow: 0 1px 3px rgb(10 12 18 / 0.4);
@@ -371,16 +475,80 @@
   animation-duration: 320ms;
   animation-timing-function: var(--ease-settle);
 }
+/* The corners go from those of the page that leaves to those of the page that comes. */
+html {
+  --cover-from: var(--radius-lg);
+  --cover-to: var(--radius-xl);
+  --page-wait: 80ms;
+}
+/* A photo that lands in a row passes over the words around it, so they come after it. */
+html:has([data-cover='row']) {
+  --cover-from: var(--radius-xl);
+  --cover-to: var(--radius-lg);
+  --page-wait: 110ms;
+}
+/* From the new trip page it crosses the cost beside the cover. */
+html:has([data-cover='wide']) {
+  --page-wait: 170ms;
+}
+/* On a phone the cost hangs under the photo of a trip, so its lower corners are square there. */
+@media (width < 64rem) {
+  html:has([data-cover='row']) {
+    --cover-from: var(--radius-xl) var(--radius-xl) 0 0;
+  }
+  html:has([data-cover='head']) {
+    --cover-to: var(--radius-xl) var(--radius-xl) 0 0;
+  }
+}
+/* Cut half a pixel inside the edge, where the picture would otherwise leave a hairline on its way. */
+@keyframes cover-corners {
+  from {
+    clip-path: inset(0.5px round var(--cover-from));
+  }
+  to {
+    clip-path: inset(0.5px round var(--cover-to));
+  }
+}
+::view-transition-image-pair(cover) {
+  animation: cover-corners 320ms var(--ease-settle) both;
+}
 ::view-transition-old(cover),
 ::view-transition-new(cover) {
   height: 100%;
-  overflow: clip;
-  border-radius: var(--radius-2xl);
   object-fit: cover;
+  /* Where the words are, so they are never cut off on the way. */
+  object-position: left bottom;
 }
-::view-transition-old(root),
+/* Other words on it belong to one page only. */
+::view-transition-old(.cover-words) {
+  animation: fade-out 90ms ease-in both;
+}
+::view-transition-new(.cover-words) {
+  animation: fade 160ms var(--ease-settle) 220ms both;
+}
+/* The name of the trip stands on the photo at both ends, so it travels as one line of text. */
+::view-transition-group(cover-title) {
+  animation-duration: 320ms;
+  animation-timing-function: var(--ease-settle);
+}
+::view-transition-old(cover-title),
+::view-transition-new(cover-title) {
+  height: 100%;
+  width: 100%;
+}
+/* From a page where it does not stand on the photo it waits for the photo, like the other words. */
+::view-transition-new(cover-title):only-child {
+  animation: fade 160ms var(--ease-settle) 220ms both;
+}
+::view-transition-old(cover-title):only-child {
+  animation: fade-out 90ms ease-in both;
+}
+/* One page goes before the other comes, so their words never lie on top of each other. */
+::view-transition-old(root) {
+  animation: fade-out 90ms ease-in both;
+}
 ::view-transition-new(root) {
-  animation-duration: 180ms;
+  animation: fade 180ms var(--ease-settle) var(--page-wait) both;
 }
 @keyframes rail {
   0% {
@@ -400,6 +568,7 @@
 }
 @media (prefers-reduced-motion: reduce) {
   ::view-transition-group(*),
+  ::view-transition-image-pair(*),
   ::view-transition-old(*),
   ::view-transition-new(*) {
     animation: none !important;

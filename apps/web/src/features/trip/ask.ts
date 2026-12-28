@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { setDesk } from './context.js';
+import { setDesk, useDesk } from './context.js';
 
 /** The message being written to Koper and what it is about. */
 interface Compose {
@@ -15,6 +15,7 @@ export function askKoper(
   text: string,
   options: { dayId?: string | null; itemId?: string | null; send?: boolean } = {},
 ): void {
+  const open = useDesk.getState().koper;
   const { dayId = null, itemId = null, send = false } = options;
   useCompose.setState((s) => ({
     text: text || s.text,
@@ -22,4 +23,10 @@ export function askKoper(
     send,
   }));
   setDesk({ koper: true });
+  // The panel moves the cursor to the message when it opens. Beside an open one, the button does.
+  if (open && !send) {
+    requestAnimationFrame(() =>
+      document.querySelector<HTMLElement>('[data-composer]')?.focus({ preventScroll: true }),
+    );
+  }
 }

@@ -20,7 +20,7 @@ import { data } from '../../lib/data/client.js';
 import { distance, minutes, plural } from '../../lib/format.js';
 import { Button } from '../../ui/button.js';
 import { cx } from '../../ui/cx.js';
-import { Checkbox, Field, Input, Stepper } from '../../ui/fields.js';
+import { Checkbox, CountField, Field, Input } from '../../ui/fields.js';
 import { Skeleton } from '../../ui/feedback.js';
 import { Obj } from '../../ui/objects.js';
 import { Dialog } from '../../ui/overlay.js';
@@ -61,7 +61,13 @@ export function RideLine({ ride, finding }: { ride: Ride; finding?: Diagnostic |
           onClick={() => openDialog({ kind: 'ride', legId: leg.id })}
           className="hit relative -mx-1.5 flex min-h-7 w-[calc(100%+0.75rem)] items-center pr-5.5 gap-x-2 rounded-sm px-1.5 text-left transition-colors hover:bg-white/50"
         >
-          <span className={cx('font-semibold whitespace-nowrap', updating && 'animate-breathe')}>
+          <span
+            className={cx(
+              'font-semibold whitespace-nowrap',
+              // A route that is known within a moment is not announced first.
+              updating && (ride.minutes === null ? 'animate-late' : 'animate-breathe'),
+            )}
+          >
             {time}
             {by && (
               <span
@@ -307,7 +313,8 @@ function RideForm({ legId }: { legId: string }) {
       )}
       {route && <Steps route={route} />}
 
-      <Stepper
+      <CountField
+        row
         label="Extra minutes"
         hint="Parking, queues, a slow start"
         value={buffer}

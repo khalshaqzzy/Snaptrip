@@ -9,7 +9,7 @@ import {
 } from '@snaptrip/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BLUEPRINTS } from '../src/lib/data/mock/blueprints.js';
-import { parseTripPrompt } from '../src/lib/data/mock/parser.js';
+import { parseTripPrompt } from '@snaptrip/shared';
 import { sensibleStart } from '../src/lib/data/mock/scenarios.js';
 import { memoryFlags } from '../src/lib/data/mock/state.js';
 import { createMockHarness } from './mockHarness.js';
@@ -68,7 +68,7 @@ beforeEach(async () => {
     (await p.session.signIn({ returnTo: '/', intentId: null })).redirectUrl,
     'user-1',
   );
-  trip = await p.trips.create({ clientMutationId: id() });
+  trip = await p.trips.create({ clientMutationId: id(), setup: null });
 });
 afterEach(() => h.dispose());
 
@@ -177,6 +177,46 @@ describe('run scenarios', () => {
     expect(await p.trips.get({ tripId: trip.id })).toEqual(before);
   });
 
+  it.each([4500, 5300, 6100])(
+    'a fact given while the first draft is under way (%i ms) changes that draft',
+    async (at) => {
+      const run = await start('4 days in Bali');
+      await h.advance(at);
+      await p.runs.stop({ runId: run.id });
+      await finish('Make it 5 days instead');
+      const doc = await p.trips.get({ tripId: trip.id });
+      expect(doc.days).toHaveLength(5);
+      const planned = doc.days.map((d) =>
+        itemsInDay(doc, d.id).some((i) => i.type === 'activity' || i.type === 'food'),
+      );
+      expect(planned).toEqual([true, true, true, true, true]);
+    },
+  );
+
+  it('takes a number of days on its own as the new length of the draft', async () => {
+    const run = await start('4 days in Bali');
+    await h.advance(4500);
+    await p.runs.stop({ runId: run.id });
+    await finish('Only 3 days please');
+    const doc = await p.trips.get({ tripId: trip.id });
+    expect(doc.days).toHaveLength(3);
+    for (const day of doc.days) expect(itemsInDay(doc, day.id).length).toBeGreaterThan(0);
+  });
+
+  it('only checks a draft that was stopped after its last day', async () => {
+    const run = await start('4 days in Bali');
+    await h.advance(8600);
+    await p.runs.stop({ runId: run.id });
+    const before = await p.trips.get({ tripId: trip.id });
+    const { events } = await finish('Check times and budget');
+    expect(events.at(-1)).toMatchObject({
+      data: { status: 'completed', message: 'Every day fits, with time for the rides' },
+    });
+    expect(Object.keys((await p.trips.get({ tripId: trip.id })).items)).toEqual(
+      Object.keys(before.items),
+    );
+  });
+
   it('6: a dropped connection resumes without losing or repeating events', async () => {
     const { events } = await finish('[disconnect] Bali');
     expect(events.map((e) => e.seq)).toEqual(events.map((_, i) => i + 1));
@@ -197,6 +237,26 @@ describe('run scenarios', () => {
     await next.done;
     expect(next.events.at(-1)).toMatchObject({ data: { status: 'completed' } });
   });
+
+  it.each([4500, 5300, 6100])(
+    'a first draft that is resumed after %i ms plans nothing twice',
+    async (at) => {
+      await start('4 days in Bandung');
+      await h.advance(at);
+      h.reload();
+      const [run] = await p.runs.list({ tripId: trip.id });
+      const resumed = await p.runs.resume({ runId: run!.id });
+      const next = follow(resumed.id);
+      await h.advance(30_000);
+      await next.done;
+      const doc = await p.trips.get({ tripId: trip.id });
+      const labels = Object.values(doc.items).map((i) => i.label);
+      expect(new Set(labels).size).toBe(labels.length);
+      for (const day of doc.days) {
+        expect(itemsInDay(doc, day.id).some((i) => i.type === 'activity')).toBe(true);
+      }
+    },
+  );
 
   it('8: throttling is retryable and editing still works', async () => {
     await setDates();
@@ -384,7 +444,7 @@ describe('a first draft', () => {
     '5 days in Tokyo from Jakarta for 2 people, 10-14 Mar 2027, budget 30jt',
     '10 days in Seoul and Busan for 2 from Jakarta',
   ])('has no stop that cannot be reached: %s', async (prompt) => {
-    const draft = await p.trips.create({ clientMutationId: id() });
+    const draft = await p.trips.create({ clientMutationId: id(), setup: null });
     await p.runs.start({ tripId: draft.id, prompt, scope: null });
     await h.advance(60_000);
     expect((await p.runs.list({ tripId: draft.id }))[0]!.status).toBe('completed');
@@ -411,7 +471,7 @@ describe('a first draft', () => {
   it.each(['3 days in Tokyo', '3 days in Seoul', '4 days in Bali for 2, budget 5jt'])(
     'prices a bed as the comparison does and a meal as in a longer trip: %s',
     async (prompt) => {
-      const draft = await p.trips.create({ clientMutationId: id() });
+      const draft = await p.trips.create({ clientMutationId: id(), setup: null });
       await p.runs.start({ tripId: draft.id, prompt, scope: null });
       await h.advance(60_000);
       const doc = await p.trips.get({ tripId: draft.id });
@@ -427,7 +487,7 @@ describe('a first draft', () => {
   );
 
   it('says which days are still free, and fills one when asked', async () => {
-    const draft = await p.trips.create({ clientMutationId: id() });
+    const draft = await p.trips.create({ clientMutationId: id(), setup: null });
     const say = async (prompt: string) => {
       await p.runs.start({ tripId: draft.id, prompt, scope: null });
       await h.advance(60_000);
@@ -444,7 +504,7 @@ describe('a first draft', () => {
   });
 
   it('makes only the stop or day that was asked about cheaper', async () => {
-    const draft = await p.trips.create({ clientMutationId: id() });
+    const draft = await p.trips.create({ clientMutationId: id(), setup: null });
     const start = async (prompt: string, scope: { dayId: string; itemId: string } | null) => {
       await p.runs.start({ tripId: draft.id, prompt, scope });
       await h.advance(60_000);
@@ -543,6 +603,19 @@ describe('a request about one stop or day', () => {
     const doc = await p.trips.get({ tripId: trip.id });
     expect(doc.items.a).toMatchObject({ dayId: trip.days[1]!.id, startTime: '16:00' });
     expect(itemsInDay(doc, trip.days[1]!.id).map((i) => i.id)).toEqual(['c', 'a']);
+  });
+
+  it('says where a moved stop was', async () => {
+    const { events } = await finish('Move Harbour walk to 17:00');
+    const end = events.at(-1);
+    if (end?.type !== 'run.finished') throw new Error('The run did not finish');
+    expect(end.data.receipt?.changes).toEqual([
+      expect.objectContaining({
+        id: 'c',
+        stop: expect.objectContaining({ day: 1, startTime: '17:00' }),
+        from: { day: 1, startTime: '15:00' },
+      }),
+    ]);
   });
 
   it('asks which stop when the name fits more than one', async () => {
@@ -681,7 +754,7 @@ describe('Koper on a full trip', () => {
 
   it('drafts a stay that the comparison also offers', async () => {
     const { trips, runs, travel } = demo.provider;
-    const draft = await trips.create({ clientMutationId: id() });
+    const draft = await trips.create({ clientMutationId: id(), setup: null });
     await runs.start({ tripId: draft.id, prompt: '4 days in Bali for 2', scope: null });
     await demo.advance(60_000);
     const doc = await trips.get({ tripId: draft.id });
@@ -763,7 +836,7 @@ describe('mock provider richness', () => {
       { prompt: '4 days in Paris for 2 people', dest: 'Paris', flights: true },
     ];
     for (const tc of prompts) {
-      const created = await fp.trips.create({ clientMutationId: id() });
+      const created = await fp.trips.create({ clientMutationId: id(), setup: null });
       const run = await fp.runs.start({ tripId: created.id, prompt: tc.prompt, scope: null });
       const events: RunEvent[] = [];
       for await (const e of fp.runs.events({ runId: run.id, afterSeq: 0 })) events.push(e);
@@ -832,7 +905,7 @@ describe('mock provider richness', () => {
     expect((await p.stories.publication({ tripId: trip.id })).state).toBe('published_public');
 
     // Rejection flow on a second trip
-    const trip2 = await p.trips.create({ clientMutationId: id() });
+    const trip2 = await p.trips.create({ clientMutationId: id(), setup: null });
     const res = await p.trips.applyOps({
       tripId: trip2.id,
       clientMutationId: id(),
@@ -897,7 +970,7 @@ describe('mock provider richness', () => {
       (await fp.session.signIn({ returnTo: '/', intentId: null })).redirectUrl,
       'user-1',
     );
-    const created = await fp.trips.create({ clientMutationId: id() });
+    const created = await fp.trips.create({ clientMutationId: id(), setup: null });
     const metaOp: TripOp[] = [
       {
         type: 'set_meta',
@@ -930,4 +1003,53 @@ describe('mock provider richness', () => {
     await expect(fp.trips.list({})).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
     expect(await fp.session.get({})).toBeNull();
   });
+});
+
+describe('facts that are easy to lose from a sentence', () => {
+  const at = (prompt: string) => parseTripPrompt(prompt, Date.parse('2026-12-28T03:00:00Z'));
+  it.each([
+    ['Bali 30 January - 5 February for 2', '2027-01-30', '2027-02-05'],
+    ['Bali Jan 30 to Feb 5', '2027-01-30', '2027-02-05'],
+    ['Tokyo 28 December 2027 - 3 January 2028', '2027-12-28', '2028-01-03'],
+    ['Bali Friday to Sunday', '2027-01-01', '2027-01-03'],
+    ['Bandung Jumat sampai Minggu', '2027-01-01', '2027-01-03'],
+  ])('reads both ends of "%s"', (prompt, startDate, endDate) =>
+    expect(at(prompt).dates).toEqual({ startDate, endDate }),
+  );
+  it.each([
+    ['three days in Tokyo', 3],
+    ['ten days in Japan', 10],
+    ['3D2N Bali', 3],
+    ['3H2M ke Bali', 3],
+    ['3 nights in Bali', 4],
+    ['seminggu di Lombok', 7],
+    ['Bali for a week, with a day at the beach', 7],
+  ])('knows how long "%s" is', (prompt, days) => expect(at(prompt).days).toBe(days));
+  it('says when a trip is longer than it can be', () => {
+    expect(at('20 days in Bali')).toMatchObject({ days: 14, tooLong: 20 });
+    expect(at('Bali 1 - 30 March')).toMatchObject({
+      dates: { startDate: '2027-03-01', endDate: '2027-03-14' },
+      tooLong: 30,
+    });
+  });
+  it.each([
+    ['2.000.000 per person, 3 people, Bali', 6_000_000],
+    ['Bali budget 2jt per orang untuk 4 orang', 8_000_000],
+    ['Bali, budget 6 juta for 3 people', 6_000_000],
+  ])('counts the budget of "%s" for everyone', (prompt, budgetIdr) =>
+    expect(at(prompt).budgetIdr).toBe(budgetIdr),
+  );
+  it.each([
+    ['Ho Chi Minh City for 4 days', 'Ho Chi Minh City'],
+    ['4 days in Hanoi, love coffee', 'Hanoi'],
+    ['I want to go to New York for a week', 'New York'],
+    ['mau ke Dieng 2 hari', 'Dieng'],
+    ['a trip with friends', null],
+    ['trip to somewhere warm in July', null],
+    ['Honeymoon for 5 days', null],
+    ['liburan ke pantai 3 hari', null],
+    ['Trip to Vietnam', null],
+  ])('finds the place in "%s"', (prompt, destination) =>
+    expect(at(prompt).destination).toBe(destination),
+  );
 });

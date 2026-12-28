@@ -4,6 +4,7 @@ import { formatIdr, plural, shortIdr } from '../lib/format.js';
 import { useCountUp } from '../lib/hooks.js';
 import { cx } from './cx.js';
 import { Obj, type ObjectName } from './objects.js';
+import { Rolling } from './rolling.js';
 import { TickBar } from './tickbar.js';
 
 export const MONEY_PARTS = {
@@ -23,6 +24,8 @@ export interface Money {
    * never in the total.
    */
   rides?: { minIdr: number; maxIdr: number } | null;
+  /** The same total by kind of cost. */
+  kinds?: Partial<Record<Category, number>>;
 }
 
 const segmentsOf = ({ paid, later, open }: Pick<Money, 'paid' | 'later' | 'open'>) => [
@@ -34,23 +37,20 @@ const spoken = ({ paid, later, open }: Pick<Money, 'paid' | 'later' | 'open'>) =
   `Paid ${formatIdr(paid)}, booked to pay later ${formatIdr(later)}, still to book ${formatIdr(open)}`;
 
 /** "Rp 1.550.000 left before rides", or what it is over by. */
-export function budgetLine(
-  total: number,
-  budget: number | null,
-  rides?: Money['rides'],
-  amount = formatIdr,
-): string {
+export function budgetLine(total: number, budget: number | null, rides?: Money['rides']): string {
   if (budget === null) return 'No budget set';
+  // Without a cost there is nothing left over yet.
+  if (total === 0) return `Budget ${formatIdr(budget)}`;
   const left = budget - total;
   if (left < 0) return `${formatIdr(-left)} over your budget`;
   if (left === 0) return 'Exactly on budget';
   if (rides && left < rides.maxIdr)
-    return `${amount(left)} left, rides up to ${shortIdr(rides.maxIdr)}`;
+    return `${shortIdr(left)} left, rides up to ${shortIdr(rides.maxIdr)}`;
   return `${formatIdr(left)} left ${rides ? 'before rides' : `of ${formatIdr(budget)}`}`;
 }
 /** Money left that the rides may use up is not green. */
 const budgetTone = (total: number, budget: number | null, rides?: Money['rides']) =>
-  budget === null
+  budget === null || total === 0
     ? 'text-white/70'
     : total > budget
       ? 'text-[#ffa391]'
@@ -62,16 +62,15 @@ const ground =
 
 /** What the colours of the strip stand for, where there is room to say it. */
 function StripKey({
-  money,
+  parts,
   short = false,
   className,
 }: {
-  money: Money;
+  parts: readonly { key: string; short: string; value: number; fill: string }[];
   /** Without the amounts, when something else needs the line on a phone. */
   short?: boolean;
   className: string;
 }) {
-  const parts = segmentsOf(money).filter((p) => p.value > 0);
   if (!parts.length) return null;
   return (
     <p
@@ -97,6 +96,7 @@ export function MoneyStrip({
   ticks = 48,
   tall = false,
   flush = false,
+  inside = false,
   pending = false,
   unpriced = 0,
   ...m
@@ -111,20 +111,31 @@ export function MoneyStrip({
   tall?: boolean;
   /** Part of a card that already has the corners. */
   flush?: boolean;
+  /** Inside a button, whose name is then made of the words here. */
+  inside?: boolean;
 }) {
   const total = m.paid + m.later + m.open;
   const over = m.budget !== null && total > m.budget;
   const left = (m.budget ?? 0) - total;
   const early = pending && total === 0;
+  /** Planning ended before anything had a price. */
+  const nothing = !pending && total === 0;
   /** Nothing is booked, so all of it is an estimate. */
   const guess = m.open > 0 && !m.paid && !m.later;
   /** The rides may use up what is left. A phone says so on the line below. */
   const tight = m.budget !== null && m.rides != null && left > 0 && left < m.rides.maxIdr;
   const missing = pending ? 0 : unpriced;
-  const parts = segmentsOf(m).filter((p) => p.value > 0).length;
+  // One colour across the whole bar would read as money that is gone. Without a budget, and with
+  // nothing booked, it says what the money is for.
+  const parts = (
+    m.budget === null && !m.paid && !m.later && m.kinds
+      ? kindsOf(m.kinds).map((k) => ({ ...k, short: k.label }))
+      : segmentsOf(m)
+  ).filter((p) => p.value > 0);
+  const Box = inside ? 'div' : 'section';
   return (
-    <section
-      aria-label="Trip cost"
+    <Box
+      {...(!inside && { 'aria-label': 'Trip cost' })}
       className={cx(
         ground,
         '@container px-3.5',
@@ -135,15 +146,27 @@ export function MoneyStrip({
     >
       <div className="flex items-baseline justify-between gap-3">
         <p className={cx('display whitespace-nowrap', tall ? 'text-3xl leading-8' : 'text-xl')}>
-          {early ? 'Estimating' : formatIdr(total)}
+          {early ? (
+            <span className="shimmer-light">Estimating</span>
+          ) : nothing ? (
+            'No costs yet'
+          ) : (
+            <Rolling>{formatIdr(total)}</Rolling>
+          )}
           {guess && (
             <span className="ml-1.5 text-xs font-medium tracking-normal text-white/75">
               estimate
             </span>
           )}
         </p>
-        {!tall && <StripKey money={m} className="mr-auto @max-[40rem]:hidden" />}
-        <p className={cx('truncate text-xs font-medium', budgetTone(total, m.budget, m.rides))}>
+        {!tall && <StripKey parts={parts} className="mr-auto @max-[40rem]:hidden" />}
+        <p
+          className={cx(
+            'truncate text-xs font-medium transition-colors duration-280',
+            // Whether it fits is only known once every day has its costs.
+            pending ? 'text-white/75' : budgetTone(total, m.budget, m.rides),
+          )}
+        >
           <span className="@max-[27rem]:hidden">
             {early
               ? m.budget !== null && `Your budget is ${formatIdr(m.budget)}`
@@ -152,8 +175,8 @@ export function MoneyStrip({
           <span className="@min-[27rem]:hidden">
             {early
               ? ''
-              : left > 0 || over
-                ? `${shortIdr(Math.abs(left))} ${over ? 'over budget' : m.rides && !tight && !guess ? 'left before rides' : 'left'}`
+              : total > 0 && (left > 0 || over)
+                ? `${shortIdr(Math.abs(left))} ${over ? 'over' : m.rides && !tight && !guess ? 'left before rides' : 'left'}`
                 : budgetLine(total, m.budget)}
           </span>
         </p>
@@ -165,16 +188,22 @@ export function MoneyStrip({
         max={Math.max(m.budget ?? 0, total)}
         rest="bg-white/14"
         label={spoken(m)}
-        segments={segmentsOf(m)}
+        segments={parts}
         {...(over && { limit: m.budget })}
       />
       <div
         className={cx(
           'mt-2 flex flex-wrap justify-between gap-x-3 gap-y-0.5 text-xs @max-[24rem]:text-2xs',
           !tall && '@min-[40rem]:hidden',
+          // Its line is there from the start, so the page below does not move when it fills.
+          pending && 'min-h-[1lh]',
         )}
       >
-        <StripKey money={m} short={missing > 0 && parts > 1} className="" />
+        <StripKey
+          parts={parts}
+          short={parts.length > 2 || (missing > 0 && parts.length > 1)}
+          className=""
+        />
         {(tight || (guess && m.rides && left > 0)) && (
           <p className={cx('@min-[27rem]:hidden', tight ? 'text-[#ffb35c]' : 'text-white/75')}>
             {tight ? `Rides up to ${shortIdr(m.rides!.maxIdr)}` : 'before rides'}
@@ -187,7 +216,7 @@ export function MoneyStrip({
           </p>
         )}
       </div>
-    </section>
+    </Box>
   );
 }
 
@@ -247,6 +276,11 @@ export const CATEGORIES: Record<Category, { label: string; object: ObjectName; f
   other: { label: 'Other', object: 'bag', fill: 'bg-[#c3c9d4]' },
 };
 
+const kindsOf = (amounts: Partial<Record<Category, number>>) =>
+  (Object.keys(CATEGORIES) as Category[]).flatMap((key) =>
+    amounts[key] ? [{ key, value: amounts[key], ...CATEGORIES[key] }] : [],
+  );
+
 export type CostBasis = NonNullable<FeedEntry['costBasis']>;
 /** Says how far a published amount can be trusted. */
 export const COST_BASIS: Record<CostBasis, { label: string; short: string }> = {
@@ -289,9 +323,7 @@ export function CostPanel({
   className?: string;
   id?: string;
 }) {
-  const parts = (Object.keys(CATEGORIES) as Category[]).flatMap((key) =>
-    byCategory[key] ? [{ key, value: byCategory[key], ...CATEGORIES[key] }] : [],
-  );
+  const parts = kindsOf(byCategory);
   return (
     <section
       {...(id && { id })}

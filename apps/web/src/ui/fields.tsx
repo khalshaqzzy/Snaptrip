@@ -9,7 +9,7 @@ const control =
   'aria-invalid:ring-2 aria-invalid:ring-stop disabled:bg-well disabled:text-slate';
 
 export function Input({ className, ...rest }: ComponentProps<'input'>) {
-  return <input className={cx(control, 'h-10 px-3', className)} {...rest} />;
+  return <input className={cx(control, 'h-10 px-3 pointer-coarse:h-11', className)} {...rest} />;
 }
 export function Textarea({ className, ...rest }: ComponentProps<'textarea'>) {
   return <textarea className={cx(control, 'min-h-20 px-3 py-2.5', className)} {...rest} />;
@@ -19,7 +19,7 @@ export function Select({ className, children, ...rest }: ComponentProps<'select'
     <select
       className={cx(
         control,
-        'h-10 appearance-none bg-[url("data:image/svg+xml,%3Csvg%20xmlns=%27http://www.w3.org/2000/svg%27%20viewBox=%270%200%2016%2016%27%20fill=%27none%27%20stroke=%27%2317181c%27%20stroke-width=%271.8%27%20stroke-linecap=%27round%27%20stroke-linejoin=%27round%27%3E%3Cpath%20d=%27m4%206%204%204%204-4%27/%3E%3C/svg%3E")] bg-[length:14px] bg-[position:right_12px_center] bg-no-repeat pr-9 pl-3',
+        'h-10 pointer-coarse:h-11 appearance-none bg-[url("data:image/svg+xml,%3Csvg%20xmlns=%27http://www.w3.org/2000/svg%27%20viewBox=%270%200%2016%2016%27%20fill=%27none%27%20stroke=%27%235e6470%27%20stroke-width=%272%27%20stroke-linecap=%27round%27%20stroke-linejoin=%27round%27%3E%3Cpath%20d=%27m4%206%204%204%204-4%27/%3E%3C/svg%3E")] bg-[length:13px] bg-[position:right_12px_center] bg-no-repeat pr-9 pl-3',
         className,
       )}
       {...rest}
@@ -75,58 +75,6 @@ export function Field({
         </p>
       )}
       {action && <div>{action}</div>}
-    </div>
-  );
-}
-
-export function Stepper({
-  label,
-  hint,
-  value,
-  min,
-  max,
-  step: by = 1,
-  onChange,
-}: {
-  label: string;
-  hint?: string;
-  value: number;
-  min: number;
-  max: number;
-  step?: number;
-  onChange: (value: number) => void;
-}) {
-  const step =
-    'hit grid size-8 place-items-center rounded-full bg-well transition-colors hover:bg-rule disabled:opacity-35 disabled:pointer-events-none';
-  return (
-    <div className="flex items-center justify-between gap-4 py-1.5" role="group" aria-label={label}>
-      <div>
-        <div className="font-semibold">{label}</div>
-        {hint && <div className="text-sm text-slate">{hint}</div>}
-      </div>
-      <div className="flex items-center gap-1">
-        <button
-          type="button"
-          className={step}
-          disabled={value <= min}
-          onClick={() => onChange(Math.max(min, value - by))}
-          aria-label={`Fewer ${label.toLowerCase()}`}
-        >
-          <MinusIcon weight="bold" />
-        </button>
-        <output className="display w-8 text-center text-lg" aria-live="polite">
-          {value}
-        </output>
-        <button
-          type="button"
-          className={step}
-          disabled={value >= max}
-          onClick={() => onChange(Math.min(max, value + by))}
-          aria-label={`More ${label.toLowerCase()}`}
-        >
-          <PlusIcon weight="bold" />
-        </button>
-      </div>
     </div>
   );
 }
@@ -248,38 +196,67 @@ export function CountField({
   value,
   min,
   max,
+  step: by = 1,
   onChange,
+  text,
+  unit = label.toLowerCase(),
+  hint,
+  row = false,
 }: {
   label: string;
   value: number;
   min: number;
   max: number;
+  step?: number;
   onChange: (value: number) => void;
+  /** The value with its unit, such as "4 days". */
+  text?: string;
+  /** What there is more or fewer of, for the names of the buttons. */
+  unit?: string;
+  hint?: string;
+  /** The label beside the buttons, for a list of several. */
+  row?: boolean;
 }) {
   const step =
-    'grid h-full min-w-8 flex-1 place-items-center rounded-md text-ink transition-colors hover:bg-well active:bg-rule focus-visible:-outline-offset-2 disabled:pointer-events-none disabled:text-edge/60';
+    'grid h-full min-w-8 flex-1 place-items-center rounded-md text-ink transition-colors hover:bg-well active:bg-rule focus-visible:-outline-offset-2 aria-disabled:cursor-default aria-disabled:bg-transparent aria-disabled:text-edge/60';
   return (
-    <div role="group" aria-label={label} className="flex min-w-0 flex-col gap-1.5">
-      <span className="text-sm font-semibold">{label}</span>
-      <div className="flex h-10 items-center justify-between rounded-md bg-paper ring-1 ring-edge ring-inset">
+    <div
+      role="group"
+      aria-label={label}
+      className={cx(
+        'flex min-w-0',
+        row ? 'items-center justify-between gap-3' : 'flex-col gap-1.5',
+      )}
+    >
+      <span className={cx(row ? 'font-semibold' : 'text-sm font-semibold')}>
+        {label}
+        {hint && <span className="block text-sm font-normal text-slate">{hint}</span>}
+      </span>
+      <div
+        className={cx(
+          row && 'w-30 shrink-0',
+          'flex h-10 items-center justify-between rounded-md pointer-coarse:h-11 bg-paper ring-1 ring-edge ring-inset',
+        )}
+      >
         <button
           type="button"
           className={step}
-          disabled={value <= min}
-          onClick={() => onChange(value - 1)}
-          aria-label={`Fewer ${label.toLowerCase()}`}
+          // Not `disabled`, which would take the focus away at the last step.
+          aria-disabled={value <= min}
+          onClick={() => value > min && onChange(Math.max(min, value - by))}
+          aria-label={`Fewer ${unit}`}
         >
           <MinusIcon weight="bold" className="size-3.5" />
         </button>
-        <output className="min-w-4 text-center font-semibold" aria-live="polite">
-          {value}
+        <output className="min-w-4 text-center font-semibold whitespace-nowrap" aria-live="polite">
+          {text ?? value}
         </output>
         <button
           type="button"
           className={step}
-          disabled={value >= max}
-          onClick={() => onChange(value + 1)}
-          aria-label={`More ${label.toLowerCase()}`}
+          aria-disabled={value >= max}
+          onClick={() => value < max && onChange(Math.min(max, value + by))}
+          aria-label={`More ${unit}`}
         >
           <PlusIcon weight="bold" className="size-3.5" />
         </button>

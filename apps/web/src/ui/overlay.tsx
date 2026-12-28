@@ -1,14 +1,42 @@
-import { CheckIcon, XIcon } from '@phosphor-icons/react';
+import { CaretDownIcon, CheckIcon, XIcon } from '@phosphor-icons/react';
 import { Dialog as RDialog, DropdownMenu, Popover as RPopover } from 'radix-ui';
-import { useRef, useState, type ComponentProps, type ReactNode } from 'react';
-import { IconButton } from './button.js';
+import {
+  cloneElement,
+  useEffect,
+  useRef,
+  useState,
+  type ComponentProps,
+  type ReactElement,
+  type ReactNode,
+} from 'react';
+import { useMediaQuery } from '../lib/hooks.js';
+import { Button, IconButton } from './button.js';
 import { cx } from './cx.js';
+import { passToasts } from './toast.js';
 
 /** What opened a dialog. A menu item is gone by the time it closes, so its menu button stands in. */
-function openedBy(): HTMLElement | null {
+function openedBy(): Opener {
   const active = document.activeElement as HTMLElement | null;
+  // A dialog that leads to the next one is gone when that closes. What opened the first one counts.
+  if (active?.closest('[role=dialog]')) return { ...outer, step: active };
   const menu = active?.closest('[role=menu]')?.getAttribute('aria-labelledby');
-  return menu ? document.getElementById(menu) : active;
+  const element = menu ? document.getElementById(menu) : active;
+  outer = { element, home: element?.closest('[data-home]') ?? null };
+  return outer;
+}
+interface Opener {
+  /** What was pressed inside another dialog that is still there. */
+  step?: HTMLElement;
+  element: HTMLElement | null;
+  home: Element | null;
+}
+const NOWHERE: Opener = { element: null, home: null };
+let outer = NOWHERE;
+
+/** Where the keyboard goes on when the button that was pressed is gone: its group's first choice. */
+export function focusHome(home: Element | null | undefined) {
+  const to = home?.querySelector<HTMLElement>('[data-home-first]') ?? home?.querySelector('button');
+  to?.focus({ preventScroll: true });
 }
 
 /** A centred dialog on wide screens and a bottom sheet on phones. */
@@ -32,17 +60,25 @@ export function Dialog({
   onOpenAutoFocus?: (event: Event) => void;
 }) {
   // Noted before a field inside takes the focus, so closing leads back to what opened it.
-  const [opener, setOpener] = useState<{ open: boolean; element: HTMLElement | null }>({
-    open: false,
-    element: null,
-  });
-  if (open !== opener.open) setOpener({ open, element: open ? openedBy() : opener.element });
+  const [opener, setOpener] = useState<Opener & { open: boolean }>({ ...NOWHERE, open: false });
+  // What it says stays as it was while it closes, even when the thing it was about is gone.
+  const kept = useRef({ title, description, children, footer });
+  if (open) kept.current = { title, description, children, footer };
+  const shown = kept.current;
+  if (open !== opener.open) {
+    setOpener({ ...(open ? openedBy() : opener), open });
+  }
+  const began = useRef(open);
+  useEffect(() => {
+    if (began.current !== open) passToasts();
+    began.current = open;
+  }, [open]);
   return (
     <RDialog.Root open={open} onOpenChange={onOpenChange}>
       <RDialog.Portal>
-        <RDialog.Overlay className="fixed inset-0 z-50 animate-fade bg-ink/40" />
+        <RDialog.Overlay className="fixed inset-0 z-50 animate-fade bg-ink/40 data-[state=closed]:animate-fade-out" />
         <RDialog.Content
-          {...(description === undefined && { 'aria-describedby': undefined })}
+          {...(shown.description === undefined && { 'aria-describedby': undefined })}
           onOpenAutoFocus={(e) => {
             onOpenAutoFocus?.(e);
             if (e.defaultPrevented) return;
@@ -57,12 +93,14 @@ export function Dialog({
           }}
           onCloseAutoFocus={(e) => {
             e.preventDefault();
-            if (opener.element?.isConnected) opener.element.focus({ preventScroll: true });
+            const back = [opener.step, opener.element].find((e) => e?.isConnected);
+            if (back) back.focus({ preventScroll: true });
+            else focusHome(opener.home);
           }}
           className={cx(
             'fixed z-50 flex flex-col bg-paper shadow-lift focus:outline-none',
-            'inset-x-0 bottom-0 max-h-[92dvh] animate-sheet rounded-t-2xl',
-            'md:inset-auto md:top-1/2 md:left-1/2 md:max-h-[88dvh] md:w-[calc(100vw-3rem)] md:-translate-x-1/2 md:-translate-y-1/2 md:animate-pop-center md:rounded-2xl',
+            'inset-x-0 bottom-0 max-h-[92dvh] animate-sheet rounded-t-2xl data-[state=closed]:animate-sheet-out',
+            'md:inset-auto md:top-1/2 md:left-1/2 md:max-h-[88dvh] md:w-[calc(100vw-3rem)] md:-translate-x-1/2 md:-translate-y-1/2 md:animate-pop-center md:rounded-2xl md:data-[state=closed]:animate-pop-out',
             size === 'sm' && 'md:max-w-md',
             size === 'md' && 'md:max-w-lg',
             size === 'lg' && 'md:max-w-2xl',
@@ -75,9 +113,11 @@ export function Dialog({
           />
           <header className="flex items-start gap-3 px-4 pt-4 pb-3 md:px-6 md:pt-5">
             <div className="min-w-0 flex-1">
-              <RDialog.Title className="display text-xl">{title}</RDialog.Title>
-              {description !== undefined && (
-                <RDialog.Description className="mt-1 text-slate">{description}</RDialog.Description>
+              <RDialog.Title className="display text-xl">{shown.title}</RDialog.Title>
+              {shown.description !== undefined && (
+                <RDialog.Description className="mt-1 text-slate">
+                  {shown.description}
+                </RDialog.Description>
               )}
             </div>
             <RDialog.Close asChild>
@@ -87,11 +127,11 @@ export function Dialog({
             </RDialog.Close>
           </header>
           <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pt-px pb-5 md:px-6 md:pb-6">
-            {children}
+            {shown.children}
           </div>
-          {footer && (
+          {shown.footer && (
             <footer className="pb-safe flex flex-wrap items-center justify-end gap-2 border-t border-rule px-4 pt-3 md:px-6 md:pb-4">
-              {footer}
+              {shown.footer}
             </footer>
           )}
         </RDialog.Content>
@@ -101,7 +141,11 @@ export function Dialog({
 }
 export const DialogClose = RDialog.Close;
 
-const surface = 'z-50 animate-pop rounded-lg bg-paper p-1.5 shadow-float focus:outline-none';
+/** Over the messages in the corner, which would hide its last choices. */
+const surface =
+  'z-65 animate-pop rounded-lg bg-paper p-1.5 shadow-float focus:outline-none data-[state=closed]:animate-pop-out data-chosen:data-[state=closed]:animate-none';
+/** A menu that was used is gone at once. It would follow the row it belongs to when that one moves. */
+const chosen = (e: { currentTarget: HTMLElement }) => void (e.currentTarget.dataset.chosen = '');
 
 export function Menu({
   trigger,
@@ -124,6 +168,7 @@ export function Menu({
           align={align}
           sideOffset={6}
           collisionPadding={12}
+          onClickCapture={chosen}
           onPointerDown={() => (pressed.current = true)}
           onKeyDown={() => (pressed.current = false)}
           onCloseAutoFocus={(e) => {
@@ -190,6 +235,38 @@ export function MenuSub({
   label: string;
   children: ReactNode;
 }) {
+  const narrow = useMediaQuery('(max-width: 47.99rem)');
+  const [open, setOpen] = useState(false);
+  // Beside the menu there is no room on a phone, so there it opens in the menu itself.
+  if (narrow)
+    return (
+      <>
+        <DropdownMenu.Item
+          aria-expanded={open}
+          className={menuItem}
+          onSelect={(e) => {
+            e.preventDefault();
+            setOpen(!open);
+          }}
+        >
+          {icon}
+          {label}
+          <CaretDownIcon
+            weight="bold"
+            aria-hidden
+            className={cx(
+              'ml-auto size-3! text-slate transition-transform duration-180',
+              open && 'rotate-180',
+            )}
+          />
+        </DropdownMenu.Item>
+        {open && (
+          <DropdownMenu.Group aria-label={label} className="mb-1 animate-fade rounded-md bg-mist">
+            {children}
+          </DropdownMenu.Group>
+        )}
+      </>
+    );
   return (
     <DropdownMenu.Sub>
       <DropdownMenu.SubTrigger className={cx(menuItem, 'data-[state=open]:bg-well')}>
@@ -201,6 +278,7 @@ export function MenuSub({
       </DropdownMenu.SubTrigger>
       <DropdownMenu.Portal>
         <DropdownMenu.SubContent
+          onClickCapture={chosen}
           sideOffset={4}
           collisionPadding={12}
           className={cx(surface, 'max-h-80 min-w-44 overflow-y-auto')}
@@ -229,6 +307,7 @@ export function Popover({
   children,
   label,
   align = 'start',
+  foot = false,
   className,
 }: {
   open?: boolean;
@@ -237,6 +316,8 @@ export function Popover({
   children: ReactNode;
   label: string;
   align?: 'start' | 'center' | 'end';
+  /** The page has a fixed bar at the bottom. */
+  foot?: boolean;
   className?: string;
 }) {
   return (
@@ -247,8 +328,23 @@ export function Popover({
           aria-label={label}
           align={align}
           sideOffset={8}
-          collisionPadding={12}
-          className={cx(surface, 'w-76 max-w-[calc(100vw-1.5rem)] p-3.5', className)}
+          // A calendar starts on its day, so the arrow keys work at once.
+          onOpenAutoFocus={(e) => {
+            const day = (e.currentTarget as HTMLElement).querySelector<HTMLElement>(
+              '[data-date][tabindex="0"]',
+            );
+            if (!day) return;
+            e.preventDefault();
+            day.focus({ preventScroll: true });
+          }}
+          // Clear of a bar with the main button at the bottom of the screen.
+          collisionPadding={{ top: 12, left: 12, right: 12, bottom: foot ? 112 : 12 }}
+          className={cx(
+            surface,
+            'w-76 max-w-[calc(100vw-1.5rem)] p-3.5',
+            foot && 'max-sm:w-[max(19rem,var(--radix-popover-trigger-width))]',
+            className,
+          )}
         >
           {children}
         </RPopover.Content>
@@ -257,3 +353,54 @@ export function Popover({
   );
 }
 export const PopoverClose = RPopover.Close;
+
+/** Sets the value of a form field: next to the field, or as a sheet on phones like every dialog. */
+export function Picker({
+  open,
+  onOpenChange,
+  trigger,
+  label,
+  children,
+  actions,
+  ...rest
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  trigger: ReactElement<ComponentProps<'button'>>;
+  label: string;
+  children: ReactNode;
+  /** Beside Done. */
+  actions?: (size: 'sm' | 'md') => ReactNode;
+  align?: 'start' | 'end';
+  foot?: boolean;
+}) {
+  const sheet = useMediaQuery('(max-width: 47.99rem)');
+  const body = <div className="flex flex-col gap-3">{children}</div>;
+  const foot = (size: 'sm' | 'md') => (
+    <>
+      {actions?.(size)}
+      <Button size={size} className="ml-auto" onClick={() => onOpenChange(false)}>
+        Done
+      </Button>
+    </>
+  );
+  if (sheet)
+    return (
+      <>
+        {cloneElement(trigger, {
+          onClick: () => onOpenChange(true),
+          'aria-haspopup': 'dialog',
+          'aria-expanded': open,
+        })}
+        <Dialog open={open} onOpenChange={onOpenChange} title={label} footer={foot('md')}>
+          {body}
+        </Dialog>
+      </>
+    );
+  return (
+    <Popover open={open} onOpenChange={onOpenChange} trigger={trigger} label={label} {...rest}>
+      {body}
+      <div className="mt-2.5 flex items-center gap-2 border-t border-rule pt-2.5">{foot('sm')}</div>
+    </Popover>
+  );
+}

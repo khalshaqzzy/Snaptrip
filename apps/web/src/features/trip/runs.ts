@@ -1,10 +1,23 @@
-import { isTerminal, type Run, type RunEvent, type RunScope } from '@snaptrip/shared';
+import {
+  isTerminal,
+  type Approval,
+  type Run,
+  type RunEvent,
+  type RunScope,
+} from '@snaptrip/shared';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 import { create } from 'zustand';
 import { data, errorCode, errorText, newId, queryClient } from '../../lib/data/client.js';
 import { toast } from '../../ui/toast.js';
-import { acceptTrip, forgetEdit, rememberEdit, savedVersion, tripKey } from './edits.js';
+import {
+  acceptTrip,
+  forgetEdit,
+  lastByHand,
+  rememberEdit,
+  savedVersion,
+  tripKey,
+} from './edits.js';
 import { changedStops } from './changes.js';
 import { advance, isWorking, newTurn, type Turn } from './turns.js';
 
@@ -71,8 +84,11 @@ function react(tripId: string, event: RunEvent): void {
   }
 }
 /** A change to the plan. A whole new plan is only taken back from its own message. */
+const MOST_BACK = 6;
 const canUndo = (turn: Turn) =>
-  turn.receipt !== null && turn.receipt.changes.length > 0 && changedStops(turn.receipt) <= 6;
+  turn.receipt !== null &&
+  turn.receipt.changes.length > 0 &&
+  changedStops(turn.receipt) <= MOST_BACK;
 
 interface Wire {
   /** Connection to a run that could not be restored. */
@@ -95,7 +111,8 @@ const setWire = (tripId: string, change: Partial<Wire>) =>
 const following = new Map<string, AbortController>();
 /** Stays with a run until it ends. Reconnects on its own and continues where it was. */
 async function follow(tripId: string, runId: string): Promise<void> {
-  if (following.has(runId)) return;
+  // One that was left behind is still closing, so it does not count.
+  if (following.get(runId)?.signal.aborted === false) return;
   const control = new AbortController();
   following.set(runId, control);
   setWire(tripId, { lost: false });
@@ -103,13 +120,14 @@ async function follow(tripId: string, runId: string): Promise<void> {
     const afterSeq = read(tripId)?.turns.find((t) => t.run.id === runId)?.seq ?? 0;
     const events = data().runs.events({ runId, afterSeq, signal: control.signal });
     for await (const event of events) {
+      if (control.signal.aborted) return;
       patchTurn(tripId, runId, (t) => advance(t, event));
       react(tripId, event);
     }
   } catch {
     if (!control.signal.aborted) setWire(tripId, { lost: true });
   } finally {
-    following.delete(runId);
+    if (following.get(runId) === control) following.delete(runId);
   }
 }
 export function reconnect(tripId: string): void {
@@ -138,6 +156,14 @@ export interface Koper {
   /** A result that arrived while the conversation was closed. */
   unseen: Turn | null;
 }
+
+/** Whether what was said before is here, or could not be read. */
+export const useConversationRead = (tripId: string) =>
+  !useQuery({
+    queryKey: key(tripId),
+    queryFn: () => loadConversation(tripId),
+    staleTime: Infinity,
+  }).isPending;
 
 export function useKoper(tripId: string): Koper {
   const query = useQuery({
@@ -237,12 +263,27 @@ export async function stopRun(runId: string): Promise<void> {
 }
 
 const UNDO =
-  /^(?:please |tolong )?(?:undo|revert|batalkan|balikin|kembalikan|take (?:it|that) back)(?: (?:that|it|this|please|yang tadi|itu|the last (?:change|one)|(?:your|the) (?:last )?changes?))*[.!]?$/i;
-/** The turn a message like "undo that" is about: the last one, while it can still be taken back. */
-export function turnToUndo(tripId: string, prompt: string): Turn | null {
+  /^(?:(?:eh|oh|no|wait|ga|gak|nggak)[\s,]+)*(?:please |tolong )?(?:undo|revert|cancel(?= (?:that|it|this|the last|your))|batal(?:kan|in)|balik(?:in|kan)|kembali(?:in|kan)|(?:ga|gak|nggak|enggak|tidak) ?jadi|take (?:it|that) back)(?:[\s,]+(?:that|it|this|please|(?:yang )?tadi|itu|aja|saja|deh|dong|ya|balik(?:in|kan)|kembalikan|the last (?:change|one)|(?:your|the) (?:last )?changes?))*[.!]?$/i;
+/**
+ * What a message like "undo that" is about: the last change, by hand or by Koper, while it can still
+ * be taken back. A question in between changed nothing, so it does not count.
+ */
+export function toUndo(
+  tripId: string,
+  prompt: string,
+  approvals: readonly Approval[] = [],
+): { turn: Turn; whole: boolean } | 'by hand' | null {
   if (!UNDO.test(prompt.trim())) return null;
-  const last = read(tripId)?.turns.at(-1);
-  return last && !isWorking(last) && last.receipt?.changes.length && !last.undone ? last : null;
+  const turns = read(tripId)?.turns ?? [];
+  if (isWorking(turns.at(-1))) return null;
+  // What the traveler approved belongs to the answer that proposed it.
+  const approved = (t: Turn) =>
+    t.approvals.some((x) => approvals.some((a) => a.id === x.id && a.status === 'approved'));
+  const last = turns.findLast((t) => t.receipt?.changes.length || approved(t));
+  const byHand = lastByHand(tripId);
+  if (byHand !== null && (!last || byHand > Date.parse(last.run.createdAt))) return 'by hand';
+  if (!last || last.undone) return null;
+  return { turn: last, whole: last.receipt !== null && changedStops(last.receipt) > MOST_BACK };
 }
 
 /** Takes back what is left of a turn. Whatever the traveler changed since stays. */

@@ -12,13 +12,12 @@ import {
   type TripOp,
 } from '@snaptrip/shared';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { createContext, use, useMemo } from 'react';
+import { createContext, use, useMemo, useRef } from 'react';
 import { create } from 'zustand';
-import { data } from '../../lib/data/client.js';
 import { dayOfMonth, weekday } from '../../lib/format.js';
 import { useDebounced, useNow } from '../../lib/hooks.js';
 import type { StripDay } from '../../ui/day.js';
-import { edit } from './edits.js';
+import { edit, liveQuery } from './edits.js';
 import { dayNumber } from './when.js';
 
 export type View = 'plan' | 'map' | 'budget';
@@ -98,18 +97,18 @@ export function useTripModel(
   // Routes are asked for once the edits have settled.
   const version = useDebounced(savedVersion, 700);
   const query = useQuery({
-    queryKey: ['live', id, version],
-    queryFn: () => data().trips.getLiveContext({ tripId: id }),
+    ...liveQuery(id, version),
     placeholderData: keepPreviousData,
-    staleTime: 10 * 60_000,
-    gcTime: 60_000,
   });
   const now = useNow();
   const fetched = query.data;
-  const live = useMemo(
-    () => ({ ...(fetched ?? EMPTY_LIVE), now: new Date(now).toISOString() }),
-    [fetched, now],
-  );
+  // A ride that was known a moment ago still is after an undo. In memory only, and checked again.
+  const rides = useRef<EphemeralLiveContext['legs']>({});
+  const live = useMemo(() => {
+    const latest = fetched ?? EMPTY_LIVE;
+    rides.current = { ...rides.current, ...latest.legs };
+    return { ...latest, legs: rides.current, now: new Date(now).toISOString() };
+  }, [fetched, now]);
   return useMemo(
     () => ({
       id,
@@ -117,7 +116,8 @@ export function useTripModel(
       live,
       checking: query.isFetching || version !== savedVersion || doc.version !== savedVersion,
       liveFailed: query.isError,
-      findings: settling ? [] : diagnoseTrip(doc, live),
+      // A trip without a stop has nothing that could go wrong yet.
+      findings: settling || !Object.keys(doc.items).length ? [] : diagnoseTrip(doc, live),
       ledger: computeLedger(doc),
       planning,
       settling,

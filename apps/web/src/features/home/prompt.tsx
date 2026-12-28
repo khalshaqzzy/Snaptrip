@@ -1,13 +1,14 @@
-import { useMutation } from '@tanstack/react-query';
+import { SlidersHorizontalIcon } from '@phosphor-icons/react';
 import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { intentText, useGate } from '../../app/session.js';
-import { data, errorText, newId, queryClient } from '../../lib/data/client.js';
+import { errorText } from '../../lib/data/client.js';
 import { useDraft } from '../../lib/hooks.js';
 import { Button } from '../../ui/button.js';
 import { Notice } from '../../ui/feedback.js';
 import { Obj } from '../../ui/objects.js';
 import { toast } from '../../ui/toast.js';
+import { draftFromPrompt, keepDraft } from '../new/draft.js';
+import { useStartTrip } from '../new/start.js';
 import type { Scene } from './scenes.js';
 
 /** Starts a trip from free text. Examples only fill the box; nothing is sent for the traveler. */
@@ -22,23 +23,10 @@ export function TripPrompt({
 }) {
   const [prompt, setPrompt] = useDraft('draft:prompt');
   const box = useRef<HTMLTextAreaElement>(null);
-  const gate = useGate();
   const navigate = useNavigate();
-  // One id per message, so a second try after an error cannot leave a second trip.
-  const attempt = useRef({ text: '', id: '' });
-  const start = useMutation({
-    mutationFn: async (text: string) => {
-      if (attempt.current.text !== text) attempt.current = { text, id: newId('trip') };
-      const trip = await data().trips.create({ clientMutationId: attempt.current.id });
-      await data().runs.start({ tripId: trip.id, prompt: text, scope: null });
-      return trip.id;
-    },
-    onSuccess: (tripId) => {
-      attempt.current = { text: '', id: '' };
-      setPrompt('');
-      void queryClient.invalidateQueries({ queryKey: ['trips'] });
-      void navigate(`/trip/${tripId}`);
-    },
+  const { start, busy, error } = useStartTrip({
+    returnTo: '/',
+    onStarted: () => sessionStorage.removeItem('draft:prompt'),
   });
   const [hint, setHint] = useState(false);
   const text = prompt.trim();
@@ -59,26 +47,23 @@ export function TripPrompt({
     if (matchMedia('(pointer: fine)').matches) box.current?.focus();
   };
   const submit = () => {
-    if (start.isPending) return;
     if (!text) {
       setHint(true);
       box.current?.focus();
       return;
     }
-    gate(
-      {
-        ...intentText('plan_prompt'),
-        action: { kind: 'plan_prompt', prompt: text },
-        returnTo: '/',
-      },
-      () => start.mutate(text),
-    );
+    start({ prompt: text, setup: null });
+  };
+  /** The fields open with everything the sentence already says. */
+  const fillIn = () => {
+    if (text) keepDraft(draftFromPrompt(text));
+    void navigate('/new');
   };
 
   return (
     <div className="w-full">
       <form
-        className="rounded-xl bg-paper p-1.5 shadow-raised transition-shadow focus-within:ring-2 focus-within:ring-ink"
+        className="rounded-xl bg-paper p-1.5 shadow-raised ring-1 ring-transparent transition-[box-shadow] duration-180 focus-within:shadow-float focus-within:ring-ink/60"
         onSubmit={(e) => {
           e.preventDefault();
           submit();
@@ -92,7 +77,7 @@ export function TripPrompt({
           id="trip-prompt"
           ref={box}
           value={prompt}
-          readOnly={start.isPending}
+          readOnly={busy}
           maxLength={4000}
           rows={1}
           placeholder="e.g. 4 days in Bali for two, Rp 8,5 juta"
@@ -115,16 +100,23 @@ export function TripPrompt({
               Say where and for how long, or pick an example
             </span>
           ) : (
-            <span className="text-xs text-slate">Write in English or Bahasa Indonesia</span>
+            <button
+              type="button"
+              onClick={fillIn}
+              className="hit -ml-1 flex h-8 min-w-0 items-center gap-1.5 rounded-full px-1.5 text-sm font-medium text-slate transition-colors hover:text-ink"
+            >
+              <SlidersHorizontalIcon className="size-4 shrink-0" aria-hidden />
+              <span className="truncate">Fill in the details</span>
+            </button>
           )}
-          <Button type="submit" busy={start.isPending}>
+          <Button type="submit" busy={busy}>
             Plan this trip
           </Button>
         </div>
       </form>
-      {start.error && (
+      {error && (
         <Notice tone="stop" role="alert" className="mt-3">
-          {errorText(start.error)}
+          {errorText(error)}
         </Notice>
       )}
       {scenes.length > 0 && (

@@ -1,6 +1,6 @@
 import type { FeedEntry } from '@snaptrip/shared';
 import { BookmarkSimpleIcon } from '@phosphor-icons/react';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Link, useViewTransitionState } from 'react-router';
 import { plural, shortIdr } from '../../lib/format.js';
 import { IconButton } from '../../ui/button.js';
@@ -13,15 +13,24 @@ import { storyQuery, useSave } from './queries.js';
 
 function SaveButton({ entry, className }: { entry: FeedEntry; className: string }) {
   const save = useSave();
+  // It only jumps under the finger, not while the page loads.
+  const [pressed, setPressed] = useState(false);
   return (
     <IconButton
       size="sm"
       label={entry.saved ? `Remove ${entry.title} from saved` : `Save ${entry.title}`}
       aria-pressed={entry.saved}
       className={cx('relative z-10', className)}
-      onClick={() => save(entry.slug, !entry.saved)}
+      onClick={() => {
+        setPressed(true);
+        save(entry.slug, !entry.saved);
+      }}
     >
-      <BookmarkSimpleIcon weight={entry.saved ? 'fill' : 'bold'} />
+      <BookmarkSimpleIcon
+        key={String(entry.saved)}
+        weight={entry.saved ? 'fill' : 'bold'}
+        className={cx(pressed && 'animate-stamp')}
+      />
     </IconButton>
   );
 }
@@ -107,7 +116,7 @@ function Price({
   className?: string;
 }) {
   return (
-    <p className={cx('text-sm whitespace-nowrap text-slate', className)}>
+    <p className={cx('text-sm whitespace-nowrap text-slate max-[24rem]:text-xs', className)}>
       {entry.perPersonIdr !== null ? (
         <>
           {whole
@@ -141,18 +150,18 @@ function origin(entry: FeedEntry): string {
 function FirstDay({ stops }: { stops: readonly string[] }) {
   return (
     <div className="day-1 tinted flex aspect-[4/3] flex-1 flex-col p-1.5 text-deep">
-      <p className="flex h-6 items-center pl-1.5 text-sm font-semibold sm:h-8">Day 1</p>
+      <p className="flex h-8 shrink-0 items-center pl-1.5 text-sm font-semibold">Day 1</p>
       <ol className="flex flex-1 flex-col justify-end gap-1 pt-0.5 text-ink">
         {stops.slice(0, 3).map((label, i) => (
           <li
             key={label}
             className={cx(
               i > 1 && 'max-sm:hidden',
-              'flex min-h-9.5 max-h-11 flex-1 items-center gap-1.5 rounded-sm bg-paper px-1.5 text-xs font-medium sm:gap-2 sm:px-2 xl:text-sm',
+              'flex min-h-8 max-h-11 flex-1 items-center gap-1.5 rounded-sm bg-paper px-1.5 text-xs font-medium sm:min-h-9.5 sm:gap-2 sm:px-2 xl:text-sm',
             )}
           >
             <Obj name={objectFor(label)} className="size-4.5 shrink-0 sm:size-5.5" />
-            <span className="line-clamp-2 leading-4">{label}</span>
+            <span className="line-clamp-2 leading-3.5 sm:leading-4">{label}</span>
           </li>
         ))}
       </ol>

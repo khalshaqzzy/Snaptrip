@@ -3,6 +3,9 @@ import { useState } from 'react';
 import { mediaUrl } from '../lib/data/media.js';
 import { cx } from './cx.js';
 
+/** Photos this tab has shown. They are there at once the next time, also halfway a transition. */
+const seen = new Set<string>();
+
 type StoryPhoto = NonNullable<FeedEntry['cover']>;
 
 /** A story photo that fades in over its placeholder and never leaves a broken image. */
@@ -21,11 +24,13 @@ export function Photo({
   eager?: boolean;
   style?: React.CSSProperties;
 }) {
-  const [state, setState] = useState<'loading' | 'ready' | 'failed'>('loading');
+  const [state, setState] = useState<'loading' | 'ready' | 'failed'>(
+    photo && seen.has(photo.url) ? 'ready' : 'loading',
+  );
   const [url, setUrl] = useState(photo?.url);
   if (photo?.url !== url) {
     setUrl(photo?.url);
-    setState('loading');
+    setState(photo && seen.has(photo.url) ? 'ready' : 'loading');
   }
   return (
     <span
@@ -42,12 +47,17 @@ export function Photo({
           alt={alt ?? photo.caption}
           sizes={sizes}
           loading={eager ? 'eager' : 'lazy'}
-          decoding="async"
+          decoding={seen.has(photo.url) ? 'sync' : 'async'}
           draggable={false}
           ref={(img) => {
-            if (img?.complete && img.naturalWidth && state === 'loading') setState('ready');
+            if (!img?.complete || !img.naturalWidth || state !== 'loading') return;
+            seen.add(photo.url);
+            setState('ready');
           }}
-          onLoad={() => setState('ready')}
+          onLoad={() => {
+            seen.add(photo.url);
+            setState('ready');
+          }}
           onError={() => setState('failed')}
           className={cx(
             'absolute inset-0 size-full object-cover transition-opacity duration-300',

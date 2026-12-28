@@ -1,4 +1,5 @@
 import type { TripSummary } from '@snaptrip/shared';
+import { leaving } from '../../ui/motion.js';
 import {
   ArrowSquareOutIcon,
   DotsThreeIcon,
@@ -8,8 +9,9 @@ import {
 } from '@phosphor-icons/react';
 import { useMutation } from '@tanstack/react-query';
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { Link, useNavigate, useViewTransitionState } from 'react-router';
 import { data, errorText, queryClient } from '../../lib/data/client.js';
+import { mediaUrl } from '../../lib/data/media.js';
 import { dateSpan, dayOfMonth, formatIdr, month, plural } from '../../lib/format.js';
 import { daysBetween } from '@snaptrip/shared';
 import { useTitle } from '../../lib/hooks.js';
@@ -33,8 +35,8 @@ export default function TripsPage() {
     <div className="page pt-4 md:pt-7">
       <div className="flex items-center justify-between gap-3">
         <h1 className="display text-3xl">My trips</h1>
-        <Button asChild>
-          <Link to="/">
+        <Button asChild className="-my-1">
+          <Link to="/new">
             <PlusIcon weight="bold" />
             New trip
           </Link>
@@ -86,12 +88,12 @@ function Trips() {
   if (!trips.data.length) {
     return (
       <EmptyState
-        art={<Koper mood="asking" className="size-16" />}
+        art={<Koper className="size-16" />}
         title="No trips yet"
         action={
           <>
             <Button asChild>
-              <Link to="/">Plan a trip</Link>
+              <Link to="/new">Plan a trip</Link>
             </Button>
             <Button asChild variant="secondary">
               <Link to="/explore">Explore trips</Link>
@@ -99,7 +101,7 @@ function Trips() {
           </>
         }
       >
-        Describe one in a sentence, or start from a trip someone else planned.
+        Say where and when, or start from a trip someone else planned.
       </EmptyState>
     );
   }
@@ -145,49 +147,60 @@ function NextTrip({
   onDelete: (trip: TripSummary) => void;
 }) {
   const { big, small } = countdown(trip, now);
+  const to = `/trip/${trip.id}`;
+  const opening = useViewTransitionState(to);
   const photo = usePlacePhoto(trip.destinations[0]);
   // The room for it is kept while it loads.
   const pictured = photo !== null;
   const first = trip.stopsPerDay.findIndex((count) => count > 0) + 1;
   return (
-    <article className="relative mt-4 flex gap-1.5 max-sm:flex-col rounded-2xl bg-paper p-1.5 shadow-card transition-shadow hover:shadow-raised has-[a:focus-visible]:outline-2 has-[a:focus-visible]:outline-offset-2 has-[a:focus-visible]:outline-ink">
+    <article className="relative mt-4 flex gap-1.5 max-sm:flex-col rounded-2xl bg-paper p-1.5 shadow-card transition-[box-shadow,scale] duration-150 ease-settle hover:shadow-raised has-[h2_a:active]:scale-[0.99] has-[a:focus-visible]:outline-2 has-[a:focus-visible]:outline-offset-2 has-[a:focus-visible]:outline-ink">
       <div
         className={cx(
           'relative isolate flex shrink-0 overflow-hidden rounded-[1.125rem] p-3 sm:w-32 sm:flex-col',
           pictured
-            ? 'bg-ink text-white max-sm:h-24 max-sm:items-end max-sm:gap-1.5 sm:justify-end'
+            ? cx(
+                'text-white max-sm:h-24 max-sm:items-end max-sm:gap-1.5 sm:justify-end',
+                photo ? 'bg-ink' : 'animate-breathe bg-ink-soft',
+              )
             : 'justify-center bg-well text-center max-sm:hidden',
         )}
       >
         {photo && (
-          <>
-            <img
-              src={photo.url}
-              alt=""
-              className="absolute inset-0 -z-10 size-full animate-fade object-cover"
-            />
+          <div
+            style={opening ? { viewTransitionName: 'cover' } : undefined}
+            data-cover={opening ? 'row' : undefined}
+            className="absolute inset-0 -z-10 bg-ink"
+          >
+            <img src={mediaUrl(photo.url)} alt="" className="size-full animate-fade object-cover" />
             <span
               aria-hidden
-              className="absolute inset-0 -z-10 bg-linear-to-t from-ink/88 via-ink/48 via-45% to-ink/0 to-85%"
+              className="absolute inset-0 bg-linear-to-t from-ink/88 via-ink/48 via-45% to-ink/0 to-85%"
             />
-          </>
+          </div>
         )}
-        <p
-          className={cx(
-            'display',
-            big.length > 3 ? 'text-3xl' : 'text-3xl sm:text-5xl sm:leading-11',
-          )}
+        <div
+          style={opening ? leaving('words-row') : undefined}
+          className={cx(pictured && 'max-sm:flex max-sm:items-end max-sm:gap-1.5')}
         >
-          {big}
-        </p>
-        <p className={cx('text-sm', pictured ? 'max-sm:pb-1' : 'text-slate')}>{small}</p>
+          <p
+            className={cx(
+              'display',
+              big.length > 3 ? 'text-3xl' : 'text-3xl sm:text-5xl sm:leading-11',
+            )}
+          >
+            {big}
+          </p>
+          <p className={cx('text-sm', pictured ? 'max-sm:pb-1' : 'text-slate')}>{small}</p>
+        </div>
       </div>
       <div className="flex min-w-0 flex-1 flex-col p-2 sm:px-4 sm:py-3">
         <div className="flex items-start gap-2">
           <div className="min-w-0 flex-1">
             <h2 className="display text-xl sm:text-2xl">
               <Link
-                to={`/trip/${trip.id}`}
+                to={to}
+                viewTransition
                 className="after:absolute after:inset-0 focus-visible:outline-none"
               >
                 {trip.title}
@@ -266,14 +279,21 @@ function Days({ stops }: { stops: number[] }) {
 function TripRow({ trip, onDelete }: { trip: TripSummary; onDelete: (trip: TripSummary) => void }) {
   const stops = trip.stopsPerDay.reduce((a, b) => a + b, 0);
   const photo = usePlacePhoto(trip.destinations[0]);
+  const to = `/trip/${trip.id}`;
+  const opening = useViewTransitionState(to);
   return (
-    <li className="relative flex items-center gap-3 p-2.5 transition-colors first:rounded-t-2xl last:rounded-b-2xl hover:bg-mist has-[a:focus-visible]:outline-2 has-[a:focus-visible]:-outline-offset-2 has-[a:focus-visible]:outline-ink sm:pr-3">
+    <li className="relative flex items-center gap-3 p-2.5 transition-colors first:rounded-t-2xl last:rounded-b-2xl hover:bg-mist has-[a:active]:bg-well/70 has-[a:focus-visible]:outline-2 has-[a:focus-visible]:-outline-offset-2 has-[a:focus-visible]:outline-ink sm:pr-3">
       <span
         aria-hidden
-        className="grid size-12 shrink-0 content-center overflow-hidden rounded-lg bg-well text-center"
+        style={opening ? { viewTransitionName: 'cover' } : undefined}
+        data-cover={opening ? 'row' : undefined}
+        className={cx(
+          'grid size-12 shrink-0 content-center overflow-hidden rounded-lg bg-well text-center',
+          photo === undefined && 'animate-breathe',
+        )}
       >
         {photo ? (
-          <img src={photo.url} alt="" className="size-12 animate-fade object-cover" />
+          <img src={mediaUrl(photo.url)} alt="" className="size-12 animate-fade object-cover" />
         ) : photo === undefined ? null : trip.startDate ? (
           <>
             <span className="text-2xs font-medium">{month(trip.startDate)}</span>
@@ -286,7 +306,8 @@ function TripRow({ trip, onDelete }: { trip: TripSummary; onDelete: (trip: TripS
       <div className="min-w-0 flex-1">
         <h3 className="truncate font-semibold">
           <Link
-            to={`/trip/${trip.id}`}
+            to={to}
+            viewTransition
             className="after:absolute after:inset-0 focus-visible:outline-none"
           >
             {trip.title}

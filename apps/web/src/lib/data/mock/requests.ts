@@ -1,8 +1,43 @@
-import { dayIn, parseTripPrompt } from './parser.js';
+import {
+  dayIn,
+  isEach,
+  NUMBER_WORDS,
+  parseTripPrompt,
+  weekdayIn,
+  type Travelers,
+} from '@snaptrip/shared';
 
 /** What a message asks for, read from its words. Pure, so every rule can be tested on its own. */
 
 export type Window = [from: string, to: string];
+
+const SPOKEN: Record<string, string> = {
+  ...{ tambah: 'tambahkan', masuk: 'tambahkan', pindah: 'pindahkan', hapus: 'hapus' },
+  ...{ ganti: 'ganti', cari: 'carikan', buat: 'buatkan', pesan: 'pesan', geser: 'geser' },
+  ...{ kurang: 'kurangi', turun: 'turunkan', kosong: 'kosongkan', isi: 'isi', tukar: 'tukar' },
+  ...{ pesen: 'pesan', pesankan: 'pesan', booking: 'pesan' },
+  ...{ batal: 'batalkan', balik: 'balikkan', jadi: 'jadikan', hilang: 'hapus', ilang: 'hapus' },
+  ...{ mundur: 'mundurkan', undur: 'mundurkan', maju: 'majukan' },
+};
+const ORDINALS: Record<string, number> = { pertama: 1, kedua: 2, ketiga: 3, keempat: 4, kelima: 5 };
+/**
+ * Everyday Indonesian as the rules below know it: "tambahin" is "tambahkan", and "hotelnya" is the
+ * hotel. What the traveler wrote stays as it is on the page.
+ */
+export const plainWords = (words: string) =>
+  words
+    .replace(/\b(\p{L}+?)in\b/giu, (said, verb: string) => SPOKEN[verb.toLowerCase()] ?? said)
+    .replace(/\bpesen\b/gi, 'pesan')
+    .replace(/\bngopi\b/gi, 'kopi')
+    .replace(/\b(?:hilangkan|ilangkan)\b/gi, 'hapus')
+    .replace(/\bundurkan\b/gi, 'mundurkan')
+    // "Hari ke 2", "hari ke-2" and "hari kedua" are one day.
+    .replace(/\b(hari)\s+ke[-\s]*(\d+)\b/gi, '$1 $2')
+    .replace(
+      /\b(hari)\s+(pertama|kedua|ketiga|keempat|kelima)\b/gi,
+      (_, day: string, nth: string) => `${day} ${ORDINALS[nth.toLowerCase()]}`,
+    )
+    .replace(/\b(\p{Ll}{3,})nya\b/gu, '$1');
 
 const PARTS: [RegExp, string, Window][] = [
   [/\b(?:early )?morning\b|\bpagi\b/i, 'in the morning', ['08:00', '11:00']],
@@ -76,6 +111,13 @@ const WANTS: Want[] = [
     fits: /museum|gallery/i,
   },
   {
+    one: 'shopping stop',
+    many: 'shopping stops',
+    said: /\b(?:shopping|souvenirs?|belanja|oleh-oleh)\b/i,
+    fits: /market|bazaar|pasar|\bmall\b|shopp|arcade/i,
+    type: 'activity',
+  },
+  {
     one: 'market',
     many: 'markets',
     said: /\b(?:markets?|pasar)\b/i,
@@ -110,6 +152,13 @@ const WANTS: Want[] = [
   },
 ];
 export const wantIn = (words: string) => WANTS.find((w) => w.said.test(words)) ?? null;
+/** What else is asked for in the same breath: "add shopping and dinner" also wants dinner. */
+export function alsoIn(words: string, want: Want): Want | null {
+  if (!/\b(?:and|plus|then|dan|sama|terus)\b|[,&]/i.test(words)) return null;
+  // "Dinner at the market" is one stop, so both sides of the "and" need a wish of their own.
+  const parts = words.split(/\b(?:and|plus|then|dan|sama|terus)\b|[,&]/i).map(wantIn);
+  return parts.find((w) => w && w !== want && w.one !== 'place to eat') ?? null;
+}
 
 const NUMBERS: Record<string, number> = { two: 2, dua: 2, three: 3, tiga: 3, both: 2 };
 /** How many stops are asked for, three at most in one go. */
@@ -173,7 +222,7 @@ export const asksCost = (words: string) =>
     words.replace(/\bmuch (?:travel(?:l?ing)?|driving|riding|walking|time)\b/gi, ' '),
   );
 export const asksWeather = (words: string) =>
-  /\b(?:weather|forecast|temperature|cuaca|suhu|(?:will|does|is|would) it (?:going to )?(?:be )?rain(?:ing|y)?|rainy season|(?:akan|bakal) hujan)\b/i.test(
+  /\b(?:weather|forecast|temperature|cuaca|suhu|(?:will|does|is|would) it (?:going to )?(?:be )?rain(?:ing|y)?|rainy season|(?:akan|bakal) hujan|hujan (?:ga|gak|nggak|enggak|tidak|apa))\b/i.test(
     words,
   );
 /** Whether the trip itself can answer a question. */
@@ -217,7 +266,8 @@ export function daysToFill(words: string): number[] {
 }
 
 const DOES =
-  'add|clear|empty|set|raise|increase|extend|shorten|postpone|ubah|naikkan|perpanjang|move|shift|put|swap|switch|remove|delete|drop|skip|make|find|fill|change|replace|cut|fix|lower|reduce|lighten|relax|look for|undo|plan|start|give|' +
+  'add|clear|empty|set|raise|increase|extend|shorten|postpone|ubah|naikkan|perpanjang|move|shift|put|swap|switch|remove|delete|drop|skip|make|find|fill|change|replace|cut|fix|lower|reduce|lighten|relax|look for|undo|plan|start|give|compare|book|bandingkan|' +
+  'get rid of|take out|cancel|push|delay|bring|mundurkan|majukan|' +
   'tambah(?:kan)?|pindah(?:kan)?|geser|hapus|kosongkan|buang|ganti|cari(?:kan)?|kurangi|turunkan|buat(?:kan)?|tukar|isi|rapikan|batalkan';
 /** "Move …", "Can you move …", "Tolong pindahkan …" and "How about …" ask for something to be done. */
 const TELLS = new RegExp(
@@ -225,12 +275,47 @@ const TELLS = new RegExp(
   'i',
 );
 const ASKS =
-  /\?\s*$|^(?:check|how|what|which|when|where|who|why|is|are|am|was|do|does|did|can|could|will|would|should|have|has|cek|berapa|apa|apakah|kapan|di ?mana|mana|kenapa|siapa|bagaimana|gimana)\b/i;
+  /\?\s*$|\b(?:ga|gak|nggak|enggak)(?: ya)?\s*[.!]*$|\b(?:ada )?apa (?:saja|aja)\b|^(?:check|how|what|which|when|where|who|why|is|are|am|was|do|does|did|can|could|will|would|should|have|has|cek|berapa|apa|apakah|kapan|di ?mana|mana|kenapa|siapa|bagaimana|gimana)\b/i;
+/** Openers and endings that only make a request friendly. */
+const FRIENDLY =
+  /^(?:(?:please|pls|kindly|hey|hi|koper|oh|eh|ok(?:ay)?|actually|just|tolong|mohon|minta|coba|boleh(?:kah)?|bisa(?:kah)?|kamu|kita|(?:can|could|would|will) (?:you|we|i)|let'?s|(?:i|we)(?:'d| would) like (?:you )?to|(?:i|we) (?:want|need) (?:you )?to|(?:aku|saya|kami|kita)? ?(?:mau|ingin|pengen))[\s,]+)+/i;
+const ENDINGS =
+  /(?:[\s,]+(?:please|thanks?|thank you|ga|gak|nggak|enggak|ya|yah|dong|deh|aja|saja|kan|sih))+\s*[.?!]*$|\s*\?+$/i;
+const STARTS = new RegExp(`^(?:${DOES})\\b`, 'i');
+const PASSIVE =
+  /^(.+?)\s+(?:mau |tolong |bisa )?di(hapus|buang|pindah(?:kan)?|geser|ganti)\b(.*)$/i;
+/**
+ * The request itself, without what makes it polite: "bisa hapus kopi ga?" is "hapus kopi". Words that
+ * ask for nothing to be done stay as they are.
+ */
+export function plainRequest(words: string): string {
+  const [, what, verb, rest] = PASSIVE.exec(words.trim()) ?? [];
+  const said = (what ? `${verb} ${what}${rest}` : words.trim()).replace(FRIENDLY, '');
+  return STARTS.test(said) ? said.replace(ENDINGS, '') : words;
+}
+
+/** What should go, in a request that takes something out. It never adds anything. */
+export function unwantedIn(words: string): string | null {
+  const said = words.trim();
+  return (
+    /^(?:remove|delete|drop|skip|cancel|get rid of|take out|hapus|buang|batalkan)\b\s*(.*)$/i.exec(
+      said,
+    )?.[1] ??
+    // "We do not eat pork" is no request, and "no early mornings" is a wish for the hours.
+    /^(?:(?:i|we) (?:don'?t|do not|no longer) (?:want|need)(?: to (?:go to|do|visit|have))?|no more|no need for|(?:aku |saya |kami |kita )?(?:ga|gak|nggak|enggak|tidak) (?:usah|perlu|jadi|mau)(?: ke| ada)?)\s+(.+?)(?:\s+(?:any ?more|any longer|lagi|deh|aja|ya|dong))*\s*[.!]*$/i.exec(
+      said,
+    )?.[1] ??
+    null
+  );
+}
+
 /** Names a stop to put somewhere else, even when it does not say where. */
 export const asksToMove = (words: string) =>
-  /^(?:(?:please|tolong|can you|could you) )?(?:move|shift|put|pindah(?:kan)?|geser)\b/i.test(
+  /^(?:move|shift|put|push|delay|bring|pindah(?:kan)?|geser|mundurkan|majukan)\b/i.test(
     words.trim(),
   );
+/** Asks for something to be done. */
+export const tells = (words: string) => TELLS.test(words.trim());
 /** Wants an answer, so nothing in the plan may change. */
 export const isQuestion = (words: string) => ASKS.test(words.trim()) && !TELLS.test(words.trim());
 
@@ -260,13 +345,28 @@ export function timeIn(words: string, about = words): string | null {
   return off(late) < off(early) ? late : early;
 }
 
-/** "An hour later", "30 minutes earlier", "later": the minutes to move by. */
+/** "An hour later", "push it back 30 minutes", "mundurkan sejam": the minutes to move by. */
 export function shiftBy(words: string): number | null {
-  const way = /\b(?:(later)|(earlier))\b/i.exec(words);
+  const [, n, unit] =
+    /(?<!\b(?:day|hari) )\b(\d+|an?|one|two|half an|satu|dua|setengah|se)\s*(hours?|h|minutes?|min|jam|menit)\b/i.exec(
+      words,
+    ) ?? [];
+  const way = /\blater\b|\blebih (?:lambat|telat)\b/i.test(words)
+    ? 1
+    : /\bearlier\b|\blebih (?:awal|cepat|pagi)\b/i.test(words)
+      ? -1
+      : // The verb says which way, as long as there is something to move by.
+        !n
+        ? 0
+        : /^(?:push|delay|mundurkan|geser)\b/i.test(words.trim())
+          ? 1
+          : /^(?:bring|majukan)\b/i.test(words.trim())
+            ? -1
+            : 0;
   if (!way) return null;
-  const [, n, unit] = /\b(\d+|an?|half an)\s*(hours?|h|minutes?|min)\b/i.exec(words) ?? [];
-  const count = !n || /^an?$/i.test(n) ? 1 : /half/i.test(n) ? 0.5 : Number(n);
-  return (way[1] ? 1 : -1) * count * (unit?.toLowerCase().startsWith('m') ? 1 : 60);
+  const counts: Record<string, number> = { two: 2, dua: 2, 'half an': 0.5, setengah: 0.5 };
+  const count = n ? (counts[n.toLowerCase()] ?? (Number(n) || 1)) : 1;
+  return way * count * (unit?.toLowerCase().startsWith('m') ? 1 : 60);
 }
 
 /** What should come in the place of a stop: "swap the dinner for seafood" is "seafood". */
@@ -282,7 +382,7 @@ export function wishIn(words: string): string | null {
 /** Something about the trip itself instead of a stop in it. */
 export type TripFact =
   | { about: 'budget'; amountIdr: number | null; each: boolean }
-  | { about: 'travelers'; count: number | null; by: number }
+  | { about: 'travelers'; count: number | null; by: number; party?: Travelers }
   /** Days to add at the end, or to take off it. */
   | { about: 'length'; days: number | null; by: number }
   | { about: 'start'; date: string }
@@ -291,21 +391,39 @@ export type TripFact =
   /** One day, by number, that should go. */
   | { about: 'dropDay'; day: number };
 
-const COUNT = '(\\d{1,2}|an?|one|another|two|three|four|five|six|satu|dua|tiga|empat|lima|enam|se)';
-const COUNTS: Record<string, number> = {
-  ...{ two: 2, three: 3, four: 4, five: 5, six: 6 },
-  ...{ dua: 2, tiga: 3, empat: 4, lima: 5, enam: 6 },
-};
+const WORDS = Object.keys(NUMBER_WORDS).join('|');
+const COUNT = `(\\d{1,2}|an?|another|${WORDS}|se)`;
+/** Without "a day" and "another day", which add one. */
+const NUMBER = `(\\d{1,2}|${WORDS})`;
 const count = (said: string | undefined) =>
-  said === undefined ? 1 : (COUNTS[said.toLowerCase()] ?? (Number(said) || 1));
+  said === undefined ? 1 : (NUMBER_WORDS[said.toLowerCase()] ?? (Number(said) || 1));
 const UNIT = '(days?|nights?|weeks?|months?|hari|malam|minggu|bulan)';
 const inDays = (n: number, unit: string) =>
   n * (/^(?:week|minggu)/i.test(unit) ? 7 : /^(?:month|bulan)/i.test(unit) ? 28 : 1);
+/** The length of a trip. Three nights are four days. */
+const allDays = (n: string | undefined, unit: string) =>
+  inDays(count(n), unit) + (/^(?:night|malam)/i.test(unit) ? 1 : 0);
 /** Nothing follows that would make it a day of something else, such as "a 2 day trek". */
 const ENDS =
-  '(?=\\s*(?:(?:more|extra|longer|shorter|less|lagi|please|ya|dong|to (?:the|my|our) (?:trip|plan)|(?:from|off) (?:the|my|our) (?:trip|plan)|at the end|di akhir)\\b|$|[.!?]))';
+  '(?=\\s*(?:(?:more|extra|longer|shorter|less|lagi|please|ya|dong|to (?:the|my|our) (?:trip|plan)|(?:from|off) (?:the|my|our) (?:trip|plan)|at the end|di akhir|instead)\\b|$|[.!?]))';
 const THE_TRIP =
   /\b(?:trip|dates?|holiday|vacation|whole (?:plan|thing)|everything|perjalanan|liburan|tanggal(?:nya)?|semuanya)\b/i;
+
+/** Without a month, "the 13th" and "tanggal 13" are in the month of the trip. */
+export const withMonth = (words: string, tripStart: string | undefined) =>
+  tripStart
+    ? words.replace(
+        /\b(?:the (\d{1,2})(?:st|nd|rd|th)|(?:tanggal|tgl) (\d{1,2}))\b(?!\s*(?:of\b|jan|feb|mar|apr|ma[yi]|jun|jul|a[ug]|sep|o[ck]t|nov|de[cs]|\d))/gi,
+        (_, a?: string, b?: string) =>
+          `${b ? 'tanggal ' : ''}${a ?? b} ${MONTH_NAMES[Number(tripStart.slice(5, 7)) - 1]}`,
+      )
+    : words;
+const MONTH_NAMES = [
+  ...['January', 'February', 'March', 'April', 'May', 'June', 'July'],
+  ...['August', 'September', 'October', 'November', 'December'],
+];
+/** Says when the traveler goes: "we want to leave on 11 March instead". */
+const LEAVES = /\b(?:leave|leaving|set off|depart(?:ing)?|fly out|berangkat)\b/i;
 
 /** "Set the budget to 10 juta", "add one more day", "we are 3 people now", "move the trip a week later". */
 export function tripFact(message: string, nowMs: number): TripFact | null {
@@ -314,9 +432,16 @@ export function tripFact(message: string, nowMs: number): TripFact | null {
     .trim()
     .replace(/\b(?:stay|menginap)(?=\s+(?:for\s+)?(?:\d|an?|one|two|three)\b)/i, 'extend');
   const said = parseTripPrompt(words, nowMs);
-  if (/\b(?:budget|anggaran)\b/i.test(words) && !asksForStay(words)) {
-    const each = /\b(?:per person|each|per orang|seorang|\/(?:org|orang|person))\b/i.test(words);
-    if (said.budgetIdr) return { about: 'budget', amountIdr: said.budgetIdr, each };
+  if (
+    /\b(?:budget|anggaran)\b/i.test(words) &&
+    !asksForStay(words) &&
+    // That is what a room or a day may cost.
+    !/\b(?:per|a|each) (?:night|day|malam|hari)\b/i.test(words)
+  ) {
+    const each = isEach(words);
+    if (said.budgetIdr) {
+      return { about: 'budget', amountIdr: said.budgetEachIdr ?? said.budgetIdr, each };
+    }
     if (/\b(?:raise|increase|change|set|update|naikkan|ubah|ganti)\b/i.test(words)) {
       return { about: 'budget', amountIdr: null, each };
     }
@@ -329,6 +454,9 @@ export function tripFact(message: string, nowMs: number): TripFact | null {
   ).exec(words);
   if (more && !stop) {
     if (
+      !/\b(?:we(?:'re| are)|there are|kami|kita)\s+(?:now\s+)?\w+\s+(?:people|persons?|orang|travell?ers?|adults?)\b(?!\s+more)/i.test(
+        words,
+      ) &&
       /\b(?:add|tambah(?:kan)?|join(?:s|ing)?|ikut)\b|\b(?:more|another|extra|lagi)\b/i.test(words)
     ) {
       return { about: 'travelers', count: null, by: count(more[1]) };
@@ -338,9 +466,20 @@ export function tripFact(message: string, nowMs: number): TripFact | null {
         words,
       )
     ) {
-      return { about: 'travelers', count: said.travelers ?? count(more[1]), by: 0 };
+      return {
+        about: 'travelers',
+        count: said.travelers ?? count(more[1]),
+        by: 0,
+        ...(said.party && said.party.adults !== said.travelers && { party: said.party }),
+      };
     }
   }
+  // "We are 3 now"
+  const now = new RegExp(
+    `\\bwe(?:'re| are)\\s+(?:now\\s+)?${NUMBER}(?:\\s+now)?\\s*[.!]*$`,
+    'i',
+  ).exec(words);
+  if (now) return { about: 'travelers', count: count(now[1]), by: 0 };
   if (stop) return null;
 
   const drop =
@@ -368,14 +507,26 @@ export function tripFact(message: string, nowMs: number): TripFact | null {
       days: inDays(count(n), unit!) * (/earlier|awal|cepat/i.test(way) ? -1 : 1),
     };
   }
-  if (THE_TRIP.test(words) || /^(?:start|begin|leave|mulai|berangkat)\b/i.test(words)) {
+  if (THE_TRIP.test(words) || LEAVES.test(words) || /^(?:start|begin|mulai)\b/i.test(words)) {
     const date = dayIn(words, nowMs);
-    const both = /\d\s*(?:-|–|to|sampai|s\/d)\s*\d/i.test(words);
+    const both =
+      /\d(?:\s+[a-z]{3,9}(?:\s+\d{4})?)?\s*(?:-|–|to|until|sampai|hingga|s\/d)\s*(?:[a-z]{3,9}\s+)?\d/i.test(
+        words,
+      );
     // One date on its own only says where the trip starts.
+    if (said.dates && said.tooLong) return { about: 'length', days: said.tooLong, by: 0 };
     if (said.dates && (both || !date)) return { about: 'dates', ...said.dates };
-    if (date) return { about: 'start', date };
+    // "Start next Saturday" keeps the length of the trip.
+    const start = date ?? weekdayIn(words, new Date(nowMs).toISOString().slice(0, 10));
+    if (start) return { about: 'start', date: start };
   }
 
+  // "Extend to a week" says how long the trip is in all. "By a week" and "a week longer" add to it.
+  const until = new RegExp(
+    `\\b(?:extend|lengthen|stretch|shorten|cut|make|change|set|go|perpanjang|persingkat|jadikan|ubah|buat)\\b.*?(?<!\\bup )\\b(?:to|into|for|jadi|menjadi)\\s+(?:a (?:full|whole) )?${COUNT}(?:\\s+full)?[ -]?${UNIT}(?!\\s+(?:longer|shorter|more|less))${ENDS}`,
+    'i',
+  ).exec(words);
+  if (until) return { about: 'length', days: allDays(until[1], until[2]!), by: 0 };
   const longer =
     new RegExp(
       `\\b${COUNT}\\s*(?:more |extra |additional |full )?${UNIT}(?:\\s+(?:longer|lebih lama))\\b`,
@@ -398,12 +549,84 @@ export function tripFact(message: string, nowMs: number): TripFact | null {
     ).exec(words);
   if (shorter) return { about: 'length', days: null, by: -inDays(count(shorter[1]), shorter[2]!) };
   const length = new RegExp(
-    `^(?:please |tolong )?(?:make|change|set|jadikan|ubah|buat)\\b.*?\\b(\\d{1,2})[ -]?(?:days?|hari)(?: trip)?${ENDS}`,
+    `^(?:please |tolong )?(?:make|change|set|jadi(?:kan)?|ubah|buat)\\b(?!.*\\b(?:free|day \\d)).*?\\b(?:a (?:full|whole) )?${COUNT}[ -]?${UNIT}(?: trip)?${ENDS}`,
     'i',
   ).exec(words);
-  if (length) return { about: 'length', days: Number(length[1]), by: 0 };
+  // "Only 3 days please", "3 hari saja": the whole message is the length.
+  const only =
+    new RegExp(
+      `^(?:(?:no|wait|actually|sorry|oh|eh|tunggu|maaf)[, ]+)?(?:(?:only|just|cuma|hanya)\\s+|(?:for|untuk)\\s+)?${NUMBER}[ -]?${UNIT}(?:\\s+(?:only|instead|in total|saja|aja))?(?:[, ]+(?:please|ya|dong|tolong))?\\s*[.!]*$`,
+      'i',
+    ).exec(words) ??
+    new RegExp(
+      `\\b(?:only have|only|just|cuma(?: punya)?|hanya(?: punya)?)\\s+${NUMBER}[ -]?${UNIT}${ENDS}`,
+      'i',
+    ).exec(words);
+  if (length) return { about: 'length', days: allDays(length[1], length[2]!), by: 0 };
+  if (only) {
+    return { about: 'length', days: allDays(only[1], only[2]!), by: 0 };
+  }
   return null;
 }
+
+const kindOf = (fact: TripFact) =>
+  fact.about === 'budget' || fact.about === 'travelers' ? fact.about : 'when';
+/** What a fact is said with, so the rest of the message can be read without it. */
+const SAID: Partial<Record<TripFact['about'], RegExp>> = {
+  travelers: new RegExp(
+    `(?:\\b(?:now )?(?:we(?:'re| are| will be)|there (?:are|will be)|for|with|kami|kita|untuk|buat)\\s+)?\\b${COUNT}\\s+(?:people|persons?|travell?ers?|adults?|friends?|orang)\\b(?:\\s+(?:now|instead|sekarang))?`,
+    'i',
+  ),
+  budget:
+    /(?:\b(?:with|and|dengan)\s+)?(?:\b(?:set|raise|increase|change|naikkan|ubah)\s+)?(?:\b(?:the|my|our|a)\s+)?\b(?:budget|anggaran)(?:nya)?\b[^,;]*?\d[\d.,]*\s*(?:million|mil|juta|jt|m)?\b(?:\s*(?:per |\/)(?:person|pax|orang|org)| each)?/i,
+};
+const JOINS = /\s*(?:[,;]|[.!](?=\s)|\b(?:and|plus|also|then|dan|terus|sekalian|sama)\b)+\s*/i;
+
+/**
+ * What a message asks for, one after the other. The facts about the trip come first: "make it 3 days
+ * and we are 4 people" has two. The rest are requests of their own, such as "add a museum".
+ */
+export function requestsIn(message: string, nowMs: number): { facts: TripFact[]; rest: string[] } {
+  const facts: TripFact[] = [];
+  const keep = (fact: TripFact | null) => {
+    if (!fact || facts.some((f) => kindOf(f) === kindOf(fact))) return false;
+    facts.push(fact);
+    return true;
+  };
+  const parts = message
+    .split(JOINS)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  let words = message;
+  for (let fact = tripFact(message, nowMs); keep(fact); fact = tripFact(words, nowMs)) {
+    const said = SAID[fact!.about];
+    if (!said?.test(words)) break;
+    words = words
+      .replace(said, ' ')
+      .trim()
+      .replace(new RegExp(`^(?:${JOINS.source})+`, 'i'), '');
+  }
+  if (parts.length < 2) return { facts, rest: [] };
+  // "Dinner for 4 people" and "a hotel with a budget of 2 jt" are about a stop.
+  const others = parts.filter((part) => {
+    const fact =
+      tripFact(part, nowMs) ?? (GROUP.test(part) ? tripFact(`we are ${part}`, nowMs) : null);
+    keep(fact);
+    return !fact;
+  });
+  const adds = /^(?:please |tolong )?(?:add|tambah(?:kan)?)\b/i.test(message.trim());
+  const rest = others.flatMap((part) =>
+    tells(part) || (facts.length > 0 && isQuestion(part))
+      ? [part]
+      : // "Add one more day and a beach"
+        facts.length > 0 && adds && wantIn(part)
+        ? [`add ${part}`]
+        : [],
+  );
+  // One request that is all there is stays in the words it was written in.
+  return { facts, rest: facts.length || rest.length > 1 ? rest.slice(0, 3) : [] };
+}
+const GROUP = new RegExp(`^${NUMBER}\\s+(?:people|persons?|travell?ers?|adults?|orang)$`, 'i');
 
 /** "Thanks", "ok" and "sip" want nothing. */
 export const isThanks = (words: string) =>
@@ -422,7 +645,8 @@ const NO_DISH = /^(?:di|ke|hari|jam|untuk|yang|dan|pukul|besok|lagi|saja|aja)$/i
 /** "ramen dinner" out of "Add a ramen dinner on day 2", or null for any dinner. */
 export function mealWish(words: string): string | null {
   const [, dish, meal] = /([\p{L}-]+)\s+(breakfast|brunch|lunch|dinner)\b/iu.exec(words) ?? [];
-  if (dish && meal && !ANY_MEAL.test(dish)) return `${dish} ${meal}`.toLowerCase();
+  if (dish && meal && !ANY_MEAL.test(dish) && !STARTS.test(dish))
+    return `${dish} ${meal}`.toLowerCase();
   const [, part, makan] = /\bmakan\s+(pagi|siang|malam)\s+([\p{L}-]+)/iu.exec(words) ?? [];
   if (!part || !makan || NO_DISH.test(makan)) return null;
   return `${makan} ${{ pagi: 'breakfast', siang: 'lunch', malam: 'dinner' }[part.toLowerCase()]}`.toLowerCase();
@@ -434,7 +658,8 @@ export function needIn(words: string): { what: string; diet: string | null } | n
     .exec(words)?.[1]
     ?.toLowerCase();
   if (diet) return { what: `${diet} food`, diet };
-  if (/\b(?:allerg\w+|alergi)\b/i.test(words)) return { what: 'what is in the food', diet: null };
+  if (/\b(?:allerg\w+|alergi|pork|babi)\b/i.test(words))
+    return { what: 'what is in the food', diet: null };
   if (/\b(?:wheelchairs?|accessib\w+|step[- ]free|kursi roda|disabilitas)\b/i.test(words))
     return { what: 'wheelchair access', diet: null };
   if (/\b(?:strollers?|prams?|kid[- ]friendly|child[- ]friendly|ramah anak)\b/i.test(words))

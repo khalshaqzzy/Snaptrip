@@ -754,8 +754,11 @@ const MEAL = word('lunch|dinner|breakfast|brunch|sarapan|makan siang|makan malam
 const MEALS: readonly ObjectName[] = ['cup', 'skewer', 'tumpeng', 'bowl'];
 
 /** Picks the object that stands for a stop, from what the traveler or assistant called it. */
+/** Two airports: "Nusa Air CGK → LBJ". */
+const ROUTE = /\b[A-Z]{3} → [A-Z]{3}\b/;
+
 export function objectFor(label: string, type?: string): ObjectName {
-  if (type === 'flight') return 'plane';
+  if (type === 'flight' || ROUTE.test(label)) return 'plane';
   if (type === 'stay') return 'bed';
   // "Lunch near Mendut" is a meal, not a temple.
   if (type === 'food' || MEAL.test(label)) {

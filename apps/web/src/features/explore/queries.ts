@@ -1,4 +1,4 @@
-import type { FeedEntry, FeedFilters } from '@snaptrip/shared';
+import type { FeedEntry, FeedFilters, StoryPhoto } from '@snaptrip/shared';
 import {
   keepPreviousData,
   useInfiniteQuery,
@@ -7,6 +7,7 @@ import {
   useQuery,
   type InfiniteData,
 } from '@tanstack/react-query';
+import { useMemo } from 'react';
 import { intentText, useGate } from '../../app/session.js';
 import { data, errorText, queryClient } from '../../lib/data/client.js';
 import { toast } from '../../ui/toast.js';
@@ -19,6 +20,15 @@ export const storyQuery = (slug: string) => ({
   queryFn: () => data().stories.get({ slug }),
 });
 
+/** Fetches a story before its page opens, but never makes a slow connection wait for it. */
+export const warmStory = (slug: string) =>
+  queryClient.getQueryData(['story', slug]) === undefined
+    ? Promise.race([
+        queryClient.prefetchQuery({ ...storyQuery(slug), staleTime: 60_000 }),
+        new Promise((done) => setTimeout(done, 600)),
+      ])
+    : undefined;
+
 export function useFeed(filters: FeedFilters) {
   return useInfiniteQuery({
     queryKey: ['feed', filters],
@@ -28,6 +38,12 @@ export function useFeed(filters: FeedFilters) {
     placeholderData: keepPreviousData,
   });
 }
+
+const isPhotoOf = (destination: string) => (e: FeedEntry) =>
+  e.provenance === 'curated' &&
+  e.cover !== null &&
+  !e.cover.aiIllustration &&
+  e.destinations.includes(destination);
 
 /**
  * A curated photo of a place, so a private plan shows where it goes. undefined while it is looked
@@ -39,19 +55,20 @@ export function usePlacePhoto(destination: string | undefined) {
     enabled: destination !== undefined,
     staleTime: Infinity,
     retry: false,
-    queryFn: async () => {
+    // Most places were on a page before, and then their photo is here at once.
+    initialData: () =>
+      destination === undefined
+        ? undefined
+        : queryClient
+            .getQueriesData<InfiniteData<Page>>({ queryKey: ['feed'] })
+            .flatMap(([, feed]) => feed?.pages.flatMap((p) => p.entries) ?? [])
+            .find(isPhotoOf(destination))?.cover,
+    queryFn: async (): Promise<StoryPhoto | null> => {
       const { entries } = await data().feed.list({
         filters: { destination: destination!, sort: 'featured' },
         cursor: null,
       });
-      const known = entries.find(
-        (e) =>
-          e.provenance === 'curated' &&
-          e.cover &&
-          !e.cover.aiIllustration &&
-          e.destinations.includes(destination!),
-      );
-      return known?.cover ?? null;
+      return entries.find(isPhotoOf(destination!))?.cover ?? null;
     },
   });
   return destination === undefined ? null : photo;
@@ -111,4 +128,18 @@ export function useSave() {
       },
       () => change.mutate({ slug, saved }),
     );
+}
+
+/** Places with a curated trip and a photo, best first. */
+export function usePopularPlaces(): { name: string; photo: StoryPhoto }[] | undefined {
+  const { data: feed } = useFeed({ sort: 'featured' });
+  return useMemo(() => {
+    const places = new Map<string, StoryPhoto>();
+    for (const e of feed?.pages.flatMap((p) => p.entries) ?? []) {
+      const name = e.destinations[0]!;
+      const usable = e.provenance === 'curated' && e.cover && !e.cover.aiIllustration;
+      if (usable && !places.has(name)) places.set(name, e.cover!);
+    }
+    return feed && [...places].map(([name, photo]) => ({ name, photo }));
+  }, [feed]);
 }

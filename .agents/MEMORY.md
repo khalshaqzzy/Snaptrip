@@ -58,6 +58,10 @@ Do not reopen these without a reason from the user.
 | The composer offers Stop and Stop and send | PRD FR-06 |
 | `gemini-3.8-flash` is the main model | The user preferred Gemini Helium, which answered 429 on every attempt |
 | Separate Google Cloud project for Snaptrip | The existing default project runs unrelated production systems (ADR 0002) |
+| New trips start on `/new`, not on Home | Home looked almost the same as Explore, so creating a trip felt odd |
+| No animation library | CSS, view transitions and a few helpers in `ui` do it; see `docs/design/DESIGN.md` §8 |
+| Third-party component sites are references only | Paid components (aicss.dev Pro) must not be rebuilt; take the idea, design our own |
+| Judges sign in with their own Google accounts | No demo account or seeded trips; the consent screen must be in Production |
 | Visual design stays out of the PRD | It belongs in `docs/design/DESIGN.md`, to be agreed with the user |
 
 ## 4. Repository map
@@ -71,10 +75,11 @@ Do not reopen these without a reason from the user.
 | `packages/shared/src/money.ts`, `receipt.ts` | Budget totals, IDR input, `previewOps` and receipts |
 | `packages/shared/src/endpoints.ts`, `sse.ts`, `social.ts` | `EndpointRegistry`, provider type, stream codec, feed and stories |
 | `packages/shared/src/flows.ts` | Proof confirmation, Remix fork, public story snapshot |
+| `packages/shared/src/understand.ts` | Reads places, dates, people and budget from a sentence; used by the form and the mock |
 | `packages/shared/src/placement.ts` | Ops for moving and retiming a stop within and between days |
 | `packages/shared/src/blueprint.ts`, `content/blueprints` | Curated trips, 12 of 26 written |
 | `apps/web/src/ui`, `src/styles` | Design system; the kit page is `/kit.html` |
-| `apps/web/src/features` | One folder per page. In `trip/`: `turns.ts` is Koper's conversation as pure functions, `runs.ts` its state, `reply.ts` answers to a proposal in words, `edits.ts` the save queue |
+| `apps/web/src/features` | One folder per page. In `trip/`: `turns.ts` is Koper's conversation as pure functions, `runs.ts` its state, `reply.ts` answers to a proposal in words, `edits.ts` the save queue, `route.tsx` Koper's steps while it plans, `left.ts` the list “Left for you”, `opening.tsx` the page while it loads and after a reload. `new/` is the page for a new trip |
 | `apps/web/src/lib/data` | Provider loader, `bindEndpoints`, run events; the mock is in `mock/` |
 | `apps/web/test` | Provider contract suite and the 15 scenarios |
 | `apps/web/e2e` | The four journeys (with axe) and recovery from failures, in Playwright; `pnpm test:e2e`, not part of `pnpm verify` |
@@ -82,8 +87,8 @@ Do not reopen these without a reason from the user.
 | `apps/api` | NestJS health check only, plus `migrations/` (empty) |
 | `scripts` | `verify.mjs`, database helpers, bundle and secret checks, `spikes/` for live providers |
 | `AGENTS.md`, `CLAUDE.md` | Entry points for coding agents; they point to `.agents/` |
-| `docs/adr`, `docs/spikes` | Decisions and provider findings |
-| `docs/api-and-agent-notes.md` | What the API and the real agent must do so the web app keeps working |
+| `docs/adr`, `docs/spikes` | Decisions and provider findings. ADRs 0004 to 0006 (HTTP boundary, runs, live Google content) are accepted but not built |
+| `docs/api-and-agent-notes.md` | What the API and the real agent must do so the web app keeps working. Screen by screen: “Building the backend” in `sessionHandoff.md` |
 | `docs/design` | The design (`DESIGN.md`) and what the reviews changed or declined (`reviews.md`) |
 
 `deploy` and `.github/workflows` are still empty.
@@ -106,11 +111,20 @@ Do not reopen these without a reason from the user.
   (`mock/requests.ts` reads the message, `mock/scenarios.ts` acts on it).
 - `ask_user.choices` takes 2 to 4 entries and `run.finished.suggestions` at most 2. Anything else fails the
   event schema and leaves the conversation hanging.
+- In the mock, `requestsIn` splits a message, `plainRequest` strips what makes it polite and `unwantedIn` reads what should
+  go. A message with something unwanted never reaches the code that adds stops.
+- A typed “undo that” (`toUndo` in `runs.ts`) takes back the last change, by hand too, and never a whole plan.
 - A typed answer to an open proposal (`reply.ts`) calls the approval endpoints; it never starts a new run.
 - A fare belongs to its dates and people. After either changes it is outdated until it is priced again.
 - Receipts are stored as they were. Never compute an old answer from the plan of today.
+- `TripSetup` is what the traveler chose in the form. Its facts are `stated`; whatever is left open stays `assumed`.
 - To add an endpoint: change `EndpointRegistry`, the mock handler and the contract suite together. The
   provider methods are generated from the registry.
+- `EndpointRegistry` decides paths and methods. Another document that names a different path is wrong.
+- The API answers a refused edit with `status: error`. An HTTP error keeps it in the queue and blocks every later edit.
+- Every ended run needs one stored terminal event, or a reloaded trip page waits over a minute for it.
+- All flight offers of one search share one `capturedAt`; the comparison shows only the newest search.
+- Error messages reach the traveler word for word.
 - Prices of stops in Ideas are not counted (`countedBookings`), and airport rides do not count towards the
   commute warning.
 - Thresholds: offers go stale after 30 min; replacing more than 40% of items needs approval; commute
@@ -147,6 +161,13 @@ Full results: `docs/spikes/provider-findings.md`.
   for the web app uses the mock.
 - Build `packages/shared` before starting an app, because apps import its compiled output.
 - The lint rule against mock imports does not see dynamic `import()`. The bundle check covers that case.
+- A figure in `Rolling` is read from its hidden copy; tests find that text, not the digits on screen.
+- An `aria-label` must contain the words on screen, or axe fails (`label-content-name-mismatch`). Prefer `sr-only` text.
+- The Maps key accepts `localhost:5173` only. On another port the map falls back to its list of rides.
+- Vite allows one dev server per folder. A second one needs a copy of the repository.
+- Anything that waits for Koper to finish must stay mounted while it works, or it forgets what was there before.
+- The contract suite needs changes before it can run over HTTP: its images are 12 bytes and its messages choose mock scripts.
+- Airports, regions, ground routes and the step from blueprint to story exist only in the mock.
 - Fixtures must be written by hand. Never save real Google responses.
 - The secret scan and `git diff` cannot tell whether an email or project ID is private. Check for them
   before pushing.

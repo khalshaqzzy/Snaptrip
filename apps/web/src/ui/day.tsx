@@ -1,6 +1,7 @@
-import { useLayoutEffect, useRef, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { cx, dayClass } from './cx.js';
 import { Obj, ObjTile, type ObjectName } from './objects.js';
+import { useSlider } from './slider.js';
 
 /** The number of a stop. The same number and colour mark it on the map. */
 export function StopNumber({ children, className }: { children: ReactNode; className?: string }) {
@@ -23,15 +24,20 @@ export function TripBar({ stops, className }: { stops: readonly number[]; classN
     <span
       role="img"
       aria-label={`${stops.length} ${stops.length === 1 ? 'day' : 'days'}, ${total} ${total === 1 ? 'stop' : 'stops'}`}
-      className={cx('flex h-1.5', stops.length > 7 ? 'gap-px' : 'gap-0.5', className)}
+      className={cx(
+        'flex h-1.5 overflow-hidden',
+        // Many days on a short line read as one band. Gaps would leave slivers of them.
+        stops.length > 7 ? 'rounded-full' : 'gap-0.5',
+        className,
+      )}
     >
       {stops.map((count, i) => (
         <span
           key={i}
           className={cx(
             dayClass(i + 1),
-            stops.length > 7 ? 'min-w-1' : 'min-w-1.5',
-            'rounded-full bg-[color-mix(in_oklab,var(--day-tint),var(--day-line)_38%)]',
+            stops.length > 7 ? 'min-w-0' : 'min-w-1.5 rounded-full',
+            'bg-[color-mix(in_oklab,var(--day-tint),var(--day-line)_38%)]',
           )}
           style={{ flex: `${Math.max(1, count)} 1 0` }}
         />
@@ -96,27 +102,18 @@ export function DayStrip({
   onChange: (number: number) => void;
   className?: string;
 }) {
-  const root = useRef<HTMLDivElement>(null);
-  const thumb = useRef<HTMLSpanElement>(null);
-  useLayoutEffect(() => {
-    const place = () => {
-      const on = root.current?.querySelector<HTMLElement>('[aria-pressed="true"]');
-      if (!on || !thumb.current) return;
-      thumb.current.style.width = `${on.offsetWidth}px`;
-      thumb.current.style.transform = `translateX(${on.offsetLeft}px)`;
-      const strip = root.current!;
+  const { row: root, pill: thumb } = useSlider<HTMLDivElement>(
+    '[aria-pressed="true"]',
+    [value, days.length],
+    (on, strip) => {
       const hidden =
         on.offsetLeft < strip.scrollLeft ||
         on.offsetLeft + on.offsetWidth > strip.scrollLeft + strip.clientWidth;
       if (hidden) strip.scrollLeft = on.offsetLeft - (strip.clientWidth - on.offsetWidth) / 2;
-    };
-    place();
-    const observer = new ResizeObserver(place);
-    if (root.current) observer.observe(root.current);
-    return () => observer.disconnect();
-  }, [value, days.length]);
+    },
+  );
   // Dots only help when some days are fuller than others.
-  const uneven = days.some((d) => d.number > 0 && d.stops !== days[0]!.stops);
+  const dotted = days.some((d) => d.busy || (d.number > 0 && d.stops !== days[0]!.stops));
   return (
     <div className={cx('-mx-1', className)}>
       <div
@@ -147,7 +144,6 @@ export function DayStrip({
                 'relative flex min-h-9.5 min-w-14 flex-1 flex-col items-center justify-center rounded-md py-1.5 transition-colors pointer-coarse:min-h-11 duration-200 ease-settle',
                 on ? 'text-white' : 'bg-white/45 text-deep hover:bg-white/75',
                 target === d.number && 'bg-white! ring-2 ring-deep',
-                d.busy && !on && 'animate-breathe',
               )}
             >
               {(!d.number || d.weekday) && (
@@ -170,6 +166,7 @@ export function DayStrip({
                 <span className="sr-only">
                   , {d.stops} {d.stops === 1 ? 'stop' : 'stops'}
                   {d.alert && ', something to check'}
+                  {d.busy && ', being planned'}
                 </span>
               )}
               {d.alert && (
@@ -183,12 +180,16 @@ export function DayStrip({
                   )}
                 />
               )}
-              {uneven && (
+              {dotted && (
                 <span aria-hidden className="mt-1 flex h-1 gap-0.75">
-                  {Array.from({ length: Math.min(5, d.stops) }, (_, i) => (
+                  {/* Where the stops of a day that is being planned will be. */}
+                  {Array.from({ length: d.busy ? 3 : Math.min(5, d.stops) }, (_, i) => (
                     <span
                       key={i}
-                      className={cx('size-1 rounded-full bg-current', !on && 'opacity-80')}
+                      className={cx(
+                        'size-1 rounded-full bg-current',
+                        d.busy ? 'animate-breathe' : !on && 'opacity-80',
+                      )}
                     />
                   ))}
                 </span>

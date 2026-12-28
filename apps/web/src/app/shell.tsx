@@ -3,17 +3,27 @@ import {
   CompassIcon,
   HouseIcon,
   MapTrifoldIcon,
+  PlusIcon,
   SignOutIcon,
 } from '@phosphor-icons/react';
 import { useMutation } from '@tanstack/react-query';
 import { useEffect, type ReactNode } from 'react';
-import { Link, NavLink, Outlet, ScrollRestoration, useMatch, useNavigate } from 'react-router';
+import {
+  Link,
+  NavLink,
+  Outlet,
+  ScrollRestoration,
+  useLocation,
+  useMatch,
+  useNavigate,
+} from 'react-router';
 import { data, errorText, queryClient } from '../lib/data/client.js';
 import { Button } from '../ui/button.js';
 import { cx } from '../ui/cx.js';
 import { Logo } from '../ui/logo.js';
 import { Menu, MenuItem, MenuLabel } from '../ui/overlay.js';
 import { ObjectLight } from '../ui/objects.js';
+import { useSlider } from '../ui/slider.js';
 import { Toaster, toast } from '../ui/toast.js';
 import { askToSignIn, IntentResume, SignInDialog, useSession } from './session.js';
 import { unsavedTrips } from './unsaved.js';
@@ -48,6 +58,11 @@ const LINKS = [
 export function BrowseLayout() {
   // A story has its own bar with the one thing to do there.
   const onStory = useMatch('/t/:slug') !== null;
+  // Filling in a new trip ends with one button, which stands where the tabs would be.
+  const onNew = useMatch('/new') !== null;
+  const { data: session } = useSession();
+  const { pathname } = useLocation();
+  const nav = useSlider<HTMLElement>('[aria-current="page"]', [pathname]);
   useEffect(() => {
     document.documentElement.style.setProperty('--dock', '4.25rem');
     return () => void document.documentElement.style.removeProperty('--dock');
@@ -59,7 +74,16 @@ export function BrowseLayout() {
           <Link to="/" className="hit mr-5 flex rounded-full" aria-label="Snaptrip home">
             <Logo />
           </Link>
-          <nav aria-label="Main" className="hidden items-center gap-0.5 md:flex">
+          <nav
+            ref={nav.row}
+            aria-label="Main"
+            className="relative isolate hidden items-center gap-0.5 md:flex"
+          >
+            <span
+              ref={nav.pill}
+              aria-hidden
+              className="absolute inset-y-0 left-0 -z-10 rounded-full bg-ink/7 opacity-0 transition-[transform,width] duration-260 ease-settle"
+            />
             {LINKS.filter((l) => !l.mobileOnly).map((l) => (
               <NavLink
                 key={l.to}
@@ -67,7 +91,7 @@ export function BrowseLayout() {
                 className={({ isActive }) =>
                   cx(
                     'hit rounded-full px-3 py-1.5 font-medium transition-colors',
-                    isActive ? 'bg-ink/7 text-ink' : 'text-slate hover:text-ink',
+                    isActive ? 'text-ink' : 'text-slate hover:text-ink',
                   )
                 }
               >
@@ -75,16 +99,25 @@ export function BrowseLayout() {
               </NavLink>
             ))}
           </nav>
-          <div className="ml-auto">
+          <div className="ml-auto flex items-center gap-2.5">
+            {/* My trips has this button next to its title. */}
+            {session && !onNew && pathname !== '/trips' && (
+              <Button asChild size="sm" variant="secondary" className="max-md:hidden">
+                <Link to="/new">
+                  <PlusIcon weight="bold" />
+                  New trip
+                </Link>
+              </Button>
+            )}
             <AccountMenu />
           </div>
         </div>
       </header>
-      <main id="main" className="flex-1 overflow-x-clip pb-28 md:pb-16">
+      <main id="main" className="flex-1 overflow-x-clip pb-32 md:pb-16">
         <Outlet />
       </main>
-      {!onStory && (
-        <TabDock>
+      {!onStory && !onNew && (
+        <TabDock active={pathname}>
           {LINKS.map((l) => (
             <NavLink
               key={l.to}
@@ -107,13 +140,33 @@ export function BrowseLayout() {
 }
 
 /** Floating tab bar for phones. */
-export function TabDock({ children, label = 'Sections' }: { children: ReactNode; label?: string }) {
+export function TabDock({
+  children,
+  active,
+  label = 'Sections',
+}: {
+  children: ReactNode;
+  /** Changes with the chosen tab, which moves the pill. */
+  active: string;
+  label?: string;
+}) {
+  const { row, pill } = useSlider<HTMLDivElement>('[aria-current="page"], [aria-pressed="true"]', [
+    active,
+  ]);
   return (
     <nav
       aria-label={label}
       className="pointer-events-none fixed inset-x-0 bottom-0 z-40 flex justify-center bg-linear-to-t from-mist from-35% to-transparent px-4 pt-6 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:hidden"
     >
-      <div className="flex w-full max-w-78 items-stretch rounded-full bg-paper p-1 shadow-float pointer-events-auto">
+      <div
+        ref={row}
+        className="pointer-events-auto relative isolate flex w-full max-w-78 items-stretch rounded-full bg-paper p-1 shadow-float"
+      >
+        <span
+          ref={pill}
+          aria-hidden
+          className="absolute inset-y-1 left-0 -z-10 rounded-full bg-ink opacity-0 transition-[transform,width] duration-280 ease-settle"
+        />
         {children}
       </div>
     </nav>
@@ -122,7 +175,7 @@ export function TabDock({ children, label = 'Sections' }: { children: ReactNode;
 export const dockItem = (active: boolean) =>
   cx(
     'relative flex h-11 flex-1 flex-col items-center justify-center gap-px rounded-full font-medium transition-colors duration-150',
-    active ? 'bg-ink text-white' : 'text-slate active:bg-well',
+    active ? 'text-white' : 'text-slate active:bg-well',
   );
 
 export function Avatar({ name, className }: { name: string; className?: string }) {
@@ -153,6 +206,7 @@ export function AccountMenu() {
     onSuccess: () => {
       unsavedTrips.clear();
       sessionStorage.removeItem('draft:prompt');
+      sessionStorage.removeItem('draft:new-trip');
       queryClient.clear();
       queryClient.setQueryData(['session'], null);
       void navigate('/');

@@ -35,6 +35,10 @@ export function moneyOf({ doc, live, ledger }: Pick<Trip, 'doc' | 'live' | 'ledg
     budget: doc.brief.targetBudgetIdr.value,
     people: ledger.travelers,
     rides: ridesCost(doc, live, ledger.travelers),
+    kinds: countedBookings(doc).reduce<NonNullable<Money['kinds']>>(
+      (all, b) => ({ ...all, [b.category]: (all[b.category] ?? 0) + (b.amountIdr ?? 0) }),
+      {},
+    ),
   };
 }
 
@@ -78,154 +82,157 @@ export function BudgetView() {
   const count = (f: Filter) => all.filter((o) => MATCH[f](o.booking)).length;
   const money = moneyOf(trip);
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-3 lg:grid-cols-[22rem_minmax(0,1fr)] lg:gap-4">
-      <div className="flex flex-col gap-2.5 lg:sticky lg:top-18">
-        <MoneyPanel
-          {...money}
-          className="rounded-2xl"
-          note={
-            <>
-              {ledger.travelers > 1 && <p>{formatIdr(ledger.perPersonIdr)} per person</p>}
-              {money.budget !== null && <p>Your budget is {formatIdr(money.budget)}</p>}
-              {money.rides && (
-                <p>
-                  {money.rides.maxIdr
-                    ? `Rides may add ${idrRange(money.rides.minIdr, money.rides.maxIdr)}, paid on the way`
-                    : 'Rides are not included. Their prices are not known here'}
-                </p>
-              )}
-              {ledger.unpricedBookingIds.length > 0 && (
-                <p>
-                  {plural(ledger.unpricedBookingIds.length, 'booking')} without a rupiah price{' '}
-                  {ledger.unpricedBookingIds.length === 1 ? 'is' : 'are'} not counted
-                </p>
-              )}
-            </>
-          }
-          action={
-            <Button
-              variant="onInk"
-              size="sm"
-              icon={<PaperclipIcon weight="bold" />}
-              onClick={() => openDialog({ kind: 'proof' })}
-            >
-              Add a booking file
-            </Button>
-          }
-        />
-        <ProofList className="bg-paper shadow-card" />
-      </div>
-      <div className="@container min-w-0">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="display text-2xl max-md:sr-only">Bookings and costs</h2>
-          <Segmented
-            label="Show"
-            value={filter}
-            onChange={setFilter}
-            fill
-            className="sm:w-104!"
-            options={[
-              { value: 'all', label: 'All' },
-              // Few stops need a booking, so a number here would read as a list of chores.
-              { value: 'open', label: 'To book' },
-              { value: 'later', label: 'Pay later', count: count('later') },
-              { value: 'paid', label: 'Paid', count: count('paid') },
-            ]}
-          />
-        </div>
-        {all.length + bare.length + ideas.length === 0 ? (
-          <EmptyState
-            art={<Obj name="wallet" className="size-16" />}
-            title="No costs yet"
+    // Beside Koper a laptop has the width of a tablet, so the page itself decides.
+    <div className="@container">
+      <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-3 @min-[50rem]:grid-cols-[22rem_minmax(0,1fr)] @min-[50rem]:gap-4">
+        <div className="flex flex-col gap-2.5 @min-[50rem]:sticky @min-[50rem]:top-18">
+          <MoneyPanel
+            {...money}
+            className="rounded-2xl"
+            note={
+              <>
+                {ledger.travelers > 1 && <p>{formatIdr(ledger.perPersonIdr)} per person</p>}
+                {money.budget !== null && <p>Your budget is {formatIdr(money.budget)}</p>}
+                {money.rides && (
+                  <p>
+                    {money.rides.maxIdr
+                      ? `Rides may add ${idrRange(money.rides.minIdr, money.rides.maxIdr)}, paid on the way`
+                      : 'Rides are not included. Their prices are not known here'}
+                  </p>
+                )}
+                {ledger.unpricedBookingIds.length > 0 && (
+                  <p>
+                    {plural(ledger.unpricedBookingIds.length, 'booking')} without a rupiah price{' '}
+                    {ledger.unpricedBookingIds.length === 1 ? 'is' : 'are'} not counted
+                  </p>
+                )}
+              </>
+            }
             action={
               <Button
-                icon={<PlusIcon weight="bold" />}
-                onClick={() => openDialog({ kind: 'add', dayId: doc.days[0]?.id ?? null })}
+                variant="onInk"
+                size="sm"
+                icon={<PaperclipIcon weight="bold" />}
+                onClick={() => openDialog({ kind: 'proof' })}
               >
-                Add a stop
+                Add a booking file
               </Button>
             }
-          >
-            Prices appear here as soon as the plan has flights, a stay or stops.
-          </EmptyState>
-        ) : shown.length === 0 ? (
-          <p className="mt-3 rounded-2xl bg-paper p-6 text-center shadow-card">
-            {filter === 'open' ? 'Everything is booked.' : 'Nothing here yet.'}
-          </p>
-        ) : (
-          <div className="mt-3 grid gap-3 @min-[38rem]:grid-cols-2">
-            {filter === 'open' && (
-              <p className="px-1 text-sm text-slate @min-[38rem]:col-span-2">
-                Flights and the stay need a booking. Most other stops can be paid when you are
-                there.
-              </p>
-            )}
-            {(Object.keys(CATEGORIES) as Booking['category'][]).map((category) => {
-              const rows = shown.filter((o) => o.booking.category === category);
-              if (!rows.length) return null;
-              const { label, object } = CATEGORIES[category];
-              return (
-                <section
-                  key={category}
-                  aria-label={label}
-                  className="min-w-0 rounded-2xl bg-paper shadow-card"
-                >
-                  <header className="flex items-center gap-2 px-3 pt-2.5 pb-1 sm:px-4">
-                    <Obj name={object} className="size-6" />
-                    <h3 className="flex-1 font-semibold">{label}</h3>
-                    {rows.length > 1 && (
-                      <span className="text-sm font-semibold text-slate">
-                        {formatIdr(rows.reduce((s, o) => s + (o.booking.amountIdr ?? 0), 0))}
-                      </span>
-                    )}
-                  </header>
-                  <ul className="divide-y divide-rule px-3 sm:px-4">
-                    {rows.map((o) => (
-                      <CostRow key={o.booking.id} owner={o} now={trip.live.now} />
-                    ))}
-                  </ul>
-                </section>
-              );
-            })}
+          />
+          <ProofList className="bg-paper shadow-card" />
+        </div>
+        <div className="@container min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="display text-2xl max-md:sr-only">Bookings and costs</h2>
+            <Segmented
+              label="Show"
+              value={filter}
+              onChange={setFilter}
+              fill
+              className="sm:w-104!"
+              options={[
+                { value: 'all', label: 'All' },
+                // Few stops need a booking, so a number here would read as a list of chores.
+                { value: 'open', label: 'To book' },
+                { value: 'later', label: 'Pay later', count: count('later') },
+                { value: 'paid', label: 'Paid', count: count('paid') },
+              ]}
+            />
           </div>
-        )}
-        {filter === 'all' && ideas.length > 0 && (
-          <section aria-label="In Ideas" className="mt-3 rounded-2xl bg-paper shadow-card">
-            <header className="px-3 pt-3 pb-1 sm:px-4">
-              <h3 className="font-semibold">In Ideas, not counted</h3>
-              <p className="text-sm text-slate">They count once they have a day.</p>
-            </header>
-            <ul className="divide-y divide-rule px-3 sm:px-4">
-              {ideas.map((o) => (
-                <CostRow key={o.booking.id} owner={o} now={trip.live.now} />
-              ))}
-            </ul>
-          </section>
-        )}
-        {filter === 'all' && bare.length > 0 && (
-          <section aria-label="Without a price" className="mt-3 rounded-2xl bg-paper shadow-card">
-            <h3 className="px-3 pt-3 pb-1 font-semibold sm:px-4">Without a price</h3>
-            <ul className="divide-y divide-rule px-3 sm:px-4">
-              {bare.map((item) => (
-                <li key={item.id} className="flex min-h-11 items-center gap-2.5 py-1">
-                  <DayDot doc={doc} dayId={item.dayId} />
-                  <button
-                    type="button"
-                    className="min-w-0 flex-1 truncate text-left hover:underline"
-                    onClick={() => showItem(doc, item.id)}
+          {all.length + bare.length + ideas.length === 0 ? (
+            <EmptyState
+              art={<Obj name="wallet" className="size-16" />}
+              title="No costs yet"
+              action={
+                <Button
+                  icon={<PlusIcon weight="bold" />}
+                  onClick={() => openDialog({ kind: 'add', dayId: doc.days[0]?.id ?? null })}
+                >
+                  Add a stop
+                </Button>
+              }
+            >
+              Prices appear here as soon as the plan has flights, a stay or stops.
+            </EmptyState>
+          ) : shown.length === 0 ? (
+            <p className="mt-3 rounded-2xl bg-paper p-6 text-center shadow-card">
+              {filter === 'open' ? 'Everything is booked.' : 'Nothing here yet.'}
+            </p>
+          ) : (
+            <div className="mt-3 grid gap-3 @min-[38rem]:grid-cols-2">
+              {filter === 'open' && (
+                <p className="px-1 text-sm text-slate @min-[38rem]:col-span-2">
+                  Flights and the stay need a booking. Most other stops can be paid when you are
+                  there.
+                </p>
+              )}
+              {(Object.keys(CATEGORIES) as Booking['category'][]).map((category) => {
+                const rows = shown.filter((o) => o.booking.category === category);
+                if (!rows.length) return null;
+                const { label, object } = CATEGORIES[category];
+                return (
+                  <section
+                    key={category}
+                    aria-label={label}
+                    className="min-w-0 rounded-2xl bg-paper shadow-card"
                   >
-                    {item.label}
-                  </button>
-                  <PriceButton
-                    target={{ kind: 'item', item }}
-                    booking={null}
-                    className="text-signal"
-                  />
-                </li>
-              ))}
-            </ul>
-          </section>
-        )}
+                    <header className="flex items-center gap-2 px-3 pt-2.5 pb-1 sm:px-4">
+                      <Obj name={object} className="size-6" />
+                      <h3 className="flex-1 font-semibold">{label}</h3>
+                      {rows.length > 1 && (
+                        <span className="text-sm font-semibold text-slate">
+                          {formatIdr(rows.reduce((s, o) => s + (o.booking.amountIdr ?? 0), 0))}
+                        </span>
+                      )}
+                    </header>
+                    <ul className="divide-y divide-rule px-3 sm:px-4">
+                      {rows.map((o) => (
+                        <CostRow key={o.booking.id} owner={o} now={trip.live.now} />
+                      ))}
+                    </ul>
+                  </section>
+                );
+              })}
+            </div>
+          )}
+          {filter === 'all' && ideas.length > 0 && (
+            <section aria-label="In Ideas" className="mt-3 rounded-2xl bg-paper shadow-card">
+              <header className="px-3 pt-3 pb-1 sm:px-4">
+                <h3 className="font-semibold">In Ideas, not counted</h3>
+                <p className="text-sm text-slate">They count once they have a day.</p>
+              </header>
+              <ul className="divide-y divide-rule px-3 sm:px-4">
+                {ideas.map((o) => (
+                  <CostRow key={o.booking.id} owner={o} now={trip.live.now} />
+                ))}
+              </ul>
+            </section>
+          )}
+          {filter === 'all' && bare.length > 0 && (
+            <section aria-label="Without a price" className="mt-3 rounded-2xl bg-paper shadow-card">
+              <h3 className="px-3 pt-3 pb-1 font-semibold sm:px-4">Without a price</h3>
+              <ul className="divide-y divide-rule px-3 sm:px-4">
+                {bare.map((item) => (
+                  <li key={item.id} className="flex min-h-11 items-center gap-2.5 py-1">
+                    <DayDot doc={doc} dayId={item.dayId} />
+                    <button
+                      type="button"
+                      className="min-w-0 flex-1 truncate text-left hover:underline"
+                      onClick={() => showItem(doc, item.id)}
+                    >
+                      {item.label}
+                    </button>
+                    <PriceButton
+                      target={{ kind: 'item', item }}
+                      booking={null}
+                      className="text-signal"
+                    />
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+        </div>
       </div>
     </div>
   );

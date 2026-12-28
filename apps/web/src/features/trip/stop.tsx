@@ -24,19 +24,19 @@ import {
   TrashIcon,
 } from '@phosphor-icons/react';
 import { useState, type HTMLAttributes, type KeyboardEvent, type ReactNode } from 'react';
-import { newId } from '../../lib/data/client.js';
 import { dayMonth, formatIdr, minutes, shortIdr, weekday } from '../../lib/format.js';
 import { Button, IconButton } from '../../ui/button.js';
 import { cx } from '../../ui/cx.js';
 import { StopNumber } from '../../ui/day.js';
 import { Input, Select, Textarea } from '../../ui/fields.js';
 import { Koper } from '../../ui/koper.js';
+import { followInto, Reveal } from '../../ui/motion.js';
 import { ObjTile, objectFor } from '../../ui/objects.js';
 import { Menu, MenuItem, MenuRule, MenuSub } from '../../ui/overlay.js';
 import { openDialog, setDesk, useDesk, useTrip } from './context.js';
 import { askKoper } from './ask.js';
 import { FindingLine, stopFindings } from './findings.js';
-import { useMove } from './move.js';
+import { copyStop, removeStop, useMove } from './move.js';
 import { timeText } from './when.js';
 import { PlaceSearch } from './place.js';
 import { PriceButton, sourceText, STATUS_LABELS } from './price.js';
@@ -55,16 +55,19 @@ export function Stop({
   number,
   handle,
   lifted = false,
+  quiet = false,
 }: {
   item: Item;
   number?: number | undefined;
   /** Drag listeners. A mouse drags the row at once, a finger after a short hold. */
   handle?: HTMLAttributes<HTMLElement> | undefined;
   lifted?: boolean;
+  /** Something is being dragged over it, which is no pointing at this one. */
+  quiet?: boolean;
 }) {
   const { doc, live, findings } = useTrip();
   const open = useDesk((s) => s.open === item.id) && !lifted;
-  const hinted = useDesk((s) => s.hint === item.id);
+  const hinted = useDesk((s) => s.hint === item.id) && !quiet;
   const fresh = useDesk((s) => s.fresh.includes(item.id));
   const move = useMove(item);
   const booking = bookingOf(doc, item);
@@ -75,14 +78,7 @@ export function Stop({
   const hours = place && start !== null ? hoursAt(place, start, item.startZone) : null;
   const toggle = () => {
     setDesk({ open: open ? null : item.id });
-    // What opened near the bottom would be under the tab bar.
-    if (!open) {
-      requestAnimationFrame(() =>
-        document
-          .getElementById(`stop-${item.id}`)
-          ?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }),
-      );
-    }
+    if (!open) followInto(`stop-${item.id}`);
   };
   // A round trip has one price, shown on its first flight.
   const shared =
@@ -126,7 +122,7 @@ export function Stop({
       onPointerEnter={(e) => e.pointerType === 'mouse' && setDesk({ hint: item.id })}
       onPointerLeave={() => setDesk({ hint: null })}
       className={cx(
-        'group/stop scroll-mt-36 scroll-mb-28 rounded-lg bg-paper transition-shadow duration-150',
+        'group/stop scroll-mt-36 scroll-mb-28 max-md:scroll-mb-38 rounded-lg bg-paper transition-shadow duration-150',
         'has-[[data-toggle]:focus-visible]:outline-2 has-[[data-toggle]:focus-visible]:outline-offset-2 has-[[data-toggle]:focus-visible]:outline-ink',
         (open || hinted) && !lifted && 'ring-2 ring-deep',
         lifted && 'rotate-1 shadow-lift',
@@ -236,7 +232,7 @@ export function Stop({
       {problems.map((d) => (
         <FindingLine key={d.id} finding={d} className="mx-1.5 mb-1.5" />
       ))}
-      {open && (
+      <Reveal open={open}>
         <Details item={item} hours={hours}>
           <div className="flex items-center gap-2">
             <span className="flex-1">
@@ -257,7 +253,7 @@ export function Stop({
             </PriceButton>
           </div>
         </Details>
-      )}
+      </Reveal>
     </article>
   );
 }
@@ -542,15 +538,9 @@ function Committed({
 }
 
 function StopMenu({ item }: { item: Item }) {
-  const { doc, edit } = useTrip();
+  const trip = useTrip();
+  const { doc } = trip;
   const move = useMove(item);
-  const duplicate = () => {
-    const { id: _id, stamps: _s, order: _o, dayId, bookingId: _b, locked: _l, ...copy } = item;
-    edit(
-      [{ type: 'add_item', itemId: newId('item'), dayId, afterItemId: item.id, item: copy }],
-      `Copy of ${item.label}`,
-    );
-  };
   return (
     <Menu
       trigger={
@@ -594,14 +584,13 @@ function StopMenu({ item }: { item: Item }) {
           Attach a booking
         </MenuItem>
       )}
-      <MenuItem icon={<CopyIcon />} onSelect={duplicate}>
-        Duplicate
-      </MenuItem>
-      <MenuItem
-        icon={<TrashIcon />}
-        danger
-        onSelect={() => edit([{ type: 'remove_item', itemId: item.id }], `Deleted ${item.label}`)}
-      >
+      {/* Nobody takes the same flight twice. */}
+      {item.type !== 'flight' && (
+        <MenuItem icon={<CopyIcon />} onSelect={() => copyStop(trip, item)}>
+          Duplicate
+        </MenuItem>
+      )}
+      <MenuItem icon={<TrashIcon />} danger onSelect={() => removeStop(trip, item)}>
         Delete
       </MenuItem>
     </Menu>

@@ -165,6 +165,7 @@ export const OfferSchema = z.strictObject({
 });
 export type Offer = z.infer<typeof OfferSchema>;
 
+export type Travelers = z.infer<typeof TravelersSchema>;
 export const TravelersSchema = z.strictObject({
   adults: z.int().min(1).max(9),
   children: z.int().min(0).max(8),

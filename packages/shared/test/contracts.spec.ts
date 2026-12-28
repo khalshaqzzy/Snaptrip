@@ -218,6 +218,7 @@ describe('change receipt', () => {
         label: 'Stop a',
         action: 'parked',
         stop: { type: 'activity', day: 0, startTime: '10:00' },
+        from: { day: 1, startTime: '10:00' },
       },
     ]);
   });
