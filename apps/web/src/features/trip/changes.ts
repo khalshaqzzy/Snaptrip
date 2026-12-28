@@ -136,6 +136,9 @@ export function countText(all: readonly Row[]): string {
   const said = (['added', 'moved', 'changed', 'removed', 'parked', 'priced'] as const)
     .filter((a) => count(a) > 0)
     .map((a) => `${count(a)} ${a === 'parked' ? 'moved to Ideas' : a}`);
+  // More people change a few stops and the price of nearly every other one.
+  const prices = all.filter((r) => r.entity === 'booking').length;
+  if (prices > stops.length && stops.length) said.push(`${plural(prices, 'price')} updated`);
   return said.join(', ') || plural(rows.length, 'change');
 }
 

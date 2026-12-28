@@ -7,7 +7,7 @@ import type {
 } from '@snaptrip/shared';
 import { ArrowCounterClockwiseIcon } from '@phosphor-icons/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { data, errorText, newId, queryClient } from '../../lib/data/client.js';
+import { data, errorText, newId, persist, queryClient } from '../../lib/data/client.js';
 import { formatIdr, plural, signedIdr } from '../../lib/format.js';
 import { Button } from '../../ui/button.js';
 import { LoadFailed, Skeleton } from '../../ui/feedback.js';
@@ -224,11 +224,9 @@ function EntryRow({ entry }: { entry: Entry }) {
     mutationFn: async () => {
       await savedVersion(id);
       const mutation = newId('restore');
-      const result = await data().remix.restore({
-        tripId: id,
-        itemId: entry.itemId,
-        clientMutationId: mutation,
-      });
+      const result = await persist(() =>
+        data().remix.restore({ tripId: id, itemId: entry.itemId, clientMutationId: mutation }),
+      );
       if (result.status === 'error') throw new Error(result.error.message);
       acceptTrip(result.trip);
       rememberEdit(id, mutation, `${entry.originalLabel ?? entry.label} put back`);

@@ -1,5 +1,9 @@
+import { fileURLToPath } from 'node:url';
 import type { Page, Route } from '@playwright/test';
-import { button, closeKoper, expect, koper, signIn, tell, test } from './app.js';
+import { button, closeKoper, expect, koper, signIn, tell, test, view } from './app.js';
+
+const sample = (name: string) =>
+  fileURLToPath(new URL(`../../../content/samples/${name}.pdf`, import.meta.url));
 
 /** What can go wrong between a browser and the real API. The mock has its own version of this. */
 
@@ -18,9 +22,12 @@ async function openTrip(page: Page): Promise<string[]> {
 
 /** The first request arrives, and its answer does not. */
 async function loseFirstAnswer(page: Page, url: string | RegExp): Promise<void> {
+  await loseAnswers(page, url, 1);
+}
+async function loseAnswers(page: Page, url: string | RegExp, count: number): Promise<void> {
   let lost = 0;
   await page.route(url, async (route) => {
-    if (lost++) return route.continue();
+    if (route.request().method() === 'GET' || lost++ >= count) return route.continue();
     await route.fetch();
     return route.abort();
   });
@@ -298,4 +305,137 @@ test('says that it is offline when a page cannot be fetched, and leads back', as
   await expect(page.getByRole('heading', { name: 'You are offline' })).toBeVisible();
   await page.context().setOffline(false);
   await expect(page.getByRole('heading', { name: 'You are offline' })).toBeHidden();
+});
+
+test('really takes back an edit that was saved without an answer', async ({ page }) => {
+  const before = await openTrip(page);
+  await loseAnswers(page, '**/api/trips/*/ops', 3);
+  await moveSecondStop(page);
+  await expect(page.getByRole('alert').getByText('Your changes are not saved yet')).toBeVisible();
+  await button(page, /^Undo: /).click();
+  await expect(page.getByText(/^Undid: /)).toBeVisible();
+  await expect.poll(() => order(page)).toEqual(before);
+  await page.reload();
+  await expect(page.getByRole('article').nth(2)).toBeVisible();
+  expect(await order(page)).toEqual(before);
+});
+
+test('gives up on a request that never answers, and sends it again', async ({ page }) => {
+  await openTrip(page);
+  let asked = 0;
+  await page.route('**/api/trips/*/ops', (route) => (asked++ ? route.continue() : undefined));
+  await moveSecondStop(page);
+  const saved = page.getByRole('status').getByText('Saved', { exact: true });
+  await expect(saved).toBeHidden();
+  await expect(saved).toBeAttached({ timeout: 20_000 });
+  expect(asked).toBe(2);
+});
+
+test('does not send a message while changes are not saved', async ({ page }) => {
+  await openTrip(page);
+  let started = 0;
+  await page.route('**/api/trips/*/ops', (route) => route.fulfill({ status: 502, body: '' }));
+  await page.route(/\/api\/trips\/[^/]+\/runs$/, (route) => {
+    if (route.request().method() === 'POST') started += 1;
+    return route.continue();
+  });
+  await moveSecondStop(page);
+  await expect(page.getByRole('alert').getByText('Your changes are not saved yet')).toBeVisible();
+  await tell(page, 'Add a coffee stop');
+  await expect(koper(page).getByText(/Your last changes are not saved yet/)).toBeVisible();
+  await expect(page.getByLabel('Message to Koper')).toHaveValue('Add a coffee stop');
+  expect(started).toBe(0);
+});
+
+test('does not take back an answer when the last change was made elsewhere', async ({ page }) => {
+  await openTrip(page);
+  await tell(page, 'Add a coffee stop');
+  await expect(koper(page).getByLabel('What changed').last()).toBeVisible({ timeout: 20_000 });
+  await expect(button(koper(page), 'Send')).toBeVisible();
+  const other = await page.context().newPage();
+  await other.goto(page.url());
+  await expect(other.getByRole('article').nth(2)).toBeVisible();
+  await closeKoper(other);
+  await moveSecondStop(other);
+  await expect(other.getByRole('status').getByText('Saved', { exact: true })).toBeAttached();
+  await tell(page, 'undo that');
+  await expect(page.getByText(/made by hand, and not from this page/)).toBeVisible();
+  await expect(koper(page).getByText(/^Taken back/)).toHaveCount(0);
+});
+
+test('shows a trip as published although the answer was lost', async ({ page }) => {
+  await openTrip(page);
+  await page.goto(`${new URL(page.url()).pathname}/publish`);
+  await loseFirstAnswer(page, '**/api/trips/*/publish');
+  await button(page, /^Publish$/).click();
+  await expect(page.getByRole('link', { name: 'View page' }).filter({ visible: true })).toBeVisible(
+    { timeout: 15_000 },
+  );
+  await expect(page.getByText('Not published')).toHaveCount(0);
+});
+
+test('confirms a booking file once when the answer is lost', async ({ page }) => {
+  await openTrip(page);
+  await loseFirstAnswer(page, '**/api/proofs/*/confirm');
+  await closeKoper(page);
+  await view(page, 'Budget');
+  await button(page, 'Add a booking file').click();
+  await page.setInputFiles('[role=dialog] input[type=file]', sample('sample-flight-return'));
+  const confirm = button(page, /^(Update|Add to) my plan/);
+  await expect(confirm).toBeVisible({ timeout: 20_000 });
+  await confirm.click();
+  await expect(page.getByText(/is in your plan and locked/)).toBeVisible();
+  await expect(page.getByText('Rp 3.450.000').filter({ visible: true }).first()).toBeVisible();
+  await button(page, /^Undo: Booking of/).click();
+  await expect(page.getByText(/^Undid: Booking of/)).toBeVisible();
+});
+
+test('moves the trip to the dates of a booking file with one save', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/');
+  await page
+    .getByLabel('Describe your trip')
+    .fill('4 days in Bali from Jakarta for 2 people, 12-15 March 2027');
+  await button(page, 'Plan this trip').click();
+  await page.waitForURL(/\/trip\//);
+  await expect(page.getByText('4 days are planned').first()).toBeVisible({ timeout: 25_000 });
+  await closeKoper(page);
+  await view(page, 'Budget');
+  await button(page, 'Add a booking file').click();
+  await page.setInputFiles('[role=dialog] input[type=file]', sample('sample-flight-return'));
+  await button(page, 'Use these dates').click({ timeout: 20_000 });
+  const details = page.getByRole('dialog', { name: 'Trip details' });
+  await expect(details.getByLabel('When')).toContainText('12 – 15 Feb');
+  await button(details, 'Save details').click();
+  await expect(details).toBeHidden();
+  await expect(button(page, /^Change trip details: Bali, 12 – 15 Feb/)).toBeVisible();
+});
+
+test('opens the trip when Koper cannot start on it', async ({ page }) => {
+  await signIn(page);
+  await page.route(/\/api\/trips\/[^/]+\/runs$/, (route) =>
+    route.request().method() === 'POST'
+      ? route.fulfill({
+          status: 429,
+          json: { code: 'RATE_LIMITED', message: 'Koper needs a rest. You can edit by hand' },
+        })
+      : route.continue(),
+  );
+  await page.goto('/');
+  await page.getByLabel('Describe your trip').fill('4 days in Solo');
+  await button(page, 'Plan this trip').click();
+  await page.waitForURL(/\/trip\//);
+  await expect(page.getByText('Koper needs a rest').first()).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Nothing planned yet' })).toBeVisible();
+});
+
+test('goes back from a sheet on a page that was opened from a link', async ({ page }) => {
+  await signIn(page);
+  const fresh = await page.context().newPage();
+  await fresh.goto('/new');
+  await fresh.getByLabel('When').click();
+  await expect(fresh.getByRole('dialog')).toBeVisible();
+  await fresh.goBack();
+  await expect(fresh.getByRole('dialog')).toBeHidden();
+  expect(new URL(fresh.url()).pathname).toBe('/new');
 });

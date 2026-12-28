@@ -167,8 +167,10 @@ export function Menu({
 }) {
   const button = useRef<HTMLButtonElement>(null);
   const pressed = useRef(false);
+  const [open, setOpen] = useState(false);
+  useClosedByBack(open, () => setOpen(false));
   return (
-    <DropdownMenu.Root modal={false}>
+    <DropdownMenu.Root modal={false} open={open} onOpenChange={setOpen}>
       <DropdownMenu.Trigger ref={button} asChild>
         {trigger}
       </DropdownMenu.Trigger>
@@ -329,6 +331,7 @@ export function Popover({
   foot?: boolean;
   className?: string;
 }) {
+  useClosedByBack(open ?? false, () => onOpenChange?.(false));
   return (
     <RPopover.Root {...(open !== undefined && { open })} {...(onOpenChange && { onOpenChange })}>
       <RPopover.Trigger asChild>{trigger}</RPopover.Trigger>

@@ -10,7 +10,7 @@ import {
 import { useMutation } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link, useNavigate, useViewTransitionState } from 'react-router';
-import { data, errorSentence, queryClient } from '../../lib/data/client.js';
+import { data, errorSentence, persistRemoval, queryClient } from '../../lib/data/client.js';
 import { mediaUrl } from '../../lib/data/media.js';
 import { dateSpan, dayOfMonth, formatIdr, month, plural } from '../../lib/format.js';
 import { daysBetween } from '@snaptrip/shared';
@@ -401,7 +401,8 @@ function TripMenu({
 
 function DeleteTrip({ trip, onClose }: { trip: TripSummary | null; onClose: () => void }) {
   const remove = useMutation({
-    mutationFn: (tripId: string) => data().trips.delete({ tripId }),
+    mutationFn: (tripId: string) =>
+      persistRemoval(() => data().trips.delete({ tripId }), 'NOT_FOUND'),
     onSuccess: (_, tripId) => {
       queryClient.setQueryData<TripSummary[]>(['trips'], (old) =>
         old?.filter((t) => t.id !== tripId),

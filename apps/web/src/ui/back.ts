@@ -24,3 +24,10 @@ export function onOpened(run: () => void): () => void {
   watchers.add(run);
   return () => void watchers.delete(run);
 }
+
+/**
+ * Whether the page before this one is ours. An entry that only holds the page while something lies over
+ * it (`held`) does not count.
+ */
+export const cameFromHere = (): boolean =>
+  (history.state?.idx ?? 0) > (history.state?.usr?.held ? 1 : 0);

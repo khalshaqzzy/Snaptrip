@@ -100,8 +100,8 @@ export function BudgetView() {
                 {money.rides && (
                   <p>
                     {money.rides.maxIdr
-                      ? `Rides may add ${idrRange(money.rides.minIdr, money.rides.maxIdr)}, paid on the way${money.rides.unknown ? `. ${plural(money.rides.unknown, 'ride')} without a price yet` : ''}`
-                      : 'Rides are not included. Their prices are not known here'}
+                      ? `Rides between stops may add ${idrRange(money.rides.minIdr, money.rides.maxIdr)}, paid on the way${money.rides.unknown ? `. ${plural(money.rides.unknown, 'ride')} without a price yet` : ''}`
+                      : 'Rides between stops are not included. Their prices are not known here'}
                   </p>
                 )}
                 {ledger.unpricedBookingIds.length > 0 && (
@@ -322,7 +322,9 @@ function CostRow({ owner: { booking, items, leg }, now }: { owner: Owner; now: s
             icon={stale ? <ArrowsClockwiseIcon weight="bold" /> : undefined}
             onClick={() =>
               openDialog(
-                first.type === 'flight' ? { kind: 'flights' } : { kind: 'stays', itemId: first.id },
+                first.type === 'flight'
+                  ? { kind: 'flights', again: stale }
+                  : { kind: 'stays', itemId: first.id },
               )
             }
           >

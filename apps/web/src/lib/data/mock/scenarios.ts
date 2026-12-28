@@ -751,7 +751,7 @@ const coldStart: Scenario = async (api) => {
 
   const planLabels = [
     'Trip brief',
-    'Flights and stay',
+    'Travel and stay',
     ...Array.from({ length: dayCount }, (_, i) => `Day ${i + 1}`),
     'Check timing and budget',
   ];

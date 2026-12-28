@@ -212,17 +212,25 @@ export class Proofs implements OnApplicationBootstrap {
     });
   }
 
+  /**
+   * Leaves out what was not confirmed yet. A file that a booking of the plan came from stays with the
+   * trip, so it can still be opened and deleted. Asked twice, the answer is the same.
+   */
   async discard(userId: string, proofId: string): Promise<Proof> {
-    await this.owned(userId, proofId);
+    const known = await this.owned(userId, proofId);
+    const booking = await this.db
+      .selectFrom('bookings')
+      .select('booking_id')
+      .where('document_id', '=', proofId)
+      .executeTakeFirst();
     const row = await this.db
       .updateTable('booking_documents')
-      .set({ status: 'discarded' })
+      .set({ status: booking ? 'confirmed' : 'discarded' })
       .where('id', '=', proofId)
       .where('status', '!=', 'confirmed')
       .returningAll()
       .executeTakeFirst();
-    if (!row) throw new SnaptripError('CONFLICT', 'This booking file was already confirmed');
-    return toProof(row);
+    return toProof(row ?? { ...known, status: 'confirmed' });
   }
 
   async file(

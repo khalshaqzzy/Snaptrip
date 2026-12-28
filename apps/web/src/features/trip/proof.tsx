@@ -25,7 +25,15 @@ import {
 } from '@phosphor-icons/react';
 import { useMutation } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { data, errorSentence, errorText, newId, queryClient } from '../../lib/data/client.js';
+import {
+  data,
+  errorSentence,
+  errorText,
+  newId,
+  persist,
+  persistRemoval,
+  queryClient,
+} from '../../lib/data/client.js';
 import { dateSpan, dayMonth, plural, weekday } from '../../lib/format.js';
 import { Button, IconButton } from '../../ui/button.js';
 import { cx } from '../../ui/cx.js';
@@ -398,9 +406,10 @@ function Review({ proof, itemId }: { proof: Proof; itemId: string | null }) {
 function DeleteFile({ proof }: { proof: Proof }) {
   const [sure, setSure] = useState(false);
   const remove = useMutation({
-    mutationFn: () => data().proofs.remove({ proofId: proof.id }),
-    onSuccess: ({ trip }) => {
-      acceptTrip(trip);
+    mutationFn: () =>
+      persistRemoval(() => data().proofs.remove({ proofId: proof.id }), 'NOT_FOUND'),
+    onSuccess: (answer) => {
+      if (answer) acceptTrip(answer.trip);
       queryClient.removeQueries({ queryKey: proofFileQuery(proof.id).queryKey });
       closeDialog();
       toast('File deleted');
@@ -655,17 +664,23 @@ function CheckBooking({
     }
   }, [doc, booking, proof.id, status, itemIds, input.amountIdr]);
 
+  // Pressed again after a lost answer it is the same confirmation, and not a second one.
+  const attempt = useRef({ key: '', id: '' });
   const confirm = useMutation({
     mutationFn: async () => {
-      const mutation = newId('proof');
+      const key = JSON.stringify([proof.id, index, input]);
+      if (attempt.current.key !== key) attempt.current = { key, id: newId('proof') };
+      const mutation = attempt.current.id;
       const baseVersion = await savedVersion(id);
-      const result = await data().proofs.confirm({
-        proofId: proof.id,
-        bookingIndex: index,
-        ...input,
-        clientMutationId: mutation,
-        baseVersion,
-      });
+      const result = await persist(() =>
+        data().proofs.confirm({
+          proofId: proof.id,
+          bookingIndex: index,
+          ...input,
+          clientMutationId: mutation,
+          baseVersion,
+        }),
+      );
       if (result.status === 'error')
         throw new SnaptripError(result.error.code, result.error.message);
       acceptTrip(result.trip);
@@ -691,11 +706,17 @@ function CheckBooking({
     },
   });
   const discard = useMutation({
-    mutationFn: () => data().proofs.discard({ proofId: proof.id }),
+    mutationFn: () => persist(() => data().proofs.discard({ proofId: proof.id })),
     onSuccess: (gone) => {
       keepProof(gone);
       closeDialog();
-      toast(index ? 'The rest of this file was left out' : 'File not used');
+      toast(
+        gone.status === 'discarded'
+          ? 'File not used'
+          : index
+            ? 'The rest of this file was left out'
+            : 'This file is in your plan already',
+      );
     },
     onError: (error) => toast({ tone: 'problem', message: errorText(error) }),
   });

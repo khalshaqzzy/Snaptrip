@@ -14,7 +14,7 @@ import {
 import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router';
-import { data, errorCode, errorSentence, queryClient } from '../../lib/data/client.js';
+import { data, errorCode, errorSentence, persist, queryClient } from '../../lib/data/client.js';
 import { dateSpan, dayMonthLong, plural, sentence } from '../../lib/format.js';
 import { useDebounced, useDraft, useTitle } from '../../lib/hooks.js';
 import { Button } from '../../ui/button.js';
@@ -113,6 +113,7 @@ function Editor({ doc }: { doc: TripDocument }) {
     queryFn: () => data().stories.publication({ tripId }),
     refetchInterval: (q) => (q.state.data?.state === 'checking' ? 1200 : false),
     refetchOnMount: 'always',
+    refetchOnReconnect: 'always',
   });
   const state = publication.data?.state ?? 'private';
   const slug = publication.data?.slug ?? null;
@@ -143,7 +144,16 @@ function Editor({ doc }: { doc: TripDocument }) {
   const publish = useMutation({
     mutationFn: async () => {
       await photosSaved();
-      return data().stories.publish({ tripId, ...choices, title: choices.title.trim() });
+      const request = { tripId, ...choices, title: choices.title.trim() };
+      return data()
+        .stories.publish(request)
+        .catch(async (error: unknown) => {
+          if (errorCode(error) !== null) throw error;
+          // The answer was lost, and the trip can be public all the same.
+          const now = await persist(() => data().stories.publication({ tripId })).catch(() => null);
+          if (!now) throw new Unconfirmed();
+          if (now.state !== 'checking' && now.state !== 'published_public') throw error;
+        });
     },
     // Before the answer: a title that is refused at once was sent as well.
     onMutate: () => set({ sent: choices.title }),
@@ -178,7 +188,8 @@ function Editor({ doc }: { doc: TripDocument }) {
   const answer = failed ? errorSentence(publish.error) : null;
   const sameTitle = sent === null || sent === choices.title;
   const onTitle = answer?.startsWith('The title ') ?? false;
-  const complaint = onTitle && !sameTitle ? null : answer;
+  const unsure = publish.error instanceof Unconfirmed;
+  const complaint = checking || live || (onTitle && !sameTitle) ? null : answer;
   const badTitle = (about === 'title' || onTitle) && sameTitle;
   const refused =
     badTitle ||
@@ -260,8 +271,14 @@ function Editor({ doc }: { doc: TripDocument }) {
             onTakeDown={() => setTakeDown(true)}
           />
           {complaint && !signedOut && (
-            <Notice tone="stop" role="alert" title="Not published">
-              {complaint}
+            <Notice
+              tone={unsure ? 'warn' : 'stop'}
+              role="alert"
+              title={unsure ? 'Not confirmed yet' : 'Not published'}
+            >
+              {unsure
+                ? 'The connection was lost while this was sent, so your trip may be public. This page shows it as soon as you are connected again.'
+                : complaint}
             </Notice>
           )}
           {cannot && (
@@ -422,6 +439,9 @@ function Editor({ doc }: { doc: TripDocument }) {
     </div>
   );
 }
+
+/** Sent, and nobody can say yet what came of it. */
+class Unconfirmed extends Error {}
 
 const LONG_CHECK_MS = 20_000;
 function Checking() {

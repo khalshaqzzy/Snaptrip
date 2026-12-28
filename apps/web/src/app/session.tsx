@@ -97,12 +97,15 @@ export const sessionQuery = {
     return now;
   },
 };
-document.addEventListener('visibilitychange', () => {
+const lookAgain = () => {
   if (document.visibilityState === 'visible' && useEnded.getState().ended) {
     // What was read a moment ago is the session that ended.
     void queryClient.fetchQuery({ ...sessionQuery, staleTime: 0 }).catch(() => undefined);
   }
-});
+};
+document.addEventListener('visibilitychange', lookAgain);
+// Two windows side by side are both visible the whole time.
+addEventListener('focus', lookAgain);
 
 export function useSession() {
   return useQuery(sessionQuery);

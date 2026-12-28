@@ -105,7 +105,7 @@ export class Progress {
       ready && (items.some((i) => i.type === 'stay') || (!copied && filled.some(Boolean)));
     const labels = [
       { label: copied ? 'Your dates and people' : FIRST_STEP, done: ready },
-      { label: 'Flights and stay', done: based },
+      { label: 'Travel and stay', done: based },
       ...filled.map((done, i) => {
         const label = `Day ${i + 1}`;
         // A day that only has a late landing stays empty while the next ones fill.

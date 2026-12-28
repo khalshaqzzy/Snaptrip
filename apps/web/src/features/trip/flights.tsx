@@ -74,9 +74,14 @@ function Flights() {
   const nothing = offers.length === 0;
   // Fares for other dates or people answer another question.
   const other = !nothing && offers.every((o) => o.outdated);
+  // "Check again" was pressed outside. The fares it is about stay on screen meanwhile.
+  const [again] = useState(() => {
+    const { dialog } = useDesk.getState();
+    return stale && dialog?.kind === 'flights' && dialog.again === true;
+  });
   useEffect(() => {
-    if (ready && !alone && (nothing || other)) mutate();
-  }, [ready, alone, nothing, other, mutate]);
+    if (ready && !alone && (nothing || other || again)) mutate();
+  }, [ready, alone, nothing, other, again, mutate]);
 
   const current = flights.map((i) => bookingOf(doc, i)).find(Boolean) ?? null;
   const way = flights.find((i) => i.bookingId === current?.id) ?? flights[0];

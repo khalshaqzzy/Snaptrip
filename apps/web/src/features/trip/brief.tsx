@@ -241,13 +241,17 @@ function BriefForm() {
   const { doc, live, edit, ledger } = useTrip();
   const { brief } = doc;
   const { value: dates } = brief.dates;
-  const before = dates ? daysBetween(dates.startDate, dates.endDate) + 1 : doc.days.length || 3;
+  const lengthOf = (d: typeof dates) =>
+    d ? daysBetween(d.startDate, d.endDate) + 1 : doc.days.length || 3;
+  const before = lengthOf(dates);
+  // The dates of a booking file, to save with one click.
+  const asked = useDesk((s) => (s.dialog?.kind === 'brief' ? s.dialog.dates : undefined)) ?? dates;
   const [form, setForm] = useState(() => ({
     title: brief.title.value,
     destinations: brief.destinations.value.join(', '),
     origin: brief.origin.value ?? '',
-    startDate: dates?.startDate ?? '',
-    days: before,
+    startDate: asked?.startDate ?? '',
+    days: lengthOf(asked),
     ...brief.travelers.value,
     budget: brief.targetBudgetIdr.value === null ? '' : formatIdr(brief.targetBudgetIdr.value),
     interests: brief.interests.value.join(', '),

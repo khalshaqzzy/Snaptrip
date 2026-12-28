@@ -209,6 +209,30 @@ describe('booking files', () => {
     expect(stored('proofs')).toEqual([]);
   });
 
+  it('stay with the trip when only a part of them was used', async () => {
+    reads(flight, { ...flight, confirmation_code: 'Z9Z9Z9' });
+    const [used, unused] = [await upload(), await upload()];
+    await provider.proofs.confirm({
+      proofId: used.id,
+      bookingIndex: 0,
+      paymentStatus: 'paid',
+      itemIds: null,
+      amountIdr: null,
+      clientMutationId: newId('m'),
+      baseVersion: trip.version,
+    });
+    // Twice, as when the first answer was lost.
+    for (const _ of [1, 2]) {
+      expect(await provider.proofs.discard({ proofId: used.id })).toMatchObject({
+        status: 'confirmed',
+      });
+      expect(await provider.proofs.discard({ proofId: unused.id })).toMatchObject({
+        status: 'discarded',
+      });
+    }
+    expect((await upload()).duplicateOf).toBe('ticket.pdf');
+  });
+
   it('are refused with the reason, whatever their name says', async () => {
     const png = await sharp({ create: { width: 4, height: 4, channels: 3, background: 'red' } })
       .png()

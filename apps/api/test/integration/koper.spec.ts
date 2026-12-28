@@ -140,7 +140,7 @@ describe('a first plan', () => {
         .data.steps.map((s) => [s.label, s.status]),
     ).toEqual([
       ['Trip brief', 'done'],
-      ['Flights and stay', 'done'],
+      ['Travel and stay', 'done'],
       ['Day 1', 'done'],
       ['Day 2', 'done'],
       ['Day 3', 'done'],
@@ -330,7 +330,7 @@ describe('a first plan that was stopped', () => {
         .data.steps.map((s) => [s.label, s.status]),
     ).toEqual([
       ['Trip brief', 'done'],
-      ['Flights and stay', 'done'],
+      ['Travel and stay', 'done'],
       ['Day 1', 'done'],
       ['Day 2', 'done'],
       ['Day 3', 'skipped'],
@@ -506,6 +506,89 @@ describe('changing a plan', () => {
     expect(toolAnswers(asked[1]!)[0]).toContain('the traveler changed the same thing');
     expect(toolAnswers(asked[1]!)[0]).toContain('16:00');
     expect(trip.items.c!.startTime).toBe('16:00');
+  });
+
+  const stay = (label: string, more: object = {}) => ({
+    do: 'set_stay',
+    label,
+    nightly_min_idr: 400_000,
+    nightly_max_idr: 600_000,
+    ...more,
+  });
+  const price = () => Object.values(trip.bookings).map((b) => b.amountIdr);
+
+  it('keeps the price of a stay for a night whatever the budget is, until it is another one', async () => {
+    const at = (a: Asked, label: string) => named(a, label);
+    const asked = fakeChatModel(
+      server.web,
+      edit(stay('Homestay in Ubud')),
+      { text: 'Planned' },
+      (a) =>
+        edit(
+          { do: 'set_trip', adults: 4, stated: ['adults'] },
+          {
+            do: 'set_stay',
+            stop: at(a, 'Homestay in Ubud'),
+            nightly_min_idr: 100_000,
+            nightly_max_idr: 200_000,
+          },
+        ),
+      { text: 'Four people' },
+      (a) =>
+        edit(stay('Hostel in Ubud', { stop: at(a, 'Homestay in Ubud'), nightly_max_idr: 400_000 })),
+      { text: 'A cheaper one' },
+      (a) =>
+        edit({
+          do: 'set_stay',
+          stop: at(a, 'Hostel in Ubud'),
+          nightly_min_idr: 300_000,
+          price_from_traveler: true,
+        }),
+      { text: 'Your price' },
+    );
+    await say('Add a homestay');
+    expect(price()).toEqual([1_500_000]);
+    await say('We are 4 now');
+    // Two rooms, and not the lower price that would fit the budget.
+    expect(price()).toEqual([3_000_000]);
+    expect(toolAnswers(asked[3]!).at(-1)).toContain('its price for a night stays what it was');
+    await say('Something cheaper');
+    expect(price()).toEqual([2_400_000]);
+    await say('It is 300rb a night');
+    expect(price()).toEqual([1_800_000]);
+  });
+
+  it('plans a trip through two cities with a stay in each', async () => {
+    trip = await provider.trips.create({ clientMutationId: newId('t'), setup: null });
+    fakeChatModel(
+      server.web,
+      edit(
+        {
+          do: 'set_trip',
+          destination: 'Yogyakarta',
+          and_then: ['Solo'],
+          days: 4,
+          stated: ['destination', 'days'],
+        },
+        stay('Homestay near Malioboro', { check_in_day: 1, check_out_day: 3 }),
+        stay('Homestay in Laweyan', { check_in_day: 3, check_out_day: 4 }),
+        ...[1, 2, 3, 4].map((day) => add(`Walk ${day}`, day, '10:00')),
+      ),
+      { text: 'Two cities' },
+      edit({ do: 'set_trip', destination: 'yogyakarta', days: 5 }),
+      { text: 'A day more' },
+    );
+    await say('Jogja 2 hari terus Solo 2 hari');
+    expect(trip.brief.destinations).toMatchObject({
+      value: ['Yogyakarta', 'Solo'],
+      provenance: 'stated',
+    });
+    expect(trip.brief.title.value).toBe('4 days in Yogyakarta and Solo');
+    const stays = Object.values(trip.items).filter((i) => i.type === 'stay');
+    expect(stays.map((i) => trip.bookings[i.bookingId!]!.amountIdr)).toEqual([1_000_000, 500_000]);
+    await say('Tambah sehari');
+    expect(trip.brief.destinations.value).toContain('Solo');
+    expect(trip.brief.title.value).toBe('5 days in Yogyakarta and Solo');
   });
 
   it('recounts its own estimates for more people, and no other price', async () => {

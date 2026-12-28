@@ -429,11 +429,12 @@ export class Toolbox {
   ): Promise<Map<string, FoundId>> {
     const city = newCity ?? doc.brief.destinations.value[0];
     const near = newCity ? null : await this.s.places.centre(doc);
+    const cities = [...new Set([city ?? '', ...doc.brief.destinations.value])].join(' ');
     const found = await Promise.all(
       wanted.map(async (name) => {
         // Without a point to look around, the name of the city has to do.
         const query = near || !city || name.includes(city) ? name : `${name}, ${city}`;
-        const place = await this.s.places.byName(query, near, city);
+        const place = await this.s.places.byName(query, near, cities);
         return [name, place.ok ? place.value : undefined] as const;
       }),
     );

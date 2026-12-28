@@ -1,5 +1,6 @@
 import { applyOps, OFFER_TTL_MS } from './apply.js';
 import type { EphemeralLiveContext, LivePlace } from './live.js';
+import { airportForCity } from './geography.js';
 import { computeLedger, formatIdr } from './money.js';
 import type { TripOp } from './ops.js';
 import {
@@ -294,6 +295,9 @@ function endsText(item: Item): string {
   return item.type === 'flight' ? `your flight lands${at}` : `${item.label} ends${at}`;
 }
 
+const leavesText = (flight: Item): string =>
+  `your flight leaves at ${flight.startTime ?? 'an unknown time'}`;
+
 /** Pure schedule and budget checks. Missing live data yields "unverified", never a guess. */
 export function diagnoseTrip(doc: TripDocument, live: EphemeralLiveContext): Diagnostic[] {
   return diagnose(doc, live, true);
@@ -331,6 +335,39 @@ function diagnose(doc: TripDocument, live: EphemeralLiveContext, fixes: boolean)
       return fix;
     };
 
+    const flights = items.filter((i) => i.type === 'flight');
+    const airport = airportForCity(doc.brief.destinations.value[0]);
+    const goesHome = (i: Item) => i.flight !== null && i.flight.from === airport;
+    // One flight in a trip of one day can go either way.
+    const twoWays = doc.days.length > 1 || flights.length > 1;
+    const outbound = dayIndex === 0 && twoWays ? flights.find((i) => !goesHome(i)) : undefined;
+    const lastFlight = dayIndex === doc.days.length - 1 ? flights.at(-1) : undefined;
+    const homebound =
+      lastFlight && (dayIndex > 0 || goesHome(lastFlight) || flights.length > 1)
+        ? lastFlight
+        : undefined;
+    // A meal hours before the flight there, or after the flight home, is in the wrong city. It can
+    // also be meant that way, so it is no error.
+    for (const item of stops.filter((i) => i.type === 'activity' || i.type === 'food')) {
+      const start = itemStart(item)!;
+      if (outbound && (itemEnd(item) ?? start) <= itemStart(outbound)!) {
+        add(
+          'TIME_OVERLAP',
+          'warning',
+          day.id,
+          [outbound.id, item.id],
+          `${item.label} is before ${outbound.label}`,
+          { onStop: `Starts before ${endsText(outbound)}` },
+        );
+      }
+      if (homebound && start >= (itemEnd(homebound) ?? itemStart(homebound)!)) {
+        const message = `${item.label} is after ${homebound.label}`;
+        add('TIME_OVERLAP', 'warning', day.id, [homebound.id, item.id], message, {
+          onStop: `Starts after ${leavesText(homebound)}`,
+        });
+      }
+    }
+
     const overlapping = new Set<string>();
     stops.forEach((next, i) => {
       const start = itemStart(next)!;
@@ -346,10 +383,15 @@ function diagnose(doc: TripDocument, live: EphemeralLiveContext, fixes: boolean)
         'error',
         day.id,
         [clash.id, item.id],
-        `${item.label} starts before ${clash.label} ${clash.type === 'flight' ? 'lands' : 'ends'}`,
+        clash === homebound
+          ? `${item.label} starts after ${clash.label} leaves`
+          : `${item.label} starts before ${clash.label} ${clash.type === 'flight' ? 'lands' : 'ends'}`,
         {
           quickFix: quickFix(),
-          onStop: `Starts before ${endsText(clash)}`,
+          onStop:
+            clash === homebound
+              ? `Starts after ${leavesText(clash)}`
+              : `Starts before ${endsText(clash)}`,
         },
       );
     });

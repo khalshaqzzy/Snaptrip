@@ -74,7 +74,12 @@ export const ChangeSchema = z.discriminatedUnion('do', [
       do: z.literal('set_trip'),
       title: Text.optional(),
       origin: Text.optional(),
-      destination: Text.optional().describe('one city or island'),
+      destination: Text.optional().describe('one city or island; of several, the first one'),
+      and_then: z
+        .array(Text)
+        .max(3)
+        .optional()
+        .describe('further cities or islands of the same trip, in the order they are visited'),
       start_date: z.iso.date().optional(),
       days: z.int().min(1).max(60).optional(),
       adults: z.int().min(1).max(9).optional(),
@@ -114,6 +119,10 @@ export const ChangeSchema = z.discriminatedUnion('do', [
       check_in_time: Time.optional(),
       nightly_min_idr: Money.optional().describe('usual price of one room for one night, from'),
       nightly_max_idr: Money.optional().describe('and up to'),
+      price_from_traveler: z
+        .boolean()
+        .default(false)
+        .describe('true only when the traveler named this price themselves'),
       why,
     })
     .describe('where the group sleeps; one price for all nights and rooms is worked out from it'),
@@ -279,9 +288,20 @@ export class Draft {
         [key]: { value, provenance: stated.has(as) || stated.has(key) ? 'stated' : 'assumed' },
       });
     if (change.origin) set('origin', change.origin, 'origin');
-    if (change.destination) {
-      set('destinations', [change.destination], 'destination');
-      const zone = zoneForCity(change.destination) ?? validZone(change.time_zone);
+    const [first, ...further] = brief.destinations.value;
+    if (change.destination || (change.and_then && first)) {
+      // What the plan says already stays as the traveler wrote it.
+      const again = plain(change.destination ?? first!) === plain(first ?? '');
+      const cities = [
+        again ? first! : change.destination!,
+        // "In Yogyakarta" for a trip that goes on to Solo is no reason to forget Solo.
+        ...(change.and_then ?? (again ? further : [])),
+      ];
+      const news = JSON.stringify(cities) !== JSON.stringify(brief.destinations.value);
+      if (news || brief.destinations.provenance !== 'stated') {
+        set('destinations', [...new Set(cities)], 'destination');
+      }
+      const zone = zoneForCity(cities[0]) ?? validZone(change.time_zone);
       if (zone) set('timeZone', zone, 'time_zone');
     }
     if (change.interests) set('interests', change.interests, 'interests');
@@ -306,7 +326,9 @@ export class Draft {
     const days = patch.dates?.value
       ? daysBetween(patch.dates.value.startDate, patch.dates.value.endDate) + 1
       : this.doc.days.length;
-    const destination = change.destination ?? brief.destinations.value[0];
+    const destination = new Intl.ListFormat('en-GB').format(
+      patch.destinations?.value ?? brief.destinations.value,
+    );
     const own = brief.title.value;
     const isOurs = own === BRIEF_DEFAULTS.title || /^\d+ days? in /.test(own);
     if (change.title) set('title', change.title, 'title');
@@ -523,7 +545,16 @@ export class Draft {
     }
     const item = this.doc.items[itemId]!;
     const { nightly_min_idr: min, nightly_max_idr: max } = change;
-    if (min !== undefined || max !== undefined) {
+    const was = old && bookingOf(this.doc, item);
+    // The same room does not get cheaper because a budget is tight.
+    const same =
+      was?.priceSource === 'ai_estimate' &&
+      Boolean(was.amountIdr) &&
+      plain(old!.label) === plain(item.label) &&
+      old!.placeId === item.placeId &&
+      !change.price_from_traveler;
+    const priced = min !== undefined || max !== undefined;
+    if (priced && !same) {
       const nightly = {
         nightlyMinIdr: Math.min(min ?? max!, max ?? min!),
         nightlyMaxIdr: Math.max(min ?? max!, max ?? min!),
@@ -531,14 +562,17 @@ export class Draft {
       this.amount(item, stayEstimateIdr(nightly, nightsOf(item), roomsFor(this.doc)));
     } else if (!old) no('A new stay needs nightly_min_idr and nightly_max_idr');
     else if (nightsOf(old) !== nightsOf(item)) {
-      const was = bookingOf(this.doc, item);
       if (was?.priceSource === 'ai_estimate' && was.amountIdr) {
         this.amount(item, Math.round((was.amountIdr / nightsOf(old)) * nightsOf(item)));
       }
     }
     if (change.why) this.reasons[itemId] = change.why;
     const done = old ? 'changed' : 'added';
-    return `${this.parts.names.stop(itemId)} ${done}${this.unplaced(change.place, item.placeId)}`;
+    const kept =
+      priced && same
+        ? '; its price for a night stays what it was, because it is the same place. A cheaper stay is another place with a label of its own'
+        : '';
+    return `${this.parts.names.stop(itemId)} ${done}${kept}${this.unplaced(change.place, item.placeId)}`;
   }
 
   /** Rooms are ready from two, but nobody checks in before the landing. */

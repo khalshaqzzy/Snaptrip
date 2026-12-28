@@ -12,9 +12,16 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useSession } from '../../app/session.js';
-import { data, errorCode, errorSentence, queryClient } from '../../lib/data/client.js';
+import {
+  data,
+  errorCode,
+  errorSentence,
+  persistRemoval,
+  queryClient,
+} from '../../lib/data/client.js';
 import { addDays, dayMonth, formatIdr, weekday } from '../../lib/format.js';
 import { useTitle } from '../../lib/hooks.js';
+import { cameFromHere } from '../../ui/back.js';
 import { Button, IconButton } from '../../ui/button.js';
 import { EmptyState, LoadFailed, Notice, Skeleton } from '../../ui/feedback.js';
 import { ChoiceCard, Field, Textarea } from '../../ui/fields.js';
@@ -98,7 +105,7 @@ function StoryView({ story, isOwner }: { story: PublicStorySnapshot; isOwner: bo
           variant="quiet"
           className="-ml-3"
           icon={<ArrowLeftIcon weight="bold" />}
-          onClick={() => (history.state?.idx > 0 ? navigate(-1) : navigate('/explore'))}
+          onClick={() => (cameFromHere() ? navigate(-1) : navigate('/explore'))}
         >
           Back
         </Button>
@@ -381,7 +388,7 @@ export function TakeDownDialog({
   onDone?: () => void;
 }) {
   const run = useMutation({
-    mutationFn: () => data().stories[kind]({ slug }),
+    mutationFn: () => persistRemoval(() => data().stories[kind]({ slug }), 'GONE'),
     onSuccess: async () => {
       onClose();
       toast(kind === 'hide' ? 'Trip hidden' : 'Unpublished. The link no longer works');

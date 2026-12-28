@@ -3,7 +3,14 @@ import { useMutation } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { askAfterRefusal, intentText, useGate } from '../../app/session.js';
-import { data, errorCode, errorSentence, newId, queryClient } from '../../lib/data/client.js';
+import {
+  data,
+  errorCode,
+  errorSentence,
+  newId,
+  persist,
+  queryClient,
+} from '../../lib/data/client.js';
 import { plural, shortIdr } from '../../lib/format.js';
 import { useDraft } from '../../lib/hooks.js';
 import { Button } from '../../ui/button.js';
@@ -99,7 +106,8 @@ export function RemixSetup({
     mutationFn: (setup: Parameters<ReturnType<typeof data>['remix']['start']>[0]['setup']) => {
       const key = JSON.stringify(setup);
       if (attempt.current.key !== key) attempt.current = { key, id: newId('copy') };
-      return data().remix.start({ slug: story.slug, setup, clientRequestId: attempt.current.id });
+      const clientRequestId = attempt.current.id;
+      return persist(() => data().remix.start({ slug: story.slug, setup, clientRequestId }));
     },
     onSuccess: ({ trip }) => {
       attempt.current = { key: '', id: '' };

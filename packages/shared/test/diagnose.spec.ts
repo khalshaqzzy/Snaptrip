@@ -222,7 +222,7 @@ describe('schedule rules', () => {
       onStop: 'You would be at the airport at least 1 h 30 min late',
     });
     const early = plan((d) => stop('lunch', d, '12:00'), flight('f', '18:30', '19:20'));
-    expect(codes(early, live())).toEqual([]);
+    expect(codes(early, live())).not.toContain('FLIGHT_BUFFER_MISSED');
   });
 
   it('names the stop, not the flight, when a landing comes later than planned', () => {
@@ -232,6 +232,25 @@ describe('schedule rules', () => {
     expect(found!.message).toContain('lands');
   });
 
+  it('warns about stops hours before the flight there and after the flight home', () => {
+    const doc = trip();
+    const [first, last] = [doc.days[0]!.id, doc.days.at(-1)!.id];
+    const late = applied(doc, [
+      stop('lunch', first, '13:15'),
+      flight('there', '15:55', '17:05')(first),
+      flight('home', '10:20', '11:30')(last),
+      stop('temple', last, '10:45'),
+      stop('dinner', last, '18:00'),
+    ]).doc;
+    const found = diagnoseTrip(late, live()).filter((d) => d.code === 'TIME_OVERLAP');
+    // The worst first.
+    expect(found.map((d) => [d.itemIds.at(-1), d.severity, d.onStop])).toEqual([
+      ['temple', 'error', 'Starts after your flight leaves at 10:20'],
+      ['lunch', 'warning', 'Starts before your flight lands at 17:05'],
+      ['dinner', 'warning', 'Starts after your flight leaves at 10:20'],
+    ]);
+  });
+
   it('applies airport buffers on both sides', () => {
     const arriving = plan(flight('f', '08:00', '11:00'), (d) => stop('lunch', d, '12:00'));
     expect(codes(arriving, live({ legs: { 'f--lunch': leg(30) } }))).toEqual([
@@ -239,11 +258,11 @@ describe('schedule rules', () => {
     ]);
     const leaving = plan((d) => stop('a', d, '10:00'), flight('f', '14:00', '17:00'));
     const ctx = live({ legs: { 'a--f': leg(45) } });
-    expect(codes(leaving, ctx)).toEqual([]);
+    expect(codes(leaving, ctx)).not.toContain('FLIGHT_BUFFER_MISSED');
     const [l] = deriveLegs(leaving, leaving.days[0]!);
     expect(fromInstant(leaveBy(l!, ctx)!, 'Asia/Makassar').time).toBe('11:15');
     const abroad = plan((d) => stop('a', d, '10:00'), flight('f', '14:00', '17:00', true));
-    expect(codes(abroad, ctx)).toEqual(['FLIGHT_BUFFER_MISSED']);
+    expect(codes(abroad, ctx)).toContain('FLIGHT_BUFFER_MISSED');
   });
 
   it('checks opening hours and stays honest without them', () => {

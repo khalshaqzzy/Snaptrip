@@ -7,7 +7,7 @@ import {
   SignOutIcon,
 } from '@phosphor-icons/react';
 import { useMutation } from '@tanstack/react-query';
-import { useCallback, useEffect, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, type ReactNode } from 'react';
 import {
   Link,
   NavLink,
@@ -54,6 +54,8 @@ export function Root() {
 function BackCloses() {
   const navigate = useNavigate();
   const location = useLocation();
+  const here = useRef(location);
+  useEffect(() => void (here.current = location), [location]);
   const blocker = useBlocker(
     useCallback(
       ({ historyAction }: { historyAction: string }) => historyAction === 'POP' && somethingOpen(),
@@ -64,14 +66,20 @@ function BackCloses() {
     if (blocker.state !== 'blocked') return;
     blocker.reset();
     closeTop();
-  }, [blocker]);
-  // A trip opened from a link or by signing in is the first page here, and the one before it belongs
-  // to somebody else. Going back from it cannot be held, so it gets an entry of its own.
+    // Going back twice at the same instant moves the address alone. The page follows it then.
+    setTimeout(() => {
+      const { pathname, search } = window.location;
+      if (pathname !== here.current.pathname) void navigate(pathname + search, { replace: true });
+    }, 300);
+  }, [blocker, navigate]);
+  // The first page here, from a link or after signing in, has somebody else's before it. Going back
+  // from it cannot be held, so it gets an entry of its own.
   useEffect(
     () =>
       onOpened(() => {
-        if (!location.pathname.startsWith('/trip/') || history.state?.idx) return;
-        void navigate(location, { state: location.state, preventScrollReset: true });
+        if (history.state?.idx) return;
+        const state = { ...(location.state as object | null), held: true };
+        void navigate(location, { state, preventScrollReset: true });
       }),
     [navigate, location],
   );

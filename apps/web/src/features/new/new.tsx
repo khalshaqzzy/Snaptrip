@@ -1,11 +1,12 @@
 import { countryIn, KNOWN_PLACES, MAX_SETUP_DAYS, placeName, setupPrompt } from '@snaptrip/shared';
 import { ArrowLeftIcon } from '@phosphor-icons/react';
 import { useEffect, useRef, useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import { errorSentence } from '../../lib/data/client.js';
 import { mediaUrl } from '../../lib/data/media.js';
 import { plural, shortIdr } from '../../lib/format.js';
 import { useMediaQuery, useTitle } from '../../lib/hooks.js';
+import { cameFromHere } from '../../ui/back.js';
 import { Button } from '../../ui/button.js';
 import { Combobox } from '../../ui/combobox.js';
 import { cx } from '../../ui/cx.js';
@@ -284,12 +285,11 @@ const nameOf = (text: string) =>
 /** Leads to the page the traveler came from, or to their trips after a reload. */
 function Back() {
   const navigate = useNavigate();
-  const { key } = useLocation();
   return (
     <Link
       to="/trips"
       onClick={(e) => {
-        if (key === 'default' || e.metaKey || e.ctrlKey) return;
+        if (!cameFromHere() || e.metaKey || e.ctrlKey) return;
         e.preventDefault();
         void navigate(-1);
       }}

@@ -13,12 +13,15 @@ import { onSessionBack, useSessionEnded } from '../../app/session.js';
 import { toast } from '../../ui/toast.js';
 import {
   acceptTrip,
+  changedByHandSince,
+  everythingSaved,
   forgetEdit,
   lastByHand,
   rememberEdit,
   savedVersion,
   tripKey,
 } from './edits.js';
+import { useCompose } from './ask.js';
 import { changedStops } from './changes.js';
 import { advance, isWorking, newTurn, type Turn } from './turns.js';
 
@@ -272,6 +275,13 @@ export function markSeen(tripId: string, runId: string): void {
   localStorage.setItem(seenKey(tripId), runId);
   setWire(tripId, { seen: runId });
 }
+/** A new trip whose first request was refused: the words wait in the message box, with the reason. */
+export function startedWithout(tripId: string, prompt: string, error: unknown): void {
+  useCompose.setState({ text: prompt, scope: null, send: false });
+  setWire(tripId, { problem: errorText(error) });
+  // On a phone the message box is not in view.
+  toast({ message: errorText(error), tone: 'problem' });
+}
 export const clearProblem = (tripId: string) => setWire(tripId, { problem: null });
 
 /** Runs a request that starts a run. The words stay on screen whatever happens. */
@@ -280,7 +290,12 @@ async function begin(tripId: string, prompt: string, start: () => Promise<Run>):
   setWire(tripId, { sending: { prompt }, problem: null });
   try {
     // Koper has to see the plan the way it is on screen.
-    await savedVersion(tripId);
+    if (!(await everythingSaved(tripId))) {
+      setWire(tripId, {
+        problem: 'Your last changes are not saved yet. Save them first, then send this again',
+      });
+      return false;
+    }
     addRun(tripId, await start());
     return true;
   } catch (error) {
@@ -364,6 +379,15 @@ export function toUndo(
   if (byHand !== null && (!last || byHand > Date.parse(last.run.createdAt))) return 'by hand';
   if (!last || last.undone) return null;
   return { turn: last, whole: last.receipt !== null && changedStops(last.receipt) > MOST_BACK };
+}
+
+/** Whether the last change was made by hand where this window cannot take it back. */
+export function changedElsewhere(tripId: string): Promise<boolean> {
+  const turns = read(tripId)?.turns ?? [];
+  return changedByHandSince(
+    tripId,
+    Math.max(0, ...turns.map((t) => Math.max(t.version, t.end?.version ?? 0))),
+  );
 }
 
 /** Undos whose answer never came. Asked again they keep their id, so the first answer still counts. */

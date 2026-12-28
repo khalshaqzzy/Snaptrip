@@ -52,6 +52,9 @@ export function describe(
   const b = second && names.stop(second);
   switch (finding.code) {
     case 'TIME_OVERLAP':
+      if (doc.items[first!]?.type === 'flight' && doc.items[first!]!.dayId !== doc.days[0]?.id) {
+        return `${b} starts after ${a} has left for home`;
+      }
       return `${b} starts before ${a} is over`;
     case 'IMPOSSIBLE_TRANSFER':
     case 'FLIGHT_BUFFER_MISSED': {

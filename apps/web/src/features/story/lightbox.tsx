@@ -2,6 +2,7 @@ import { CaretLeftIcon, CaretRightIcon, XIcon } from '@phosphor-icons/react';
 import { Dialog } from 'radix-ui';
 import { useRef, useState } from 'react';
 import { mediaUrl } from '../../lib/data/media.js';
+import { useClosedByBack } from '../../ui/back.js';
 import { IconButton } from '../../ui/button.js';
 import { cx } from '../../ui/cx.js';
 import type { GalleryPhoto } from './parts.js';
@@ -24,6 +25,7 @@ export function Lightbox({
     setLast(index);
     setPanorama(false);
   }
+  useClosedByBack(index !== null, () => onIndex(null));
   const opener = useRef<HTMLElement | null>(null);
   const from = useRef<number | null>(null);
   const at = index ?? last;

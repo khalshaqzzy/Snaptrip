@@ -194,6 +194,15 @@ describe('what changed', () => {
     expect(countText(rows)).toBe('1 changed');
   });
 
+  it('counts the prices when more of them changed than stops', () => {
+    const rows = [
+      row('item', 'i1', 'changed', 'Train there'),
+      ...['b1', 'b2', 'b3'].map((id) => row('booking', id, 'changed', id)),
+    ];
+    expect(countText(rows)).toBe('1 changed, 3 prices updated');
+    expect(countText(rows.slice(0, 2))).toBe('1 changed');
+  });
+
   it('does not list stops that only went along with new dates', () => {
     const rows = tellingChanges(
       receipt([

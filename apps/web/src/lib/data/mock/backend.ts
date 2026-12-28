@@ -1286,10 +1286,9 @@ export class MockBackend {
       },
       discard: ({ proofId }) => {
         const proof = this.proof(proofId);
-        if (proof.status === 'confirmed') {
-          throw new SnaptripError('CONFLICT', 'This booking file was already confirmed');
-        }
-        proof.status = 'discarded';
+        const { doc } = this.trip(proof.tripId);
+        const used = Object.values(doc.bookings).some((b) => b.documentId === proof.id);
+        if (proof.status !== 'confirmed') proof.status = used ? 'confirmed' : 'discarded';
         return this.publicProof(proof);
       },
       file: ({ proofId }) => {

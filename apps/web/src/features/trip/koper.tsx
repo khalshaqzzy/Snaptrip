@@ -62,6 +62,7 @@ import {
   toUndo,
   asksToUndo,
   catchUp,
+  changedElsewhere,
   undoTurn,
 } from './runs.js';
 import { LeftBar } from './leftbar.js';
@@ -241,14 +242,8 @@ export function KoperPanel({ koper }: { koper: KoperState }) {
               )}
               {turns.length === 0 && !sending && <Start />}
               <ol ref={lines} className="flex flex-col gap-5">
-                {turns.map((t, i) => (
-                  <TurnView
-                    key={t.run.id}
-                    turn={t}
-                    last={t === last && !sending}
-                    answers={/^use /i.test(sending?.prompt ?? turns[i + 1]?.run.prompt ?? '')}
-                    koper={koper}
-                  />
+                {turns.map((t) => (
+                  <TurnView key={t.run.id} turn={t} last={t === last && !sending} koper={koper} />
                 ))}
                 {sending && (
                   <li className="flex flex-col gap-3">
@@ -498,13 +493,11 @@ function scopeName({ doc }: Trip, scope: RunScope | null): string | null {
 function TurnView({
   turn,
   last,
-  answers,
   koper,
 }: {
   turn: Turn;
   last: boolean;
   /** The next message picked one of the choices of this one. */
-  answers: boolean;
   koper: KoperState;
 }) {
   const trip = useTrip();
@@ -581,9 +574,6 @@ function TurnView({
           />
         )}
         {turn.question && last && <Choices turn={turn} />}
-        {turn.question && !last && !answers && (
-          <p className="text-sm text-slate">You went on without an answer.</p>
-        )}
         {koper.lost && working && (
           <EndNote
             text="The connection was lost. Koper keeps working."
@@ -629,6 +619,7 @@ function TurnView({
             )}
             {last &&
               !pending &&
+              !turn.undone &&
               answered?.status !== 'rejected' &&
               end &&
               end.suggestions.length + open.length > 0 && (
@@ -1776,6 +1767,16 @@ function Composer({ koper }: { koper: KoperState }) {
     // "Undo that" is the Undo button of the last change, said in words. Right below a proposal,
     // "cancel that" is about the proposal.
     const back = reply === 'reject' && open === last ? null : toUndo(trip.id, message, approvals);
+    if (back && (await changedElsewhere(trip.id))) {
+      useCompose.setState({ text: message, scope });
+      toast({
+        message:
+          'The last change was made by hand, and not from this page. Change it back in the plan',
+        tone: 'info',
+        key: 'trip',
+      });
+      return;
+    }
     if (back === 'by hand') return undo(trip.id);
     if (back?.whole) {
       // Every stop would go, and two words are too few to be sure of that.

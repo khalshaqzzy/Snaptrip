@@ -3,6 +3,7 @@ import {
   undo as takeBack,
   type Change,
   type MutationResult,
+  type Stamp,
   type TripDocument,
   type TripOp,
 } from '@snaptrip/shared';
@@ -34,6 +35,8 @@ export interface Edit {
   label: string;
   /** When it was made, to tell it from what Koper did before or after it. */
   at?: number;
+  /** It was sent, so it can be saved although no answer came. */
+  sent?: true;
 }
 interface Saved {
   id: string;
@@ -103,8 +106,12 @@ function patch(tripId: string, change: Partial<TripEdits>): void {
 export const tripKey = (tripId: string) => ['trip', tripId] as const;
 const savedDoc = (tripId: string) => queryClient.getQueryData<TripDocument>(tripKey(tripId));
 
-/** Takes a trip from any response, unless a newer one is already here. */
-export function acceptTrip(trip: TripDocument): void {
+/** The newest version that came out of something done in this window. */
+const ours = new Map<string, number>();
+
+/** Takes a trip from the answer to something done here, unless a newer one is already here. */
+export function acceptTrip(trip: TripDocument, isOurs = true): void {
+  if (isOurs) ours.set(trip.id, Math.max(ours.get(trip.id) ?? 0, trip.version));
   queryClient.setQueryData<TripDocument>(tripKey(trip.id), (old) =>
     old && old.version > trip.version ? old : trip,
   );
@@ -139,6 +146,23 @@ const tripQuery = (tripId: string) => ({
 export const useTripQuery = (tripId: string) =>
   // Somebody who comes back to this tab may have changed the trip in another one, or on their phone.
   useQuery({ ...tripQuery(tripId), refetchOnMount: 'always', refetchOnWindowFocus: 'always' });
+
+/** Whether something was changed by hand after `known`, and not from this window. */
+export async function changedByHandSince(tripId: string, known: number): Promise<boolean> {
+  await queryClient.fetchQuery({ ...tripQuery(tripId), staleTime: 0 }).catch(() => undefined);
+  const trip = savedDoc(tripId);
+  if (!trip) return false;
+  const stamps = [
+    ...Object.values(trip.brief).map((b) => b.stamp),
+    ...[trip.items, trip.bookings, trip.legs]
+      .flatMap((all) => Object.values<{ stamps: Record<string, Stamp> }>(all))
+      .flatMap((e) => Object.values(e.stamps)),
+    ...trip.days.flatMap((d) => Object.values(d.stamps)),
+    ...Object.values(trip.tombstones).map((t) => t.stamp),
+  ];
+  const last = Math.max(0, ...stamps.filter((s) => s.actor === 'user').map((s) => s.rev));
+  return last > Math.max(known, ours.get(tripId) ?? 0);
+}
 
 /**
  * Gets the trip before its page opens, so the photo that was pressed can grow into it. A slow
@@ -242,6 +266,10 @@ async function send(tripId: string): Promise<void> {
       const saved = savedDoc(tripId);
       const entry = stateOf(tripId).queue[0];
       if (!saved || !entry) break;
+      if (!entry.sent) {
+        const [, ...rest] = stateOf(tripId).queue;
+        patch(tripId, { queue: [{ ...entry, sent: true }, ...rest] });
+      }
       const result = await persist(() =>
         data().trips.applyOps({
           tripId,
@@ -251,7 +279,7 @@ async function send(tripId: string): Promise<void> {
         }),
       );
       if (result.status === 'conflict') {
-        acceptTrip(result.trip);
+        acceptTrip(result.trip, false);
         const rest = stateOf(tripId).queue.slice(1);
         patch(tripId, { queue: rest, clash: { edit: entry, conflicts: result.conflicts } });
         break;
@@ -375,7 +403,22 @@ export async function undo(tripId: string): Promise<void> {
     const { queue, history } = stateOf(tripId);
     const unsent = queue.at(-1);
     if (unsent) {
-      patch(tripId, { queue: queue.slice(0, -1), failure: null });
+      if (unsent.sent) {
+        // No answer came, and it can be saved all the same. The server knows.
+        try {
+          const { trip } = await persist(() =>
+            data().trips.undoMutation({
+              tripId,
+              mutationId: unsent.id,
+              clientMutationId: `undo-${unsent.id}`,
+            }),
+          );
+          acceptTrip(trip);
+        } catch (error) {
+          if (errorCode(error) !== 'NOT_FOUND') throw error;
+        }
+      }
+      patch(tripId, { queue: stateOf(tripId).queue.slice(0, -1), failure: null });
       toast({ message: `Undid: ${unsent.label}`, key: 'trip' });
       return;
     }
@@ -446,6 +489,15 @@ export function rememberEdit(
 }
 export const forgetEdit = (tripId: string, id: string) =>
   patch(tripId, { history: stateOf(tripId).history.filter((h) => h.id !== id) });
+/** Tries once more to save what is left, and says whether everything on screen is saved now. */
+export async function everythingSaved(tripId: string): Promise<boolean> {
+  await idle(tripId);
+  if (stateOf(tripId).queue.length) {
+    retrySaving(tripId);
+    await idle(tripId);
+  }
+  return !stateOf(tripId).queue.length;
+}
 /** Resolves once nothing is on its way, so a request can rely on the saved version. */
 export async function savedVersion(tripId: string): Promise<number> {
   await idle(tripId);

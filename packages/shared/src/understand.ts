@@ -7,7 +7,7 @@ import type { DateRange, Travelers } from './trip.js';
 
 export interface ParsedPrompt {
   destination: string | null;
-  /** Further places in the same sentence, which the draft does not cover. */
+  /** Further places in the same sentence. */
   others: string[];
   origin: string | null;
   days: number | null;
@@ -36,7 +36,21 @@ const LENGTH = `(\\d{1,2}|an?|se|${Object.keys(NUMBER_WORDS).join('|')})`;
 const lengthOf = (said: string) =>
   /^(?:an?|se)$/i.test(said) ? 1 : (NUMBER_WORDS[said.toLowerCase()] ?? Number(said));
 
+/**
+ * The city of Solo, by where the word stands: "Bali solo" and "a solo trip" are about one traveler.
+ * In English only the capital tells "Yogyakarta and Solo" from "relaxed and solo".
+ */
+const SOLO_CITY = new RegExp(
+  [
+    '(?<=\\b(?:[Kk]e|[Dd]i|[Dd]ari|[Ff]rom|[Tt]o|[Ii]n|[Vv]isit|dan|terus|lalu|kemudian)\\s+)[Ss]olo\\b(?!\\s+(?:trip|travel|backpack|adventure))',
+    '(?<=\\b(?:and|then)\\s+)Solo\\b(?!\\s+(?:trip|travel))',
+    '\\b[Ss]olo(?=\\s+(?:dan|terus|lalu|kemudian)\\s)',
+    '\\b[Ss]urakarta\\b',
+  ].join('|'),
+);
+
 const DESTINATION_ALIASES: [RegExp, string][] = [
+  [SOLO_CITY, 'Solo'],
   [/\b(bali|ubud|seminyak|canggu|sanur|uluwatu)\b/i, 'Bali'],
   [/\b(yogyakarta|jogja|yogya|jogjakarta)\b/i, 'Yogyakarta'],
   [/\b(singapore|singapura|sgp)\b/i, 'Singapore'],
@@ -66,6 +80,7 @@ export const KNOWN_PLACES: readonly { name: string; country: string }[] = [
     [
       'Bali',
       'Yogyakarta',
+      'Solo',
       'Bandung',
       'Lombok',
       'Labuan Bajo',
@@ -145,6 +160,7 @@ const ORIGIN_CITIES: [RegExp, string][] = [
   [/\bsemarang\b/i, 'Semarang'],
   [/\bmakassar\b/i, 'Makassar'],
   [/\bkuala lumpur\b/i, 'Kuala Lumpur'],
+  [/^(?:solo|surakarta)\b/i, 'Solo'],
 ];
 
 const MONTHS: Record<string, number> = {
@@ -219,7 +235,7 @@ function unknownPlace(text: string): string | null {
   const word = "(?!(?:in|to|ke|di)\\b)\\p{L}[\\p{L}'’.-]*";
   const found =
     new RegExp(
-      `(?:^|\\s)(?:in|to|ke|di|visit|visiting)\\s+(${word}(?:\\s+${word}){0,3}?)(?=\\s*(?:$|[,.;:!?]|\\d|\\b(?:for|from|with|on|in|next|this|starting|and|by|budget|max|under|around|untuk|buat|dari|dengan|sama|selama|mulai|dan|bulan|trip|solo|berdua)\\b))`,
+      `(?:^|\\s)(?:in|to|ke|di|visit|visiting)\\s+(${word}(?:\\s+${word}){0,3}?)(?=\\s*(?:$|[,.;:!?]|\\d|\\b(?:for|from|with|on|in|next|this|starting|and|by|budget|max|under|around|untuk|buat|dari|dengan|sama|selama|mulai|dan|bulan|tanggal|tgl|awal|akhir|pertengahan|besok|terus|lalu|kemudian|sampai|bareng|bersama|sekeluarga|sendiri|sendirian|naik|tanpa|yang|trip|solo|${Object.keys(TOGETHER).join('|')})\\b))`,
       'iu',
     ).exec(text)?.[1] ??
     // At the start only a name with capitals, or one that is followed by how long.
@@ -379,6 +395,12 @@ function parseDays(prompt: string): number | null {
   return null;
 }
 
+/** "Jogja 2 hari terus Solo 2 hari": a length for each place makes four days together. */
+function parseDaysPerPlace(prompt: string, places: number): number | null {
+  const each = [...prompt.matchAll(new RegExp(`\\b${LENGTH}[\\s-]*(?:days?|hari)\\b`, 'gi'))];
+  return each.length === places ? each.reduce((sum, [, n]) => sum + lengthOf(n!), 0) : null;
+}
+
 /** "12 January" and "January 12", the next one that is coming. */
 export function dayIn(prompt: string, nowMs: number): string | null {
   const today = new Date(nowMs).toISOString().slice(0, 10);
@@ -487,6 +509,15 @@ const CHILDREN = new RegExp(
 );
 const INFANTS = new RegExp(`\\b${NUMBER}\\s+(?:infants?|baby|babies|bayi)\\b(?!-)`, 'i');
 
+/** How many go, in one word. */
+const TOGETHER: Record<string, number> = {
+  ...{ berdua: 2, bertiga: 3, berempat: 4, berlima: 5, berenam: 6, bertujuh: 7, berdelapan: 8 },
+};
+const TOGETHER_WORD = new RegExp(`\\b(?:${Object.keys(TOGETHER).join('|')})\\b`, 'i');
+/** "With my wife", "sama istri": two adults, whoever else comes along. */
+const COMPANION =
+  /\b(?:with|and|sama|dan|bareng|bersama|dengan)\s+(?:my\s+|our\s+)?(?:wife|husband|girlfriend|boyfriend|partner|spouse|istri|suami|pacar|pasangan|tunangan)(?:ku|nya)?\b/i;
+
 function parseAdults(prompt: string): number | null {
   const words = Object.keys(NUMBER_WORDS).join('|');
   const num = new RegExp(
@@ -500,8 +531,12 @@ function parseAdults(prompt: string): number | null {
     'i',
   ).exec(prompt)?.[1];
   if (party) return numberOf(party);
-  if (/\b(couple|berdua)\b/i.test(prompt)) return 2;
-  if (/\b(solo|sendiri|alone)\b/i.test(prompt)) return 1;
+  const together = TOGETHER_WORD.exec(prompt)?.[0];
+  if (together) return TOGETHER[together.toLowerCase()]!;
+  if (/\bcouple\b/i.test(prompt) || COMPANION.test(prompt)) return 2;
+  if (/\b(sendiri|sendirian|alone)\b/i.test(prompt)) return 1;
+  // The city is no traveler.
+  if (/\bsolo\b/i.test(prompt.replace(SOLO_CITY, ' '))) return 1;
   return null;
 }
 
@@ -520,15 +555,21 @@ function parseParty(prompt: string): Travelers | null {
 }
 
 function parseBudgetIdr(prompt: string): number | null {
-  // e.g. "max Rp 8.5 million", "8,5 juta", "8.5jt", "10 jt"
+  // e.g. "max Rp 8.5 million", "8,5 juta", "8.5jt", "10 jt", "3 jutaan"
   const mil =
-    /\b(?:max|budget|maks|anggaran|rp\.?)?\s*(?:rp\.?\s*)?(\d+(?:[.,]\d+)?)\s*(?:million|mil|juta|jt|m)\b/i.exec(
+    /\b(?:max|budget|maks|anggaran|rp\.?)?\s*(?:rp\.?\s*)?(\d+(?:[.,]\d+)?)\s*(?:million|mil|juta(?:an)?|jt(?:an)?|m)\b/i.exec(
       prompt,
     );
   if (mil) {
     const n = Number(mil[1]!.replace(',', '.'));
     if (Number.isFinite(n) && n > 0) return Math.round(n * 1_000_000);
   }
+  // e.g. "800 ribu", "500rb", "750k", but not "lunch for 50k" or a room of 300 ribu a night
+  const thousand =
+    /\b(\d{3})\s*(?:ribu(?:an)?|rb(?:an)?|k)\b(?!\s*(?:(?:per|a|each|\/)\s*(?:night|malam)|semalam))/i.exec(
+      prompt,
+    );
+  if (thousand && Number(thousand[1]) >= 300) return Number(thousand[1]) * 1000;
   // e.g. "Rp 8.500.000" or "8500000"
   const raw = /\b(?:rp\.?\s*|budget\s+|max\s+)?(\d{1,3}(?:[.,]\d{3}){2,}|\d{6,9})\b/i.exec(prompt);
   if (raw) {
@@ -557,7 +598,8 @@ export function parseTripPrompt(prompt: string, nowMs = Date.now()): ParsedPromp
   const destination =
     parseDestination(stripped) ?? (countryIn(prompt) ? null : unknownPlace(stripped));
   const others = placesIn(prompt).filter((city) => destination !== null && city !== destination);
-  const asked = parseDays(prompt);
+  const asked =
+    (others.length && parseDaysPerPlace(prompt, others.length + 1)) || parseDays(prompt);
   const said = asked && Math.min(asked, MAX_DAYS);
   const loose = parseLoosely(prompt, new Date(nowMs).toISOString().slice(0, 10), said);
   // "5 days from 28 February" is a range too. Without a length the day only says where to start.
@@ -611,8 +653,9 @@ const CARRIERS = new RegExp(
     'trip|holiday|vacation|getaway|days?|nights?|weeks?|weekend|long|next|this|coming|early|mid|late|tomorrow',
     ...WEEKDAYS.flat(),
     'people|persons?|pax|adults?|travell?ers?|orang|dewasa|kids?|child|children|toddlers?|infants?|baby|babies|anak|balita|bayi|family|couple|solo|alone|small|young|little',
-    'budget|max|maximum|under|maks|anggaran|rp|idr|rupiah|million|mil|juta|jt|m',
-    'semalam|sehari|months?|sebulan|mulai|berangkat|ke|di|dari|untuk|buat|dan|dengan|mau|ingin|liburan|jalan|hari|malam|minggu|seminggu|akhir|pekan|depan|ini|besok|berdua|sendiri|keluarga|bulan|sampai',
+    'budget|max|maximum|under|maks|anggaran|rp|idr|rupiah|million|mil|juta|jutaan|jt|jtan|ribu|ribuan|rb|rban|k|m',
+    'semalam|sehari|months?|sebulan|mulai|berangkat|ke|di|dari|untuk|buat|dan|dengan|mau|ingin|liburan|jalan|hari|malam|minggu|seminggu|akhir|pekan|depan|ini|besok|sendiri|sendirian|keluarga|sekeluarga|tanggal|tgl|awal|pertengahan|sama|bareng|bersama|bulan|sampai',
+    ...Object.keys(TOGETHER),
     ...Object.keys(NUMBERS),
     ...Object.keys(MONTHS),
     ...KNOWN_PLACES.flatMap((p) => `${p.name} ${p.country}`.toLowerCase().split(' ')),
@@ -628,12 +671,19 @@ const CARRIERS = new RegExp(
  */
 export function wishesIn(message: string): string {
   // A place that is not in the list above has its field too.
-  const place = parseTripPrompt(message).destination;
-  const named = place ? message.replace(new RegExp(`\\b${place}\\b`, 'i'), ' ') : message;
-  const prompt = named.replace(PACKAGE, ' ').replace(DAY_RANGE, ' ');
+  const { destination: place, others } = parseTripPrompt(message);
+  const named =
+    place && !others.length ? message.replace(new RegExp(`\\b${place}\\b`, 'i'), ' ') : message;
+  const prompt = named
+    .replace(PACKAGE, ' ')
+    .replace(DAY_RANGE, ' ')
+    // Who comes along is counted. "My wife loves museums" says more than that.
+    .replace(new RegExp(`${COMPANION.source}(?=\\s*(?:$|[,.;\\d]|${ENDS_COMPANY}\\b))`, 'i'), ' ');
   return prompt
     .split(/[,.;\n]\s+/)
     .map((part) => {
+      // How the days are shared between two places has no field, so the words stay as they are.
+      if (others.some((city) => placesIn(part).includes(city))) return part.trim();
       const words = part
         .trim()
         .replace(/[.,;]$/, '')
@@ -650,5 +700,7 @@ export function wishesIn(message: string): string {
     .filter(Boolean)
     .join(', ');
 }
+const ENDS_COMPANY =
+  '(?:and|dan|budget|dari|from|ke|to|in|di|for|untuk|selama|tanggal|tgl|mulai|bulan)';
 const holdsFact = (part: string) =>
   Object.values(parseTripPrompt(part)).some((v) => (Array.isArray(v) ? v.length > 0 : v !== null));

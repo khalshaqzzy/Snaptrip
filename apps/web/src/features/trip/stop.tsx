@@ -5,6 +5,7 @@ import {
   itemDurationMin,
   itemStart,
   retimeOps,
+  roomsFor,
   type HoursState,
   type Item,
   type TripOp,
@@ -115,6 +116,7 @@ export function Stop({
     );
   }
   const price = booking?.amountIdr ?? null;
+  const rooms = roomsFor(doc);
   const wrong = booking && wrongFareOf(doc, booking);
   return (
     <article
@@ -181,6 +183,8 @@ export function Stop({
                 />
               )}
               {timeText(item, day?.date ?? null) ?? (item.dayId ? 'No time yet' : 'No day yet')}
+              {/* What an estimate is made of. A booking says itself how many rooms it has. */}
+              {item.type === 'stay' && !isBooked(booking) && rooms > 1 && `, ${rooms}\u00a0rooms`}
             </span>
             {hours === 'unverified' && item.type !== 'transfer' && item.type !== 'stay' && (
               <span className="max-sm:hidden">Hours not verified</span>

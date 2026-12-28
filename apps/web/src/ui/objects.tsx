@@ -767,7 +767,7 @@ export function objectFor(label: string, type?: string): ObjectName {
   }
   // A viewpoint before the airport is still a viewpoint.
   const words = type === 'activity' ? WORDS.filter(([, name]) => name !== 'plane') : WORDS;
-  return words.find(([p]) => p.test(label))?.[1] ?? 'camera';
+  return words.find(([p]) => p.test(label))?.[1] ?? (type === 'transfer' ? 'car' : 'camera');
 }
 
 /** Things that say little about a place, because most days have them. */

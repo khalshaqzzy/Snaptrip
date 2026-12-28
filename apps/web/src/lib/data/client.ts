@@ -86,6 +86,13 @@ export async function persist<T>(send: () => Promise<T>): Promise<T> {
   return send();
 }
 
+/** Removes something. When it is gone already, for example because the first answer was lost, that is fine. */
+export const persistRemoval = <T>(send: () => Promise<T>, gone: 'NOT_FOUND' | 'GONE') =>
+  persist(send).catch((error: unknown) => {
+    if (errorCode(error) !== gone) throw error;
+    return null;
+  });
+
 export function newId(prefix: string): string {
   return `${prefix}-${crypto.randomUUID()}`;
 }

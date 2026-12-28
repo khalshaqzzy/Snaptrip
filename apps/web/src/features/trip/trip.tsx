@@ -1257,7 +1257,12 @@ function Dock({ view, koper }: { view: View; koper: KoperState }) {
           <span className="text-2xs">{v.label}</span>
         </button>
       ))}
-      <button type="button" onClick={() => askKoper('')} className={dockItem(false)}>
+      <button
+        type="button"
+        data-opens-koper
+        onClick={() => askKoper('')}
+        className={dockItem(false)}
+      >
         {/* A little larger than the other icons, on the same line as them. */}
         <span className="-my-0.5 flex">
           <KoperFace koper={koper} />

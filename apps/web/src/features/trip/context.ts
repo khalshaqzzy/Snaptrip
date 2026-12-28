@@ -41,7 +41,7 @@ export type Dialogs =
   | { kind: 'brief'; dates?: { startDate: string; endDate: string } }
   | { kind: 'add'; dayId: string | null; type?: ItemType }
   | { kind: 'ride'; legId: string }
-  | { kind: 'flights' }
+  | { kind: 'flights'; again?: boolean }
   | { kind: 'remix' }
   /** Booking sites for a flight or stay; `fresh` right after it was chosen. */
   | { kind: 'book'; itemId: string; fresh?: true }

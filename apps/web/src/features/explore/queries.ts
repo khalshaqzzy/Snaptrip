@@ -9,7 +9,7 @@ import {
 } from '@tanstack/react-query';
 import { useMemo } from 'react';
 import { askAfterRefusal, intentText, useGate } from '../../app/session.js';
-import { data, errorText, queryClient } from '../../lib/data/client.js';
+import { data, errorText, persist, queryClient } from '../../lib/data/client.js';
 import { toast } from '../../ui/toast.js';
 import { useSaved } from '../account/queries.js';
 
@@ -104,7 +104,7 @@ export function useSave() {
   const change = useMutation({
     mutationKey: ['save'],
     mutationFn: ({ slug, saved }: { slug: string; saved: boolean }) =>
-      saved ? data().feed.save({ slug }) : data().feed.unsave({ slug }),
+      persist(() => (saved ? data().feed.save({ slug }) : data().feed.unsave({ slug }))),
     onMutate: ({ slug, saved }) => markSaved(slug, saved),
     onSuccess: (_, { slug, saved }) => {
       toast({

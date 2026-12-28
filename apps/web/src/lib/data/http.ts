@@ -18,6 +18,26 @@ export interface HttpOptions {
   onWake?: ReadOptions['onWake'];
 }
 
+/** A phone that changes networks can leave a request open forever. Then it has to be sent again. */
+const LIMIT_MS = 12_000;
+/** These wait for other services, or carry a file. */
+const LONG_LIMIT_MS = 120_000;
+const LONG = new Set([
+  'trips.getLiveContext',
+  'travel.searchFlights',
+  'travel.compareStays',
+  'travel.routeLeg',
+  'travel.lookupPlaces',
+  'proofs.upload',
+  'proofs.file',
+  'photos.upload',
+  'stories.publish',
+]);
+
+const noAnswer = (cause: unknown) => {
+  throw new Unreachable('No answer', { cause });
+};
+
 /** The provider over HTTP. Paths, methods and shapes come from the endpoint registry (ADR 0004). */
 export function createHttpProvider(options: HttpOptions = {}): SnaptripDataProvider {
   const { baseUrl = '', onSessionEnded, onWake } = options;
@@ -25,9 +45,7 @@ export function createHttpProvider(options: HttpOptions = {}): SnaptripDataProvi
 
   async function request(path: string, init: RequestInit): Promise<Response> {
     const answer = await send(baseUrl + path, { credentials: 'same-origin', ...init }).catch(
-      (error: unknown) => {
-        throw init.signal?.aborted ? error : new Unreachable('No answer', { cause: error });
-      },
+      noAnswer,
     );
     if (answer.ok) return answer;
     const error = await readError(answer);
@@ -36,16 +54,18 @@ export function createHttpProvider(options: HttpOptions = {}): SnaptripDataProvi
   }
 
   return bindEndpoints(
-    async (_name, endpoint, input) => {
+    async (name, endpoint, input) => {
       const { path, init } = toRequest(endpoint, input as Record<string, unknown>);
-      const answer = await request(path, init);
+      const signal = AbortSignal.timeout(LONG.has(name) ? LONG_LIMIT_MS : LIMIT_MS);
+      const answer = await request(path, { ...init, signal });
       if (answer.headers.get('content-type')?.startsWith('application/json')) {
-        return endpoint.output.parse(await answer.json());
+        return endpoint.output.parse(await answer.json().catch(noAnswer));
       }
       const mimeType = answer.headers.get('content-type') ?? 'application/octet-stream';
       // A page where data was expected comes from something in between, such as a hotel's sign-in.
       if (mimeType.startsWith('text/html')) throw new Error('This answer is not from the API');
-      return endpoint.output.parse({ mimeType, bytes: new Uint8Array(await answer.arrayBuffer()) });
+      const bytes = new Uint8Array(await answer.arrayBuffer().catch(noAnswer));
+      return endpoint.output.parse({ mimeType, bytes });
     },
     ({ runId, afterSeq, signal }) =>
       readRunEvents(
