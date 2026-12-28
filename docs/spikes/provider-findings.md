@@ -78,6 +78,7 @@ One city-centre pair per city; "empty" means HTTP 200 without a route.
 
 - Bicycle needs an estimate or a custom duration in Indonesia. `REGION_MODES` in
   `packages/shared/src/transport.ts` holds this table.
+- Singapore and Seoul answer transit rides with `transitFare: {}`, without a currency or an amount. Treat the fare as optional.
 - Working field masks: `routes.duration`; `places.id,places.location`;
   `id,regularOpeningHours.periods,utcOffsetMinutes`.
 - Key separation was tested: the browser key is refused by Places, and the server key by Geocoding.

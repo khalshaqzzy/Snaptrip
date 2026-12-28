@@ -111,6 +111,7 @@ A receipt is stored with the run. It must stay true when the plan changes again.
   oldest photo left the cover.
 - A filtered feed returns whole trips only. Day and route cards appear only in the open feed. The mock sends 6 per
   page; the contract allows 12.
+- `forkStory` keeps how long each stop takes; a story of before lengths were kept gets 60 min for a meal and 90 for the rest.
 - `forkStory` keeps the original's way between two stops unless the traveler prefers another. The copy keeps its
   check-in; the run adds the flight first in day 1 and prices the stay.
 - `remix.diff` returns `original` for the cost comparison, and an empty list for a trip that was not copied.

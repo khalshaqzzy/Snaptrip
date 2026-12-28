@@ -149,6 +149,7 @@ that in the dialog.
   “Checked flights, places…”. Others read as “details”.
 - A result `degraded` or `failed` is left out of that line. Do not report `ok` for a search that found an outage.
 - After a reload the last ten runs are read at once, and one that fails takes the whole conversation down. See ADR 0005.
+  The plan waits three seconds for it at most, then opens without it.
 - `message` is the headline, `text.delta` the answer. A stopped or interrupted run keeps its steps, so send no `plan` that marks them done.
 - `interrupted` offers Continue (`runs.resume`), `stopped` in a first draft offers the days that are left, `failed` offers “Try again” unless
   `retryable` is false.

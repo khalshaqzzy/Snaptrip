@@ -194,3 +194,44 @@ guest, found in Explore and taken down again: 410 for the page, 404 for its phot
 The daily limits of Google Maps were raised after this round (ADR 0002), so new plans have pins, rides and opening hours again. A train that
 arrives after 14:00 now moves the check-in behind it, as a flight does. Of 56 stops of five curated trips, 47 are found by their name; the
 others are descriptions such as “Grilled fish lunch by the sand”, which name no place.
+
+### Round 4
+
+**A, planning.** Changed:
+
+- No ride by train or bus had a time in Singapore or Seoul. Google sends an empty fare there, which the check of its answer refused, and
+  nothing was logged. The fare is optional now, and an answer in another form is logged by the names of its fields.
+- A mode that Koper assumed gives way where a country has no such routes. Only what the traveler chose stays.
+- The way of a transfer was counted a second time as a ride to or from it. That ride now says which transfer it is part of.
+- Two names that each have a word the other lacks are never the same place, so a tea house in Insadong is not its branch in Bukchon.
+- Without a flight in a plan that needs one, the money left is “before flights”.
+- Lunch is not planned at 16:00. A first plan looks up two things at most, then plans. Why a day has no ride times is said once a day.
+- A renamed stay renames its price. The name of a trip leaves out dates and people, which stand beside it.
+
+**B, booking, publishing and copying.** Changed:
+
+- A copy had no lengths for its stops, so nothing could say that it runs into the flight home. A story now keeps how long a stop takes, and a
+  copy of an older one gets the usual length.
+- A file for one half of a fare that is booked together with the other half said that it replaces the price. It becomes a booking of its own,
+  and now says so, with the way not to count the price twice.
+- Flights to another part of the world than the trip are pointed out, and “Use these dates” is not offered for them.
+- A stop that only got a price or a pin no longer counts as changed.
+- Check-in after a landing leaves time for bags, the border and the ride.
+- The comparison says that prices were estimated again. The line “From Google Maps” without a name is gone. “1 stop moves to Ideas”.
+
+**C, the connection.** Changed:
+
+- After a reload the plan waited up to minutes for the conversation when its events could not be read. It waits three seconds at most, and
+  events of a run that is over are asked for twice instead of six times.
+- A clash that is not settled counts as not saved, so no message is sent before the traveler has chosen.
+- Signed out on a wide screen, a refused message says so in Koper's panel as well.
+- A guest who follows a link to a private trip gets a bar with ways out.
+- A lost stream comes back when its window gets the focus, and Koper looks worried until then. “Skip to content” is not offered while Koper
+  covers the page.
+
+Declined: asking for the session before the trip when a page opens, which only saves guests a refused request and makes everyone else wait;
+and giving Koper the prices of the original as fixed ones, because they belong to other dates and people. It has them for orientation.
+
+Checked live after the round: Seoul by metro (57 s, 18 of 20 rides with a time, the others go to a place without a pin), a copy of the
+Singapore trip (every ride between known places has a time), two days Malang and one Batu (75 s, the drive counted once), and a file with
+flights to Bali on the Singapore trip. Kiwi did not answer in this hour, so these plans have no fares and say so.

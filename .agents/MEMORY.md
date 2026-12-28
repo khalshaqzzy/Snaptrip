@@ -151,6 +151,8 @@ Do not reopen these without a reason from the user.
 - `publications.pending` holds what was agreed to. Never build a public page from the trip as it is later.
 - Every request has a time limit (`LONG` in `lib/data/http.ts` lists those that wait for a provider). Put a new slow endpoint there, or it is cut off after 12 s.
 - A trip can have several cities. `destinations[0]` is where the flights and the map start; show all of them with `join`.
+- A story keeps the lengths of its stops (`durationMin`). Without a length nothing can be checked against the next stop or the flight home.
+- An unsettled clash counts as not saved (`notSaved` in `edits.ts`), like an edit in the queue.
 - Solo is a city and a way to travel. `SOLO_CITY` in `understand.ts` tells them apart by the words around it.
 - A day is free when it has nothing but a bed (`freeDays`). The mock has the same rule.
 - Error messages reach the traveler word for word.
@@ -170,7 +172,7 @@ Full results: `docs/spikes/provider-findings.md`.
   count. Most calls failed, so cache, back off and fall back to OTA links. Prices are decimals for the
   whole party.
 - **Google Routes** has no bicycle routes in Indonesia, only transit in Seoul, no transit or
-  two-wheeler in Tokyo, and no two-wheeler in Paris.
+  two-wheeler in Tokyo, and no two-wheeler in Paris. Fares of trains come as `{}` in Singapore and Seoul.
 - **Google Text Search** has our own cap of 2,000 a day for the whole project (ADR 0002), about 80 new plans, and 10,000 a month
   (`core/usage.ts`). The owner accepts costs above the free part. The day ends at 15:00 WIB. Afterwards plans go on without pins.
   `place_names` remembers the id of a name.
