@@ -31,7 +31,7 @@ They were checked by eye in headless Chromium at 1440, 1024, 768, 390 and 360 px
 
 - What the API must keep for the web app to work, screen by screen: [Building the backend](#building-the-backend-what-the-web-app-depends-on)
   at the end of this file. Shared functions and the behaviour of the agent: `docs/api-and-agent-notes.md`. Read both before Phases 4 to 7.
-- Proposed decisions for the API: `docs/adr/0004` (HTTP boundary), `0005` (runs) and `0006` (live Google content).
+- Accepted decisions for the API, not built yet: `docs/adr/0004` (HTTP boundary), `0005` (runs) and `0006` (live Google content).
 - The design and its rules: `docs/design/DESIGN.md`. What the reviews changed and what was declined:
   `docs/design/reviews.md`.
 - How edits are saved and how Koper's stream works: `docs/adr/0003-edit-queue-and-replayable-runs.md`.
@@ -73,7 +73,7 @@ They were checked by eye in headless Chromium at 1440, 1024, 768, 390 and 360 px
 1. Merge pull request 1 first, with a merge commit, then the pull request of this branch. A squash of the first one would
    leave its commits in the second. This branch adds `setup` to `trips.create` and to the `plan_prompt` intent, so Phase 4
    should start after both. `docs/design/reviews.md` lists what not to reopen.
-2. Agree with the user on ADRs 0004 to 0006, above all on the two contract changes in section 1 of “Building the backend”.
+2. ADRs 0004 to 0006 are accepted. First make the two contract changes (gaps 1 and 2 in section 1 of “Building the backend”).
    Then start Phase 4 with 4.1 (migrations) and 4.3 (trips, `applyOps`, undo). 4.2 waits for the OAuth client above.
 3. Fourteen of the 26 curated trips are still to be written (content ledger in `implementationPhases.md`).
 4. No backend work has started. The last session only analysed the web app and wrote down what it needs.
@@ -93,7 +93,7 @@ when the API answers differently. Three documents belong to it and are not repea
 | `docs/adr/0006-live-google-context.md` | Routes and hours: caching, cost, what may ask Google |
 | `docs/api-and-agent-notes.md` | Shared functions to use, and how the agent must behave |
 
-ADRs 0004 to 0006 are **proposed**. The user has not approved the contract changes in section 1 yet.
+The user accepted ADRs 0004 to 0006 on 28 December 2026, with the contract changes for gaps 1 and 2 below. Neither is in source yet.
 
 ### 1. Settle before writing endpoints
 
@@ -133,7 +133,9 @@ Gaps in the contract or the web app. Each is small now and expensive later.
 | Trips are dated February and March 2027 | A check against today would refuse them later | Set the clock of the server in tests |
 
 The browser tests also depend on the mock: they sign in to an account with three demo trips (“4 days in Bali” is one) and set
-faults through `sessionStorage`. A real account starts empty. Decide whether judges get demo trips.
+faults through `sessionStorage`. Judges sign in with their own Google
+accounts, which start empty: there are no demo trips and no shared account, so the empty states and the first draft are what they
+see first. The consent screen must be in Production, or accounts that are not listed as test users are refused.
 
 ### 3. Rules for every endpoint
 

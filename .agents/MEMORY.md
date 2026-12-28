@@ -61,6 +61,7 @@ Do not reopen these without a reason from the user.
 | New trips start on `/new`, not on Home | Home looked almost the same as Explore, so creating a trip felt odd |
 | No animation library | CSS, view transitions and a few helpers in `ui` do it; see `docs/design/DESIGN.md` §8 |
 | Third-party component sites are references only | Paid components (aicss.dev Pro) must not be rebuilt; take the idea, design our own |
+| Judges sign in with their own Google accounts | No demo account or seeded trips; the consent screen must be in Production |
 | Visual design stays out of the PRD | It belongs in `docs/design/DESIGN.md`, to be agreed with the user |
 
 ## 4. Repository map
@@ -86,7 +87,7 @@ Do not reopen these without a reason from the user.
 | `apps/api` | NestJS health check only, plus `migrations/` (empty) |
 | `scripts` | `verify.mjs`, database helpers, bundle and secret checks, `spikes/` for live providers |
 | `AGENTS.md`, `CLAUDE.md` | Entry points for coding agents; they point to `.agents/` |
-| `docs/adr`, `docs/spikes` | Decisions and provider findings. ADRs 0004 to 0006 (HTTP boundary, runs, live Google content) are proposed, not approved |
+| `docs/adr`, `docs/spikes` | Decisions and provider findings. ADRs 0004 to 0006 (HTTP boundary, runs, live Google content) are accepted but not built |
 | `docs/api-and-agent-notes.md` | What the API and the real agent must do so the web app keeps working. Screen by screen: “Building the backend” in `sessionHandoff.md` |
 | `docs/design` | The design (`DESIGN.md`) and what the reviews changed or declined (`reviews.md`) |
 

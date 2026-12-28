@@ -1,6 +1,6 @@
 # ADR 0004: HTTP boundary between the web app and the API
 
-- **Status:** Proposed; the web side is built against it, the API is not built yet
+- **Status:** Accepted; the API and the contract changes it names are not built yet
 - **Date:** 28 December 2026
 
 ## Context

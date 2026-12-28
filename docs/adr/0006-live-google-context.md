@@ -1,6 +1,6 @@
 # ADR 0006: Google content as a live context next to the trip
 
-- **Status:** Proposed; the web side is built against it, the API is not built yet
+- **Status:** Accepted; the API is not built yet
 - **Date:** 28 December 2026
 
 ## Context
