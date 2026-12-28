@@ -22,7 +22,7 @@ import { notFound } from './core/errors.js';
 import { Limits } from './core/limits.js';
 import { Log } from './core/log.js';
 import { provide, provideValue } from './core/provide.js';
-import { Runtime } from './core/runtime.js';
+import { HOUR_MS, Runtime } from './core/runtime.js';
 import { SweepList, Sweeper } from './core/sweeper.js';
 import { Units } from './core/unit.js';
 import { HealthController } from './health/health.controller.js';
@@ -76,11 +76,11 @@ const services = (settings: Config): FactoryProvider[] => [
   provide(Units, db),
   provide(TripStore, db, Runtime),
   provide(Approvals, db, Units, Runtime, TripStore),
-  provide(Trips, db, Units, Runtime, TripStore, Approvals),
   provide(RunLog, db, Runtime),
   { provide: Agent, useFactory: () => new NoAgent() },
   provide(Runs, db, Units, Runtime, config, Limits, Log, TripStore, Approvals, RunLog, Agent),
   provide(Stories, db, Runtime),
+  provide(Trips, db, Units, Runtime, TripStore, Approvals, Runs, Stories),
   provide(Remixes, Units, Runtime, TripStore, Runs, Stories),
   provide(Intents, db, Units, Runtime, Trips, Runs, Stories, Remixes),
   provide(Sessions, db, Runtime, config),
@@ -136,9 +136,9 @@ export async function createApp(
   const signIn = app.get(SignIn);
   const sessions = app.get(Sessions);
   const log = app.get(Log);
+  const limits = app.get(Limits);
   const handlers = createHandlers({
-    units: app.get(Units),
-    limits: app.get(Limits),
+    limits,
     intents: app.get(Intents),
     trips: app.get(Trips),
     runs: app.get(Runs),
@@ -151,13 +151,16 @@ export async function createApp(
     createApiRouter({
       config: settings,
       sessions,
-      limits: app.get(Limits),
+      limits,
       log,
       handlers: {
         ...handlers,
         session: {
           get: (_input, caller) => caller.session,
-          signIn: (input, caller) => signIn.leave(input, caller.req, caller.res),
+          signIn: (input, caller) => {
+            limits.take(`sign-in:${caller.limitKey}`, { max: 200, perMs: HOUR_MS });
+            return signIn.leave(input, caller.req, caller.res);
+          },
           signOut: async (_input, caller) => {
             await sessions.end(caller.req.headers.cookie, caller.res);
             signIn.forget(caller.res);

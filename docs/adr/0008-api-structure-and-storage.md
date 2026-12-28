@@ -67,6 +67,8 @@ registry becomes routes, how a trip is stored and locked, how sign-in is kept sa
 
 - Ids of stops and bookings are made by the browser, so they are unique only within a trip.
 - A unique index allows one active run per trip. Request ids are unique per trip, or per person for a new trip.
+- A trip holds at most 400 stops, 400 bookings and a million characters, because each edit reads and writes all of it.
+- `stories.trip_id` has no automatic rule on delete: deleting a trip without taking its story offline fails.
 - A story that was taken down loses its content but keeps its row, so its address keeps answering `GONE`.
 - Migrations only go forward. `GET /api/ready` compares their checksums with the files of the release.
 
@@ -84,7 +86,7 @@ registry becomes routes, how a trip is stored and locked, how sign-in is kept sa
 
 ## Risks
 
-- Strict output schemas turn a mistake into a refused answer. Tests cover every endpoint for that reason.
+- Strict output schemas turn a mistake into a refused answer. The contract suite over HTTP has to cover every endpoint for that reason.
 - Changing `SESSION_SECRET` signs everybody out and forgets who is an operator until the next sign-in.
 
 ## Follow-up work

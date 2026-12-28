@@ -15,6 +15,13 @@ export type EventBody = {
   [T in RunEventType]: { type: T; data: Extract<RunEvent, { type: T }>['data'] };
 }[RunEventType];
 
+/** The run was closed from outside, so nothing may follow its last event. */
+export class RunOver extends Error {
+  constructor() {
+    super('This run is over');
+  }
+}
+
 /** Numbered events of runs, and waking up whoever reads them. */
 export class RunLog {
   private readonly readers = new Map<string, Set<() => void>>();
@@ -34,10 +41,11 @@ export class RunLog {
       .updateTable('agent_runs')
       .set({ last_seq: sql<number>`last_seq + ${events.length}` })
       .where('id', '=', runId)
+      .where('ended_at', 'is', null)
       .returning('last_seq')
       .executeTakeFirst();
-    // The trip was deleted while the run was on its way out.
-    if (!run) return;
+    // Ended by someone else, or deleted with its trip. What belongs to the events goes back too.
+    if (!run) throw new RunOver();
     const first = run.last_seq - events.length + 1;
     const now = this.runtime.now();
     await tx
@@ -63,7 +71,7 @@ export class RunLog {
     }
   }
 
-  private wake(runId: string): void {
+  wake(runId: string): void {
     for (const reader of this.readers.get(runId) ?? []) reader();
   }
 
@@ -85,6 +93,7 @@ export class RunLog {
         news = false;
         const events = await this.read(runId, last);
         for (const event of events) {
+          if (signal.aborted) return;
           yield event;
           if (isTerminal(event)) return;
           last = event.seq;

@@ -15,7 +15,7 @@ export class HealthController {
     return { status: 'ok', release: this.readiness.release, tripSchemaVersion: schemaVersion };
   }
 
-  /** The database can be reached and has exactly the migrations of this release. */
+  /** The database can be reached and has every migration of this release, unchanged. */
   @Get('ready')
   async ready(@Res() res: Response): Promise<void> {
     const problem = await this.readiness.check();

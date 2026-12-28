@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { APP_ORIGIN } from '../support/browser.js';
 import { createTestDatabase, type TestDatabase } from '../support/database.js';
 import { startServer, type TestServer } from '../support/server.js';
-import { newId, plannedTrip } from '../support/trips.js';
+import { apply, newId, plannedTrip, stop } from '../support/trips.js';
 
 let database: TestDatabase;
 let server: TestServer;
@@ -201,9 +201,16 @@ describe('requests', () => {
       400,
       'VALIDATION',
     );
+    await expectError(await browser.get('/api/trips/%zz'), 404, 'NOT_FOUND');
     await expectError(await browser.get('/api/nothing'), 404, 'NOT_FOUND');
     await expectError(await browser.get('/api/trips/none'), 404, 'NOT_FOUND');
     await expectError(await server.browser().get('/api/trips'), 401, 'UNAUTHORIZED');
+  });
+
+  it('takes out a character that the database cannot store', async () => {
+    const action = { ...prompt, prompt: 'Bali\u0000 please' };
+    const answer = await server.browser().post('/api/intents', { action });
+    expect(await answer.json()).toMatchObject({ action: { prompt: 'Bali please' } });
   });
 
   it('refuses writes that another site sends', async () => {
@@ -223,7 +230,7 @@ describe('requests', () => {
   it('slows down a script and says how long to wait', async () => {
     const guest = server.browser();
     let refused: Response | undefined;
-    for (let i = 0; i < 40 && !refused; i++) {
+    for (let i = 0; i < 220 && !refused; i++) {
       const answer = await guest.post('/api/intents', { action: prompt });
       if (answer.status === 429) refused = answer;
     }
@@ -234,16 +241,26 @@ describe('requests', () => {
   it('hides everything of another traveler behind the same answer', async () => {
     const ana = server.browser();
     await ana.signIn('ana');
-    const trip = await plannedTrip(ana.provider);
+    const planned = await plannedTrip(ana.provider);
+    const trip = await apply(ana.provider, planned, [
+      stop(planned, 'a'),
+      { type: 'set_lock', itemId: 'a', locked: true },
+    ]);
+    server.agent.script = async (turn) => {
+      await turn.read();
+      await turn.edit([{ type: 'remove_item', itemId: 'a' }]);
+    };
     const run = await ana.provider.runs.start({
       tripId: trip.id,
       clientRequestId: newId('r'),
       prompt: 'x',
       scope: null,
     });
+    for await (const _ of ana.provider.runs.events({ runId: run.id, afterSeq: 0 }));
+    const [approval] = await ana.provider.approvals.list({ tripId: trip.id });
     const budi = server.browser();
     await budi.signIn('budi');
-    const of = (tripId: string, runId: string) => [
+    const of = (tripId: string, runId: string, approvalId: string) => [
       budi.get(`/api/trips/${tripId}`),
       budi.get(`/api/trips/${tripId}/runs`),
       budi.get(`/api/trips/${tripId}/runs/active`),
@@ -251,11 +268,14 @@ describe('requests', () => {
       budi.get(`/api/runs/${runId}/events`),
       budi.post(`/api/runs/${runId}/stop`, {}),
       budi.post(`/api/runs/${runId}/resume`, {}),
+      ...['approve', 'reject', 'adapt'].map((how) =>
+        budi.post(`/api/approvals/${approvalId}/${how}`, {}),
+      ),
     ];
     const answers = async (all: Promise<Response>[]) =>
       Promise.all((await Promise.all(all)).map(async (r) => [r.status, await r.text()]));
-    const theirs = await answers(of(trip.id, run.id));
-    expect(theirs).toEqual(await answers(of('trip_none', 'run_none')));
+    const theirs = await answers(of(trip.id, run.id, approval!.id));
+    expect(theirs).toEqual(await answers(of('trip_none', 'run_none', 'approval_none')));
     expect(theirs.every(([status]) => status === 404)).toBe(true);
   });
 
@@ -281,6 +301,8 @@ describe('health', () => {
     const ready = await browser.get('/api/ready');
     expect([ready.status, await ready.json()]).toEqual([200, { status: 'ok', release: 'dev' }]);
     await database.client.query(`UPDATE schema_migrations SET checksum = 'x' || checksum`);
+    // The answer is kept for a moment.
+    await new Promise((resolve) => setTimeout(resolve, 2_100));
     expect((await browser.get('/api/ready')).status).toBe(503);
     await database.client.query(`UPDATE schema_migrations SET checksum = substr(checksum, 2)`);
     expect((await browser.get('/api/health')).status).toBe(200);

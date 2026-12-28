@@ -76,6 +76,17 @@ export class SignIn {
 
   /** Answers the redirect from Google. Never shows an error page: the web app says what happened. */
   async comeBack(req: Request, res: Response): Promise<void> {
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    try {
+      res.redirect(303, await this.arrive(req, res));
+    } catch (error) {
+      this.log.error('sign-in failed', error);
+      res.redirect(303, '/?signin=cancelled');
+    }
+  }
+
+  private async arrive(req: Request, res: Response): Promise<string> {
     const { state, code, error } = req.query;
     const outcome = await this.outcome(
       typeof state === 'string' ? state : '',
@@ -87,9 +98,7 @@ export class SignIn {
       const token = await this.units.run(({ tx }) => this.sessions.start(tx, userId));
       this.sessions.give(res, token);
     }
-    res.setHeader('Cache-Control', 'no-store');
-    res.setHeader('Referrer-Policy', 'no-referrer');
-    res.redirect(303, outcome.path);
+    return outcome.path;
   }
 
   /** Without this, going back to the callback after signing out would sign in again. */

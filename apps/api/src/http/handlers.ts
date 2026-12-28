@@ -2,7 +2,6 @@ import { SnaptripError } from '@snaptrip/shared';
 import type { Approvals } from '../approvals/approvals.js';
 import { HOUR_MS } from '../core/runtime.js';
 import type { Limits } from '../core/limits.js';
-import type { Units } from '../core/unit.js';
 import type { Intents } from '../intents/intents.js';
 import type { Remixes } from '../remix/remixes.js';
 import type { Runs } from '../runs/runs.js';
@@ -11,7 +10,6 @@ import type { Trips } from '../trips/trips.js';
 import type { Handlers } from './router.js';
 
 export interface Services {
-  units: Units;
   limits: Limits;
   intents: Intents;
   trips: Trips;
@@ -30,7 +28,7 @@ export function createHandlers(s: Services): Omit<Handlers, 'session'> {
   return {
     intents: {
       create: ({ action }, caller) => {
-        s.limits.take(`intents:${caller.limitKey}`, { max: 30, perMs: HOUR_MS });
+        s.limits.take(`intents:${caller.limitKey}`, { max: 200, perMs: HOUR_MS });
         return s.intents.create(action);
       },
       get: ({ intentId }, caller) => s.intents.get(intentId, caller.session?.userId ?? null),
@@ -44,8 +42,7 @@ export function createHandlers(s: Services): Omit<Handlers, 'session'> {
         return s.trips.create(userId, clientMutationId, setup);
       },
       delete: async ({ tripId }, { userId }) => {
-        await s.runs.stopFor(userId, tripId);
-        await s.units.run(({ tx }) => s.trips.remove(tx, userId, tripId));
+        await s.trips.remove(userId, tripId);
         return {};
       },
       applyOps: (input, { userId }) => s.trips.edit(userId, input),

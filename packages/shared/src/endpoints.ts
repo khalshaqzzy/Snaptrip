@@ -207,7 +207,10 @@ export const EndpointRegistry = {
       'POST',
       '/api/auth/google/start',
       z.strictObject({
-        returnTo: z.string().regex(/^\/(?![/\\])/, 'Only same-origin paths'),
+        returnTo: z
+          .string()
+          .max(2000)
+          .regex(/^\/(?![/\\])/, 'Only same-origin paths'),
         intentId: IdSchema.nullable(),
       }),
       z.strictObject({ redirectUrl: z.string() }),

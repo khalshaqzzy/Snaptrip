@@ -1,8 +1,8 @@
 import type { BeforeApplicationShutdown, OnModuleInit } from '@nestjs/common';
 import {
-  buildReceipt,
   emptyLiveContext,
   SnaptripError,
+  turnReceipt,
   type Run,
   type RunEvent,
   type RunScope,
@@ -14,7 +14,7 @@ import type { Approvals } from '../approvals/approvals.js';
 import type { Config } from '../config.js';
 import { json, type Db, type Tx } from '../core/db.js';
 import { notFound, toApiError } from '../core/errors.js';
-import type { Limits } from '../core/limits.js';
+import type { Limit, Limits } from '../core/limits.js';
 import type { Log } from '../core/log.js';
 import { HOUR_MS, MINUTE_MS, type Runtime } from '../core/runtime.js';
 import type { Unit, Units } from '../core/unit.js';
@@ -42,6 +42,11 @@ interface AtWork {
   done: Promise<void>;
 }
 
+interface Usage {
+  input_tokens?: number;
+  output_tokens?: number;
+}
+type EndArguments = [ending: Ending, usage?: Usage];
 type Ending =
   | { status: 'completed'; finished: Finished }
   | { status: 'stopped' | 'interrupted' }
@@ -88,7 +93,7 @@ export class Runs implements OnModuleInit, BeforeApplicationShutdown {
       .where('status', 'in', ACTIVE)
       .execute();
     const left = rows.filter(({ id }) => !this.atWork.has(id));
-    for (const { id } of left) await this.end(id, { status: 'interrupted' });
+    for (const { id } of left) await this.endForSure(id, { status: 'interrupted' });
     if (left.length) this.logger.warn('runs interrupted by a restart', { count: left.length });
   }
 
@@ -99,6 +104,14 @@ export class Runs implements OnModuleInit, BeforeApplicationShutdown {
     for (const { stop } of all) stop.abort();
     await Promise.all(all.map(({ done }) => done));
     await this.events.drained();
+  }
+
+  private get hourly(): Limit {
+    return {
+      max: this.config.limits.runsPerHour,
+      perMs: HOUR_MS,
+      message: 'You sent Koper a lot in the last hour. Take a break, or edit the plan by hand',
+    };
   }
 
   // --- reading -----------------------------------------------------------------------------------
@@ -177,11 +190,7 @@ export class Runs implements OnModuleInit, BeforeApplicationShutdown {
     if (await this.activeRow(tx, trip.id)) {
       throw new SnaptripError('CONFLICT', 'Koper is already working on this trip');
     }
-    this.limits.take(`runs:${trip.ownerId}`, {
-      max: this.config.limits.runsPerHour,
-      perMs: HOUR_MS,
-      message: 'You sent Koper a lot in the last hour. Take a break, or edit the plan by hand',
-    });
+    this.limits.take(`runs:${trip.ownerId}`, this.hourly);
     const row = await tx
       .insertInto('agent_runs')
       .values({
@@ -208,6 +217,8 @@ export class Runs implements OnModuleInit, BeforeApplicationShutdown {
     const { trip_id: tripId } = await this.owned(userId, runId);
     const sent = await this.byRequest(this.db, tripId, message.requestId);
     if (sent) return toRun(sent);
+    // Before the answer under way is stopped for nothing.
+    this.limits.check(`runs:${userId}`, this.hourly);
     await this.stop(userId, runId);
     return this.start(userId, tripId, message);
   }
@@ -260,18 +271,19 @@ export class Runs implements OnModuleInit, BeforeApplicationShutdown {
     return toRun(await this.owned(userId, runId));
   }
 
-  /** Before a trip is deleted. */
-  async stopFor(userId: string, tripId: string): Promise<void> {
-    const run = await this.active(userId, tripId);
-    if (run) await this.stop(userId, run.id);
+  /** For a locked trip that is about to be deleted. Its agent has nothing left to work on. */
+  async abandon({ tx, onCommit }: Unit, tripId: string): Promise<void> {
+    const run = await this.activeRow(tx, tripId);
+    if (!run) return;
+    onCommit(() => {
+      this.atWork.get(run.id)?.stop.abort();
+      this.events.wake(run.id);
+    });
   }
 
   private launch(row: RunRow, ownerId: string): void {
     const stop = new AbortController();
-    const done = this.work(row, ownerId, stop.signal).catch((error: unknown) =>
-      // The next start of the server closes it.
-      this.logger.error('run could not be closed', error, { run: row.id }),
-    );
+    const done = this.work(row, ownerId, stop.signal);
     this.atWork.set(row.id, { stop, done });
     void done.finally(() => this.atWork.delete(row.id));
     if (this.closing) stop.abort();
@@ -307,10 +319,12 @@ export class Runs implements OnModuleInit, BeforeApplicationShutdown {
         ending = { status: 'failed', error: new SnaptripError('UPSTREAM_DEGRADED', late) };
       } else ending = { status: 'failed', error };
     }
+    // What a finished agent sent last still counts. A stopped one gets no more words in.
+    if (ending.status === 'completed') await turn.settled();
     turn.close();
     await turn.settled();
     const { input, output } = turn.tokens;
-    await this.end(row.id, ending, { input_tokens: input, output_tokens: output });
+    await this.endForSure(row.id, ending, { input_tokens: input, output_tokens: output });
     this.logger.info('run ended', {
       run: row.id,
       kind: row.kind,
@@ -321,12 +335,22 @@ export class Runs implements OnModuleInit, BeforeApplicationShutdown {
     });
   }
 
+  /** A run without its end would block the trip, so a database that is away is waited for. */
+  private async endForSure(runId: string, ...how: EndArguments): Promise<void> {
+    for (let wait = 250; ; wait = Math.min(wait * 2, 10_000)) {
+      try {
+        return await this.end(runId, ...how);
+      } catch (error) {
+        this.logger.error('run could not be closed yet', error, { run: runId });
+        // The next start of the server closes it.
+        if (this.closing) return;
+        await new Promise((resolve) => setTimeout(resolve, wait).unref());
+      }
+    }
+  }
+
   /** Status, time and the closing event are stored together. */
-  private async end(
-    runId: string,
-    ending: Ending,
-    usage: { input_tokens?: number; output_tokens?: number } = {},
-  ): Promise<void> {
+  private async end(runId: string, ending: Ending, usage: Usage = {}): Promise<void> {
     await this.units.run(async (unit) => {
       const { tx } = unit;
       const found = await tx
@@ -367,10 +391,11 @@ export class Runs implements OnModuleInit, BeforeApplicationShutdown {
       .where('turn_id', '=', run.turn_id)
       .orderBy('seq')
       .execute();
-    const live = emptyLiveContext(this.runtime.iso());
-    const before = run.turn_start ?? doc;
-    const changes = log.flatMap((entry) => entry.changes);
-    return buildReceipt(before, doc, changes, live).stored;
+    return turnReceipt(run.turn_start ?? doc, doc, {
+      turnId: run.turn_id,
+      changes: log.flatMap((entry) => entry.changes),
+      live: emptyLiveContext(this.runtime.iso()),
+    });
   }
 
   private closingEvent(ending: Ending, receipt: StoredReceipt): EventBody {

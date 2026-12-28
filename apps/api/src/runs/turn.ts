@@ -89,7 +89,13 @@ export class Turn {
 
   /** Sends operations as the agent. What needs a yes is kept as a proposal instead. */
   edit(ops: TripOp[]): Promise<EditOutcome> {
+    // What was known when this was asked for. A read that overtakes it must not make it look newer.
+    const baseVersion = this.seen;
     return this.inOrder(async (unit): Promise<EditOutcome> => {
+      if (this.held) {
+        const message = 'A change is waiting for the traveler, so nothing else can change now';
+        return { status: 'error', error: { code: 'CONFLICT', message } };
+      }
       const { store, runtime, approvals, log } = this.parts;
       const trip = await this.lock(unit);
       const before = trip.doc;
@@ -98,13 +104,11 @@ export class Turn {
         actor: 'agent',
         turnId: this.turnId,
         mutationId,
-        baseVersion: this.seen,
+        baseVersion,
         turnStart: this.turnStart,
         initialRemix: this.kind === 'remix',
       });
       if (result.status === 'applied') {
-        // An edit of the traveler in between stays unseen until the trip is read again.
-        if (this.seen === before.version) this.seen = trip.doc.version;
         const { version } = trip.doc;
         const data = { turnId: this.turnId, mutationId, version, receipt: receipt! };
         await log.append(unit, this.id, [{ type: 'ops.applied', data }]);
@@ -134,14 +138,12 @@ export class Turn {
     return this.inOrder(async (unit) => {
       const trip = await this.lock(unit);
       if (ops.length) {
-        const before = trip.doc.version;
         const { result } = await this.parts.store.apply(unit.tx, trip, ops, {
           actor: 'system',
           mutationId: this.parts.runtime.id('edit'),
-          baseVersion: before,
+          baseVersion: trip.doc.version,
         });
         if (result.status !== 'applied') throw new Error(`Not recorded: ${result.status}`);
-        if (this.seen === before) this.seen = trip.doc.version;
       }
       await this.parts.log.append(unit, this.id, events(trip.doc));
       return trip.doc;

@@ -20,7 +20,12 @@ export class Limits {
   constructor(private readonly runtime: Runtime) {}
 
   /** Counts this call, or throws `RATE_LIMITED` with the time to wait. */
-  take(key: string, { max, perMs, message }: Limit): void {
+  take(key: string, limit: Limit): void {
+    this.check(key, limit).push(this.runtime.now().getTime());
+  }
+
+  /** Throws like `take` would, without counting. */
+  check(key: string, { max, perMs, message }: Limit): number[] {
     const now = this.runtime.now().getTime();
     if (this.calls.size > SWEEP_AT) this.sweep(now);
     const entry = this.calls.get(key) ?? { times: [], perMs };
@@ -35,7 +40,7 @@ export class Limits {
         Math.max(1, wait),
       );
     }
-    entry.times.push(now);
+    return entry.times;
   }
 
   private sweep(now: number): void {

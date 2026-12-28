@@ -49,7 +49,7 @@ export class Remixes {
   ): Promise<StoredTrip> {
     const { story } = await this.stories.published(slug, unit.tx);
     const timeZone = zoneForCity(story.destinations[0]);
-    const { trip } = await this.store.create(unit.tx, userId, requestId, (tripId) => {
+    return this.store.create(unit.tx, userId, requestId, (tripId) => {
       const doc = forkStory(story, setup, {
         tripId,
         mutationId: requestId,
@@ -61,6 +61,5 @@ export class Remixes {
       const source = { slug, title: story.title, costs: story.costSummary };
       return { doc, remix: { originals, checked: [], reasons: {}, source } };
     });
-    return trip;
   }
 }

@@ -2,9 +2,6 @@ import { z } from 'zod';
 
 const secret = z.string().min(32, 'must have at least 32 characters');
 const count = (fallback: number) => z.coerce.number().int().min(0).default(fallback);
-/** An empty line in .env means "not set". */
-const optional = <T extends z.ZodType>(schema: T) =>
-  z.preprocess((value) => (value === '' ? undefined : value), schema.optional());
 
 const EnvSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -14,26 +11,26 @@ const EnvSchema = z.object({
   DATABASE_URL: z.string().default('postgres://snaptrip:snaptrip@127.0.0.1:54329/snaptrip'),
   /** Where the browser reaches the web app and, on the same origin, this API. */
   APP_ORIGIN: z.url().default('http://localhost:5173'),
-  SESSION_SECRET: optional(secret),
+  SESSION_SECRET: secret.optional(),
   OPERATOR_EMAILS: z.string().default(''),
   UPLOADS_PRIVATE_DIR: z.string().default('.data/uploads_private'),
   UPLOADS_PUBLIC_DIR: z.string().default('.data/uploads_public'),
 
   GOOGLE_OAUTH_CLIENT_ID: z.string().default(''),
   GOOGLE_OAUTH_CLIENT_SECRET: z.string().default(''),
-  GOOGLE_OAUTH_REDIRECT_URI: optional(z.url()),
+  GOOGLE_OAUTH_REDIRECT_URI: z.url().optional(),
 
   DEEPSEEK_API_KEY: z.string().default(''),
-  DEEPSEEK_BASE_URL: optional(z.url()),
-  DEEPSEEK_MODEL: optional(z.string()),
-  DEEPSEEK_REASONING_EFFORT: optional(z.enum(['none', 'low', 'high', 'max'])),
+  DEEPSEEK_BASE_URL: z.url().optional(),
+  DEEPSEEK_MODEL: z.string().optional(),
+  DEEPSEEK_REASONING_EFFORT: z.enum(['none', 'low', 'high', 'max']).optional(),
 
   GOOGLE_CLOUD_PROJECT: z.string().default(''),
-  GOOGLE_CLOUD_LOCATION: optional(z.string()),
-  VERTEX_MODEL_FAST: optional(z.string()),
+  GOOGLE_CLOUD_LOCATION: z.string().optional(),
+  VERTEX_MODEL_FAST: z.string().optional(),
   GOOGLE_MAPS_SERVER_API_KEY: z.string().default(''),
 
-  KIWI_MCP_URL: optional(z.url()),
+  KIWI_MCP_URL: z.url().optional(),
   /** Turned on once someone checked the search links of the booking sites by hand. */
   OTA_PREFILLED_LINKS: z.stringbool().default(false),
 
@@ -41,10 +38,15 @@ const EnvSchema = z.object({
   RUNS_PER_HOUR: count(40),
 });
 
+/** A production build may be tried out on one's own machine. */
+const LOCAL = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
+
 export type Config = ReturnType<typeof readConfig>;
 
 export function readConfig(env: NodeJS.ProcessEnv) {
-  const parsed = EnvSchema.safeParse(env);
+  // An empty line in .env means "not set".
+  const given = Object.fromEntries(Object.entries(env).filter(([, value]) => value !== ''));
+  const parsed = EnvSchema.safeParse(given);
   if (!parsed.success) {
     // Names and rules only. A value could be a secret.
     const problems = parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`);
@@ -52,10 +54,17 @@ export function readConfig(env: NodeJS.ProcessEnv) {
   }
   const e = parsed.data;
   const production = e.NODE_ENV === 'production';
-  if (production && !e.SESSION_SECRET) {
-    throw new Error('Invalid configuration\nSESSION_SECRET: is required in production');
-  }
   const origin = new URL(e.APP_ORIGIN).origin;
+  if (production) {
+    const missing = ['SESSION_SECRET', 'DATABASE_URL', 'APP_ORIGIN'].filter((n) => !(n in given));
+    if (missing.length) {
+      throw new Error(`Invalid configuration\nRequired in production: ${missing.join(', ')}`);
+    }
+    // Without HTTPS the browser would send the session in the open.
+    if (!origin.startsWith('https:') && !LOCAL.test(origin)) {
+      throw new Error('Invalid configuration\nAPP_ORIGIN: must start with https://');
+    }
+  }
   return {
     production,
     host: e.HOST,

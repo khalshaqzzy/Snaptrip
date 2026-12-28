@@ -39,7 +39,7 @@ const write = (tripId: string, change: (c: Conversation) => Conversation) =>
   queryClient.setQueryData<Conversation>(key(tripId), (old) =>
     change(old ?? { turns: [], earlier: [] }),
   );
-const patchTurn = (tripId: string, runId: string, change: (t: Turn) => Turn) =>
+export const patchTurn = (tripId: string, runId: string, change: (t: Turn) => Turn) =>
   write(tripId, (c) => ({
     ...c,
     turns: c.turns.map((t) => (t.run.id === runId ? change(t) : t)),

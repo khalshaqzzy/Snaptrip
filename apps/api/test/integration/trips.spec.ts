@@ -244,6 +244,49 @@ describe('proposals of the agent', () => {
     expect(outcomes).toEqual(['error', 'error', 'applied', 'applied', 'held']);
   });
 
+  it('takes nothing more in once a change waits for the traveler', async () => {
+    const outcomes: string[] = [];
+    await work(async (turn) => {
+      await turn.read();
+      outcomes.push((await turn.edit([later('a', '15:00')])).status);
+      outcomes.push((await turn.edit([stop(trip, 'z', '18:00')])).status);
+    });
+    expect(outcomes).toEqual(['held', 'error']);
+  });
+
+  it('does not let a read that overtakes an edit hide a newer one of the traveler', async () => {
+    trip = await apply(ana.provider, trip, [stop(trip, 'b', '13:00')]);
+    let status = '';
+    await work(async (turn) => {
+      await turn.read();
+      await apply(ana.provider, trip, [rename('b', 'Mine')]);
+      const edit = turn.edit([rename('b', 'Agent')]);
+      await Promise.all([turn.read(), edit.then((outcome) => (status = outcome.status))]);
+    });
+    expect(status).toBe('conflict');
+  });
+
+  it('can be taken back again after an approval that came after an undo', async () => {
+    const { run } = await work(async (turn) => {
+      await turn.read();
+      await turn.edit([stop(trip, 'z', '18:00')]);
+      await turn.edit([later('a', '15:00')]);
+    });
+    const undo = () =>
+      ana.provider.trips.undoTurn({
+        tripId: trip.id,
+        turnId: run.turnId,
+        clientMutationId: newId('u'),
+      });
+    const undone = async () => (await ana.provider.runs.list({ tripId: trip.id })).at(-1)!.undone;
+    await undo();
+    expect(await undone()).toEqual({ reverted: 1, kept: 0 });
+    const [approval] = await ana.provider.approvals.list({ tripId: trip.id });
+    await ana.provider.approvals.approve({ approvalId: approval!.id });
+    expect(await undone()).toBeNull();
+    expect((await undo()).trip.items.a!.startTime).toBe('10:00');
+  });
+
   it('lets an edit of the traveler win over an agent that has not seen it', async () => {
     trip = await apply(ana.provider, trip, [stop(trip, 'b', '13:00')]);
     const outcomes: string[] = [];
@@ -260,7 +303,61 @@ describe('proposals of the agent', () => {
   });
 });
 
+describe('a trip that grows without end', () => {
+  it('is full at some point, and can still be made smaller', async () => {
+    let now = trip;
+    const add = (from: number, count: number) =>
+      Array.from({ length: count }, (_, i) => stop(trip, `s${from + i}`));
+    for (let i = 0; i < 4; i++) now = await apply(ana.provider, now, add(i * 100, 100));
+    expect(await edit(now, add(400, 1))).toMatchObject({
+      status: 'error',
+      error: { message: 'This trip is full. Remove something first' },
+    });
+    await apply(ana.provider, now, [{ type: 'remove_item', itemId: 's0' }]);
+  });
+});
+
 describe('deleting a trip', () => {
+  it('leaves no agent at work, even for a message that came at the same moment', async () => {
+    const aborted: Promise<void>[] = [];
+    let begun = 0;
+    server.agent.script = async ({ signal }) => {
+      begun += 1;
+      const gone = new Promise<void>((resolve) =>
+        signal.addEventListener('abort', () => resolve()),
+      );
+      aborted.push(gone);
+      await gone;
+    };
+    for (let i = 0; i < 8; i++) {
+      const t = await plannedTrip(ana.provider);
+      await Promise.allSettled([
+        ana.provider.runs.start({
+          tripId: t.id,
+          clientRequestId: newId('r'),
+          prompt: 'x',
+          scope: null,
+        }),
+        ana.provider.trips.delete({ tripId: t.id }),
+      ]);
+    }
+    await Promise.all(aborted);
+    expect(aborted).toHaveLength(begun);
+  });
+
+  it('takes its public page offline', async () => {
+    const story = JSON.stringify({ title: 'x' });
+    await database.client.query(
+      `INSERT INTO stories (slug, trip_id, provenance, status, story, published_at)
+       VALUES ('mine', $1, 'community', 'public', $2, now())`,
+      [trip.id, story],
+    );
+    await ana.provider.trips.delete({ tripId: trip.id });
+    await expect(ana.provider.stories.get({ slug: 'mine' })).rejects.toMatchObject({
+      code: 'GONE',
+    });
+  });
+
   it('stops the run at work and removes every row of it', async () => {
     server.agent.script = async (turn) => {
       await turn.read();

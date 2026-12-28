@@ -49,8 +49,10 @@ export class TripStore {
 
   /** The same, holding the trip until the transaction ends. */
   async lock(tx: Tx, userId: string, tripId: string): Promise<StoredTrip> {
-    const trip = await this.find(tx.selectFrom('trips').where('id', '=', tripId).forUpdate());
-    if (trip?.ownerId !== userId) throw notFound('This trip');
+    const trip = await this.find(
+      tx.selectFrom('trips').where('id', '=', tripId).where('owner_id', '=', userId).forUpdate(),
+    );
+    if (!trip) throw notFound('This trip');
     return trip;
   }
 
@@ -89,7 +91,7 @@ export class TripStore {
     userId: string,
     requestId: string,
     make: (id: string) => { doc: TripDocument; remix?: RemixOrigin },
-  ): Promise<{ trip: StoredTrip; isNew: boolean }> {
+  ): Promise<StoredTrip> {
     const id = this.runtime.id('trip');
     const { doc, remix = null } = make(id);
     const now = this.runtime.now();
@@ -110,9 +112,9 @@ export class TripStore {
       .executeTakeFirst();
     if (added) {
       await this.indexBookings(tx, id, {}, doc.bookings);
-      return { trip: toTrip(added), isNew: true };
+      return toTrip(added);
     }
-    return { trip: (await this.byRequest(tx, userId, requestId))!, isNew: false };
+    return (await this.byRequest(tx, userId, requestId))!;
   }
 
   /** Runs operations through the shared engine and stores the outcome. `trip` must be locked. */
@@ -128,6 +130,14 @@ export class TripStore {
       newId: () => this.runtime.id('day'),
     });
     if (result.status !== 'applied') return { result, receipt: null };
+    const size = json(result.doc).length;
+    if (size > MAX_TRIP_CHARS && size > json(before).length) {
+      const error = {
+        code: 'VALIDATION' as const,
+        message: 'This trip is full. Remove something first',
+      };
+      return { result: { status: 'error', error }, receipt: null };
+    }
     await this.write(tx, trip, result.doc, {
       kind: 'edit',
       actor: mutation.actor,
@@ -217,6 +227,8 @@ export class TripStore {
   }
 }
 
+/** Many times a full trip of two weeks. Every edit reads and writes the whole document. */
+const MAX_TRIP_CHARS = 1_000_000;
 const COLUMNS = ['id', 'owner_id', 'doc', 'remix', 'updated_at'] as const;
 const toTrip = (row: {
   id: string;

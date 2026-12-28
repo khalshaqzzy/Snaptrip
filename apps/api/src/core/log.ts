@@ -1,5 +1,3 @@
-import type { ApiError } from '@snaptrip/shared';
-
 type Fields = Record<string, string | number | boolean | null | undefined>;
 
 /**
@@ -41,5 +39,3 @@ function describeError(error: unknown): Fields {
       .join(' < '),
   };
 }
-
-export const problem = (code: ApiError['code'], message: string): ApiError => ({ code, message });

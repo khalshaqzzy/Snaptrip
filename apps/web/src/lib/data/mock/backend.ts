@@ -18,6 +18,7 @@ import {
   SnaptripError,
   storyCards,
   tripFromSetup,
+  turnReceipt,
   tripSummary,
   undo,
   type ApplyContext,
@@ -641,7 +642,11 @@ export class MockBackend {
 
   private turnReceipt(record: TripRecord, turnStart: TripDocument, turnId: string): StoredReceipt {
     const changes = record.log.filter((e) => e.turnId === turnId).flatMap((e) => e.changes);
-    return buildReceipt(turnStart, record.doc, changes, this.liveContext(record.doc)).stored;
+    return turnReceipt(turnStart, record.doc, {
+      turnId,
+      changes,
+      live: this.liveContext(record.doc),
+    });
   }
 
   private stageApproval(
@@ -1127,6 +1132,8 @@ export class MockBackend {
             approved: true,
           });
           approval.status = result.status === 'applied' ? 'approved' : 'stale';
+          const run = this.state.runs[approval.runId];
+          if (run && result.status === 'applied') run.undone = null;
         }
         return { approval, trip: record.doc };
       },

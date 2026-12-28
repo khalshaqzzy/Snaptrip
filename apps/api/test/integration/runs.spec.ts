@@ -2,8 +2,9 @@ import { SnaptripError, type RunEvent, type TripDocument } from '@snaptrip/share
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { TestBrowser } from '../support/browser.js';
 import { createTestDatabase, type TestDatabase } from '../support/database.js';
+import { RunLog } from '../../src/runs/run-log.js';
 import { startServer, type ScriptedAgent, type TestServer } from '../support/server.js';
-import { newId, plannedTrip, stop } from '../support/trips.js';
+import { apply, newId, plannedTrip, stop } from '../support/trips.js';
 
 let database: TestDatabase;
 let server: TestServer;
@@ -110,6 +111,51 @@ describe('events of a run', () => {
   });
 });
 
+describe('readers that leave', () => {
+  const readers = () =>
+    (server.get(RunLog) as unknown as { readers: Map<string, unknown> }).readers.size;
+
+  it('are forgotten, also in the middle of a long answer', async () => {
+    server.agent.script = async (turn) => {
+      for (let i = 0; i < 30; i++) await turn.emit(say('x'.repeat(300_000)));
+    };
+    const run = await start();
+    await collect(run.id);
+    for (let i = 0; i < 4; i++) {
+      const left = new AbortController();
+      const answer = await ana.get(`/api/runs/${run.id}/events`, { signal: left.signal });
+      await answer.body!.getReader().read();
+      left.abort();
+    }
+    await wait(200);
+    expect(readers()).toBe(0);
+  });
+});
+
+describe('a database that goes away', () => {
+  const cutConnections = () =>
+    database.client.query(
+      `SELECT pg_terminate_backend(pid) FROM pg_stat_activity
+        WHERE datname = current_database() AND pid <> pg_backend_pid()`,
+    );
+
+  it('does not end the server, and the run still gets its end', async () => {
+    server.agent.script = async (turn) => {
+      await turn.read();
+      await turn.edit([stop(trip, 'a')]);
+      await cutConnections();
+      await database.client.query('ALTER TABLE run_events RENAME TO run_events_away');
+      setTimeout(
+        () => void database.client.query('ALTER TABLE run_events_away RENAME TO run_events'),
+        400,
+      );
+    };
+    const run = await start();
+    expect((await collect(run.id)).map((e) => e.type)).toEqual(['ops.applied', 'run.finished']);
+    expect(await ana.provider.runs.active({ tripId: trip.id })).toBeNull();
+  });
+});
+
 describe('one run at a time', () => {
   it('lets one of two messages through that arrive together', async () => {
     server.agent.script = forEver;
@@ -161,6 +207,74 @@ describe('stopping', () => {
     });
     // Pressed a moment too late.
     expect((await ana.provider.runs.stop({ runId: run.id })).endedAt).toBe(stopped.endedAt);
+  });
+});
+
+describe('stop and send', () => {
+  it('keeps the answer under way when the new message is refused', async () => {
+    const strict = await startServer(database, { env: { RUNS_PER_HOUR: '1' } });
+    try {
+      strict.agent.script = forEver;
+      const browser = strict.browser();
+      for (const [k, v] of ana.cookies) browser.cookies.set(k, v);
+      const first = await browser.provider.runs.start({
+        tripId: trip.id,
+        clientRequestId: newId('r'),
+        prompt: 'x',
+        scope: null,
+      });
+      await expect(
+        browser.provider.runs.stopAndSend({
+          runId: first.id,
+          clientRequestId: newId('r'),
+          prompt: 'y',
+          scope: null,
+        }),
+      ).rejects.toMatchObject({ code: 'RATE_LIMITED' });
+      expect((await browser.provider.runs.active({ tripId: trip.id }))?.id).toBe(first.id);
+    } finally {
+      await strict.close();
+    }
+  });
+});
+
+describe('the receipt of a turn', () => {
+  it('leaves out what the traveler did meanwhile', async () => {
+    const price = (bookingId: string, amountIdr: number) => ({
+      type: 'upsert_booking' as const,
+      bookingId,
+      patch: { title: bookingId, category: 'food' as const, amountIdr },
+    });
+    const link = (itemId: string, bookingId: string) => ({
+      type: 'link_booking' as const,
+      target: { kind: 'item' as const, itemId },
+      bookingId,
+    });
+    server.agent.script = async (turn) => {
+      const { doc } = await turn.read();
+      await turn.edit([stop(trip, 'a'), price('ba', 50_000), link('a', 'ba')]);
+      await apply(ana.provider, doc, [
+        stop(trip, 'b', '19:00'),
+        price('bb', 2_000_000),
+        link('b', 'bb'),
+      ]);
+    };
+    const events = await collect((await start()).id);
+    expect(events.at(-1)).toMatchObject({
+      data: { receipt: { projectedDeltaIdr: 50_000, projectedIdr: 2_050_000 } },
+    });
+  });
+
+  it('keeps what an agent sent last without waiting for it', async () => {
+    server.agent.script = async (turn) => {
+      for (const text of ['a', 'b', 'c']) void turn.emit(say(text));
+    };
+    expect((await collect((await start()).id)).map((e) => e.type)).toEqual([
+      'text.delta',
+      'text.delta',
+      'text.delta',
+      'run.finished',
+    ]);
   });
 });
 

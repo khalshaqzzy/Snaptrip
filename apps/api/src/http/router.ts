@@ -13,7 +13,7 @@ import type { Log } from '../core/log.js';
 import { MINUTE_MS } from '../core/runtime.js';
 import type { Sessions } from '../auth/sessions.js';
 import { Caller } from './caller.js';
-import { readInput } from './input.js';
+import { readInput, withoutNul } from './input.js';
 
 type Registry = typeof EndpointRegistry;
 type Input<E> = E extends Endpoint<infer I, z.ZodType> ? z.output<I> : never;
@@ -49,7 +49,7 @@ export function createApiRouter(parts: RouterParts): Router {
     next();
   });
   router.use(refuseOtherSites(parts.config.origin));
-  router.use(express.json({ limit: '1mb', strict: true }));
+  router.use(express.json({ limit: '1mb', strict: true, reviver: withoutNul }));
   for (const [namespace, group] of Object.entries(EndpointRegistry)) {
     for (const [method, endpoint] of Object.entries(group as Record<string, Endpoint>)) {
       const handler = (parts.handlers as unknown as Record<string, Record<string, AnyHandler>>)[
@@ -68,7 +68,9 @@ type AnyHandler = (input: unknown, caller: Caller) => Awaitable<unknown>;
 
 export function callerOf(req: Request, session: Caller['session'], res: Response): Caller {
   const gone = new AbortController();
-  res.once('close', () => gone.abort());
+  // The visitor may have left while the session was read.
+  if (res.destroyed) gone.abort();
+  else res.once('close', () => gone.abort());
   return new Caller(session, gone.signal, req, res);
 }
 
@@ -140,16 +142,17 @@ function refuseOtherSites(origin: string) {
 
 export function answerErrors(log: Log) {
   return (error: unknown, _req: Request, res: Response, next: NextFunction) => {
-    if (res.headersSent) return next(error);
     const { body, known } = toApiError(fromParser(error));
     if (!known) log.error('request failed', error);
+    if (res.headersSent) return next(error);
     if (body.retryAfterMs) res.setHeader('Retry-After', Math.ceil(body.retryAfterMs / 1000));
     res.status(HTTP_STATUS[body.code]).json(body);
   };
 }
 
-/** Errors of the JSON parser, which has a format of its own. */
+/** Errors of Express and its JSON parser, which have a format of their own. */
 function fromParser(error: unknown): unknown {
+  if (error instanceof URIError) return new SnaptripError('NOT_FOUND', 'There is nothing here');
   switch ((error as { type?: unknown } | null)?.type) {
     case 'entity.too.large':
       return new SnaptripError('VALIDATION', 'This is too much to send at once');

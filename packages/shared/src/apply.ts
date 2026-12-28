@@ -31,6 +31,8 @@ import {
 export const OFFER_TTL_MS = 30 * 60_000;
 const MAX_RECENT_MUTATIONS = 50;
 const MAX_TOMBSTONES = 100;
+/** Far more than fits a trip of two weeks. */
+const MAX_ENTITIES = 400;
 const MAJOR_REPLACEMENT_MIN_ITEMS = 4;
 const MAJOR_REPLACEMENT_RATIO = 0.4;
 
@@ -108,6 +110,12 @@ class Reducer {
   run(ops: readonly TripOp[]): { changes: Change[]; notices: Notice[] } {
     for (const op of ops) this.apply(op);
     if (this.conflicts.length) throw new ConflictSignal(this.conflicts);
+    for (const all of ['items', 'bookings'] as const) {
+      const count = Object.keys(this.draft[all]).length;
+      if (count > MAX_ENTITIES && count > Object.keys(this.original[all]).length) {
+        fail('This trip is full. Remove something first');
+      }
+    }
     return this.finish();
   }
 

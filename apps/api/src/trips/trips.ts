@@ -20,6 +20,8 @@ import { notFound } from '../core/errors.js';
 import type { Runtime } from '../core/runtime.js';
 import type { UndoOutcome } from '../core/schema.js';
 import type { Units } from '../core/unit.js';
+import type { Runs } from '../runs/runs.js';
+import type { Stories } from '../stories/stories.js';
 import { toMutationResult, type StoredTrip, type TripStore } from './trip-store.js';
 
 const ACTIVE = ['queued', 'running'] as const;
@@ -32,6 +34,8 @@ export class Trips {
     private readonly runtime: Runtime,
     private readonly store: TripStore,
     private readonly approvals: Approvals,
+    private readonly runs: Runs,
+    private readonly stories: Stories,
   ) {}
 
   async list(userId: string): Promise<TripSummary[]> {
@@ -87,11 +91,10 @@ export class Trips {
     requestId: string,
     setup: TripSetup | null,
   ): Promise<StoredTrip> {
-    const { trip } = await this.store.create(tx, userId, requestId, (id) => {
+    return this.store.create(tx, userId, requestId, (id) => {
       const ids = { id, mutationId: requestId, newId: () => this.runtime.id('day') };
       return { doc: setup ? tripFromSetup(setup, ids) : createTrip(ids) };
     });
-    return trip;
   }
 
   async edit(
@@ -202,9 +205,16 @@ export class Trips {
     return { receipt: stored, reverted: 0, kept: 0 };
   }
 
-  /** Removes the trip and, through its foreign keys, everything that belongs to it. */
-  async remove(tx: Tx, userId: string, tripId: string): Promise<void> {
-    await this.store.lock(tx, userId, tripId);
-    await tx.deleteFrom('trips').where('id', '=', tripId).execute();
+  /**
+   * Stops the run at work, takes the public page offline and removes the trip. Its other rows go
+   * with it; a public story does not, so forgetting it here would fail.
+   */
+  async remove(userId: string, tripId: string): Promise<void> {
+    await this.units.run(async (unit) => {
+      await this.store.lock(unit.tx, userId, tripId);
+      await this.runs.abandon(unit, tripId);
+      await this.stories.withdrawOf(unit, tripId);
+      await unit.tx.deleteFrom('trips').where('id', '=', tripId).execute();
+    });
   }
 }

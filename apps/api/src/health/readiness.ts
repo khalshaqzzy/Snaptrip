@@ -7,6 +7,7 @@ import type { Config } from '../config.js';
 import type { Db } from '../core/db.js';
 import type { Log } from '../core/log.js';
 
+const KEPT_MS = 2_000;
 const MIGRATIONS = fileURLToPath(new URL('../../migrations', import.meta.url));
 
 export class Readiness {
@@ -20,8 +21,18 @@ export class Readiness {
     return this.config.release;
   }
 
+  private last: { at: number; answer: Promise<string | null> } | undefined;
+
+  /** Asked again at most every few seconds, because anyone can open this address. */
+  check(): Promise<string | null> {
+    if (!this.last || Date.now() - this.last.at > KEPT_MS) {
+      this.last = { at: Date.now(), answer: this.ask() };
+    }
+    return this.last.answer;
+  }
+
   /** Null when the API can serve; otherwise a few words without details of the database. */
-  async check(): Promise<string | null> {
+  private async ask(): Promise<string | null> {
     try {
       const { rows } = await sql<{ name: string; checksum: string }>`
         SELECT name, checksum FROM schema_migrations`.execute(this.db);

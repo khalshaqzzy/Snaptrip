@@ -1,5 +1,6 @@
 import { SnaptripError, type PublicStorySnapshot } from '@snaptrip/shared';
 import type { Db, Tx } from '../core/db.js';
+import type { Unit } from '../core/unit.js';
 import type { Runtime } from '../core/runtime.js';
 
 export interface PublishedStory {
@@ -24,6 +25,21 @@ export class Stories {
     if (!row) throw new SnaptripError('NOT_FOUND', 'There is no trip at this address');
     if (!row.story) throw new SnaptripError('GONE', 'This trip is no longer public');
     return { story: row.story, ownerId: row.owner_id };
+  }
+
+  /** Takes the public page of a trip offline. Its address keeps answering that it is gone. */
+  async withdrawOf({ tx }: Unit, tripId: string): Promise<void> {
+    const rows = await tx
+      .updateTable('stories')
+      .set({ status: 'unpublished', story: null, trip_id: null, gone_at: this.runtime.now() })
+      .where('trip_id', '=', tripId)
+      .where('status', '=', 'public')
+      .returning('slug')
+      .execute();
+    for (const { slug } of rows) {
+      await tx.deleteFrom('feed_entries').where('slug', '=', slug).execute();
+    }
+    await tx.updateTable('stories').set({ trip_id: null }).where('trip_id', '=', tripId).execute();
   }
 
   async save(userId: string, slug: string, db: Db | Tx = this.db): Promise<void> {

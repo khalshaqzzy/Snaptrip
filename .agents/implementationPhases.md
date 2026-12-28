@@ -21,8 +21,8 @@
 | **Phase 1** | Frontend Foundation, Design System, Auth/Guest Shell, Explore Feed, Stories & Remix UI | Dec 28 PM – Dec 29 AM | — | `done` | Phase 0 |
 | **Phase 2** | Frontend Living Trip Workspace — Schedule, Direct Manipulation, Two-Axis Ledger, Map & Transport | Dec 29 PM – Dec 30 AM | — | `done` | Phase 1 |
 | **Phase 3** | Frontend ReAct Stream UI, Approvals, Undo, Flights/OTA Handoff & Multimodal Proof Reconciliation | Dec 30 PM *(hard stop 22:00)* | `G-FE` | `done` on the mock | Phase 2 |
-| **Phase 4** | Backend Core — PostgreSQL 17 Migrations, Google OAuth, Guest Intents, Trips, `applyOps`, Approvals & Undo | Dec 31 | — | `in_progress` | Phase 0 |
-| **Phase 5** | Backend External Adapters & ReAct Harness — Kiwi MCP, Google Maps Platform, DeepSeek SSE Loop & PDF Proof Extraction | Jan 1 – Jan 2 AM | — | `not_started` | Phase 4 |
+| **Phase 4** | Backend Core — PostgreSQL 17 Migrations, Google OAuth, Guest Intents, Trips, `applyOps`, Approvals & Undo | Dec 31 | — | `done` | Phase 0 |
+| **Phase 5** | Backend External Adapters & ReAct Harness — Kiwi MCP, Google Maps Platform, DeepSeek SSE Loop & PDF Proof Extraction | Jan 1 – Jan 2 AM | — | `in_progress` | Phase 4 |
 | **Phase 6** | Backend Social, 26 Blueprints Importer, Live Remix Orchestration, Publishing/Moderation & TOS/Quota Audit | Jan 2 PM | `G-BE` | `not_started` | Phase 5 |
 | **Phase 7** | Full-Stack Frontend ↔ Backend Integration, Real SSE/OAuth/Maps Wiring & Live Provider Verification | Jan 3 *(P0 Feature Freeze)* | `G-INT` | `not_started` | Phase 3, Phase 6 |
 | **Phase 8** | Containerization (`api`/`edge` Non-Root Dockerfiles), Two-Volume Caddy 2 Edge & Local Production Parity | Jan 4 AM | `G-CONTAINER` | `not_started` | Phase 7 |
@@ -197,13 +197,13 @@ Because the entire frontend is built before the backend, these six safeguards pr
 ---
 
 ### Phase 4 — Backend Core: PostgreSQL 17, Google OAuth, Guest Intents, Trips & Ops Engine
-**Status:** `in_progress` | **Target:** Dec 31 | **Dependencies:** Phase 0
+**Status:** `done` | **Target:** Dec 31 | **Dependencies:** Phase 0
 
 #### 4.1 NestJS Modular Core, PostgreSQL 17 Migrations & Observability
 **Status:** `done` 28 Dec 2026
 - **Deliverables:**
   - NestJS modular skeleton (`auth`, `intents`, `trips`, `runs`, `approvals`, `kiwi`, `maps`, `proofs`, `feed`, `stories`, `remix`, `media`, `health`) using Kysely + `pg`.
-  - Forward-only SQL migrations (`0001_init.sql`…): `users`, `pending_intents`, `trips` (JSONB + `version`), `trip_ops`, derived `bookings` index, `agent_runs`, `run_events`, `approvals`, `booking_documents`, `place_coords_cache` (with `coords_fetched_at`), `kiwi_cache`, `stories`, `feed_entries`, `story_reports`, `saves`, `sku_usage_counters`. The finished web app also needs `draft_photos`, `handoff_checks`, the publication state of a trip and the origin of a copied trip (see `sessionHandoff.md`, Building the backend).
+  - Forward-only SQL migrations (`0001_init.sql`…): `users`, `pending_intents`, `trips` (`json` document + `version`), `trip_ops`, derived `bookings` index, `agent_runs`, `run_events`, `approvals`, `booking_documents`, `place_coords_cache` (with `coords_fetched_at`), `kiwi_cache`, `stories`, `feed_entries`, `story_reports`, `saves`, `sku_usage_counters`. The finished web app also needs `draft_photos`, `handoff_checks`, the publication state of a trip and the origin of a copied trip (see `sessionHandoff.md`, Building the backend).
   - `GET /api/health` and `GET /api/ready` verifying Postgres connectivity, applied migration checksums, and reporting `RELEASE_SHA`.
 - **Acceptance Checks:** Fresh Docker `postgres:17-alpine` migration runs cleanly; `/api/ready` returns HTTP 200 with `RELEASE_SHA` (`NFR-07`).
 
@@ -216,7 +216,7 @@ Because the entire frontend is built before the backend, these six safeguards pr
 - **Acceptance Checks:** Integration tests prove two concurrent OAuth callbacks create exactly 1 trip, cancelled login preserves intent, and cross-user access returns `404` (`FR-01`, `FR-02`, `NFR-04`).
 
 #### 4.3 Trips CRUD, Field-Group `applyOps`, Server-Enforced Approvals & Selective Undo
-**Status:** `in_progress`: code and tests done, under review
+**Status:** `done` 28 Dec 2026, reviewed twice (`docs/backend-reviews.md`)
 - **Deliverables:**
   - `GET/POST/DELETE /api/trips`, `POST /api/trips/:id/ops` (executing shared `applyOps` in a single Postgres transaction with `clientMutationId` idempotency, writing `trip_ops`, updating derived `bookings` index), `POST /api/trips/:id/undo/turn/:turnId` and `undo/mutation/:mutationId`.
   - Approval endpoints (`POST /api/approvals/:id/approve|reject`) verifying exact op hash + targeted field-group revisions + dates/destination staleness; direct user endpoints execute immediately while `actor = 'agent'` gated ops return `NEEDS_APPROVAL`.
@@ -225,10 +225,10 @@ Because the entire frontend is built before the backend, these six safeguards pr
 ---
 
 ### Phase 5 — Backend External Adapters, Streaming ReAct Harness & Multimodal Proof Engine
-**Status:** `not_started` | **Target:** Jan 1 – Jan 2 AM | **Dependencies:** Phase 4
+**Status:** `in_progress` | **Target:** Jan 1 – Jan 2 AM | **Dependencies:** Phase 4
 
 #### 5.1 Kiwi MCP Wrapper & Deterministic OTA Deep-Link Builder
-**Status:** `not_started`
+**Status:** `in_progress`
 - **Deliverables:**
   - Server-side Kiwi MCP client (`https://mcp.kiwi.com`) enforcing `currency: "IDR"`, ISO→`dd/mm/yyyy` conversion, `allow_self_transfer: false`, whole-party integer IDR rounding, top 5 deduplicated offers with server-issued `offerRef` + `capturedAt` (stale >30 min), 15–30 min `kiwi_cache`, global concurrency/rate limiter, and complete suppression of Kiwi's raw tool instructions and `feedback-to-devs`.
   - Deterministic Traveloka, tiket.com, and Booking.com deep-link builders + `pendingCheck` state endpoints.

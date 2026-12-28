@@ -6,6 +6,10 @@ import { z } from 'zod';
 
 export const MAX_FILE_BYTES = 10 * 1024 * 1024;
 
+/** PostgreSQL cannot store this character in text, and nobody types it. */
+export const withoutNul = (_key: string, value: unknown): unknown =>
+  typeof value === 'string' ? value.replaceAll('\0', '') : value;
+
 const object = (schema: unknown): z.ZodObject | null =>
   schema instanceof z.ZodObject ? schema : null;
 
@@ -14,7 +18,7 @@ const object = (schema: unknown): z.ZodObject | null =>
  * object, such as the filters of the feed, stand next to the others.
  */
 function fromQuery(schema: z.ZodObject, query: Record<string, unknown>): Record<string, unknown> {
-  const rest = { ...query };
+  const rest = Object.fromEntries(Object.entries(query).map(([k, v]) => [k, withoutNul(k, v)]));
   const input: Record<string, unknown> = {};
   for (const [key, field] of Object.entries(schema.shape)) {
     const nested = object(field);
@@ -61,7 +65,8 @@ function readFile(req: Request): Promise<{ fileName: string; bytes: Uint8Array }
       form = busboy({
         headers: req.headers,
         defParamCharset: 'utf8',
-        limits: { files: 1, fileSize: MAX_FILE_BYTES, fields: 2, fieldSize: 1_000, parts: 3 },
+        // One more than allowed, because the limit is reported when it is reached.
+        limits: { files: 1, fileSize: MAX_FILE_BYTES + 1, fields: 2, fieldSize: 1_000, parts: 3 },
       });
     } catch {
       return unreadable();
@@ -69,7 +74,7 @@ function readFile(req: Request): Promise<{ fileName: string; bytes: Uint8Array }
     let fileName: string | null = null;
     let bytes: Buffer | null = null;
     form.on('field', (name, value) => {
-      if (name === 'fileName') fileName = value;
+      if (name === 'fileName') fileName = value.replaceAll('\0', '');
     });
     form.on('file', (_name, stream, info) => {
       fileName ??= info.filename || null;

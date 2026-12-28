@@ -20,6 +20,8 @@ export function openDatabase(url: string): Db {
   });
   // Without a listener an idle connection that drops would end the process.
   pool.on('error', () => undefined);
+  // The same for one that drops while it is in use. The query on it fails and is handled there.
+  pool.on('connect', (client) => client.on('error', () => undefined));
   return new Kysely<Database>({ dialect: new PostgresDialect({ pool }) });
 }
 

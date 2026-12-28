@@ -211,7 +211,8 @@ CREATE TABLE kiwi_cache (
 CREATE TABLE stories (
   slug text PRIMARY KEY,
   owner_id text REFERENCES users (id) ON DELETE SET NULL,
-  trip_id text REFERENCES trips (id) ON DELETE SET NULL,
+  -- No automatic rule: a trip can only be deleted once its story is offline.
+  trip_id text REFERENCES trips (id),
   provenance text NOT NULL CHECK (provenance IN ('curated', 'community')),
   status text NOT NULL CHECK (status IN ('public', 'unpublished', 'hidden')),
   -- Emptied when a story goes offline. The row stays, so the address keeps answering "gone".

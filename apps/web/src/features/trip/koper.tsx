@@ -49,15 +49,16 @@ import { acceptTrip, rememberEdit, savedVersion, undo } from './edits.js';
 import {
   adaptApproval,
   clearProblem,
+  type Koper as KoperState,
   loadEarlier,
   markSeen,
+  patchTurn,
   reconnect,
   resumeRun,
   sendMessage,
   stopRun,
   toUndo,
   undoTurn,
-  type Koper as KoperState,
 } from './runs.js';
 import { LeftBar } from './leftbar.js';
 import { isClear, replyIn } from './reply.js';
@@ -1396,6 +1397,8 @@ async function decideOn(tripId: string, turn: Turn, approvalId: string, how: 'ap
   );
   acceptTrip(trip);
   if (approval.status === 'approved') {
+    // An answer that was taken back before has something to take back again.
+    patchTurn(tripId, turn.run.id, (t) => ({ ...t, undone: null }));
     // The same way back as on the card, so both say the same afterwards.
     rememberEdit(tripId, turn.run.turnId, outcomeText(trip, approval, asked?.receipt), () =>
       undoTurn(tripId, turn),

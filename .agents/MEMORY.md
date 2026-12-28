@@ -94,6 +94,7 @@ Do not reopen these without a reason from the user.
 | `AGENTS.md`, `CLAUDE.md` | Entry points for coding agents; they point to `.agents/` |
 | `docs/adr`, `docs/spikes` | Decisions and provider findings. 0004 (HTTP boundary), 0005 (runs) and 0008 (structure of the API) are built; 0006 (live Google content) is accepted; 0007 chose DeepSeek |
 | `docs/api-and-agent-notes.md` | What the API and the real agent must do so the web app keeps working. Screen by screen: “Building the backend” in `sessionHandoff.md` |
+| `docs/backend-reviews.md` | What two reviewers per part of the backend changed, and what was declined |
 | `docs/design` | The design (`DESIGN.md`) and what the reviews changed or declined (`reviews.md`) |
 
 `deploy` and `.github/workflows` are still empty.

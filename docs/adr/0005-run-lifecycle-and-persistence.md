@@ -76,8 +76,9 @@ tab and a restarted server all end in the same place. The web app depends on mor
 | Trip operation | Trip and mutation id (unique), turn id, actor, resulting version, operations, and the `changes` returned by the engine. Undo needs the changes |
 | Approval | Operations, hash, targets with their revisions, reasons, expiry |
 
-- The receipt in `run.finished` covers the whole turn and replaces the sum of the earlier ones. `buildReceipt` computes it
-  from the trip at the start of the turn, so that trip, or its version, is kept while the run is active.
+- The receipt in `run.finished` covers the whole turn and replaces the sum of the earlier ones. `turnReceipt` computes it
+  from the trip at the start of the turn, so that trip is kept while the run is active. Its amounts leave out what the traveler
+  changed meanwhile.
 - An approved proposal is applied with the turn id of its run and the approval id as mutation id. That is why Undo on
   the message also takes back what was approved later.
 - Payloads hold no Google Places or Routes content. This includes free text: the summary of a tool, the label of a choice
@@ -94,8 +95,8 @@ tab and a restarted server all end in the same place. The web app depends on mor
 
 ### Undone turns
 
-`Run` gets `undone: { reverted, kept } | null`, set by `trips.undoTurn`. Today the web app keeps this in memory only, so
-after a reload it offers Undo again and learns that nothing is left.
+`Run` gets `undone: { reverted, kept } | null`, set by `trips.undoTurn`. Approving a proposal of
+that turn clears it, because there is something to take back again.
 
 ## Consequences
 

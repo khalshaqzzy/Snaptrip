@@ -105,7 +105,14 @@ export class Approvals {
         baseVersion: trip.doc.version,
         approved: true,
       });
-      return result.status === 'applied' || result.status === 'duplicate' ? 'approved' : 'stale';
+      if (result.status !== 'applied' && result.status !== 'duplicate') return 'stale';
+      // Taken back before, the turn now has something to take back again.
+      await tx
+        .updateTable('agent_runs')
+        .set({ undone: null })
+        .where('id', '=', row.run_id)
+        .execute();
+      return 'approved';
     });
   }
 
@@ -131,8 +138,10 @@ export class Approvals {
   async lock(tx: Tx, userId: string, approvalId: string): Promise<{ trip: StoredTrip; row: Row }> {
     const found = await tx
       .selectFrom('approvals')
+      .innerJoin('trips', 'trips.id', 'approvals.trip_id')
       .select('trip_id')
-      .where('id', '=', approvalId)
+      .where('approvals.id', '=', approvalId)
+      .where('owner_id', '=', userId)
       .executeTakeFirst();
     if (!found) throw notFound('This proposal');
     const trip = await this.store.lock(tx, userId, found.trip_id);

@@ -27,8 +27,8 @@ They were checked by eye in headless Chromium at 1440, 1024, 768, 390 and 360 px
 
 ## Verification (28 December 2026)
 
-- `pnpm verify`: all 10 checks pass, 560 unit tests.
-- `pnpm test:integration`: 46 tests pass on PostgreSQL 17, through the HTTP provider of the web app.
+- `pnpm verify`: all 10 checks pass, 563 unit tests.
+- `pnpm test:integration`: 58 tests pass on PostgreSQL 17, through the HTTP provider of the web app.
 - `pnpm test:e2e` was **not run** in this session: the machine cannot install the browser. The last run, before this branch, had 21
   passed and 1 skipped (journeys 1 to 4, a new trip as a guest, and recovery from failures, at 1440 and 390 px, with axe).
 
@@ -38,6 +38,7 @@ They were checked by eye in headless Chromium at 1440, 1024, 768, 390 and 360 px
   at the end of this file. Shared functions and the behaviour of the agent: `docs/api-and-agent-notes.md`. Read both before Phases 4 to 7.
 - Decisions for the API: `docs/adr/0004` (HTTP boundary), `0005` (runs) and `0008` (structure and storage) are built,
   `0006` (live Google content) not yet.
+- What the reviews of the backend changed and what was declined: `docs/backend-reviews.md`.
 - The design and its rules: `docs/design/DESIGN.md`. What the reviews changed and what was declined:
   `docs/design/reviews.md`.
 - How edits are saved and how Koper's stream works: `docs/adr/0003-edit-queue-and-replayable-runs.md`.
@@ -110,6 +111,7 @@ Gaps in the contract or the web app. Each is small now and expensive later.
 | 5 | `SnaptripError` has no `retryAfterMs` | A `RATE_LIMITED` read is repeated after 0.5 and 1 second | Carry it, and wait that long |
 | 6 | Proofs have the states `uploaded`, `validating` and `extracting`, but no screen shows or polls them | Such a file has no label, and its review is empty | Answer `proofs.upload` when reading is done (section 9), or add polling and a label |
 | 7 | The ride window shows only routes with status `ok` | An `estimated` route reads as “No route found” | Show it with the word “about”, or do not send it there |
+| 9 | A link `/?intent=<id>` acts at once in the account of whoever opens it signed in | A stranger could start a trip there, once per link | Ask first when the request was made in another browser. Decide when the web app is connected |
 | 8 | A feed cursor can answer `STALE` | “Try again” sends the same cursor and fails again | Use a keyset cursor, which never goes stale |
 
 ### 2. Replacing the mock
