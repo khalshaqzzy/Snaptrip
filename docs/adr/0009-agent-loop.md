@@ -34,7 +34,7 @@ model works in it. This record settles the loop itself. Three agents that people
 
 | Idea | From | Here |
 | --- | --- | --- |
-| Run until there are no more tool calls | all | The end of the loop. At most 12 rounds and 3.5 minutes; the last round has no tools |
+| Run until there are no more tool calls | all | The end of the loop. At most 12 rounds and 3.5 minutes, or 5 for a first plan; the last round has no tools |
 | Each call says what it is for | Oh My Pi | The field `doing` becomes the line on the page: “Checking Jakarta to Bali flights for 2” |
 | Reading in parallel, changing in order | Claude Agent SDK | Up to four lookups at once. Edits wait for each other |
 | A refusal is a result, not an exception | Claude Agent SDK, Oh My Pi | `NOT done`, with the reason. A proposal that waits ends the turn |

@@ -24,7 +24,8 @@ Checked live on 28 and 29 December 2026 through the app itself. The numbers are 
 - Thoughts count towards `max_tokens`. A limit made for the answer alone cuts it off.
 - `response_format: json_object` promises JSON, not its shape, and an answer can be empty.
 - PDF files cannot go into a chat. `POST /v1/tools/ocr` returns their text by page in 2 to 3 s, keeps nothing, costs 0.225 US dollars per
-  1,000 pages, answers 429 above 15 files at once, and can report a failure with status 200.
+  1,000 pages, answers 429 above 15 files at once, and can report a failure with status 200. Measured later: 429 comes already at three or
+  four files at once, and 5 of 12 answers had a page without its text. Asking again helps.
 - `POST /v1/tools/search` answers in about 0.4 s with summaries and a score; `lang:id,en` in the query sets the languages. 0.75 US
   dollars per 1,000 searches.
 - Content it does not accept comes back as status 400 “Content Exists Risk”, or with `finish_reason: content_filter`.

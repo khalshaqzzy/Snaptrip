@@ -159,6 +159,7 @@ Do not reopen these without a reason from the user.
 - Solo is a city and a way to travel. `SOLO_CITY` in `understand.ts` tells them apart by the words around it.
 - A day is free when it has nothing but a bed (`freeDays`). The mock has the same rule.
 - Error messages reach the traveler word for word.
+- `parseOrigin` reads “A to B” as origin and destination, but only for cities people live in (`HOMES`, `ROUTE` in `understand.ts`).
 - Prices of stops in Ideas are not counted (`countedBookings`), and airport rides do not count towards the
   commute warning.
 - Thresholds: offers go stale after 30 min; replacing more than 40% of items needs approval; commute
@@ -170,7 +171,8 @@ Full results: `docs/spikes/provider-findings.md`.
 
 - **DeepSeek**: send `reasoning_content` back with every assistant message that came before, or it answers 400. `tool_choice` cannot be
   forced while it thinks. 402 is an empty balance: do not retry. Thoughts count towards `max_tokens`. JSON mode promises JSON, not its
-  shape. PDF files go through OCR (at most 15 at once), pictures straight to the model.
+  shape. PDF files go through OCR (3 at once at most; a page can come back empty, so it is asked again), pictures
+  straight to the model.
 - **Kiwi MCP** reports failures inside HTTP 200 with `isError: false`. Check `error`, not the result
   count. Most calls failed, so cache, back off and fall back to OTA links. Prices are decimals for the
   whole party.
@@ -179,6 +181,8 @@ Full results: `docs/spikes/provider-findings.md`.
 - **Google Text Search** has our own cap of 2,000 a day for the whole project (ADR 0002), about 80 new plans, and 10,000 a month
   (`core/usage.ts`). The owner accepts costs above the free part. The day ends at 15:00 WIB. Afterwards plans go on without pins.
   `place_names` remembers the id of a name.
+- **Google Text Search** leans towards where the server is. Give it a point or a frame, and check the distance (`Places.around`). A town is
+  only trusted when its type says so (`isArea`).
 - **OTA links** are not verified. The sites block scripts, so check them by hand in a browser.
 
 ## 7. Local environment

@@ -274,3 +274,40 @@ Declined: “Day 15:00”, a slip of the model that nothing in the code writes.
 Checked live after the round: two days in Malang by train, asked in Indonesian (43 s), the sample train ticket on it (read in 5 s, matched
 to the ride in the plan, which got its times, price and lock), an edit without a connection that was saved once it was back, and five days
 in Seoul (65 s, rides by metro with their times). Kiwi did not answer again, so the new order of fares is covered by tests only.
+
+### Round 6
+
+**A, planning.** Changed:
+
+- Places are looked for where the trip is. A city without an airport of its own is looked up first (“Nara city”, because “Nara” alone finds a
+  coffee shop near the server), and every match has to lie within 200 km of a city of the trip. Before, lunch on Karimunjawa was pinned in
+  Jakarta, and Kyoto got no pins in a trip that starts in Tokyo. A match that nobody could check is not kept for other trips.
+- “Jakarta to Bali”, “Bandung ke Singapura” and “Surabaya - Bali” name the city to leave from first. The form took it for the destination.
+- “Our toddler”, “my husband and son” and “sama istri dan anak” are counted. Children without a number (“with the kids”) stay in the note.
+- A long first plan is continued as long as every answer fills some of the empty days, for up to 5 minutes instead of 3.5.
+- The way to a port or station in another town is a transfer of its own, both ways.
+- A stop that becomes another place needs a new price, also when the words look alike (“The Top” is in “Entopia”).
+- Check-in is shown as “from 14:00”, because the group can arrive later. Notes are not counted beside stops. Ferries and the Shinkansen have
+  their own pictures. A day without pins shows the nearest day that has some. A long name in the line of a ride wraps on a phone.
+
+**B, booking, publishing and copying.** Changed:
+
+- Booking files were read as empty in 5 of 12 tries, because the OCR now and then returns a page without its text. It is asked up to three
+  times now; 16 of 16 tries worked afterwards. An answer in another shape than asked for is asked for once more.
+- The budget page offers to look for flights when the plan has none, and leaves the prices of Ideas out of what a copy costs.
+- A stay from a confirmed file stands in its place in the day. What Koper changed in a copy can be compared also while a question is open.
+- Short messages that only ask for fares, stays or booking open the comparison without a run, with the place they name.
+
+**C, the connection.** Changed:
+
+- Publishing cannot be pressed without a connection. After an answer that got lost, the page looks again and says that the trip is private.
+- Koper's page does not pull the traveler back when they went somewhere else while the trip was being made: a message leads there.
+- Undo of a whole first plan asks first when something was changed after it. During a clash Undo leads to the choice.
+- Saving and removing the same trip quickly run one after the other. A proposal that could not be answered says so in its card.
+
+Declined: the first Back after closing a sheet with its X, on a page that was opened from a link. It needs one more press, and nothing is lost.
+
+Checked live after the round: “Jakarta to Bali 4 days for 2” (35 s, flights from Jakarta, all days filled, pins in Bali), and the lookup of
+places in Karimunjawa, Nara, Ella and Tokyo with Kyoto and Osaka. **Not checked live:** a whole plan of ten days, a plan with a ferry and the
+booking file after the merge. The balance of DeepSeek was used up during the check (402). Koper then said that it is not available and left
+the plan as it was.
