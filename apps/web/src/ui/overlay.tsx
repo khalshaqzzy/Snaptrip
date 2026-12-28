@@ -236,6 +236,7 @@ export function Popover({
   children,
   label,
   align = 'start',
+  foot = false,
   className,
 }: {
   open?: boolean;
@@ -244,6 +245,8 @@ export function Popover({
   children: ReactNode;
   label: string;
   align?: 'start' | 'center' | 'end';
+  /** The page has a fixed bar at the bottom. */
+  foot?: boolean;
   className?: string;
 }) {
   return (
@@ -254,8 +257,14 @@ export function Popover({
           aria-label={label}
           align={align}
           sideOffset={8}
-          collisionPadding={12}
-          className={cx(surface, 'w-76 max-w-[calc(100vw-1.5rem)] p-3.5', className)}
+          // Clear of a bar with the main button at the bottom of the screen.
+          collisionPadding={{ top: 12, left: 12, right: 12, bottom: foot ? 112 : 12 }}
+          className={cx(
+            surface,
+            'w-76 max-w-[calc(100vw-1.5rem)] p-3.5',
+            foot && 'max-sm:w-[max(19rem,var(--radix-popover-trigger-width))]',
+            className,
+          )}
         >
           {children}
         </RPopover.Content>

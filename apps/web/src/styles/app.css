@@ -474,14 +474,43 @@
   animation-duration: 320ms;
   animation-timing-function: var(--ease-settle);
 }
+/* The corners go from those of the page that leaves to those of the page that comes. */
+html {
+  --cover-from: var(--radius-lg);
+  --cover-to: var(--radius-xl);
+  --page-wait: 80ms;
+}
+/* A photo that lands in a row passes over the words around it, so they come after it. */
+html:has([data-cover='row']) {
+  --cover-from: var(--radius-xl);
+  --cover-to: var(--radius-lg);
+  --page-wait: 110ms;
+}
+@keyframes cover-corners {
+  from {
+    border-radius: var(--cover-from);
+  }
+  to {
+    border-radius: var(--cover-to);
+  }
+}
+::view-transition-image-pair(cover) {
+  overflow: clip;
+  animation: cover-corners 320ms var(--ease-settle) both;
+}
 ::view-transition-old(cover),
 ::view-transition-new(cover) {
   height: 100%;
-  overflow: clip;
-  border-radius: var(--radius-2xl);
   object-fit: cover;
   /* Where the words are, so they are never cut off on the way. */
   object-position: left bottom;
+}
+/* Other words on it belong to one page only. */
+::view-transition-old(.cover-words) {
+  animation: fade-out 90ms ease-in both;
+}
+::view-transition-new(.cover-words) {
+  animation: fade 160ms var(--ease-settle) 220ms both;
 }
 /* The name of the trip stands on the photo at both ends, so it travels as one line of text. */
 ::view-transition-group(cover-title) {
@@ -498,7 +527,7 @@
   animation: fade-out 90ms ease-in both;
 }
 ::view-transition-new(root) {
-  animation: fade 180ms var(--ease-settle) 80ms both;
+  animation: fade 180ms var(--ease-settle) var(--page-wait) both;
 }
 @keyframes rail {
   0% {
@@ -518,6 +547,7 @@
 }
 @media (prefers-reduced-motion: reduce) {
   ::view-transition-group(*),
+  ::view-transition-image-pair(*),
   ::view-transition-old(*),
   ::view-transition-new(*) {
     animation: none !important;

@@ -115,3 +115,12 @@ export function Stream({
     </p>
   );
 }
+
+/**
+ * Words on a photo that leads to another page. They stay out of the photo's way: gone before it
+ * moves, and there again once it has landed.
+ */
+export const leaving = (name: string) => ({
+  viewTransitionName: name,
+  viewTransitionClass: 'cover-words',
+});

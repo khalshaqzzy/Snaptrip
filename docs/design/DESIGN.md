@@ -152,7 +152,8 @@ The suitcase (Indonesian: *koper*) is the brand mark and the face of the assista
   attention slot, and a dot on its face says there is news.
 - While it plans, its steps are a route. The line is grey for the preparations and takes the colour of each day
   after that, and a knob marks where it is. A step is an empty circle, then a ring that turns around its object, then
-  the object itself with what came out of it: a day shows its date, its stops as objects and its cost. The step under way
+  the object itself with what came out of it: a day shows its date, its stops as objects and its cost. A day is done once
+  its stops are on the page, never half of them first. What is done turns grey while the work goes on. The step under way
   says what limits it (“Back in time for the 18:10 flight”). What it looks up stands under the step, up to three at a
   time. Trips longer than a week group the days that are far from the one under way.
 - The title says what the work is about and how long it has taken. After eight seconds without news it says that the
@@ -161,12 +162,15 @@ The suitcase (Indonesian: *koper*) is the brand mark and the face of the assista
   opens it again. The answer is written in the place it keeps, and its results follow once the words are there. Nothing
   shows up early and moves later.
 - A run that ended early keeps its route open, because it says how far it came. A lookup that was cut off gets a dash,
-  not a tick. After a stopped first draft the first suggestion is “Plan the other 2 days”.
+  not a tick. After a stopped first draft the first suggestion is “Plan the other 2 days”, or “Check times
+  and budget” when every day has its stops. A draft that goes on never plans a stop twice, and a fact given in the
+  meantime (“make it 5 days instead”) changes the draft and carries on with it.
 - An answer is written out in whole words at a steady pace, however the network cuts it. What was there before the page
   opened is not written again.
 - “Left for you” lists what remains: confirm assumed dates, fill free days, book flights and stays. One line while
   closed, with the next thing named. It waits while Koper plans or asks, and is not there for a trip that has nothing
   left.
+- One change is one row with Undo beside its heading.
 - Each answer ends with what changed: stops first, a stop and its price as one line, one Undo for all of
   it. A moved stop shows both times (“07:50 → 15:00”). Undo says how much it took back and what it kept because the traveler edited it.
 - An answer keeps showing what it changed at that moment. When the stop changed again, it says “Replaced since”
@@ -198,7 +202,8 @@ The suitcase (Indonesian: *koper*) is the brand mark and the face of the assista
 - Stop is always in reach. It is the send button, which turns into Stop during a run and widens to “Stop and send” when
   there are words to send.
 - Before there is a plan, Koper's question is the page, with a photo for each place, and the panel stays away.
-- On a phone the strip under the trip shows what Koper looks up until the first stop is there, and one line after that.
+- On a phone the strip under the trip has one height from the first frame to the answer: the step, and under it what is
+  being looked up. The plan below never moves because of it.
 
 ### Choosing and booking
 
@@ -247,12 +252,15 @@ CSS and a few small helpers in `apps/web/src/ui`.
 - One photo leads from page to page. It grows from the card in Explore into the story, from the row in My trips or the
   outline of a new trip into the head of the trip, and back. The next page is fetched before it opens, for at most
   0.6 s, so the photo has somewhere to go. The trip's name travels as a layer of its own, so it is never seen twice.
+  Other words on the photo (`leaving`) are gone before it moves and come back once it has landed.
 - Pages without a shared photo fade through: the old one leaves in 90 ms before the new one comes in.
 - A plan arrives in the order it happens: its object lands and stops follow 80 ms apart. The total turns to its new
   value. While costs are still coming in, the line next to it stays neutral instead of changing between green and amber.
 - Another day comes in from the side it is on. A moved stop glides there; a dragged one is there already.
 - The map waits behind a quiet panel until the first stop has a place, so it never shows a whole continent.
 - Dialogs, sheets and menus leave faster than they come, and keep their words until they are gone.
+- A reload shows the same page again: the head is dark from the start, the panel is open if it was, and what Koper says
+  comes together with the plan.
 - Not animated: scrolling, cards that load, typing, errors, the map, and anything after a reload.
 - A new trip has its final shape from the first frame. When its dates are known, so are its days. When nothing is known
   yet, the traveler's own sentence heads the page. Nothing says “Nothing planned yet” while planning is on its way.
@@ -321,8 +329,10 @@ button. Anything that can be taken back offers Undo instead of asking first.
   total.
 - The calendar shows the trip itself: the chosen first day and the days after it, each in its colour. It opens on the
   next month when less than a week is left of this one.
-- The outline takes a name and a photo once the place is known, not while it is being typed. On phones it appears with
-  the place.
+- The outline takes a name and a photo once the place is known, not while it is being typed. On phones it opens under
+  the field, so the field and its suggestions stay where the thumb is.
+- Enter takes the suggestion that the letters begin. It never sends a form with half a name.
+- A country is asked down to a place in it, right in the form. When only a month was said, the calendar opens on it.
 - A budget that cannot be read is said when the traveler sends the form, not at the first letter.
 - “Fill in the details” on Home opens the page with everything the sentence already says. What is left of the sentence
   becomes the note.
@@ -367,7 +377,10 @@ button. Anything that can be taken back offers Undo instead of asking first.
   semibold. The range is in the dialog.
 - A price in the plan has a word under it only when something is settled: “Paid”, “Pay later”, “Same
   booking”. A total with nothing booked yet is called an estimate.
-- The ticks of the cost strip always come with what their colours mean.
+- The ticks of the cost strip always come with what their colours mean. Without a budget and with nothing booked they
+  show the kinds of cost, because one colour across the whole bar would read as money that is gone.
+- Days that are being planned have three breathing dots where their stops will be. The corner of a day is for something
+  to check only.
 - Stops without a day live under “Ideas”, the last entry of the day strip. They cost nothing until they have
   a day, and the budget lists them apart.
 - A day without stops is a white panel with a dashed edge in its colour, so a free day never looks planned.

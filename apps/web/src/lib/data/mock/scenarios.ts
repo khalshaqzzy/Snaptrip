@@ -108,6 +108,8 @@ export interface ScenarioApi {
   declined(): TripOp[];
   /** What was asked right before this message, if anything, and what that was an answer to. */
   lastQuestion(): { question: string; prompt: string } | null;
+  /** Whether the message right before this one stopped the first draft. */
+  unfinished(): boolean;
   /** Cost per person of the copied trip, by kind. */
   remixCosts(): CostSummary['byCategory'] | null;
   newId(): string;
@@ -770,7 +772,7 @@ const coldStart: Scenario = async (api) => {
       tool(
         api,
         'search_flights',
-        `Checking ${origin} to ${destination} flights for ${travelersCount}`,
+        `Checking ${origin} to ${destination} flights for ${travelersCount + party.infants}`,
         2400,
         'Found 5 flight options',
       ),
@@ -843,8 +845,16 @@ const coldStart: Scenario = async (api) => {
   const days = api.read().days;
   for (const [i, day] of days.entries()) {
     emitPlan(api, planLabels, 2 + i);
+    // A draft that was interrupted goes on after the days it already has.
+    if (itemsInDay(api.read(), day.id).some((item) => VISITS.has(item.type))) {
+      await api.wait(150);
+      continue;
+    }
     await api.wait(750);
-    const stops = (planned[i] ?? []).map((stop) => ({ ...stop, itemId: api.newId() }));
+    const there = new Set(Object.values(api.read().items).map((item) => item.label));
+    const stops = (planned[i] ?? [])
+      .filter((stop) => !there.has(stop.label))
+      .map((stop) => ({ ...stop, itemId: api.newId() }));
     const ops: TripOp[] = [
       ...stops.map(({ itemId, ...item }): TripOp => ({
         type: 'add_item',
@@ -1412,11 +1422,15 @@ function addIdeas(api: ScenarioApi, day: { id: string }, destination: string): s
     return startTime < from ? [] : [{ ...stop, startTime, itemId: api.newId() }];
   });
   if (landing && !stops.length && from <= '19:30') {
-    const dinner = pool.find((s) => sensibleStart(s.label)[0] === '17:00');
+    const startTime = [from, '17:00'].sort().at(-1)!;
+    const dinner = pool.find((s) => {
+      const [opens, closes] = sensibleStart(s.label);
+      return s.type === 'food' && opens >= '15:00' && closes >= startTime;
+    });
     if (dinner) {
       stops.push({
         ...dinner,
-        startTime: [from, '17:00'].sort().at(-1)!,
+        startTime,
         itemId: api.newId(),
       });
     }
@@ -2486,7 +2500,9 @@ async function changeDetails(api: ScenarioApi, fact: TripFact): Promise<Outcome>
   if (parked) say(`${parked === 1 ? '1 stop waits' : `${parked} stops wait`} in Ideas. `);
   // More days in Koper's own draft are days to plan. The old last day has its afternoon back.
   const extra =
-    now.days.length > days && days > 1 && !tickets.length ? now.days.slice(days - 1) : [];
+    !api.unfinished() && now.days.length > days && days > 1 && !tickets.length
+      ? now.days.slice(days - 1)
+      : [];
   const said = extra.flatMap((day) => {
     const visits = itemsInDay(now, day.id).filter((i) => VISITS.has(i.type));
     const added = !visits.length ? addIdeas(api, day, doc.brief.destinations.value[0] ?? '') : [];
@@ -2564,7 +2580,40 @@ const revise: Scenario = async (api) => {
 
   if (isThanks(prompt)) return done('Glad it helps. Tell me when something should change.');
   const fact = isQuestion(prompt) ? null : tripFact(prompt, Date.parse(api.live().now));
-  if (fact) return changeDetails(api, fact);
+  if (fact) {
+    const outcome = await changeDetails(api, fact);
+    // A fact given while the first draft was under way changes that draft. The rest of it goes on.
+    const open = api.unfinished() ? api.read().days : [];
+    const said = open.flatMap((day, i) => {
+      const planned = itemsInDay(api.read(), day.id).some((item) => VISITS.has(item.type));
+      const added = planned ? [] : addIdeas(api, day, destination);
+      return added.length ? [`Day ${i + 1}: ${added.join(' and ')}`] : [];
+    });
+    if (!said.length) return outcome;
+    await tool(api, 'compute_routes', 'Checking the rides', 500, 'Checked the rides');
+    settle(api, false);
+    api.emit('text.delta', { text: `\nI went on with your plan.\n${said.join('\n')}` });
+    return done(outcome.message, ['Compare flights', 'Compare stays']);
+  }
+  if (/^check times and budget/i.test(prompt)) {
+    await tool(
+      api,
+      'compute_routes',
+      'Checking travel times and opening hours',
+      1200,
+      'Times checked',
+    );
+    settle(api, true);
+    const money = budgetWords(api.read(), api.live());
+    api.emit('text.delta', { text: money.text });
+    const fits = !diagnoseTrip(api.read(), api.live()).some(
+      (f) => f.severity !== 'info' && f.dayId,
+    );
+    return done(fits ? 'Every day fits, with time for the rides' : 'Not everything fits yet', [
+      ...(money.over ? ['Bring it under budget'] : ['Compare flights']),
+      'Compare stays',
+    ]);
+  }
 
   const beyond = Number(/\b(?:day|hari) (?:ke-?)?(\d+)\b/i.exec(prompt)?.[1] ?? 0);
   if (beyond > doc.days.length && doc.days.length) {
@@ -3111,13 +3160,17 @@ const kiwiDown: Scenario = async (api) => {
     'search_flights',
     'Checking flights',
     1000,
-    'Live fares are unavailable right now',
+    'Live fares did not answer',
     'degraded',
   );
   if (found.status !== 'not_needed') {
     api.emit('flight_offers', { offers: found.offers, source: found.status });
   }
-  return done('I could not check live fares. Your plan is unchanged');
+  return done(
+    found.offers.length
+      ? 'Showing fares from an earlier check'
+      : 'I could not check live fares. Your plan is unchanged',
+  );
 };
 
 const askUser: Scenario = async (api) => {

@@ -1,4 +1,5 @@
 import {
+  countryIn,
   dayIn,
   MAX_SETUP_DAYS,
   monthIn,
@@ -14,7 +15,11 @@ import { useDraft } from '../../lib/hooks.js';
 /** The form as it was typed, kept in this tab until the trip is made. */
 export interface Draft {
   where: string;
+  /** What a sentence said when it named only a country. */
+  country: string;
   startDate: string;
+  /** Roughly when, so the calendar opens there. */
+  around: string;
   days: number;
   adults: number;
   children: number;
@@ -28,7 +33,9 @@ export interface Draft {
 }
 const EMPTY: Draft = {
   where: '',
+  country: '',
   startDate: '',
+  around: '',
   days: 4,
   adults: 2,
   children: 0,
@@ -61,15 +68,18 @@ export const keepDraft = (draft: Partial<Draft>) =>
 export function draftFromPrompt(prompt: string): Partial<Draft> {
   const said = parseTripPrompt(prompt);
   const startDate = said.dates?.startDate ?? dayIn(prompt, Date.now());
+  const country = said.destination ? null : countryIn(prompt);
   const month = startDate ? null : monthIn(prompt);
   return {
     ...(said.destination && { where: said.destination }),
-    ...(startDate && { startDate }),
+    ...(country && { country: country.name }),
+    ...(startDate ? { startDate } : said.around && { around: said.around }),
     ...(said.days && { days: Math.min(MAX_SETUP_DAYS, said.days) }),
     ...said.party,
     ...(said.origin && { origin: said.origin }),
     ...(said.budgetIdr && { budget: formatIdr(said.budgetIdr) }),
-    note: said.destination ? [month, wishesIn(prompt)].filter(Boolean).join(', ') : prompt,
+    note:
+      said.destination || country ? [month, wishesIn(prompt)].filter(Boolean).join(', ') : prompt,
   };
 }
 

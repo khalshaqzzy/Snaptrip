@@ -26,7 +26,8 @@ export function Segmented<T extends string>({
   options: readonly SegmentOption<T>[];
   onChange: (value: T) => void;
   fill?: boolean;
-  size?: 'sm' | 'md';
+  /** `lg` is as high as a field next to it. */
+  size?: 'sm' | 'md' | 'lg';
   className?: string;
 }) {
   const { row: root, pill: thumb } = useSlider<HTMLDivElement>('[aria-checked="true"]', [
@@ -77,7 +78,9 @@ export function Segmented<T extends string>({
           className={cx(
             'inline-flex items-center justify-center gap-1.5 rounded-full font-semibold whitespace-nowrap transition-colors',
             'hit',
-            size === 'sm' ? 'h-6.5 px-2.5 text-xs' : 'h-8 px-3.5 text-sm',
+            size === 'sm' ? 'h-6.5 px-2.5 text-xs' : 'px-3.5 text-sm',
+            size === 'md' && 'h-8',
+            size === 'lg' && 'h-8.5',
             fill && 'min-w-0 flex-1 px-2',
             o.value === value ? 'text-white' : 'text-slate hover:text-ink',
           )}

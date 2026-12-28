@@ -56,15 +56,16 @@ test('rebuilds the conversation after a lost connection and a reload', async ({ 
   const done = koper(page).getByText('Checked your stops');
   await expect(done.first()).toBeVisible({ timeout: 20_000 });
   const count = await done.count();
+  // The panel was open, so it is open again.
   await page.reload();
-  if (!(await koper(page).isVisible())) await button(page, /Koper$/).click();
+  await expect(koper(page)).toBeVisible();
   await expect(done).toHaveCount(count);
 
   // The mock server restarts with the page, so a run in progress is interrupted and can go on.
   await tell(page, '[slow] Add a coffee stop');
   await expect(button(koper(page), 'Stop')).toBeVisible();
   await page.reload();
-  if (!(await koper(page).isVisible())) await button(page, /Koper$/).click();
+  await expect(koper(page)).toBeVisible();
   await button(koper(page), 'Continue').click();
   await expect(koper(page).getByLabel('What changed').last()).toBeVisible({ timeout: 25_000 });
 });

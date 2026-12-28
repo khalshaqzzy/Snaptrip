@@ -24,7 +24,7 @@ import { cx } from '../../ui/cx.js';
 import { EmptyState, Notice, Skeleton } from '../../ui/feedback.js';
 import { Koper } from '../../ui/koper.js';
 import { MoneyStrip } from '../../ui/money.js';
-import { Reveal, Swap } from '../../ui/motion.js';
+import { leaving, Swap } from '../../ui/motion.js';
 import { Menu, MenuItem } from '../../ui/overlay.js';
 import { Segmented } from '../../ui/segmented.js';
 import { mediaUrl } from '../../lib/data/media.js';
@@ -56,7 +56,13 @@ import { ProofDialog } from './proof.js';
 import { RemixDialog, useIsCopy } from './remix.js';
 import { RideDialog } from './ride.js';
 import { pathColor, ToolDot } from './route.js';
-import { markSeen, resumeRun, useKoper, type Koper as KoperState } from './runs.js';
+import {
+  markSeen,
+  resumeRun,
+  useConversationRead,
+  useKoper,
+  type Koper as KoperState,
+} from './runs.js';
 import { activity, daysIn, daysToPlan, isWorking, routeOf, type Turn } from './turns.js';
 import { dayNumber } from './when.js';
 import { TripUnavailable } from './unavailable.js';
@@ -74,8 +80,20 @@ export default function TripPage() {
   );
 }
 
+/** A reload shows the same page again. Every other way in starts at the start. */
+let reloading =
+  (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)
+    ?.type === 'reload';
+const PANEL_KEY = 'koper-open';
+const panelWasOpen = (tripId: string) => reloading && sessionStorage.getItem(PANEL_KEY) === tripId;
+
 function Loaded({ tripId }: { tripId: string }) {
   const query = useTripQuery(tripId);
+  const [again] = useState(reloading);
+  const [beside] = useState(() => panelWasOpen(tripId));
+  useEffect(() => void (reloading = false), []);
+  // What Koper says stands above the plan, so after a reload both come at once.
+  const talked = useConversationRead(tripId);
   const doc = useShownTrip(tripId, query.data);
   // A trip opens where a trip starts, not where the last one was left.
   useState(() =>
@@ -85,11 +103,12 @@ function Loaded({ tripId }: { tripId: string }) {
       open: null,
       hint: null,
       fresh: [],
-      koper: false,
+      koper: beside,
       dialog: null,
     }),
   );
-  if (doc && query.data) return <Desk tripId={tripId} doc={doc} version={query.data.version} />;
+  if (doc && query.data && (talked || !again))
+    return <Desk tripId={tripId} doc={doc} version={query.data.version} />;
   if (query.isError)
     return <TripUnavailable error={query.error} onRetry={() => void query.refetch()} />;
   return <TripSkeleton />;
@@ -126,6 +145,10 @@ function Desk({ tripId, doc, version }: { tripId: string; doc: TripDocument; ver
   // Plan, map and Koper need a large screen to stand side by side. On a laptop the map steps back.
   const wide = useMediaQuery(talking ? '(min-width: 90rem)' : '(min-width: 64rem)');
   const covered = useMediaQuery('(max-width: 47.99rem)') && talking;
+  useEffect(() => {
+    if (talking) sessionStorage.setItem(PANEL_KEY, tripId);
+    else sessionStorage.removeItem(PANEL_KEY);
+  }, [talking, tripId]);
   const dialog = useDesk((s) => s.dialog);
   // The map stands beside the plan on wide screens, so it has no view of its own there.
   const view: View = wide && chosen === 'map' ? 'plan' : chosen;
@@ -538,6 +561,8 @@ function TripHead({
   // The photo of the card or the form that led here grows into this one, and back.
   const moving = useViewTransitionState(`/trip/${doc.id}`);
   const photo = usePlacePhoto(doc.brief.destinations.value[0]);
+  // Dark from the start, so the words do not change colour when the photo is here.
+  const dark = photo !== null;
   // The large opening belongs to the plan. The map needs the height, the budget opens with its total.
   const opening = cost && (wide || !slim);
   const title = useRef<HTMLParagraphElement>(null);
@@ -556,30 +581,28 @@ function TripHead({
   return (
     <div className={cx('overflow-hidden rounded-xl', opening && wide && `grid gap-3 ${COLUMNS}`)}>
       <div
-        style={moving ? { viewTransitionName: 'cover' } : undefined}
         className={cx(
           'relative isolate flex min-w-0 px-3.5',
-          photo ? 'bg-ink text-white [--color-focus:white]' : 'bg-paper',
+          dark ? 'bg-ink text-white [--color-focus:white]' : 'bg-paper',
           opening
             ? cx(
                 'flex-col justify-end overflow-hidden pb-1.5',
-                wide ? 'min-h-34 rounded-xl pt-6' : photo ? 'min-h-26 pt-8 sm:min-h-30' : 'pt-2.5',
+                wide ? 'min-h-34 rounded-xl pt-6' : dark ? 'min-h-26 pt-8 sm:min-h-30' : 'pt-2.5',
               )
             : 'items-center overflow-hidden py-2.5 md:min-h-18',
         )}
       >
         {photo && (
-          <>
-            <img
-              src={mediaUrl(photo.url)}
-              alt=""
-              className="absolute inset-0 -z-10 size-full animate-fade object-cover"
-            />
+          <div
+            style={moving ? { viewTransitionName: 'cover' } : undefined}
+            className="absolute inset-0 -z-10 bg-ink"
+          >
+            <img src={mediaUrl(photo.url)} alt="" className="size-full animate-fade object-cover" />
             {/* Dark where the words are, and the place itself where they end. */}
             <span
               aria-hidden
               className={cx(
-                'absolute inset-0 -z-10',
+                'absolute inset-0',
                 opening
                   ? cx(
                       'bg-linear-to-t from-ink/88',
@@ -589,7 +612,7 @@ function TripHead({
                   : 'bg-ink/50',
               )}
             />
-          </>
+          </div>
         )}
         {opening && (
           <p
@@ -604,11 +627,12 @@ function TripHead({
             {doc.brief.title.value}
           </p>
         )}
-        <BriefLine
-          onPhoto={Boolean(photo)}
-          news={news}
+        <div
+          style={moving ? leaving('words-trip') : undefined}
           className={cx('min-w-0', opening ? 'text-sm' : 'flex-1')}
-        />
+        >
+          <BriefLine onPhoto={dark} news={news} />
+        </div>
       </div>
       {cost && (
         <Cost
@@ -771,16 +795,13 @@ function KoperNews({
 }) {
   const { doc } = useTrip();
   const working = isWorking(turn);
-  const blank = Object.keys(doc.items).length === 0;
   const step = turn.steps.find((s) => s.status === 'active');
-  const { tools } = turn;
+  const looking = turn.tools.findLast((t) => t.step === step?.id);
   const failed = turn.end?.status === 'failed';
   const cut = turn.end?.status === 'interrupted';
   const text = working
-    ? // The lookups stand below it then.
-      blank && step
-      ? step.label
-      : activity(turn)
+    ? // The lookup stands below it then.
+      (step?.label ?? activity(turn))
     : asks
       ? (turn.question?.question ??
         (pending ? approvalTitle(doc, pending) : 'Koper has a question'))
@@ -791,19 +812,34 @@ function KoperNews({
   return (
     <div
       className={cx(
-        'relative mt-2.5 flex flex-wrap items-center gap-x-2.5 overflow-hidden rounded-xl bg-paper pt-2 pr-2 pl-3 shadow-card transition-[padding] duration-280 ease-settle',
-        working && turn.steps.length > 0 ? 'pb-4' : 'pb-2',
+        // As high while Koper works as after it, so the plan below stays where it is.
+        'relative mt-2.5 flex min-h-15.5 items-center gap-x-2.5 overflow-hidden rounded-xl bg-paper pr-2 pl-3 shadow-card',
+        working && turn.steps.length > 0 ? 'pt-1 pb-3' : 'py-1.5',
       )}
     >
       <Koper
         mood={working ? 'busy' : asks ? 'asking' : failed || cut ? 'worried' : 'happy'}
         className="size-7 shrink-0"
       />
-      <p
-        role="status"
-        className={cx('min-w-0 flex-1 font-medium', working ? 'truncate' : 'line-clamp-2')}
-      >
-        {text}
+      <p role="status" className={cx('min-w-0 flex-1 font-medium', !working && 'line-clamp-2')}>
+        {working ? (
+          <>
+            <span className="block truncate leading-5">{text}</span>
+            {step && (
+              <span
+                aria-hidden
+                className="flex items-center gap-1.5 text-xs leading-4.5 text-slate"
+              >
+                {looking && <ToolDot state={looking.state} />}
+                <Swap className="truncate">
+                  {looking?.text ?? (/^day/i.test(step.label) ? 'Choosing stops' : 'Working on it')}
+                </Swap>
+              </span>
+            )}
+          </>
+        ) : (
+          text
+        )}
       </p>
       <Button
         size="sm"
@@ -841,17 +877,6 @@ function KoperNews({
           <XIcon weight="bold" />
         </IconButton>
       )}
-      {/* Before the first stop there is nothing else to see, so it shows what is being looked up. */}
-      <Reveal open={working && blank && tools.length > 0} appear className="basis-full">
-        <ul aria-hidden className="flex flex-col gap-0.5 pt-1.5 pl-9.5 text-sm text-slate">
-          {tools.slice(-3).map((t) => (
-            <li key={t.id} className="flex items-center gap-2">
-              <ToolDot state={t.state} />
-              <Swap className="truncate">{t.text}</Swap>
-            </li>
-          ))}
-        </ul>
-      </Reveal>
       {working && turn.steps.length > 0 && (
         <span aria-hidden className="absolute inset-x-3 bottom-1.5 flex gap-1">
           {routeOf(turn).map((row) => (
@@ -997,24 +1022,42 @@ function Dock({ view, koper }: { view: View; koper: KoperState }) {
   );
 }
 
+/** The page as it will be: the head, the first day and the map keep these places. */
 function TripSkeleton() {
+  const { tripId = '' } = useParams();
+  const [beside] = useState(() => panelWasOpen(tripId));
   return (
-    <div role="status" aria-label="Loading trip">
+    <div role="status" aria-label="Loading trip" className={cx(beside && 'lg:pr-100')}>
       <div className="border-b border-ink/6">
         <div className="page flex h-13 items-center md:h-15">
           <Skeleton className="h-6 w-48" />
         </div>
       </div>
-      <div className="page pt-3">
-        <div className="grid gap-3 lg:grid-cols-2">
-          <Skeleton className="h-48 rounded-2xl md:h-34" />
-          <Skeleton className="h-34 rounded-2xl max-lg:hidden" />
+      <div className={cx('page pt-2.5 md:pt-3.5', beside && 'max-[90rem]:lg:max-w-184')}>
+        <div className={cx('grid gap-3', !beside && 'lg:grid-cols-2')}>
+          <div className="h-48 rounded-xl bg-ink-soft lg:h-34" />
+          {!beside && <div className="h-34 rounded-xl bg-ink-soft max-lg:hidden" />}
         </div>
-        <div className="mt-3 grid gap-3 lg:grid-cols-2">
-          <Skeleton className="h-120 rounded-2xl" />
-          <Skeleton className="h-[calc(100dvh-9rem)] rounded-2xl max-lg:hidden" />
+        <div className={cx('mt-2.5 grid items-start gap-3 md:mt-3', !beside && 'lg:grid-cols-2')}>
+          <div className="day-1 tinted rounded-2xl p-2.5 sm:p-3">
+            <div className="flex animate-breathe flex-col gap-2 px-1 pt-1 pb-3">
+              <span className="h-3.5 w-12 rounded-full bg-deep/15" />
+              <span className="h-5 w-48 rounded-full bg-deep/15" />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              {[0, 1, 2, 3].map((i) => (
+                <PlannedSoon key={i} />
+              ))}
+            </div>
+          </div>
+          {!beside && (
+            <Skeleton className="h-[calc(100dvh-15rem)] max-h-240 min-h-100 rounded-2xl max-lg:hidden" />
+          )}
         </div>
       </div>
+      {beside && (
+        <div className="fixed inset-y-0 right-0 z-40 w-100 border-l border-ink/8 bg-paper max-lg:hidden" />
+      )}
     </div>
   );
 }

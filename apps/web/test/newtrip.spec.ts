@@ -153,6 +153,31 @@ describe('who goes and when, from a sentence', () => {
     expect(wishesIn(words)).toBe(wish);
   });
 
+  it.each([
+    ['5 days in Bali, 6 people, starting 3 March', '2027-03-03', '2027-03-07'],
+    [
+      '2 weeks in Bali and Lombok for 6 people from Surabaya starting 3 March',
+      '2027-03-03',
+      '2027-03-16',
+    ],
+    ['5 days in Bali in March for 3 people', null, null],
+    ['5 days in Bali, March 3', '2027-03-03', '2027-03-07'],
+  ])('reads the first day of "%s"', (words, startDate, endDate) => {
+    expect(parseTripPrompt(words, Date.parse('2026-12-28T00:00:00Z')).dates).toEqual(
+      startDate && { startDate, endDate },
+    );
+  });
+
+  it('keeps the country and the month when no place is named', () => {
+    expect(draftFromPrompt('Jepang 7 hari berdua bulan April, 30jt')).toMatchObject({
+      country: 'Japan',
+      days: 7,
+      adults: 2,
+      note: 'bulan April',
+      around: expect.stringMatching(/-04-/),
+    });
+  });
+
   it('starts on the one day it names', () => {
     expect(
       parseTripPrompt('5 days in Bali, 28 Feb 2027', Date.parse('2026-12-28T00:00:00Z')).dates,

@@ -469,6 +469,8 @@ function TurnView({
   // A first plan that was stopped halfway goes on with the days that are still empty.
   const rest = end?.status === 'stopped' && daysIn(turn) ? daysToFill(trip.doc) : [];
   const resume = rest.length > 0 && Object.keys(trip.doc.items).length > 0;
+  // Stopped after the last day, only the check is left to do.
+  const unchecked = end?.status === 'stopped' && daysIn(turn) && !rest.length;
   return (
     <li id={`turn-${run.id}`} className="flex scroll-mt-3 flex-col gap-3">
       <Said about={scopeName(trip, run.scope)}>{run.prompt}</Said>
@@ -536,7 +538,13 @@ function TurnView({
                     size="sm"
                     onClick={() => void sendMessage(trip.id, `Fill ${NAMES.format(rest)}`)}
                   >
-                    Plan the other {plural(rest.length, 'day').replace(/^1 /, '')}
+                    {rest.length === 1
+                      ? `Plan ${rest[0]}`
+                      : `Plan ${rest.length === trip.doc.days.length ? 'all' : 'the other'} ${rest.length} days`}
+                  </Button>
+                ) : unchecked ? (
+                  <Button size="sm" onClick={() => void sendMessage(trip.id, CHECK)}>
+                    {CHECK}
                   </Button>
                 ) : (
                   <Button size="sm" variant="soft" onClick={again}>
@@ -568,6 +576,8 @@ function TurnView({
     </li>
   );
 }
+
+const CHECK = 'Check times and budget';
 
 /** What still does not fit on the days a turn changed. */
 function looseEnds({ doc, findings }: Trip, turn: Turn): Diagnostic[] {
@@ -718,8 +728,14 @@ function Work({ turn, working, last }: { turn: Turn; working: boolean; last: boo
   const cut = end !== null && end.status !== 'completed' && !steps.length;
   const listed = steps.length > 0 || (!cut && tools.length > (busy ? 1 : 0));
   if (!listed) return waiting || null;
-  const names = [...new Set(tools.map((t) => CHECKED[t.tool] ?? 'details'))];
-  const checked = names.length ? `Checked ${NAMES.format(names)}` : plural(steps.length, 'step');
+  // What did not answer was not checked.
+  const answered = tools.filter((t) => t.state === 'ok');
+  const all = [...new Set(answered.map((t) => CHECKED[t.tool] ?? 'details'))];
+  // Four things do not fit on one line, and the advice is the least of them.
+  const names = all.length > 3 ? all.filter((n) => n !== CHECKED.web_research) : all;
+  const checked = names.length
+    ? `Checked ${NAMES.format(names)}`
+    : (tools.at(-1)?.text ?? plural(steps.length, 'step'));
   return (
     <div>
       {!busy && (
@@ -730,7 +746,9 @@ function Work({ turn, working, last }: { turn: Turn; working: boolean; last: boo
           className="hit flex animate-swap items-center gap-1 rounded-sm text-left text-sm text-slate transition-colors hover:text-ink"
         >
           {checked}
-          {took !== null && ` in ${took < 60 ? `${took}\u00a0s` : minutes(took / 60)}`}
+          {took !== null &&
+            names.length > 0 &&
+            ` in ${took < 60 ? `${took}\u00a0s` : minutes(took / 60)}`}
           <CaretDownIcon
             weight="bold"
             aria-hidden
@@ -791,7 +809,7 @@ export function FirstQuestion({ turn }: { turn: Turn }) {
           onChange={(e) => setText(e.target.value)}
           className="min-w-0 flex-1"
         />
-        <Button type="submit" disabled={!text.trim()}>
+        <Button type="submit" disabled={!text.trim()} className="h-10">
           Plan it
         </Button>
       </form>
@@ -810,7 +828,7 @@ function Choices({ turn, onPage = false }: { turn: Turn; onPage?: boolean }) {
           onClick={() => void sendMessage(id, `Use ${c.label}`, turn.run.scope)}
           className="flex items-center gap-2.5 rounded-lg bg-paper px-3 py-2 text-left ring-1 ring-edge/45 transition-[background-color,box-shadow] ring-inset hover:bg-mist hover:ring-ink"
         >
-          <ChoiceArt label={c.label} />
+          <ChoiceArt label={c.label} place={/^where\b/i.test(turn.question!.question)} />
           <span className="min-w-0 flex-1">
             <span className="block font-semibold">{c.label}</span>
             {c.detail && <span className="block text-sm text-slate">{c.detail}</span>}
@@ -823,7 +841,7 @@ function Choices({ turn, onPage = false }: { turn: Turn; onPage?: boolean }) {
   );
 }
 /** The place itself, or a thing that stands for the choice. */
-function ChoiceArt({ label }: { label: string }) {
+function ChoiceArt({ label, place }: { label: string; place: boolean }) {
   const photo = usePlacePhoto(label);
   const object = objectFor(label);
   if (photo) {
@@ -835,6 +853,8 @@ function ChoiceArt({ label }: { label: string }) {
       />
     );
   }
+  if (place)
+    return <ObjTile name="map" tone="bg-well" className="-my-0.5 -ml-1.5 size-11 rounded-md" />;
   return object === 'camera' ? null : <Obj name={object} className="size-7 shrink-0" />;
 }
 
@@ -958,7 +978,7 @@ function ChangeRow({
             ? 'Moved since'
             : null;
   const place = (at: { day: number; startTime: string | null }) =>
-    [at.day ? `Day ${at.day}` : 'Ideas', at.startTime].filter(Boolean).join(', ');
+    at.day ? [`Day ${at.day}`, at.startTime].filter(Boolean).join(', ') : 'Ideas';
   // "Day 1, 07:50 → 15:00", and only the day when that is what changed.
   const from = row.from && (row.from.day === stop.day ? row.from.startTime : place(row.from));
   const when = place(from && row.from?.day === stop.day ? { ...stop, startTime: null } : stop);
@@ -1079,7 +1099,7 @@ function Receipt({ turn }: { turn: Turn }) {
   // A whole new plan reads as its days. Its stops are on the page already.
   const draft =
     added > SHORT &&
-    receipt.changes.some((c) => c.entity === 'brief') &&
+    (daysIn(turn) || receipt.changes.some((c) => c.entity === 'brief')) &&
     added === rows.filter((r) => r.entity === 'item').length;
   const about = rows.find((r) => r.entity === 'brief');
   // More people or nights change prices too, but the traveler asked for one thing.
@@ -1135,10 +1155,22 @@ function Receipt({ turn }: { turn: Turn }) {
       </section>
     );
   }
+  const undo = (
+    <Button size="sm" variant="secondary" busy={undoing.isPending} onClick={() => undoing.mutate()}>
+      Undo
+    </Button>
+  );
+  // One change needs no line of its own for the way back.
+  const single = rows.length === 1 && !draft && !details;
   return (
-    <section aria-label="What changed" className="rounded-lg bg-mist px-3 py-2.5">
-      <header className="flex items-baseline justify-between gap-3">
-        <h3 className="font-semibold">
+    <section
+      aria-label="What changed"
+      className={cx('rounded-lg bg-mist', single ? 'py-2 pr-2 pl-3' : 'px-3 py-2.5')}
+    >
+      <header
+        className={cx('flex justify-between gap-3', single ? 'items-center' : 'items-baseline')}
+      >
+        <h3 className={cx('font-semibold', single && 'mr-auto')}>
           {details
             ? prices
               ? `${about.label} and ${plural(prices, 'estimate')} changed`
@@ -1156,10 +1188,11 @@ function Receipt({ turn }: { turn: Turn }) {
               : signedIdr(receipt.projectedDeltaIdr)}
           </span>
         )}
+        {single && undo}
       </header>
       {draft && <DayButtons stopsPerDay={stopsPerDay} />}
       {!details && (!draft || all) && (
-        <ul className="mt-2 flex flex-col gap-1">
+        <ul className={cx('flex flex-col gap-1', single ? 'mt-1.5 -ml-1' : 'mt-2')}>
           {(all ? rows : rows.slice(0, SHORT)).map((row) => (
             <ChangeRow
               key={`${row.entity}-${row.id}`}
@@ -1171,40 +1204,35 @@ function Receipt({ turn }: { turn: Turn }) {
           ))}
         </ul>
       )}
-      <footer className="mt-2 flex min-h-8 flex-wrap items-center gap-2 border-t border-ink/8 pt-2 text-sm">
-        {rows.length > SHORT && !details && (
-          <button
-            type="button"
-            aria-expanded={all}
-            onClick={() => setAll(!all)}
-            className="hit mr-auto shrink-0 rounded-sm font-semibold text-signal hover:underline"
+      {!single && (
+        <footer className="mt-2 flex min-h-8 flex-wrap items-center gap-2 border-t border-ink/8 pt-2 text-sm">
+          {rows.length > SHORT && !details && (
+            <button
+              type="button"
+              aria-expanded={all}
+              onClick={() => setAll(!all)}
+              className="hit mr-auto shrink-0 rounded-sm font-semibold text-signal hover:underline"
+            >
+              {all ? 'Show fewer' : draft ? 'Show every stop' : 'Show all changes'}
+            </button>
+          )}
+          <span
+            className={cx(
+              'flex flex-1 items-center gap-1.5 text-slate',
+              // Two texts and a button need a line more in a narrow panel.
+              kept > 0 && rows.length > SHORT && !details && 'order-first basis-full',
+            )}
           >
-            {all ? 'Show fewer' : draft ? 'Show every stop' : 'Show all changes'}
-          </button>
-        )}
-        <span
-          className={cx(
-            'flex flex-1 items-center gap-1.5 text-slate',
-            // Two texts and a button need a line more in a narrow panel.
-            kept > 0 && rows.length > SHORT && !details && 'order-first basis-full',
-          )}
-        >
-          {kept > 0 && (
-            <>
-              <LockSimpleIcon weight="fill" className="size-3.5" aria-hidden />
-              {plural(kept, 'locked or booked stop')} untouched
-            </>
-          )}
-        </span>
-        <Button
-          size="sm"
-          variant="secondary"
-          busy={undoing.isPending}
-          onClick={() => undoing.mutate()}
-        >
-          Undo
-        </Button>
-      </footer>
+            {kept > 0 && (
+              <>
+                <LockSimpleIcon weight="fill" className="size-3.5" aria-hidden />
+                {plural(kept, 'locked or booked stop')} untouched
+              </>
+            )}
+          </span>
+          {undo}
+        </footer>
+      )}
     </section>
   );
 }

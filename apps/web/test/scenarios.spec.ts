@@ -177,6 +177,36 @@ describe('run scenarios', () => {
     expect(await p.trips.get({ tripId: trip.id })).toEqual(before);
   });
 
+  it.each([4500, 5300, 6100])(
+    'a fact given while the first draft is under way (%i ms) changes that draft',
+    async (at) => {
+      const run = await start('4 days in Bali');
+      await h.advance(at);
+      await p.runs.stop({ runId: run.id });
+      await finish('Make it 5 days instead');
+      const doc = await p.trips.get({ tripId: trip.id });
+      expect(doc.days).toHaveLength(5);
+      const planned = doc.days.map((d) =>
+        itemsInDay(doc, d.id).some((i) => i.type === 'activity' || i.type === 'food'),
+      );
+      expect(planned).toEqual([true, true, true, true, true]);
+    },
+  );
+
+  it('only checks a draft that was stopped after its last day', async () => {
+    const run = await start('4 days in Bali');
+    await h.advance(8600);
+    await p.runs.stop({ runId: run.id });
+    const before = await p.trips.get({ tripId: trip.id });
+    const { events } = await finish('Check times and budget');
+    expect(events.at(-1)).toMatchObject({
+      data: { status: 'completed', message: 'Every day fits, with time for the rides' },
+    });
+    expect(Object.keys((await p.trips.get({ tripId: trip.id })).items)).toEqual(
+      Object.keys(before.items),
+    );
+  });
+
   it('6: a dropped connection resumes without losing or repeating events', async () => {
     const { events } = await finish('[disconnect] Bali');
     expect(events.map((e) => e.seq)).toEqual(events.map((_, i) => i + 1));
@@ -197,6 +227,26 @@ describe('run scenarios', () => {
     await next.done;
     expect(next.events.at(-1)).toMatchObject({ data: { status: 'completed' } });
   });
+
+  it.each([4500, 5300, 6100])(
+    'a first draft that is resumed after %i ms plans nothing twice',
+    async (at) => {
+      await start('4 days in Bandung');
+      await h.advance(at);
+      h.reload();
+      const [run] = await p.runs.list({ tripId: trip.id });
+      const resumed = await p.runs.resume({ runId: run!.id });
+      const next = follow(resumed.id);
+      await h.advance(30_000);
+      await next.done;
+      const doc = await p.trips.get({ tripId: trip.id });
+      const labels = Object.values(doc.items).map((i) => i.label);
+      expect(new Set(labels).size).toBe(labels.length);
+      for (const day of doc.days) {
+        expect(itemsInDay(doc, day.id).some((i) => i.type === 'activity')).toBe(true);
+      }
+    },
+  );
 
   it('8: throttling is retryable and editing still works', async () => {
     await setDates();
@@ -543,6 +593,19 @@ describe('a request about one stop or day', () => {
     const doc = await p.trips.get({ tripId: trip.id });
     expect(doc.items.a).toMatchObject({ dayId: trip.days[1]!.id, startTime: '16:00' });
     expect(itemsInDay(doc, trip.days[1]!.id).map((i) => i.id)).toEqual(['c', 'a']);
+  });
+
+  it('says where a moved stop was', async () => {
+    const { events } = await finish('Move Harbour walk to 17:00');
+    const end = events.at(-1);
+    if (end?.type !== 'run.finished') throw new Error('The run did not finish');
+    expect(end.data.receipt?.changes).toEqual([
+      expect.objectContaining({
+        id: 'c',
+        stop: expect.objectContaining({ day: 1, startTime: '17:00' }),
+        from: { day: 1, startTime: '15:00' },
+      }),
+    ]);
   });
 
   it('asks which stop when the name fits more than one', async () => {

@@ -19,7 +19,7 @@ export function Select({ className, children, ...rest }: ComponentProps<'select'
     <select
       className={cx(
         control,
-        'h-10 appearance-none bg-[url("data:image/svg+xml,%3Csvg%20xmlns=%27http://www.w3.org/2000/svg%27%20viewBox=%270%200%2016%2016%27%20fill=%27none%27%20stroke=%27%2317181c%27%20stroke-width=%271.8%27%20stroke-linecap=%27round%27%20stroke-linejoin=%27round%27%3E%3Cpath%20d=%27m4%206%204%204%204-4%27/%3E%3C/svg%3E")] bg-[length:14px] bg-[position:right_12px_center] bg-no-repeat pr-9 pl-3',
+        'h-10 appearance-none bg-[url("data:image/svg+xml,%3Csvg%20xmlns=%27http://www.w3.org/2000/svg%27%20viewBox=%270%200%2016%2016%27%20fill=%27none%27%20stroke=%27%235e6470%27%20stroke-width=%272%27%20stroke-linecap=%27round%27%20stroke-linejoin=%27round%27%3E%3Cpath%20d=%27m4%206%204%204%204-4%27/%3E%3C/svg%3E")] bg-[length:13px] bg-[position:right_12px_center] bg-no-repeat pr-9 pl-3',
         className,
       )}
       {...rest}
@@ -268,7 +268,7 @@ export function CountField({
   row?: boolean;
 }) {
   const step =
-    'grid h-full min-w-8 flex-1 place-items-center rounded-md text-ink transition-colors hover:bg-well active:bg-rule focus-visible:-outline-offset-2 disabled:pointer-events-none disabled:text-edge/60';
+    'grid h-full min-w-8 flex-1 place-items-center rounded-md text-ink transition-colors hover:bg-well active:bg-rule focus-visible:-outline-offset-2 aria-disabled:cursor-default aria-disabled:bg-transparent aria-disabled:text-edge/60';
   return (
     <div
       role="group"
@@ -291,8 +291,9 @@ export function CountField({
         <button
           type="button"
           className={step}
-          disabled={value <= min}
-          onClick={() => onChange(value - 1)}
+          // Not `disabled`, which would take the focus away at the last step.
+          aria-disabled={value <= min}
+          onClick={() => value > min && onChange(value - 1)}
           aria-label={`Fewer ${unit}`}
         >
           <MinusIcon weight="bold" className="size-3.5" />
@@ -303,8 +304,8 @@ export function CountField({
         <button
           type="button"
           className={step}
-          disabled={value >= max}
-          onClick={() => onChange(value + 1)}
+          aria-disabled={value >= max}
+          onClick={() => value < max && onChange(value + 1)}
           aria-label={`More ${unit}`}
         >
           <PlusIcon weight="bold" className="size-3.5" />

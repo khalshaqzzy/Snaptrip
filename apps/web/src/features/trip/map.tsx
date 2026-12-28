@@ -96,12 +96,23 @@ function LiveMap({ full = false, size, className }: MapProps) {
 }
 
 /** Holds the place of the map while nothing on it has a place yet. */
-export function MapSoon({ idle = false }: { idle?: boolean }) {
+export function MapSoon({
+  idle = false,
+  loading = false,
+}: {
+  idle?: boolean;
+  /** There are places, and where they are is on its way. */
+  loading?: boolean;
+}) {
   return (
     <div className="absolute inset-0 flex flex-col items-center justify-center gap-2.5 bg-well px-6 text-center">
       <Obj name="map" className="size-16" />
       <p className="max-w-56 text-sm font-medium text-slate">
-        {idle ? 'Stops with a place show up here' : 'The map fills in as stops get their place'}
+        {loading
+          ? 'Finding your stops on the map'
+          : idle
+            ? 'Stops with a place show up here'
+            : 'The map fills in as stops get their place'}
       </p>
     </div>
   );
@@ -161,11 +172,14 @@ function Loaded({ full, mapId, onFail }: { full: boolean; mapId: string; onFail:
           <StopPin key={p.item.id} pin={p} active={p.day === day} />
         ))}
         <DayLine day={day} pins={mine} />
-        <Camera day={day} pins={mine} />
+        <Camera day={day} pins={mine} empty={!pins.length} />
       </GoogleMap>
       {/* Until the first stop has a place there is only a continent to see. */}
       <Fading on={!pins.length}>
-        <MapSoon idle={!settling} />
+        <MapSoon
+          idle={!settling}
+          loading={Object.values(doc.items).some((i) => i.placeId && i.dayId)}
+        />
       </Fading>
       <div className="pointer-events-none absolute inset-x-2.5 top-2.5 flex flex-col items-start gap-2 *:pointer-events-auto">
         {full && doc.days.length > 1 && (
@@ -306,7 +320,7 @@ function DayLine({ day, pins }: { day: number; pins: readonly Pin[] }) {
 }
 
 /** Frames the day when the day changes. Your own panning stops that until you ask for it again. */
-function Camera({ day, pins }: { day: number; pins: readonly Pin[] }) {
+function Camera({ day, pins, empty }: { day: number; pins: readonly Pin[]; empty: boolean }) {
   const map = useMap();
   const [free, setFree] = useState(false);
   const latest = useRef(pins);
@@ -341,8 +355,9 @@ function Camera({ day, pins }: { day: number; pins: readonly Pin[] }) {
     setFree(true);
     map?.setZoom((map.getZoom() ?? 12) + by);
   };
+  if (empty) return null;
   return (
-    <div className="absolute right-2.5 bottom-7 z-10 flex flex-col items-end gap-1.5">
+    <div className="absolute right-2.5 bottom-7 z-10 flex animate-fade flex-col items-end gap-1.5">
       {free && (
         <Button
           size="sm"

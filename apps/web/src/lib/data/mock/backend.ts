@@ -561,6 +561,12 @@ export class MockBackend {
           ? { question: asked.data.question, prompt: before!.prompt }
           : null;
       },
+      unfinished: () => {
+        const before = Object.values(this.state.runs)
+          .filter((r) => r.tripId === run.tripId && r.id !== run.id)
+          .at(-1);
+        return before?.scenario === 'cold_start' && before.status === 'stopped';
+      },
       remixCosts: () => record.remix?.source.costs?.byCategory ?? null,
     };
 

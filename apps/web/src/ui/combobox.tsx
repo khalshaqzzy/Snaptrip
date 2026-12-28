@@ -46,6 +46,10 @@ export function Combobox({
       ? options.filter((o) => `${o.value} ${o.detail ?? ''}`.toLowerCase().includes(typed))
       : options;
   const shown = open && matches.length > 0;
+  // What the letters begin is what Enter takes. A settled answer has nothing left to take.
+  const likely =
+    typed && !exact ? matches.findIndex((o) => o.value.toLowerCase().startsWith(typed)) : -1;
+  const marked = active >= 0 ? active : likely;
   const pick = (option: Suggestion) => {
     onChange(option.value);
     setOpen(false);
@@ -64,13 +68,15 @@ export function Combobox({
         aria-expanded={shown}
         aria-controls={list}
         aria-autocomplete="list"
-        aria-activedescendant={shown && active >= 0 ? `${list}-${active}` : undefined}
+        aria-activedescendant={shown && marked >= 0 ? `${list}-${marked}` : undefined}
         autoComplete="off"
         value={value}
         className={cx(start !== undefined && 'pl-13', inputClassName)}
         onChange={(e) => {
           onChange(e.target.value);
-          setOpen(!waits || e.target.value.trim() !== '');
+          const next = e.target.value.trim().toLowerCase();
+          // A known answer written in full needs no suggestions.
+          setOpen((!waits || next !== '') && !options.some((o) => o.value.toLowerCase() === next));
           setActive(-1);
         }}
         onClick={() => setOpen(!waits || typed !== '')}
@@ -78,12 +84,12 @@ export function Combobox({
         onKeyDown={(e) => {
           if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
             e.preventDefault();
-            const next = shown ? active + (e.key === 'ArrowDown' ? 1 : -1) : 0;
+            const next = shown ? marked + (e.key === 'ArrowDown' ? 1 : -1) : 0;
             setOpen(true);
             setActive((next + matches.length) % Math.max(1, matches.length));
-          } else if (e.key === 'Enter' && shown && matches[active]) {
+          } else if (e.key === 'Enter' && shown && matches[marked]) {
             e.preventDefault();
-            pick(matches[active]);
+            pick(matches[marked]);
           } else if (e.key === 'Escape' && shown) {
             e.preventDefault();
             setOpen(false);
@@ -108,11 +114,11 @@ export function Combobox({
               onPointerMove={() => active !== i && setActive(i)}
               onClick={() => pick(o)}
               ref={(el) => {
-                if (el && i === active) el.scrollIntoView({ block: 'nearest' });
+                if (el && i === marked) el.scrollIntoView({ block: 'nearest' });
               }}
               className={cx(
                 'flex min-h-9 cursor-pointer items-center gap-2.5 rounded-sm px-2 py-1 pointer-coarse:min-h-11',
-                i === active && 'bg-well',
+                i === marked && 'bg-well',
               )}
             >
               {o.art}

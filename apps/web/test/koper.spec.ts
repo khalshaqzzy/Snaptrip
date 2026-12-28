@@ -81,6 +81,24 @@ describe('a turn with Koper', () => {
     expect(failed.end).toMatchObject({ status: 'failed', message: 'Busy' });
   });
 
+  it('does not call a lookup done when the run ended before it', () => {
+    const looking: RunEvent = {
+      runId: run.id,
+      seq: 1,
+      type: 'tool.started',
+      data: { callId: 'c', tool: 'search_places', label: 'Looking' },
+    };
+    const stopped = advance(advance(newTurn(run), looking), {
+      runId: run.id,
+      seq: 2,
+      type: 'run.finished',
+      data: { status: 'stopped', message: '', receipt: null, suggestions: [] },
+    });
+    expect(stopped.tools).toEqual([
+      { id: 'c', tool: 'search_places', text: 'Looking', state: 'stopped', step: null },
+    ]);
+  });
+
   it('knows which days are still being planned', () => {
     const turn = advance(newTurn(run), {
       runId: run.id,

@@ -3,6 +3,7 @@ import { useState, type ReactNode } from 'react';
 import { mediaUrl } from '../../lib/data/media.js';
 import { addDays, dateSpan, dayOfMonth, formatIdr, plural, weekday } from '../../lib/format.js';
 import { cx, dayClass } from '../../ui/cx.js';
+import { leaving } from '../../ui/motion.js';
 import { Obj } from '../../ui/objects.js';
 import { Rolling } from '../../ui/rolling.js';
 import { peopleIn, type Draft } from './draft.js';
@@ -35,28 +36,30 @@ export function Outline({
   return (
     <section
       aria-label="Your trip so far"
-      className="rounded-2xl bg-paper p-1.5 shadow-card max-lg:p-1"
+      className="lg:rounded-2xl lg:bg-paper lg:p-1.5 lg:shadow-card"
     >
       <div
-        style={moving ? { viewTransitionName: 'cover' } : undefined}
         className={cx(
           'relative isolate flex min-h-24 flex-col justify-end overflow-hidden rounded-[1.25rem] px-3.5 pt-5 pb-2.5 transition-colors duration-280 lg:min-h-44 lg:px-4 lg:pb-3.5',
           photo ? 'bg-ink text-white' : 'day-1 tinted text-deep',
         )}
       >
         {photo ? (
-          <>
+          <div
+            style={moving ? { viewTransitionName: 'cover' } : undefined}
+            className="absolute inset-0 -z-10 bg-ink"
+          >
             <img
               key={photo.url}
               src={mediaUrl(photo.url)}
               alt=""
-              className="absolute inset-0 -z-10 size-full animate-fade object-cover"
+              className="size-full animate-fade object-cover"
             />
             <span
               aria-hidden
-              className="absolute inset-0 -z-10 bg-linear-to-t from-ink/85 via-ink/40 via-45% to-ink/0 to-80%"
+              className="absolute inset-0 bg-linear-to-t from-ink/85 via-ink/40 via-45% to-ink/0 to-80%"
             />
-          </>
+          </div>
         ) : (
           <Obj
             key={where ? 'map' : 'plane'}
@@ -67,11 +70,18 @@ export function Outline({
         <h2
           aria-live="polite"
           style={moving ? { viewTransitionName: 'cover-title' } : undefined}
-          className="w-fit max-w-full display line-clamp-2 text-xl wrap-break-word lg:text-2xl"
+          className={cx(
+            'w-fit max-w-full display line-clamp-2 text-xl wrap-break-word lg:text-2xl',
+            // Clear of the object in the corner.
+            !photo && 'pr-18 lg:pr-26',
+          )}
         >
           {where ? tripName(where, draft.days) : 'Your next trip'}
         </h2>
-        <p className={cx('truncate text-sm font-medium', photo && 'text-white/90')}>
+        <p
+          style={moving ? leaving('words-new') : undefined}
+          className={cx('truncate text-sm font-medium', photo && 'text-white/90')}
+        >
           {dates ?? 'Koper finds good dates'}
         </p>
       </div>
@@ -92,7 +102,7 @@ export function Outline({
           </Row>
         )}
       </dl>
-      <div className="p-2.5 pt-3.5 max-lg:hidden">{action}</div>
+      {action && <div className="p-2.5 pt-3.5">{action}</div>}
     </section>
   );
 }

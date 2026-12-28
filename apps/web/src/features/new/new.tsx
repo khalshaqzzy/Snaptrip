@@ -1,4 +1,4 @@
-import { KNOWN_PLACES, MAX_SETUP_DAYS, setupPrompt } from '@snaptrip/shared';
+import { countryIn, KNOWN_PLACES, MAX_SETUP_DAYS, setupPrompt } from '@snaptrip/shared';
 import { ArrowLeftIcon, CalendarBlankIcon, CaretDownIcon, UsersIcon } from '@phosphor-icons/react';
 import { useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
@@ -26,6 +26,8 @@ import { Outline, tripName } from './outline.js';
 import { useStartTrip } from './start.js';
 
 const FORM = 'new-trip';
+/** From here on the outline stands beside the form, and no bar is needed for the button. */
+const WIDE = '(min-width: 64rem)';
 
 /** Says where, when, with whom and for how much. Koper works out the rest. */
 export default function NewTripPage() {
@@ -45,17 +47,17 @@ export default function NewTripPage() {
   const known = budget.error ? null : budget.idr;
   // Half a word is no name for a trip, so it waits for a known place or the end of the typing.
   const [typing, setTyping] = useState(false);
-  const last = useRef(where);
-  if (!where || !typing || nameOf(where)) last.current = where;
-  const place = last.current;
+  // A country is no place to stay in either. The page asks for a part of it.
+  const country = countryIn(where) ?? (where ? null : countryIn(shown.country));
+  const place = country || (typing && !nameOf(where)) ? '' : where;
   const photo = usePlacePhoto(nameOf(place) ?? (place || undefined)) ?? null;
 
-  const wide = useMediaQuery('(min-width: 64rem)');
+  const wide = useMediaQuery(WIDE);
 
   const submit = () => {
     if (busy) return;
     setTried(true);
-    if (!where || budget.error) {
+    if (!where || country || budget.error) {
       requestAnimationFrame(() => {
         const first = form.current?.querySelector<HTMLElement>('[aria-invalid="true"]');
         first?.focus({ preventScroll: true });
@@ -79,6 +81,16 @@ export default function NewTripPage() {
         </span>
       </Button>
     </>
+  );
+
+  const outline = (
+    <Outline
+      draft={{ ...shown, where: place }}
+      budgetIdr={known}
+      photo={photo}
+      moving={busy}
+      action={wide ? action : null}
+    />
   );
 
   return (
@@ -107,10 +119,19 @@ export default function NewTripPage() {
         >
           <Where
             value={shown.where}
-            error={tried && !where ? 'Add a city or an island' : undefined}
+            country={country}
+            error={
+              tried && country
+                ? `Choose a place in ${country.name}`
+                : tried && !where
+                  ? 'Add a city or an island'
+                  : undefined
+            }
             onChange={(next) => set({ where: next })}
             onTyping={setTyping}
           />
+          {/* It opens under the field, so the field stays under the thumb that chose the place. */}
+          {!wide && <Reveal open={place !== ''}>{outline}</Reveal>}
           <div className="grid grid-cols-[minmax(0,1fr)_8.5rem] gap-x-3 gap-y-4 sm:grid-cols-[minmax(0,1fr)_8.5rem_minmax(0,1fr)]">
             <When draft={shown} onChange={(startDate) => set({ startDate })} />
             <CountField
@@ -153,6 +174,7 @@ export default function NewTripPage() {
               <Segmented
                 label="Pace"
                 fill
+                size="lg"
                 value={shown.pace}
                 options={PACE_OPTIONS}
                 onChange={(pace) => set({ pace })}
@@ -188,11 +210,9 @@ export default function NewTripPage() {
             )}
           </Field>
         </form>
-        <div className="min-w-0 max-lg:order-first lg:sticky lg:top-20 lg:col-start-2 lg:row-start-1">
-          <Reveal open={wide || place !== ''}>
-            <Outline draft={shown} budgetIdr={known} photo={photo} moving={busy} action={action} />
-          </Reveal>
-          <p className="mt-2.5 text-center text-sm text-slate max-lg:hidden">
+        <div className="min-w-0 max-lg:hidden lg:sticky lg:top-20 lg:col-start-2 lg:row-start-1">
+          {wide && outline}
+          <p className="mt-2.5 text-center text-sm text-slate">
             Nothing is booked. You can change everything later.
           </p>
         </div>
@@ -201,6 +221,7 @@ export default function NewTripPage() {
         <div className="mx-auto max-w-160">
           <p className="mb-2 truncate text-center text-xs text-slate">
             {[
+              plural(shown.days, 'day'),
               plural(people, 'person', 'people'),
               known !== null && `${shortIdr(known)} for everyone`,
               shown.origin.trim() && `from ${shown.origin.trim()}`,
@@ -247,11 +268,14 @@ function Back() {
 
 function Where({
   value,
+  country,
   error,
   onChange,
   onTyping,
 }: {
   value: string;
+  /** Named instead of a place in it. */
+  country: ReturnType<typeof countryIn>;
   error: string | undefined;
   onChange: (value: string) => void;
   onTyping: (typing: boolean) => void;
@@ -259,6 +283,7 @@ function Where({
   const popular = usePopularPlaces();
   const photoOf = (name: string) => popular?.find((p) => p.name === name)?.photo;
   const chosen = nameOf(value.trim());
+  const names = country?.places ?? popular?.slice(0, 8).map((p) => p.name);
   const thumb = (name: string, className: string) => {
     const photo = photoOf(name);
     return photo ? (
@@ -276,12 +301,20 @@ function Where({
   return (
     <div className="flex flex-col gap-2.5">
       <div onFocus={() => onTyping(true)} onBlur={() => onTyping(false)}>
-        <Field label="City or island" error={error}>
+        <Field
+          label="City or island"
+          hint={country ? `Which part of ${country.name}?` : undefined}
+          error={error}
+        >
           {(p) => (
             <Combobox
               {...p}
               value={value}
-              onChange={onChange}
+              onChange={(next) => {
+                // The page can open with the focus already here, without an event that says so.
+                onTyping(true);
+                onChange(next);
+              }}
               options={KNOWN_PLACES.map(({ name, country }) => ({
                 value: name,
                 detail: country,
@@ -300,10 +333,10 @@ function Where({
       </div>
       <div
         role="group"
-        aria-label="Popular places"
+        aria-label={country ? `Places in ${country.name}` : 'Popular places'}
         className="rail -mx-4 flex gap-1.5 overflow-x-auto px-4 py-0.5 sm:-mx-5 sm:px-5"
       >
-        {popular === undefined
+        {!names
           ? Array.from({ length: 5 }, (_, i) => (
               <span
                 key={i}
@@ -311,7 +344,7 @@ function Where({
                 className="h-9 w-24 shrink-0 animate-breathe rounded-full bg-well"
               />
             ))
-          : popular.slice(0, 8).map(({ name }, i) => (
+          : names.map((name, i) => (
               <button
                 key={name}
                 type="button"
@@ -319,7 +352,7 @@ function Where({
                 onClick={() => onChange(name)}
                 // A mouse cannot push the row along, so there it has only what fits.
                 className={cx(
-                  i > 4 && 'lg:max-xl:hidden',
+                  i > 3 && 'lg:max-xl:hidden',
                   i > 5 && 'xl:hidden',
                   'hit flex h-9 shrink-0 items-center gap-2 rounded-full bg-well pr-3.5 pl-1 text-sm font-medium transition-[background-color,color,scale] duration-150 hover:bg-rule active:scale-[0.97] aria-pressed:bg-ink aria-pressed:text-white',
                 )}
@@ -337,6 +370,7 @@ const opener =
   'flex h-10 w-full items-center gap-2 rounded-md bg-paper px-3 text-left ring-1 ring-edge transition-[box-shadow] duration-150 ring-inset hover:ring-slate aria-expanded:ring-2 aria-expanded:ring-ink';
 
 function When({ draft, onChange }: { draft: Draft; onChange: (startDate: string) => void }) {
+  const wide = useMediaQuery(WIDE);
   const [open, setOpen] = useState(false);
   const { startDate, days } = draft;
   const text = startDate ? dateSpan(startDate, addDays(startDate, days - 1)) : 'Any dates';
@@ -347,6 +381,7 @@ function When({ draft, onChange }: { draft: Draft; onChange: (startDate: string)
           open={open}
           onOpenChange={setOpen}
           label="Choose the first day"
+          foot={!wide}
           trigger={
             <button id={p.id} type="button" aria-label={`When: ${text}`} className={opener}>
               <CalendarBlankIcon
@@ -362,6 +397,7 @@ function When({ draft, onChange }: { draft: Draft; onChange: (startDate: string)
         >
           <TripCalendar
             start={startDate || null}
+            near={draft.around || null}
             days={days}
             min={today()}
             onPick={(date) => onChange(date)}
@@ -378,7 +414,7 @@ function When({ draft, onChange }: { draft: Draft; onChange: (startDate: string)
             >
               Any dates
             </Button>
-            <Button size="sm" disabled={!startDate} onClick={() => setOpen(false)}>
+            <Button size="sm" onClick={() => setOpen(false)}>
               Done
             </Button>
           </div>
@@ -390,6 +426,7 @@ function When({ draft, onChange }: { draft: Draft; onChange: (startDate: string)
 
 /** One field for the whole group. Most trips never have to open it. */
 function Who({ draft, onChange }: { draft: Draft; onChange: (patch: Partial<Draft>) => void }) {
+  const wide = useMediaQuery(WIDE);
   const { adults, children, infants } = draft;
   const text = [
     plural(adults, 'adult'),
@@ -405,6 +442,7 @@ function Who({ draft, onChange }: { draft: Draft; onChange: (patch: Partial<Draf
           <Popover
             label="Who is going"
             align="end"
+            foot={!wide}
             className="flex flex-col gap-3"
             trigger={
               <button id={p.id} type="button" aria-label={`Who: ${text}`} className={opener}>

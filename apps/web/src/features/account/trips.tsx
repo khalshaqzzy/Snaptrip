@@ -1,4 +1,5 @@
 import type { TripSummary } from '@snaptrip/shared';
+import { leaving } from '../../ui/motion.js';
 import {
   ArrowSquareOutIcon,
   DotsThreeIcon,
@@ -155,7 +156,6 @@ function NextTrip({
   return (
     <article className="relative mt-4 flex gap-1.5 max-sm:flex-col rounded-2xl bg-paper p-1.5 shadow-card transition-shadow hover:shadow-raised has-[a:focus-visible]:outline-2 has-[a:focus-visible]:outline-offset-2 has-[a:focus-visible]:outline-ink">
       <div
-        style={opening ? { viewTransitionName: 'cover' } : undefined}
         className={cx(
           'relative isolate flex shrink-0 overflow-hidden rounded-[1.125rem] p-3 sm:w-32 sm:flex-col',
           pictured
@@ -167,27 +167,32 @@ function NextTrip({
         )}
       >
         {photo && (
-          <>
-            <img
-              src={mediaUrl(photo.url)}
-              alt=""
-              className="absolute inset-0 -z-10 size-full animate-fade object-cover"
-            />
+          <div
+            style={opening ? { viewTransitionName: 'cover' } : undefined}
+            data-cover={opening ? 'row' : undefined}
+            className="absolute inset-0 -z-10 bg-ink"
+          >
+            <img src={mediaUrl(photo.url)} alt="" className="size-full animate-fade object-cover" />
             <span
               aria-hidden
-              className="absolute inset-0 -z-10 bg-linear-to-t from-ink/88 via-ink/48 via-45% to-ink/0 to-85%"
+              className="absolute inset-0 bg-linear-to-t from-ink/88 via-ink/48 via-45% to-ink/0 to-85%"
             />
-          </>
+          </div>
         )}
-        <p
-          className={cx(
-            'display',
-            big.length > 3 ? 'text-3xl' : 'text-3xl sm:text-5xl sm:leading-11',
-          )}
+        <div
+          style={opening ? leaving('words-row') : undefined}
+          className={cx(pictured && 'max-sm:flex max-sm:items-end max-sm:gap-1.5')}
         >
-          {big}
-        </p>
-        <p className={cx('text-sm', pictured ? 'max-sm:pb-1' : 'text-slate')}>{small}</p>
+          <p
+            className={cx(
+              'display',
+              big.length > 3 ? 'text-3xl' : 'text-3xl sm:text-5xl sm:leading-11',
+            )}
+          >
+            {big}
+          </p>
+          <p className={cx('text-sm', pictured ? 'max-sm:pb-1' : 'text-slate')}>{small}</p>
+        </div>
       </div>
       <div className="flex min-w-0 flex-1 flex-col p-2 sm:px-4 sm:py-3">
         <div className="flex items-start gap-2">
@@ -281,6 +286,7 @@ function TripRow({ trip, onDelete }: { trip: TripSummary; onDelete: (trip: TripS
       <span
         aria-hidden
         style={opening ? { viewTransitionName: 'cover' } : undefined}
+        data-cover={opening ? 'row' : undefined}
         className={cx(
           'grid size-12 shrink-0 content-center overflow-hidden rounded-lg bg-well text-center',
           photo === undefined && 'animate-breathe',

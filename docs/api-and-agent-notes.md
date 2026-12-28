@@ -77,6 +77,9 @@ A receipt is stored with the run. It must stay true when the plan changes again.
   of it, both in a few words without internal names.
 - Text may come in pieces of any size. The browser sets the pace. The first text after the steps closes the route, so
   send no more steps after it.
+- `runs.resume` goes on with a first draft: days that have stops stay as they are, and no stop is planned twice.
+- A fact sent with `stopAndSend` while the first draft is under way changes that draft, and the rest of it is planned.
+- “Check times and budget” is what the app sends when a draft was stopped after its last day.
 - `Run.scope` and `runs.stopAndSend.scope` keep which stop or day a message was about.
 - `run.finished.suggestions` has at most two entries, and `ask_user.choices` two to four.
 

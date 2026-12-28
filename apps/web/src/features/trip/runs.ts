@@ -95,7 +95,8 @@ const setWire = (tripId: string, change: Partial<Wire>) =>
 const following = new Map<string, AbortController>();
 /** Stays with a run until it ends. Reconnects on its own and continues where it was. */
 async function follow(tripId: string, runId: string): Promise<void> {
-  if (following.has(runId)) return;
+  // One that was left behind is still closing, so it does not count.
+  if (following.get(runId)?.signal.aborted === false) return;
   const control = new AbortController();
   following.set(runId, control);
   setWire(tripId, { lost: false });
@@ -103,13 +104,14 @@ async function follow(tripId: string, runId: string): Promise<void> {
     const afterSeq = read(tripId)?.turns.find((t) => t.run.id === runId)?.seq ?? 0;
     const events = data().runs.events({ runId, afterSeq, signal: control.signal });
     for await (const event of events) {
+      if (control.signal.aborted) return;
       patchTurn(tripId, runId, (t) => advance(t, event));
       react(tripId, event);
     }
   } catch {
     if (!control.signal.aborted) setWire(tripId, { lost: true });
   } finally {
-    following.delete(runId);
+    if (following.get(runId) === control) following.delete(runId);
   }
 }
 export function reconnect(tripId: string): void {
@@ -138,6 +140,14 @@ export interface Koper {
   /** A result that arrived while the conversation was closed. */
   unseen: Turn | null;
 }
+
+/** Whether what was said before is here, or could not be read. */
+export const useConversationRead = (tripId: string) =>
+  !useQuery({
+    queryKey: key(tripId),
+    queryFn: () => loadConversation(tripId),
+    staleTime: Infinity,
+  }).isPending;
 
 export function useKoper(tripId: string): Koper {
   const query = useQuery({

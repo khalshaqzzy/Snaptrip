@@ -108,7 +108,7 @@ export function DayStrip({
     },
   );
   // Dots only help when some days are fuller than others.
-  const uneven = days.some((d) => d.number > 0 && d.stops !== days[0]!.stops);
+  const dotted = days.some((d) => d.busy || (d.number > 0 && d.stops !== days[0]!.stops));
   return (
     <div className={cx('-mx-1', className)}>
       <div
@@ -175,21 +175,16 @@ export function DayStrip({
                   )}
                 />
               )}
-              {d.busy && !d.alert && (
-                <span
-                  aria-hidden
-                  className={cx(
-                    'absolute top-1.25 right-1.25 size-1.5 animate-beat rounded-full',
-                    on ? 'bg-white' : 'bg-line',
-                  )}
-                />
-              )}
-              {uneven && (
+              {dotted && (
                 <span aria-hidden className="mt-1 flex h-1 gap-0.75">
-                  {Array.from({ length: Math.min(5, d.stops) }, (_, i) => (
+                  {/* Where the stops of a day that is being planned will be. */}
+                  {Array.from({ length: d.busy ? 3 : Math.min(5, d.stops) }, (_, i) => (
                     <span
                       key={i}
-                      className={cx('size-1 rounded-full bg-current', !on && 'opacity-80')}
+                      className={cx(
+                        'size-1 rounded-full bg-current',
+                        d.busy ? 'animate-breathe' : !on && 'opacity-80',
+                      )}
                     />
                   ))}
                 </span>

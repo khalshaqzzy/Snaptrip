@@ -23,16 +23,20 @@ export function TripCalendar({
   start,
   days,
   min,
+  near = null,
   onPick,
 }: {
   start: string | null;
+  /** Where to open when no day is chosen yet. */
+  near?: string | null;
   days: number;
   min: string;
   onPick: (date: string) => void;
 }) {
   // The last days of a month are hardly a choice, so then it opens on the next one.
   const next = shiftMonth(min, 1);
-  const opening = start ?? (addDays(min, 7) > next ? next : min);
+  const opening =
+    start ?? (near && near > min ? near : null) ?? (addDays(min, 7) > next ? next : min);
   const [focused, setFocused] = useState(opening);
   const [month, setMonth] = useState(firstOf(opening));
   const [pointed, setPointed] = useState<string | null>(null);

@@ -303,7 +303,7 @@ const inDays = (n: number, unit: string) =>
   n * (/^(?:week|minggu)/i.test(unit) ? 7 : /^(?:month|bulan)/i.test(unit) ? 28 : 1);
 /** Nothing follows that would make it a day of something else, such as "a 2 day trek". */
 const ENDS =
-  '(?=\\s*(?:(?:more|extra|longer|shorter|less|lagi|please|ya|dong|to (?:the|my|our) (?:trip|plan)|(?:from|off) (?:the|my|our) (?:trip|plan)|at the end|di akhir)\\b|$|[.!?]))';
+  '(?=\\s*(?:(?:more|extra|longer|shorter|less|lagi|please|ya|dong|to (?:the|my|our) (?:trip|plan)|(?:from|off) (?:the|my|our) (?:trip|plan)|at the end|di akhir|instead)\\b|$|[.!?]))';
 const THE_TRIP =
   /\b(?:trip|dates?|holiday|vacation|whole (?:plan|thing)|everything|perjalanan|liburan|tanggal(?:nya)?|semuanya)\b/i;
 

@@ -89,7 +89,17 @@ export const pathColor = ({ days }: RouteRow) =>
 export function Route({ turn, working }: { turn: Turn; working: boolean }) {
   const { doc } = useTrip();
   const list = useRef<HTMLOListElement>(null);
-  const rows = routeOf(turn);
+  // A day is done once its stops are here, so it never shows half of them and then the rest.
+  const behind = working && doc.version < turn.version;
+  const all = routeOf(turn);
+  const late = behind ? all.findLastIndex((r) => r.days && r.state === 'done') : -1;
+  const rows = all.map((r, i): RouteRow =>
+    i === late
+      ? { ...r, state: 'active' }
+      : late >= 0 && r.state === 'active'
+        ? { ...r, state: 'pending' }
+        : r,
+  );
   const objects = objectsForDays(doc.days.map((d) => ({ stops: itemsInDay(doc, d.id) })));
   const now = rows.findIndex((r) => ['active', 'stopped', 'failed'].includes(r.state));
   const done = rows.every((r) => r.state === 'done');
@@ -125,7 +135,7 @@ export function Route({ turn, working }: { turn: Turn; working: boolean }) {
       <span
         aria-hidden
         className={cx(
-          'absolute inset-x-1.5 top-1.5 -z-1 rounded-lg bg-paper shadow-card transition-[transform,opacity] duration-280 ease-settle',
+          'absolute top-1.5 right-1.5 left-9 -z-1 rounded-lg bg-paper shadow-card transition-[transform,opacity] duration-280 ease-settle',
           (!working || !active) && 'opacity-0',
         )}
         style={active && { height: active.height, transform: `translateY(${active.top}px)` }}
@@ -184,7 +194,8 @@ export function Route({ turn, working }: { turn: Turn; working: boolean }) {
                 ? stopsOf(doc, row.days)
                 : NO_STOPS
             }
-            about={row.days && row.state === 'active' ? dayLimits(doc, row.days[0]) : null}
+            about={row.days ? dayLimits(doc, row.days[0]) : null}
+            quiet={working}
           />
         ))}
       </ol>
@@ -221,6 +232,7 @@ function Row({
   date,
   stops,
   about,
+  quiet,
 }: {
   row: RouteRow;
   object: ObjectName;
@@ -231,6 +243,8 @@ function Row({
   stops: readonly Item[];
   /** What the day has to fit around. */
   about: string | null;
+  /** While the work goes on, what is done steps back behind the step under way. */
+  quiet: boolean;
 }) {
   const { state, tools } = row;
   const active = state === 'active';
@@ -255,7 +269,9 @@ function Row({
             className={cx(
               'shrink-0 transition-colors duration-180',
               active ? 'font-semibold' : 'font-medium',
-              state === 'pending' || state === 'skipped' ? 'text-slate' : 'text-ink',
+              state === 'pending' || state === 'skipped' || (quiet && state === 'done')
+                ? 'text-slate'
+                : 'text-ink',
             )}
           >
             {row.label}
@@ -267,7 +283,12 @@ function Row({
             <span className="sr-only">, {SPOKEN[state]}</span>
           </span>
           {stops.length > 0 && (
-            <span className="mr-auto flex items-center gap-0.5 self-center">
+            <span
+              className={cx(
+                'mr-auto flex items-center gap-0.5 self-center transition-opacity duration-280',
+                quiet && 'opacity-75',
+              )}
+            >
               <span className="sr-only">{plural(stops.length, 'stop')}</span>
               {stops.slice(0, MOST_ICONS).map((item, i) => (
                 <span
@@ -297,7 +318,11 @@ function Row({
                 </li>
               ))
             ) : (
-              <li>{about ?? (row.days ? 'Choosing stops that fit together' : 'Working on it')}</li>
+              <li>
+                <Swap>
+                  {about ?? (row.days ? 'Choosing stops that fit together' : 'Working on it')}
+                </Swap>
+              </li>
             )}
           </ul>
         </Reveal>

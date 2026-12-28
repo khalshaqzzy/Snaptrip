@@ -250,8 +250,10 @@ export function dayIn(prompt: string, nowMs: number): string | null {
   const today = new Date(nowMs).toISOString().slice(0, 10);
   const iso = /\b\d{4}-\d{2}-\d{2}\b/.exec(prompt)?.[0];
   if (iso) return iso;
+  // The second word is only looked at, because in "starting 3 March" it is the first of the next pair.
+  // A number that counts something, as in "in March 3 people", is no day.
   for (const [, a, b, said] of prompt.matchAll(
-    /\b(\d{1,2}|[a-z]{3,9})\s+(\d{1,2}|[a-z]{3,9})\b(?:,?\s+(20\d{2})\b)?/gi,
+    /\b(\d{1,2}|[a-z]{3,9})\s+(?=(\d{1,2}|[a-z]{3,9})\b(?!\s*(?:people|persons?|pax|adults?|orang|days?|hari|nights?|malam|weeks?|minggu)\b)(?:,?\s+(20\d{2})\b)?)/gi,
   )) {
     const [day, name] = /^\d/.test(a!) ? [a!, b!] : [b!, a!];
     const month = MONTHS[name.toLowerCase()];
@@ -422,6 +424,7 @@ const CARRIERS = new RegExp(
     ...Object.keys(NUMBERS),
     ...Object.keys(MONTHS),
     ...KNOWN_PLACES.flatMap((p) => `${p.name} ${p.country}`.toLowerCase().split(' ')),
+    'jepang|selatan|turkey|turki|turkiye|prancis|inggris|uk|united|kingdom',
     'medan|semarang|makassar|denpasar|jogja|yogya|jogjakarta|singapura',
   ].join('|')})$`,
   'i',

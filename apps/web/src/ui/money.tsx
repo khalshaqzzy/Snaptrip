@@ -24,6 +24,8 @@ export interface Money {
    * never in the total.
    */
   rides?: { minIdr: number; maxIdr: number } | null;
+  /** The same total by kind of cost. */
+  kinds?: Partial<Record<Category, number>>;
 }
 
 const segmentsOf = ({ paid, later, open }: Pick<Money, 'paid' | 'later' | 'open'>) => [
@@ -63,16 +65,15 @@ const ground =
 
 /** What the colours of the strip stand for, where there is room to say it. */
 function StripKey({
-  money,
+  parts,
   short = false,
   className,
 }: {
-  money: Money;
+  parts: readonly { key: string; short: string; value: number; fill: string }[];
   /** Without the amounts, when something else needs the line on a phone. */
   short?: boolean;
   className: string;
 }) {
-  const parts = segmentsOf(money).filter((p) => p.value > 0);
   if (!parts.length) return null;
   return (
     <p
@@ -124,7 +125,13 @@ export function MoneyStrip({
   /** The rides may use up what is left. A phone says so on the line below. */
   const tight = m.budget !== null && m.rides != null && left > 0 && left < m.rides.maxIdr;
   const missing = pending ? 0 : unpriced;
-  const parts = segmentsOf(m).filter((p) => p.value > 0).length;
+  // One colour across the whole bar would read as money that is gone. Without a budget, and with
+  // nothing booked, it says what the money is for.
+  const parts = (
+    m.budget === null && !m.paid && !m.later && m.kinds
+      ? kindsOf(m.kinds).map((k) => ({ ...k, short: k.label }))
+      : segmentsOf(m)
+  ).filter((p) => p.value > 0);
   return (
     <section
       aria-label="Trip cost"
@@ -151,7 +158,7 @@ export function MoneyStrip({
             </span>
           )}
         </p>
-        {!tall && <StripKey money={m} className="mr-auto @max-[40rem]:hidden" />}
+        {!tall && <StripKey parts={parts} className="mr-auto @max-[40rem]:hidden" />}
         <p
           className={cx(
             'truncate text-xs font-medium transition-colors duration-280',
@@ -180,7 +187,7 @@ export function MoneyStrip({
         max={Math.max(m.budget ?? 0, total)}
         rest="bg-white/14"
         label={spoken(m)}
-        segments={segmentsOf(m)}
+        segments={parts}
         {...(over && { limit: m.budget })}
       />
       <div
@@ -191,7 +198,11 @@ export function MoneyStrip({
           pending && 'min-h-[1lh]',
         )}
       >
-        <StripKey money={m} short={missing > 0 && parts > 1} className="" />
+        <StripKey
+          parts={parts}
+          short={parts.length > 2 || (missing > 0 && parts.length > 1)}
+          className=""
+        />
         {(tight || (guess && m.rides && left > 0)) && (
           <p className={cx('@min-[27rem]:hidden', tight ? 'text-[#ffb35c]' : 'text-white/75')}>
             {tight ? `Rides up to ${shortIdr(m.rides!.maxIdr)}` : 'before rides'}
@@ -264,6 +275,11 @@ export const CATEGORIES: Record<Category, { label: string; object: ObjectName; f
   other: { label: 'Other', object: 'bag', fill: 'bg-[#c3c9d4]' },
 };
 
+const kindsOf = (amounts: Partial<Record<Category, number>>) =>
+  (Object.keys(CATEGORIES) as Category[]).flatMap((key) =>
+    amounts[key] ? [{ key, value: amounts[key], ...CATEGORIES[key] }] : [],
+  );
+
 export type CostBasis = NonNullable<FeedEntry['costBasis']>;
 /** Says how far a published amount can be trusted. */
 export const COST_BASIS: Record<CostBasis, { label: string; short: string }> = {
@@ -306,9 +322,7 @@ export function CostPanel({
   className?: string;
   id?: string;
 }) {
-  const parts = (Object.keys(CATEGORIES) as Category[]).flatMap((key) =>
-    byCategory[key] ? [{ key, value: byCategory[key], ...CATEGORIES[key] }] : [],
-  );
+  const parts = kindsOf(byCategory);
   return (
     <section
       {...(id && { id })}
