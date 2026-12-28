@@ -52,6 +52,9 @@ export const queryClient = new QueryClient({
         Math.max(askedToWait(error), Math.min(500 * 2 ** attempt, 4000)),
       refetchOnWindowFocus: false,
     },
+    // Without a connection a button says so at once. The default keeps it for later, and would delete a
+    // trip minutes after the traveler had decided to keep it.
+    mutations: { networkMode: 'always' },
   },
 });
 

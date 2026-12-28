@@ -2,6 +2,7 @@ import {
   fromInstant,
   itemEnd,
   itemsInDay,
+  lateCheckIn,
   travelDay,
   type Item,
   type TripDocument,
@@ -12,10 +13,15 @@ export const dayNumber = (doc: TripDocument, dayId: string | null) =>
   doc.days.findIndex((d) => d.id === dayId) + 1;
 
 /** "08:30 – 10:30", with the date or zone when it is not the obvious one. */
-export function timeText(item: Item, dayDate: string | null): string | null {
+export function timeText(item: Item, dayDate: string | null, doc?: TripDocument): string | null {
   if (item.type === 'stay') {
     const nights = nightsOf(item);
-    const from = item.startTime ? `Check-in ${item.startTime}` : null;
+    const late = doc && lateCheckIn(doc, item);
+    const from = late
+      ? `Check-in after you land, ${weekday(late.arriveDate)} ${late.arriveTime}`
+      : item.startTime
+        ? `Check-in ${item.startTime}`
+        : null;
     return (
       [from, nights ? plural(nights, 'night').replace(' ', '\u00a0') : null]
         .filter(Boolean)

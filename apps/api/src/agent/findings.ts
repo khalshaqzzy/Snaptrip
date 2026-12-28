@@ -3,6 +3,7 @@ import {
   computeLedger,
   deriveLegs,
   departures,
+  firstNight,
   formatIdr,
   fromInstant,
   itemsInDay,
@@ -56,6 +57,12 @@ export function describe(
         return `${b} starts after ${a} has left for home`;
       }
       return `${b} starts before ${a} is over`;
+    case 'STILL_FLYING': {
+      const landing = firstNight(doc)?.landing;
+      return `the traveler is still flying${landing ? ` and lands on ${landing.arriveDate} at ${landing.arriveTime}` : ''}, so the stops before that cannot happen. Move them to other days or drop them; a fare that lands earlier is the other way`;
+    }
+    case 'NIGHT_BEFORE_LANDING':
+      return `${a} starts before the traveler has landed, so nights are paid for nothing. It should start on ${firstNight(doc)?.night}`;
     case 'IMPOSSIBLE_TRANSFER':
     case 'FLIGHT_BUFFER_MISSED': {
       const from = earliest(doc, live, finding);

@@ -17,12 +17,12 @@ import {
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams, useViewTransitionState } from 'react-router';
 import { AccountMenu, dockItem, TabDock } from '../../app/shell.js';
-import { useMediaQuery, useTitle } from '../../lib/hooks.js';
+import { useMediaQuery, useOnline, useTitle } from '../../lib/hooks.js';
 import { GoogleMark, useSessionEnded, useSignIn } from '../../app/session.js';
 import { useClosedByBack } from '../../ui/back.js';
 import { Button, IconButton } from '../../ui/button.js';
 import { cx } from '../../ui/cx.js';
-import { EmptyState, Notice } from '../../ui/feedback.js';
+import { EmptyState, Notice, Offline } from '../../ui/feedback.js';
 import { Koper } from '../../ui/koper.js';
 import { MoneyStrip } from '../../ui/money.js';
 import { leaving, Swap } from '../../ui/motion.js';
@@ -781,7 +781,13 @@ function Cost({
   return (
     <button
       type="button"
-      onClick={() => setDesk({ view: 'budget' })}
+      onClick={() => {
+        setDesk({ view: 'budget' });
+        // This card goes, and the total it leads to takes the focus.
+        requestAnimationFrame(() =>
+          document.getElementById('budget')?.focus({ preventScroll: true }),
+        );
+      }}
       className={cx(
         'group block w-full text-left',
         flat
@@ -824,6 +830,7 @@ function Attention({ tripId, koper }: { tripId: string; koper: KoperState }) {
   const open = koper.active ? undefined : openTurn(koper.turns, approvals);
   const pending = waiting(open, approvals);
   const back = useReturnCheck();
+  const online = useOnline();
   const unread = useProofs(tripId).data?.find((p) => p.status === 'pending_confirmation');
   const { clash, failure, queue } = useEdits(tripId);
   const { signIn, busy } = useSignIn({
@@ -858,6 +865,8 @@ function Attention({ tripId, koper }: { tripId: string; koper: KoperState }) {
   if (clash) {
     return <ClashNotice tripId={tripId} clash={clash} later={queue.length} />;
   }
+  if (!online)
+    return <Offline className="mt-2.5">What you change here is kept and saved then.</Offline>;
   if (ended) {
     return (
       <SignedOut className="mt-2.5">
@@ -1063,7 +1072,7 @@ function KoperNews({
             <span className="block truncate leading-5">{text}</span>
             {lost || turn.retry ? (
               <span className="block truncate text-xs leading-4.5 text-slate">
-                {turn.retry && !lost ? retryText(turn.retry) : 'Koper keeps working'}
+                {turn.retry && !lost ? retryText(turn.retry) : 'Koper may be done by now'}
               </span>
             ) : (
               step && (

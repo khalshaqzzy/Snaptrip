@@ -47,7 +47,7 @@ import { Tag } from '../../ui/tag.js';
 import { toast } from '../../ui/toast.js';
 import { BookedForm } from './book.js';
 import { closeDialog, openDialog, useDesk, useTrip } from './context.js';
-import { acceptTrip, rememberEdit, savedVersion, undo } from './edits.js';
+import { acceptTrip, rememberEdit, savedVersion, undoLast } from './edits.js';
 import {
   checkFile,
   isBeingRead,
@@ -446,7 +446,12 @@ function DeleteFile({ proof }: { proof: Proof }) {
           >
             Delete file
           </Button>
-          <Button size="sm" variant="secondary" onClick={() => setSure(false)}>
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={remove.isPending}
+            onClick={() => setSure(false)}
+          >
             Keep it
           </Button>
         </span>
@@ -527,7 +532,8 @@ function rowsOf(
     plan: string | null | undefined,
     field?: string,
   ) => add(label, page, [value(file, plan)], field);
-  const first = booking.segments[0]?.sourcePage ?? booking.stay?.sourcePage ?? 1;
+  const first =
+    booking.segments[0]?.sourcePage ?? booking.stay?.sourcePage ?? booking.ride?.sourcePage ?? 1;
   const ref = items?.map((i) => bookingOf(doc, i)?.offerRef).find(Boolean);
   const offer = ref ? doc.offers[ref] : undefined;
   const old = items?.map((i) => bookingOf(doc, i)).find(Boolean) ?? null;
@@ -559,7 +565,23 @@ function rowsOf(
     const item = items?.[0];
     row('Name', sourcePage, booking.provider, item?.label, 'provider');
     row('Check-in', sourcePage, day(checkIn), item?.startDate && day(item.startDate), 'stay');
+    if (booking.stay.checkInTime)
+      row('Room ready', sourcePage, `From ${booking.stay.checkInTime}`, null);
     row('Check-out', sourcePage, day(checkOut), item?.endDate && day(item.endDate), 'stay');
+  }
+  if (booking.ride) {
+    const { from, to, departDate, departTime, arriveTime, sourcePage } = booking.ride;
+    const item = items?.[0];
+    add(
+      `${from} to ${to}`,
+      sourcePage,
+      [
+        value(day(departDate), item?.startDate && day(item.startDate)),
+        value(arriveTime ? `${departTime} – ${arriveTime}` : departTime, item?.startTime),
+        value(booking.provider, null),
+      ],
+      'segments',
+    );
   }
   if (booking.passengers !== null) {
     const people = computeLedger(doc).travelers;
@@ -583,7 +605,7 @@ const UNSURE: Record<string, string> = {
   total: 'the price',
   passengers: 'the number of travelers',
   provider: 'the name',
-  segments: 'the flights',
+  segments: 'the times',
   stay: 'the dates',
 };
 const list = new Intl.ListFormat('en-GB');
@@ -603,7 +625,13 @@ function CheckBooking({
   const bookings = proof.extraction!.bookings;
   const booking = bookings[index]!;
   const slots = booking.segments.length || 1;
-  const type = booking.segments.length ? 'flight' : booking.stay ? 'stay' : null;
+  const type = booking.segments.length
+    ? 'flight'
+    : booking.stay
+      ? 'stay'
+      : booking.ride
+        ? 'transfer'
+        : null;
   const candidates = Object.values(doc.items).filter((i) =>
     type ? i.type === type : i.type !== 'note' && i.type !== 'flight' && i.type !== 'stay',
   );
@@ -645,8 +673,8 @@ function CheckBooking({
   const same = rows.filter((r) => !differs(r) && !r.unsure);
   const unsure = booking.lowConfidenceFields.map((f) => UNSURE[f] ?? f);
   const [from, to] = [
-    booking.segments[0]?.departDate ?? booking.stay?.checkIn,
-    booking.segments.at(-1)?.departDate ?? booking.stay?.checkOut,
+    booking.segments[0]?.departDate ?? booking.stay?.checkIn ?? booking.ride?.departDate,
+    booking.segments.at(-1)?.departDate ?? booking.stay?.checkOut ?? booking.ride?.departDate,
   ];
   const [start, end] = [doc.days[0]?.date, doc.days.at(-1)?.date];
   const outside =
@@ -704,11 +732,12 @@ function CheckBooking({
     },
     onSuccess: async (mutation) => {
       rememberEdit(id, mutation, `Booking of ${booking.provider}`);
+      const takeBack = undoLast(id);
       const more = index + 1 < bookings.length;
       toast({
         key: 'trip',
         message: `${booking.provider} is in your plan and locked`,
-        action: { label: 'Undo', run: () => void undo(id) },
+        action: { label: 'Undo', run: () => void takeBack() },
       });
       // The next booking of the file takes this one's place by itself.
       if (!more) closeDialog();
@@ -764,11 +793,13 @@ function CheckBooking({
         <Notice
           tone="warn"
           title={`This booking is for ${dateSpan(outside.startDate, outside.endDate)}`}
-          action={
-            <Button size="sm" onClick={() => openDialog({ kind: 'brief', dates: outside })}>
-              Use these dates
-            </Button>
-          }
+          {...(outside.startDate < outside.endDate && {
+            action: (
+              <Button size="sm" onClick={() => openDialog({ kind: 'brief', dates: outside })}>
+                Use these dates
+              </Button>
+            ),
+          })}
         >
           {`Your trip is ${dateSpan(doc.days[0]!.date, doc.days.at(-1)!.date)}. The file stays here until you come back to it.`}
         </Notice>

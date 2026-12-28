@@ -16,6 +16,8 @@ export interface Written {
   headline: string | null;
   text: string;
   suggestions: string[];
+  /** The headline is only the start of a long sentence, which the text has in full. */
+  cut: boolean;
 }
 
 /** Takes the parts out of what the model wrote: a headline, the answer, and what could come next. */
@@ -56,7 +58,12 @@ export function readAnswer(written: string): Written {
     .join('\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
-  return { headline: headline ? short(headline) : null, text, suggestions };
+  return {
+    headline: headline ? short(headline) : null,
+    text,
+    suggestions,
+    cut: !isHeadline && !isShort,
+  };
 }
 
 /** A headline has two short lines on a phone. The exact amount is in the answer and on the page. */

@@ -399,13 +399,17 @@ export function TakeDownDialog({
   return (
     <Dialog
       open={open}
-      onOpenChange={(next) => !next && onClose()}
+      onOpenChange={(next) => {
+        if (next || run.isPending) return;
+        onClose();
+        run.reset();
+      }}
       size="sm"
       title={kind === 'hide' ? 'Hide this trip from everyone?' : 'Take this trip offline?'}
       description="The link stops working right away and its public photos are deleted. This cannot be undone."
       footer={
         <>
-          <Button variant="quiet" onClick={onClose}>
+          <Button variant="quiet" disabled={run.isPending} onClick={onClose}>
             Keep it public
           </Button>
           <Button variant="danger" busy={run.isPending} onClick={() => run.mutate()}>

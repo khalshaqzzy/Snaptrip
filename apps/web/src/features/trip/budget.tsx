@@ -93,6 +93,7 @@ export function BudgetView() {
       <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-3 @min-[50rem]:grid-cols-[22rem_minmax(0,1fr)] @min-[50rem]:gap-4">
         <div className="flex flex-col gap-2.5 @min-[50rem]:sticky @min-[50rem]:top-18">
           <MoneyPanel
+            id="budget"
             {...money}
             className="rounded-2xl"
             note={

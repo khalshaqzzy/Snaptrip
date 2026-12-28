@@ -420,7 +420,8 @@ function DeleteTrip({ trip, onClose }: { trip: TripSummary | null; onClose: () =
     <Dialog
       open={trip !== null}
       onOpenChange={(open) => {
-        if (open) return;
+        // On its way it cannot be called back, so leaving would promise too much.
+        if (open || remove.isPending) return;
         onClose();
         remove.reset();
       }}
@@ -429,7 +430,7 @@ function DeleteTrip({ trip, onClose }: { trip: TripSummary | null; onClose: () =
       description="This cannot be undone."
       footer={
         <>
-          <Button variant="quiet" onClick={onClose}>
+          <Button variant="quiet" disabled={remove.isPending} onClick={onClose}>
             Keep trip
           </Button>
           <Button

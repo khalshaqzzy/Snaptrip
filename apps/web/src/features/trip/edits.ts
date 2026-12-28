@@ -1,6 +1,6 @@
 import {
   applyOps,
-  undo as takeBack,
+  undo as undoIn,
   type Change,
   type MutationResult,
   type Stamp,
@@ -221,6 +221,7 @@ export function edit(tripId: string, ops: TripOp[], label: string): boolean {
   patch(tripId, { queue: [...queue, entry] });
   // What was said about the change before this one no longer holds.
   dropToast('trip');
+  const takeBack = undoLast(tripId);
   for (const notice of result.notices) {
     if (notice.kind === 'PARKED') {
       const names = notice.itemIds.map((id) => result.doc.items[id]?.label);
@@ -231,7 +232,7 @@ export function edit(tripId: string, ops: TripOp[], label: string): boolean {
             : `${names.length} stops moved to Ideas`,
         tone: 'info',
         key: 'trip',
-        action: { label: 'Undo', run: () => void undo(tripId) },
+        action: { label: 'Undo', run: () => void takeBack() },
       });
     }
     if (notice.kind === 'LEG_RESET') {
@@ -282,12 +283,20 @@ async function send(tripId: string): Promise<void> {
         acceptTrip(result.trip, false);
         const rest = stateOf(tripId).queue.slice(1);
         patch(tripId, { queue: rest, clash: { edit: entry, conflicts: result.conflicts } });
+        // In place of what was said when it was made. The choice stands at the top of the page.
+        toast({
+          message: `${entry.label}: also changed in another window`,
+          tone: 'problem',
+          key: 'trip',
+          action: { label: 'Choose', run: () => scrollTo({ top: 0, behavior: 'smooth' }) },
+        });
         break;
       }
       if (result.status === 'error') {
         toast({
           message: `${entry.label} was not saved. ${result.error.message}`,
           tone: 'problem',
+          key: 'trip',
         });
         patch(tripId, { queue: stateOf(tripId).queue.slice(1) });
         void queryClient.invalidateQueries({ queryKey: tripKey(tripId) });
@@ -325,7 +334,11 @@ async function send(tripId: string): Promise<void> {
       // Sent again it would be refused again, and hold up every edit after it.
       const [refused, ...rest] = stateOf(tripId).queue;
       patch(tripId, { sending: false, queue: rest });
-      toast({ message: `${refused!.label} was not saved. ${errorText(error)}`, tone: 'problem' });
+      toast({
+        message: `${refused!.label} was not saved. ${errorText(error)}`,
+        tone: 'problem',
+        key: 'trip',
+      });
       void queryClient.invalidateQueries({ queryKey: tripKey(tripId) });
       void send(tripId);
       return;
@@ -382,7 +395,7 @@ const idle = (tripId: string) =>
 /** The trip without that change, or null when it is not that simple. */
 function undoneHere(doc: TripDocument, id: string, changes: Change[]): TripDocument | null {
   try {
-    const result = takeBack(
+    const result = undoIn(
       doc,
       changes,
       { kind: 'mutation', mutationId: id },
@@ -394,13 +407,27 @@ function undoneHere(doc: TripDocument, id: string, changes: Change[]): TripDocum
   }
 }
 
-/** Takes back the last change, whoever made it. */
-export async function undo(tripId: string): Promise<void> {
+const lastChange = (tripId: string) => {
+  const { queue, history } = stateOf(tripId);
+  return queue.at(-1) ?? history.at(-1);
+};
+/** For the button of a message: takes back the change it is about, and never another one. */
+export function undoLast(tripId: string): () => Promise<void> {
+  const id = lastChange(tripId)?.id;
+  return () => undo(tripId, id);
+}
+
+/** Takes back the last change, whoever made it. With `only`, nothing but that one. */
+export async function undo(tripId: string, only?: string): Promise<void> {
   if (stateOf(tripId).undoing) return;
   patch(tripId, { undoing: true });
   try {
     await idle(tripId);
     const { queue, history } = stateOf(tripId);
+    if (only !== undefined && lastChange(tripId)?.id !== only) {
+      toast({ message: 'Nothing to undo. It was changed again since', tone: 'info', key: 'trip' });
+      return;
+    }
     const unsent = queue.at(-1);
     if (unsent) {
       if (unsent.sent) {

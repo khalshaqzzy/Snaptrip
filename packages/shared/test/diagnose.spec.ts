@@ -524,6 +524,57 @@ describe('transport', () => {
     expect(mode()).toEqual({ mode: 'BICYCLE', source: 'leg' });
   });
 
+  it('says that the days in the air cannot happen, and which nights are paid for nothing', () => {
+    const doc = trip({ origin: 'Jakarta', destinations: ['Tokyo'] });
+    const [first, second, third] = doc.days;
+    const planned = applied(doc, [
+      {
+        type: 'add_item',
+        itemId: 'out',
+        dayId: first!.id,
+        item: {
+          type: 'flight',
+          label: 'Long way',
+          startDate: '2027-02-12',
+          startTime: '19:30',
+          endDate: '2027-02-14',
+          endTime: '01:00',
+          flight: { from: 'CGK', to: 'HND', number: null, international: true },
+        },
+      },
+      stop('stay', first!.id, '23:30', 30, { type: 'stay', endDate: '2027-02-15' }),
+      ...['09:00', '12:00', '15:00'].map((at, i) => stop(`s${i}`, second!.id, at)),
+      stop('late', third!.id, '09:00'),
+    ]).doc;
+    const found = (d: TripDocument) => diagnoseTrip(d, emptyLiveContext(NOW));
+    expect(found(planned).find((d) => d.code === 'STILL_FLYING')).toMatchObject({
+      severity: 'error',
+      dayId: second!.id,
+      message: 'You are still on the way on Day 2, so its 3 stops cannot happen',
+      onStop: 'You land on 14 Feb at 01:00, so its 3 stops cannot happen',
+    });
+    expect(found(planned).flatMap((d) => d.itemIds)).not.toContain('late');
+    const night = found(planned).find((d) => d.code === 'NIGHT_BEFORE_LANDING')!;
+    expect(night).toMatchObject({ onStop: 'Starts 1 night before you can be there' });
+    // It lands before dawn, so the bed of the night before is needed.
+    const moved = applied(planned, night.quickFix!.ops).doc;
+    expect(moved.items.stay).toMatchObject({
+      dayId: second!.id,
+      startDate: '2027-02-13',
+      endDate: '2027-02-15',
+      startTime: '23:30',
+    });
+    expect(found(moved).some((d) => d.code === 'NIGHT_BEFORE_LANDING')).toBe(false);
+    const few = applied(planned, [
+      { type: 'remove_item', itemId: 's1' },
+      { type: 'remove_item', itemId: 's2' },
+    ]).doc;
+    expect(found(few).find((d) => d.itemIds.at(-1) === 's0')).toMatchObject({
+      severity: 'error',
+      onStop: 'Starts before you land on 14 Feb at 01:00',
+    });
+  });
+
   it('knows when the flights of a trip are missing', () => {
     const between = (from: string, to: string) =>
       trip({ origin: from, destinations: [to] } as Partial<BriefValues>);

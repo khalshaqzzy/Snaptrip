@@ -48,6 +48,9 @@ function Stays({ itemId }: { itemId: string }) {
   if (query.isPending) {
     return (
       <div role="status" aria-label="Loading stays" className="flex flex-col gap-2">
+        <p className="text-slate">
+          Looking for places near your stops. This takes about ten seconds.
+        </p>
         {[0, 1, 2].map((i) => (
           <Skeleton key={i} className="h-24 rounded-lg" />
         ))}

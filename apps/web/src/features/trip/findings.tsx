@@ -70,6 +70,7 @@ export function FixButton({ finding }: { finding: Diagnostic }) {
 export function fixRequest(doc: TripDocument, finding: Diagnostic, all = false): string {
   const day = `Day ${dayNumber(doc, finding.dayId)}`;
   if (finding.code === 'HIGH_COMMUTE_LOAD') return `Cut the travel on ${day}`;
+  if (finding.code === 'STILL_FLYING') return `Fit ${day} around the landing of my flight`;
   const item = all ? undefined : doc.items[finding.itemIds.at(-1) ?? ''];
   return item ? `Find a time that works for ${item.label}` : `Fix the timing on ${day}`;
 }

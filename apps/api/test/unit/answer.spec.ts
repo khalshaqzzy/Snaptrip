@@ -21,6 +21,15 @@ describe('what Koper wrote', () => {
     );
   });
 
+  it('knows when its headline is only the start of a sentence', () => {
+    const long = `Lunch is at noon now, ${'and the temple comes after it, '.repeat(6)}as you asked.`;
+    const { headline, text, cut } = readAnswer(`${long} Dinner stays.`);
+    expect(cut).toBe(true);
+    expect(headline).toMatch(/…$/);
+    expect(text).toBe(`${long} Dinner stays.`);
+    expect(readAnswer('Lunch is at noon now\n\nThe rest stays.').cut).toBe(false);
+  });
+
   it('hears which language a message is in', () => {
     expect(isIndonesian('3 hari di Jogja buat 2 orang')).toBe(true);
     expect(isIndonesian('Ganti kopi jadi yang lebih murah')).toBe(true);

@@ -1,5 +1,8 @@
 import {
+  ExtractedBookingSchema,
   ExtractedBookingsPayloadSchema,
+  IsoDateSchema,
+  LocalTimeSchema,
   maskConfirmationCode,
   type ExtractedBooking,
   type ExtractedBookingsPayload,
@@ -23,8 +26,8 @@ Return every separate booking once. A round trip under one booking code is ONE b
 - total: what the whole party pays for everything in the booking, as a plain number, with its currency as an ISO code. Rupiah use dots for thousands: "Rp 3.450.000" is 3450000 IDR. null when the file does not say it. Never add up or guess.
 - payment_status: "paid" only when the file says that it was paid; "booked_pay_later" when it says that payment is due later or at the property; "unpaid" when it asks for payment; otherwise "unknown". A confirmation alone does not mean paid.
 - passengers: how many people, all ages.
-- segments: airports as IATA codes, dates as YYYY-MM-DD, local times as HH:MM, and the page they are on, counted from 1.
-- stay: check-in and check-out dates and their page; null for everything that is not a place to stay.
+- segments: one per flight, train, bus or ferry; empty for everything else. Airports as IATA codes; for trains, buses and ferries the name of the station or port with its city, such as "Surabaya Gubeng". Dates as YYYY-MM-DD, local times as HH:MM, and the page they are on, counted from 1. An empty text for an arrival that the file does not say.
+- stay: check-in and check-out dates, the time from which the room is ready as HH:MM or null, and their page; null for everything that is not a place to stay.
 - confidence: from 0 to 1, how sure you are about the whole booking.
 - unsure: names of the fields that are blurred, cut off or contradict each other in the file: total, passengers, provider, segments, stay. Empty when everything can be read. Something the file does not say is null, not unsure.
 NEVER return passport, identity card (NIK, KTP), driving licence, loyalty or payment card numbers, birth dates, or the names, addresses, e-mail addresses or phone numbers of people, in any field.
@@ -53,7 +56,14 @@ const RawSchema = z.object({
           page: z.int(),
         }),
       ),
-      stay: z.object({ check_in: z.string(), check_out: z.string(), page: z.int() }).nullable(),
+      stay: z
+        .object({
+          check_in: z.string(),
+          check_out: z.string(),
+          check_in_time: z.string().nullish(),
+          page: z.int(),
+        })
+        .nullable(),
       confidence: z.number(),
       unsure: z.array(z.string()),
     }),
@@ -126,6 +136,8 @@ function toBooking(raw: Raw): ExtractedBooking | null {
   const priced = total !== null && currency !== null && /^[A-Z]{3}$/.test(currency);
   if (!priced && raw.total !== null) unsure.add('total');
   const code = raw.confirmation_code?.trim() ?? '';
+  const ride = raw.category === 'transport' ? rideOf(raw, code) : null;
+  if (raw.category === 'transport' && raw.segments.length && !ride) unsure.add('segments');
   const booking = {
     category: raw.category,
     provider: withoutSecrets(raw.provider, code).slice(0, 200) || 'Booking',
@@ -134,7 +146,7 @@ function toBooking(raw: Raw): ExtractedBooking | null {
     currency: priced ? currency : null,
     paymentStatus: raw.payment_status,
     passengers: raw.passengers && raw.passengers > 0 ? raw.passengers : null,
-    segments: raw.segments.map((s) => ({
+    segments: (raw.category === 'flight' ? raw.segments : []).map((s) => ({
       from: s.from.trim().toUpperCase(),
       to: s.to.trim().toUpperCase(),
       departDate: s.depart_date,
@@ -150,11 +162,16 @@ function toBooking(raw: Raw): ExtractedBooking | null {
     stay: raw.stay && {
       checkIn: raw.stay.check_in,
       checkOut: raw.stay.check_out,
+      checkInTime: clock(raw.stay.check_in_time),
       sourcePage: Math.max(1, raw.stay.page),
     },
+    ...(ride && { ride }),
     confidence: Math.min(1, Math.max(0, raw.confidence)),
     lowConfidenceFields: [...unsure],
   };
+  // The way back is not lost silently.
+  if (ride && raw.segments.some((s) => s.depart_date !== ride.departDate))
+    booking.lowConfidenceFields.push('the way back');
   if (booking.confidence < SURE && !unsure.size)
     booking.lowConfidenceFields = ['provider', 'total'];
   // The strict schema of the contract has the last word: a flight without a date is no booking yet.
@@ -165,6 +182,34 @@ function toBooking(raw: Raw): ExtractedBooking | null {
   if (booking.category === 'flight' && !booking.segments.length) return null;
   return checked.data.bookings[0]!;
 }
+
+/**
+ * A journey over land or sea from its first station to its last. A way back on another day is a stop
+ * of its own, so it is named for the traveler to add.
+ */
+function rideOf({ segments }: Raw, code: string): ExtractedBooking['ride'] {
+  const [first, ...rest] = segments;
+  if (!first) return null;
+  const onward = rest.filter((s) => s.depart_date === first.depart_date);
+  const last = onward.at(-1) ?? first;
+  const name = (text: string) => withoutSecrets(text, code).slice(0, 80);
+  const arrives = clock(last.arrive_time);
+  const date = IsoDateSchema.safeParse(last.arrive_date);
+  const ride = RideSchema.safeParse({
+    from: name(first.from),
+    to: name(last.to),
+    departDate: first.depart_date,
+    departTime: time(first.depart_time),
+    arriveDate: arrives && date.success ? date.data : null,
+    arriveTime: arrives && date.success ? arrives : null,
+    sourcePage: Math.max(1, first.page),
+  });
+  return ride.success ? ride.data : null;
+}
+
+const RideSchema = ExtractedBookingSchema.shape.ride.unwrap().unwrap();
+const clock = (text: string | null | undefined) =>
+  LocalTimeSchema.safeParse(time(text ?? '')).data ?? null;
 
 const time = (text: string) =>
   /^(\d{1,2})[:.](\d\d)/.exec(text)?.slice(1).join(':').padStart(5, '0') ?? text;

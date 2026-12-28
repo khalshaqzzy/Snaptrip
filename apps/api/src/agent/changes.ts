@@ -34,6 +34,7 @@ import {
   type OpOf,
   type TripDocument,
   type TripOp,
+  type Offer,
 } from '@snaptrip/shared';
 import { z } from 'zod';
 import { isMeant } from '../maps/meant.js';
@@ -705,7 +706,25 @@ export class Draft {
     const offer = this.parts.names.offerOf(fare) ?? no(`There is no fare ${fare}. Search first`);
     this.use(chooseOfferOps(this.doc, offer, this.parts.newId));
     const flights = Object.values(this.doc.items).filter((i) => i.type === 'flight');
-    return `flights of ${fare} are in the plan as ${flights.map((i) => this.parts.names.stop(i.id)).join(' and ')}`;
+    const chosen = `flights of ${fare} are in the plan as ${flights.map((i) => this.parts.names.stop(i.id)).join(' and ')}`;
+    return [chosen, ...this.mustSay(offer)].join('; ');
+  }
+
+  /** What the traveler would find out too late if the answer left it out. */
+  private mustSay(offer: Offer): string[] {
+    const same = Object.values(this.doc.offers).filter(
+      (o) => o.capturedAt === offer.capturedAt && !o.outdated,
+    );
+    const more = offer.amountIdr - Math.min(...same.map((o) => o.amountIdr));
+    const home = offer.inbound.at(-1)?.arriveDate;
+    const end = this.doc.brief.dates.value?.endDate;
+    const facts = [
+      ...(more > offer.amountIdr * 0.05
+        ? [`it costs ${more} more than the cheapest fare, so give the reason`]
+        : []),
+      ...(home && end && home > end ? [`it gets home on ${home}, after the last day`] : []),
+    ];
+    return facts.length ? [`say in the answer: ${facts.join('; ')}`] : [];
   }
 
   // --- prices --------------------------------------------------------------------------------------

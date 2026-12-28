@@ -152,6 +152,61 @@ describe('booking files', () => {
     });
   });
 
+  it('can be a train ticket, which finds its place in the plan', async () => {
+    const { segments: _, ...rest } = flight;
+    const leg = {
+      from: 'Surabaya Gubeng',
+      to: 'Malang',
+      depart_date: '2027-02-12',
+      depart_time: '07.10',
+      arrive_date: '2027-02-12',
+      arrive_time: '09:25',
+      carrier: 'Contoh Rail',
+      number: '301',
+      page: 1,
+    };
+    const train = { ...rest, category: 'transport', provider: 'Contoh Rail', total: 96_000 };
+    reads(
+      { ...train, segments: [leg] },
+      { ...train, segments: [{ ...leg, arrive_date: '', arrive_time: '' }] },
+      { ...train, segments: [leg, { ...leg, depart_date: '2027-02-14' }] },
+      { ...train, segments: [{ ...leg, depart_date: 'soon' }] },
+    );
+    const proof = await upload();
+    const { bookings } = proof.extraction!;
+    expect(
+      bookings.map((b) => b.ride && [b.ride.from, b.ride.departTime, b.ride.arriveTime]),
+    ).toEqual([
+      ['Surabaya Gubeng', '07:10', '09:25'],
+      ['Surabaya Gubeng', '07:10', null],
+      ['Surabaya Gubeng', '07:10', '09:25'],
+      undefined,
+    ]);
+    expect(bookings.map((b) => b.lowConfidenceFields)).toEqual([
+      [],
+      [],
+      ['the way back'],
+      ['segments'],
+    ]);
+    const result = await provider.proofs.confirm({
+      proofId: proof.id,
+      bookingIndex: 0,
+      paymentStatus: 'paid',
+      itemIds: null,
+      amountIdr: null,
+      clientMutationId: newId('m'),
+      baseVersion: trip.version,
+    });
+    if (result.status !== 'applied') throw new Error(result.status);
+    expect(Object.values(result.trip.items).find((i) => i.type === 'transfer')).toMatchObject({
+      label: 'Contoh Rail Surabaya Gubeng → Malang',
+      startTime: '07:10',
+      endTime: '09:25',
+      dayId: result.trip.days[0]!.id,
+      locked: true,
+    });
+  });
+
   it('lose every long number and code, however it is written', async () => {
     const written = [
       'Example Air C1234567',

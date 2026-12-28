@@ -297,9 +297,13 @@ export class Koper extends Agent {
       text = headline ?? '';
       headline = draftHeadline(doc, indonesian);
     }
+    // The start of a sentence that follows in full right below says nothing by itself.
+    if (answer.cut && tools.edited && !draft) headline = null;
     if (text) await turn.emit({ type: 'text.delta', data: { text } });
     const empty = tools.edited
-      ? 'Your plan is updated'
+      ? indonesian
+        ? 'Rencanamu sudah diperbarui'
+        : 'Your plan is updated'
       : 'I have no answer to this. Try other words';
     return {
       headline: headline ?? empty,

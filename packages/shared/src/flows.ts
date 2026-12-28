@@ -14,7 +14,7 @@ import {
   timedItems,
   type DerivedLeg,
 } from './schedule.js';
-import { addDays, fromInstant, itemDurationMin, itemStart, MINUTE_MS } from './time.js';
+import { addDays, fromInstant, itemDurationMin, itemStart, MINUTE_MS, toInstant } from './time.js';
 import { AIRPORT_BUFFERS_MIN, distanceKm, resolveMode } from './transport.js';
 import type {
   ExtractedBookingSchema,
@@ -31,11 +31,47 @@ export type ExtractedBooking = z.infer<typeof ExtractedBookingSchema>;
 export type StoryPhoto = z.infer<typeof StoryPhotoSchema>;
 export type RemixSetup = z.infer<typeof RemixSetupSchema>;
 
+/** From the first departure to the last landing, both ways together. */
+const minutesUnderway = (offer: Offer): number =>
+  [offer.outbound, offer.inbound].reduce((sum, way) => {
+    const [first, last] = [way[0], way.at(-1)];
+    if (!first || !last) return sum;
+    const at = (date: string, time: string, code: string) =>
+      toInstant(date, time, airportZone(code) ?? 'UTC');
+    const ends = at(last.arriveDate, last.arriveTime, last.to);
+    return sum + (ends - at(first.departDate, first.departTime, first.from)) / MINUTE_MS;
+  }, 0);
+
+/**
+ * The cheapest first, but never a fare in front of one that costs nearly the same and saves half a
+ * day of travel.
+ */
+export function sensibleOrder(offers: readonly Offer[]): Offer[] {
+  const rank = new Map(
+    offers.map((offer) => {
+      const better = offers.filter(
+        (o) =>
+          o.amountIdr <= offer.amountIdr * 1.03 &&
+          minutesUnderway(o) <= minutesUnderway(offer) - 6 * 60,
+      );
+      return [offer, Math.max(offer.amountIdr, ...better.map((o) => o.amountIdr + 1))];
+    }),
+  );
+  return [...offers].sort((a, b) => rank.get(a)! - rank.get(b)! || a.amountIdr - b.amountIdr);
+}
+
 /** Items an extracted booking may belong to, best match first. */
 export function matchProofItems(doc: TripDocument, booking: ExtractedBooking): string[] {
-  const type =
-    booking.category === 'flight' || booking.category === 'stay' ? booking.category : null;
-  const dates = new Set([...booking.segments.map((s) => s.departDate), booking.stay?.checkIn]);
+  const type = booking.ride
+    ? 'transfer'
+    : booking.category === 'flight' || booking.category === 'stay'
+      ? booking.category
+      : null;
+  const dates = new Set([
+    ...booking.segments.map((s) => s.departDate),
+    booking.stay?.checkIn,
+    booking.ride?.departDate,
+  ]);
   const score = (item: Item) => {
     const route = booking.segments.some(
       (s) => item.flight?.from === s.from && item.flight.to === s.to,
@@ -105,7 +141,7 @@ export function proofConfirmOps(
   const placed: Placed[] = Object.values(doc.items);
   const ops: TripOp[] = ids.flatMap((itemId, i): TripOp | TripOp[] => {
     const segment = booking.segments[i];
-    const patch = segment ? segmentFields(segment, title) : stayFields(booking);
+    const patch = segment ? segmentFields(segment, title) : otherFields(doc, booking);
     if (input.itemIds) {
       // The hotel on the file is where the traveler sleeps, whatever the plan called it before.
       const renamed = booking.stay && !segment && doc.items[itemId]?.label !== title;
@@ -115,11 +151,23 @@ export function proofConfirmOps(
           itemId,
           patch: { ...patch, ...(renamed && { label: title, placeId: null }) },
         },
-        ...(segment ? inOrder(doc, itemId, segment) : []),
+        ...(segment
+          ? inOrder(doc, itemId, segment)
+          : booking.ride
+            ? inOrder(doc, itemId, booking.ride)
+            : []),
       ];
     }
     const dayId = doc.days.find((d) => d.date === patch.startDate)?.id ?? null;
-    const type = segment ? 'flight' : booking.stay ? 'stay' : 'activity';
+    const type = segment
+      ? 'flight'
+      : booking.stay
+        ? 'stay'
+        : booking.ride
+          ? 'transfer'
+          : 'activity';
+    const { ride } = booking;
+    const label = ride ? `${title} ${ride.from} → ${ride.to}`.slice(0, 200) : title;
     const start =
       patch.startDate && patch.startTime ? `${patch.startDate}T${patch.startTime}` : null;
     const after = start && dayId ? lastBefore(placed, dayId, start) : undefined;
@@ -134,7 +182,7 @@ export function proofConfirmOps(
       itemId,
       dayId,
       ...(after !== undefined && { afterItemId: after }),
-      item: { type, label: title, ...patch },
+      item: { type, label, ...patch },
     };
   });
   const isIdr = booking.currency === 'IDR' && booking.total !== null;
@@ -211,23 +259,49 @@ export function flightsElsewhere(doc: TripDocument, booking: ExtractedBooking): 
   return booking.segments.find((s) => s.to !== home)?.to ?? null;
 }
 
+/** Who lands before this still sleeps, in the bed of the night before. */
+const DAWN = '06:00';
+type Landing = { arriveDate: string; arriveTime: string; international?: boolean | undefined };
+/**
+ * The night of the first bed after the flight there, when that is a later one than the day the flight
+ * leaves, with the landing. Null for a flight that lands on the day it leaves.
+ */
+export function firstNight(doc: TripDocument): { night: string; landing: Landing } | null {
+  const flight = itemsInDay(doc, doc.days[0]?.id ?? null).find((i) => i.type === 'flight');
+  const { startDate, endDate: arriveDate, endTime: arriveTime } = flight ?? {};
+  if (!startDate || !arriveDate || !arriveTime || arriveDate <= startDate) return null;
+  return {
+    night: arriveTime < DAWN ? addDays(arriveDate, -1) : arriveDate,
+    landing: { arriveDate, arriveTime, international: flight?.flight?.international },
+  };
+}
+
+/** The landing that a stay waits for after midnight. Its own hour only keeps it at the end of the day. */
+export function lateCheckIn(doc: TripDocument, stay: Item): Landing | null {
+  const { landing } = firstNight(doc) ?? {};
+  return stay.startTime === LATE_CHECK_IN &&
+    landing &&
+    stay.startDate &&
+    landing.arriveDate > stay.startDate &&
+    stay.dayId !== null
+    ? landing
+    : null;
+}
+const LATE_CHECK_IN = '23:30';
+
 /** The way into the city, when nothing is known about it yet. */
 const FROM_AIRPORT_MIN = 45;
 
 /** When a room can be entered on the day of a landing: from the usual time on, never before it. */
-export function checkInAfter(
-  landing: { arriveDate: string; arriveTime: string; international?: boolean | undefined },
-  date: string,
-  usual: string,
-): string {
-  if (landing.arriveDate > date) return '23:30';
+export function checkInAfter(landing: Landing, date: string, usual: string): string {
+  if (landing.arriveDate > date) return LATE_CHECK_IN;
   if (landing.arriveDate < date) return usual;
   const { arrival } = AIRPORT_BUFFERS_MIN[landing.international ? 'international' : 'domestic'];
   const at =
     Date.parse(`${date}T${landing.arriveTime}:00Z`) + (arrival + FROM_AIRPORT_MIN) * MINUTE_MS;
   const step = 30 * MINUTE_MS;
   const from = fromInstant(Math.ceil(at / step) * step, 'UTC');
-  if (from.date > date) return '23:30';
+  if (from.date > date) return LATE_CHECK_IN;
   return from.time > usual ? from.time : usual;
 }
 
@@ -354,8 +428,27 @@ function segmentFields(segment: Offer['outbound'][number], title: string): ItemP
   };
 }
 
-function stayFields(booking: ExtractedBooking): ItemPatch {
-  return booking.stay ? { startDate: booking.stay.checkIn, endDate: booking.stay.checkOut } : {};
+function otherFields(doc: TripDocument, { stay, ride }: ExtractedBooking): ItemPatch {
+  if (ride) {
+    const { departDate: startDate, departTime: startTime, arriveDate, arriveTime } = ride;
+    const ends =
+      arriveDate && arriveTime && `${arriveDate}T${arriveTime}` > `${startDate}T${startTime}`;
+    return { startDate, startTime, ...(ends && { endDate: arriveDate, endTime: arriveTime }) };
+  }
+  if (!stay) return {};
+  const { checkIn: startDate, checkOut: endDate, checkInTime: ready } = stay;
+  if (!ready) return { startDate, endDate };
+  // The room is ready from then on. Who lands later comes later.
+  const flight = Object.values(doc.items).find(
+    (i) => i.type === 'flight' && i.endDate === startDate,
+  );
+  const landing = flight?.endTime && {
+    arriveDate: startDate,
+    arriveTime: flight.endTime,
+    international: flight.flight?.international,
+  };
+  const startTime = landing ? checkInAfter(landing, startDate, ready) : ready;
+  return { startDate, endDate, startTime };
 }
 
 /**

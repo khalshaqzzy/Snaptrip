@@ -19,11 +19,13 @@ import {
   useNavigate,
 } from 'react-router';
 import { data, errorText, queryClient } from '../lib/data/client.js';
+import { useOnline } from '../lib/hooks.js';
 import { closeTop, onOpened, somethingOpen } from '../ui/back.js';
 import { Button } from '../ui/button.js';
 import { cx } from '../ui/cx.js';
 import { Logo } from '../ui/logo.js';
 import { Menu, MenuItem, MenuLabel } from '../ui/overlay.js';
+import { Offline } from '../ui/feedback.js';
 import { ObjectLight } from '../ui/objects.js';
 import { useSlider } from '../ui/slider.js';
 import { Toaster, toast } from '../ui/toast.js';
@@ -101,6 +103,7 @@ export function BrowseLayout() {
   const onNew = useMatch('/new') !== null;
   const { data: session } = useSession();
   const { pathname } = useLocation();
+  const online = useOnline();
   const nav = useSlider<HTMLElement>('[aria-current="page"]', [pathname]);
   useEffect(() => {
     document.documentElement.style.setProperty('--dock', '4.25rem');
@@ -152,6 +155,11 @@ export function BrowseLayout() {
           </div>
         </div>
       </header>
+      {!online && (
+        <div className="page pt-2.5">
+          <Offline />
+        </div>
+      )}
       <main id="main" className="flex-1 overflow-x-clip pb-32 md:pb-16">
         <Outlet />
       </main>

@@ -84,7 +84,8 @@ export class Toolbox {
   /** Goes up whenever the plan is another one than the model last read. */
   news = 0;
   searchedFlights = false;
-  private readonly isFirstPlan: boolean;
+  /** A first plan or a copy. The traveler looks at an outline until the days are filled. */
+  private readonly plansAll: boolean;
 
   get edited(): boolean {
     return this.edits > 0;
@@ -97,7 +98,7 @@ export class Toolbox {
     unfinished: boolean,
   ) {
     this.progress = new Progress(turn, s.runtime, start, unfinished);
-    this.isFirstPlan = turn.kind !== 'remix' && !Object.keys(start.items).length;
+    this.plansAll = turn.kind === 'remix' || !Object.keys(start.items).length;
   }
 
   /** The plan with its findings, as the first thing the model reads. */
@@ -343,7 +344,7 @@ export class Toolbox {
           doc: null,
           lines: [
             ...(await this.proposed(outcome.approval.ops)),
-            `WAITING: these changes need a yes from the traveler (${outcome.approval.reasons.join(', ')}). They see the proposal with two buttons. Nothing else can change in this turn. End it: say in one or two sentences what you propose and what it would leave open, and nothing that differs from the list above. After the yes only these changes are made and you do not go on by yourself, so promise nothing. If something is left to do then, make it a last line for the traveler to send, such as "> Fill Day 3".`,
+            `WAITING: these changes need a yes from the traveler (${outcome.approval.reasons.join(', ')}). They see the proposal with the buttons “Approve” and “Keep my plan”, which have no other names. Nothing else can change in this turn. End it: say in one or two sentences what you propose and what it would leave open, and nothing that differs from the list above. After the yes only these changes are made and you do not go on by yourself, so promise nothing. If something is left to do then, make it a last line for the traveler to send, such as "> Fill Day 3".`,
           ],
         };
       case 'conflict': {
@@ -648,8 +649,8 @@ export class Toolbox {
         outcome: 'degraded',
       };
     }
-    if (this.isFirstPlan && (this.turn.tools.get('web_research') ?? 0) > MOST_RESEARCH) {
-      return { text: 'Enough was looked up for a first plan. Go on with the days.' };
+    if (this.plansAll && (this.turn.tools.get('web_research') ?? 0) > MOST_RESEARCH) {
+      return { text: 'Enough was looked up for now. Go on with the days.' };
     }
     const { destinations, dates } = (await this.turn.current()).doc.brief;
     const about = [

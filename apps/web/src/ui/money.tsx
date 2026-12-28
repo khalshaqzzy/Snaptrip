@@ -141,7 +141,8 @@ export function MoneyStrip({
   /** Nothing is booked, so all of it is an estimate. */
   const guess = m.open > 0 && !m.paid && !m.later;
   /** The rides may use up what is left. A phone says so on the line below. */
-  const tight = m.budget !== null && m.rides != null && left > 0 && left < m.rides.maxIdr;
+  const tight =
+    m.budget !== null && m.rides != null && !m.noFlight && left > 0 && left < m.rides.maxIdr;
   const missing = pending || wrong ? 0 : unpriced;
   // One colour across the whole bar would read as money that is gone. Without a budget, and with
   // nothing booked, it says what the money is for.
@@ -188,13 +189,14 @@ export function MoneyStrip({
           <span className="@max-[27rem]:hidden">
             {early
               ? m.budget !== null && `Your budget is ${formatIdr(m.budget)}`
-              : budgetLine(total, m.budget, m.rides, m.noFlight)}
+              : // Beside a long total there is room for the larger of the two. The budget page has both.
+                budgetLine(total, m.budget, m.noFlight ? null : m.rides, m.noFlight)}
           </span>
           <span className="@min-[27rem]:hidden">
             {early
               ? ''
               : total > 0 && (left > 0 || over)
-                ? `${shortIdr(Math.abs(left))} ${over ? 'over' : m.noFlight ? 'left before flights' : m.rides && !tight && !guess ? 'left before rides' : 'left'}`
+                ? `${shortIdr(Math.abs(left))} ${over ? 'over' : m.rides && !tight && !guess && !m.noFlight ? 'left before rides' : 'left'}`
                 : budgetLine(total, m.budget)}
           </span>
         </p>
@@ -222,9 +224,11 @@ export function MoneyStrip({
           short={parts.length > 2 || (missing > 0 && parts.length > 1)}
           className=""
         />
-        {(tight || (guess && m.rides && left > 0)) && (
+        {(tight || ((m.noFlight || (guess && m.rides)) && left > 0 && total > 0)) && (
           <p className={cx('@min-[27rem]:hidden', tight ? 'text-[#ffb35c]' : 'text-white/75')}>
-            {tight ? `Rides up to ${shortIdr(m.rides!.maxIdr)}` : 'before rides'}
+            {tight
+              ? `Rides up to ${shortIdr(m.rides!.maxIdr)}`
+              : `before ${[m.noFlight && 'flights', m.rides && 'rides'].filter(Boolean).join(' and ')}`}
           </p>
         )}
         {wrong && <p className="font-medium text-[#ffb35c]">{wrong}</p>}
@@ -241,23 +245,37 @@ export function MoneyStrip({
 
 /** What the trip costs, on ink. Colour stands for days everywhere else, so money has its own ground. */
 export function MoneyPanel({
+  id,
   paid,
   later,
   open,
   budget,
   people,
   rides,
+  noFlight,
   note,
   action,
   className,
   ticks = 48,
-}: Money & { note?: ReactNode; action?: ReactNode; className?: string; ticks?: number }) {
+}: Money & {
+  id?: string;
+  note?: ReactNode;
+  action?: ReactNode;
+  className?: string;
+  ticks?: number;
+}) {
   const total = paid + later + open;
   const over = budget !== null && total > budget;
   return (
     <section
+      id={id}
+      tabIndex={id ? -1 : undefined}
       aria-label="Trip cost"
-      className={cx(ground, 'relative flex flex-col overflow-hidden rounded-2xl p-4', className)}
+      className={cx(
+        ground,
+        'relative flex flex-col overflow-hidden rounded-2xl p-4 focus:outline-none',
+        className,
+      )}
     >
       <Obj name="wallet" className="absolute top-3.5 right-3.5 size-12" />
       <p className="pr-14 text-sm text-white/75">
@@ -265,8 +283,8 @@ export function MoneyPanel({
         {people > 1 && ` for ${people}`}
       </p>
       <p className="display mt-0.5 pr-14 text-3xl whitespace-nowrap">{formatIdr(total)}</p>
-      <p className={cx('mt-0.5 text-sm font-medium', budgetTone(total, budget, rides))}>
-        {budgetLine(total, budget, rides)}
+      <p className={cx('mt-0.5 text-sm font-medium', budgetTone(total, budget, rides, noFlight))}>
+        {budgetLine(total, budget, rides, noFlight)}
       </p>
       <TickBar
         className="mt-auto pt-4"

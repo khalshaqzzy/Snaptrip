@@ -31,7 +31,7 @@ describe('rides of a day', () => {
   it('says which times are missing instead of guessing them', () => {
     const rides = ridesOfDay(doc, live, dayId, false);
     expect(rides.map((r) => r.minutes)).toEqual([25, null]);
-    expect(rides.map((r) => r.problem)).toEqual([null, 'No route found for this ride']);
+    expect(rides.map((r) => r.problem)).toEqual([null, 'Not checked yet']);
     expect(roadTime(rides)).toEqual({ minutes: 25, complete: false });
   });
 

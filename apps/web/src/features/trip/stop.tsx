@@ -182,7 +182,8 @@ export function Stop({
                   aria-label="Locked"
                 />
               )}
-              {timeText(item, day?.date ?? null) ?? (item.dayId ? 'No time yet' : 'No day yet')}
+              {timeText(item, day?.date ?? null, doc) ??
+                (item.dayId ? 'No time yet' : 'No day yet')}
               {/* What an estimate is made of. A booking says itself how many rooms it has. */}
               {item.type === 'stay' && !isBooked(booking) && rooms > 1 && `, ${rooms}\u00a0rooms`}
             </span>

@@ -369,6 +369,71 @@ test('does not send a message while changes are not saved', async ({ page }) => 
   await expect(koper(page).getByText(/Your last changes are not saved yet/)).toBeVisible();
   await expect(page.getByLabel('Message to Koper')).toHaveValue('Add a coffee stop');
   expect(started).toBe(0);
+  // Once they are saved there is nothing left to say about it.
+  await page.unroute('**/api/trips/*/ops');
+  await page.evaluate(() => dispatchEvent(new Event('online')));
+  await expect(koper(page).getByText(/Your last changes are not saved yet/)).toBeHidden();
+  expect(started).toBe(0);
+});
+
+test('does nothing later that was asked for without a connection', async ({ page }) => {
+  await signIn(page);
+  const card = page.getByRole('link', { name: '4 days in Bali' });
+  await expect(card).toBeVisible();
+  let sent = 0;
+  await page.route('**/api/trips/*', (route) => {
+    if (route.request().method() === 'DELETE') sent += 1;
+    return route.continue();
+  });
+  await button(page, /^More for 4 days in Bali/).click();
+  await page.getByRole('menuitem', { name: 'Delete trip' }).click();
+  const dialog = page.getByRole('dialog');
+  await page.context().setOffline(true);
+  await button(dialog, 'Delete trip').click();
+  await expect(dialog.getByRole('alert')).toContainText('could not be reached');
+  await button(dialog, 'Keep trip').click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByText('You are offline')).toBeVisible();
+  // Only the try that failed at once.
+  expect(sent).toBe(1);
+  await page.context().setOffline(false);
+  await expect(page.getByText('You are offline')).toBeHidden();
+  await page.waitForTimeout(1500);
+  expect(sent).toBe(1);
+  await expect(card).toBeVisible();
+});
+
+test('publishes nothing while a change is not saved', async ({ page }) => {
+  await openTrip(page);
+  await page.route('**/api/trips/*/ops', (route) => route.fulfill({ status: 502, body: '' }));
+  await moveSecondStop(page);
+  await expect(page.getByRole('alert').getByText('Your changes are not saved yet')).toBeVisible();
+  page.on('dialog', (d) => void d.accept());
+  await page.goto(`${new URL(page.url()).pathname}/publish`);
+  const notice = page.getByRole('alert').filter({ hasText: 'Your last changes are not saved yet' });
+  await expect(notice).toBeVisible();
+  const publish = button(page, /^Publish$/).filter({ visible: true });
+  await expect(publish).toBeDisabled();
+  await page.unroute('**/api/trips/*/ops');
+  await button(notice, 'Try again').click();
+  await expect(notice).toBeHidden();
+  await expect(publish).toBeEnabled();
+});
+
+test('offers no undo for a change that clashed', async ({ page }) => {
+  await openTrip(page);
+  const other = await page.context().newPage();
+  await other.goto(page.url());
+  await expect(other.getByRole('article').nth(2)).toBeVisible();
+  await moveSecondStop(page);
+  const saved = (where: Page) => where.getByRole('status').getByText('Saved', { exact: true });
+  await expect(saved(page)).toBeAttached();
+  // The other window does not know of it yet and moves the same stop.
+  await other.route('**/api/trips/*', (route) => route.abort());
+  await moveSecondStop(other);
+  await expect(other.getByRole('alert').filter({ hasText: 'in another window' })).toBeVisible();
+  await expect(button(other, /^Undo$/)).toHaveCount(0);
+  await expect(button(other, 'Choose')).toBeVisible();
 });
 
 test('does not take back an answer when the last change was made elsewhere', async ({ page }) => {

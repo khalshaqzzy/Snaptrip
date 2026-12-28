@@ -780,7 +780,7 @@ describe('looking things up', () => {
     );
     await say('Bali');
     expect(toolAnswers(asked[2]!).join()).not.toContain('Enough was looked up');
-    expect(toolAnswers(asked[3]!).at(-1)).toContain('Enough was looked up for a first plan');
+    expect(toolAnswers(asked[3]!).at(-1)).toContain('Enough was looked up for now');
   });
 
   it('leaves the ride from the airport to the app', async () => {

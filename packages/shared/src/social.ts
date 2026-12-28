@@ -6,6 +6,7 @@ import {
   IsoInstantSchema,
   ModePreferenceSchema,
   TravelModeSchema,
+  LocalTimeSchema,
 } from './common.js';
 import {
   BookingCategorySchema,
@@ -222,8 +223,27 @@ export const ExtractedBookingSchema = z.strictObject({
   passengers: z.int().min(1).nullable(),
   segments: z.array(FlightSegmentSchema.extend({ sourcePage: z.int().min(1) })),
   stay: z
-    .strictObject({ checkIn: IsoDateSchema, checkOut: IsoDateSchema, sourcePage: z.int().min(1) })
+    .strictObject({
+      checkIn: IsoDateSchema,
+      checkOut: IsoDateSchema,
+      /** The hour from which the room is ready, when the file says so. */
+      checkInTime: LocalTimeSchema.nullable().optional(),
+      sourcePage: z.int().min(1),
+    })
     .nullable(),
+  /** A train, bus or ferry, by the names of its stations. */
+  ride: z
+    .strictObject({
+      from: z.string().min(1).max(80),
+      to: z.string().min(1).max(80),
+      departDate: IsoDateSchema,
+      departTime: LocalTimeSchema,
+      arriveDate: IsoDateSchema.nullable(),
+      arriveTime: LocalTimeSchema.nullable(),
+      sourcePage: z.int().min(1),
+    })
+    .nullable()
+    .optional(),
   confidence: z.number().min(0).max(1),
   lowConfidenceFields: z.array(z.string()),
 });

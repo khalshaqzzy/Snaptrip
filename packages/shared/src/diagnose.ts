@@ -1,6 +1,7 @@
 import { applyOps, OFFER_TTL_MS } from './apply.js';
 import type { EphemeralLiveContext, LivePlace } from './live.js';
 import { airportForCity } from './geography.js';
+import { checkInAfter, firstNight } from './flows.js';
 import { computeLedger, formatIdr } from './money.js';
 import type { TripOp } from './ops.js';
 import {
@@ -8,11 +9,13 @@ import {
   deriveLegs,
   isBooked,
   isProtected,
+  itemsInDay,
   stayForNight,
   timedItems,
   type DerivedLeg,
 } from './schedule.js';
 import {
+  daysBetween,
   fromInstant,
   itemDurationMin,
   itemEnd,
@@ -25,6 +28,8 @@ import type { Day, Item, TripDocument } from './trip.js';
 
 export type DiagnosticCode =
   | 'TIME_OVERLAP'
+  | 'STILL_FLYING'
+  | 'NIGHT_BEFORE_LANDING'
   | 'CLOSED_AT_VISIT'
   | 'ARRIVES_AFTER_CLOSE'
   | 'IMPOSSIBLE_TRANSFER'
@@ -183,6 +188,7 @@ function legsByPair(doc: TripDocument, day: Day): Map<string, DerivedLeg> {
 /** Problems that make a day impossible as planned, apart from opening hours. */
 const TIMING = new Set<DiagnosticCode>([
   'TIME_OVERLAP',
+  'STILL_FLYING',
   'IMPOSSIBLE_TRANSFER',
   'FLIGHT_BUFFER_MISSED',
 ]);
@@ -295,6 +301,53 @@ function endsText(item: Item): string {
   return item.type === 'flight' ? `your flight lands${at}` : `${item.label} ends${at}`;
 }
 
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+const landsText = (flight: Item): string => {
+  const { date, time } = fromInstant(itemEnd(flight)!, flight.endZone);
+  return `${dateText(date)} at ${time}`;
+};
+
+/** The flight of an earlier day that lands last, on this day or after it. */
+function latestLanding(doc: TripDocument, dayIndex: number): Item | undefined {
+  const { date } = doc.days[dayIndex]!;
+  return doc.days
+    .slice(0, dayIndex)
+    .flatMap((d) => itemsInDay(doc, d.id))
+    .filter((i) => i.type === 'flight' && i.endDate && i.endDate >= date && itemEnd(i) !== null)
+    .sort((a, b) => itemEnd(b)! - itemEnd(a)!)[0];
+}
+
+/** Starts a stay on the night of the landing. */
+function laterStay(doc: TripDocument, stay: Item, night: string): Diagnostic['quickFix'] {
+  const day = doc.days.find((d) => d.date === night);
+  if (!day || isProtected(doc, stay) || !stay.endDate || stay.endDate <= night) return null;
+  const { landing } = firstNight(doc)!;
+  const startTime = checkInAfter(landing, night, '14:00');
+  const before = timedItems(doc, day.id).filter((i) => i.startTime! <= startTime);
+  return {
+    label: `Start on ${dateText(night)}`,
+    ops: [
+      {
+        type: 'move_item',
+        itemId: stay.id,
+        dayId: day.id,
+        afterItemId: before.at(-1)?.id ?? null,
+      },
+      {
+        type: 'update_item',
+        itemId: stay.id,
+        patch: {
+          startDate: night,
+          startTime,
+          endDate: stay.endDate,
+          flexibility: stay.flexibility,
+        },
+      },
+    ],
+  };
+}
+
 const leavesText = (flight: Item): string =>
   `your flight leaves at ${flight.startTime ?? 'an unknown time'}`;
 
@@ -366,6 +419,51 @@ function diagnose(doc: TripDocument, live: EphemeralLiveContext, fixes: boolean)
           onStop: `Starts after ${leavesText(homebound)}`,
         });
       }
+    }
+
+    // A flight that takes a night or two makes the days it is in the air impossible.
+    const flying = latestLanding(doc, dayIndex);
+    const missed = stops.filter(
+      (i) => flying && i.type !== 'flight' && itemStart(i)! < itemEnd(flying)!,
+    );
+    if (flying && missed.length > 2) {
+      const lost =
+        missed.length === stops.length ? `its ${missed.length} stops` : `${missed.length} stops`;
+      add(
+        'STILL_FLYING',
+        'error',
+        day.id,
+        [],
+        `You are still on the way on Day ${dayIndex + 1}, so ${lost} cannot happen`,
+        { onStop: `You land on ${landsText(flying)}, so ${lost} cannot happen` },
+      );
+    } else if (flying) {
+      for (const item of missed) {
+        add(
+          'TIME_OVERLAP',
+          'error',
+          day.id,
+          [flying.id, item.id],
+          `${item.label} starts before ${flying.label} lands`,
+          { onStop: `Starts before you land on ${landsText(flying)}` },
+        );
+      }
+    }
+    const { night } = firstNight(doc) ?? {};
+    for (const stay of items.filter((i) => i.type === 'stay' && dayIndex === 0)) {
+      if (!night || !stay.startDate || stay.startDate >= night) continue;
+      const early = plural(daysBetween(stay.startDate, night), 'night');
+      add(
+        'NIGHT_BEFORE_LANDING',
+        'warning',
+        day.id,
+        [stay.id],
+        `${stay.label} starts ${early} before you can be there`,
+        {
+          onStop: `Starts ${early} before you can be there`,
+          quickFix: laterStay(doc, stay, night),
+        },
+      );
     }
 
     const overlapping = new Set<string>();

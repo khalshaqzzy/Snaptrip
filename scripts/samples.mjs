@@ -52,9 +52,25 @@ const stay = {
     Payment: 'Pay at the property',
   },
 };
+const train = {
+  seller: 'Contoh Rail',
+  title: 'E-ticket kereta api',
+  rows: {
+    Kereta: 'Pagi Express 301',
+    Dari: 'Surabaya Gubeng (SGU)',
+    Ke: 'Malang (ML)',
+    Berangkat: '12 Mar 2027, 07:10',
+    Tiba: '12 Mar 2027, 09:25',
+    Penumpang: '2 dewasa',
+    'Kode booking': 'SAMPLE',
+    'Total 2 penumpang': 'Rp 96.000',
+    Status: 'Lunas',
+  },
+};
 const samples = {
   'sample-flight-return.pdf': [outbound, inbound],
   'sample-hotel.pdf': [stay],
+  'sample-train.pdf': [train],
   'sample-two-bookings.pdf': [oneWay, stay],
 };
 

@@ -59,6 +59,15 @@ export function Notice({
   );
 }
 
+/** Says once for the whole page why nothing arrives. */
+export function Offline({ children, className }: { children?: ReactNode; className?: string }) {
+  return (
+    <Notice role="status" tone="warn" title="You are offline" className={cx(className)}>
+      {children ?? 'This page catches up once you are connected again.'}
+    </Notice>
+  );
+}
+
 export function EmptyState({
   title,
   children,

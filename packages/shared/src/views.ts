@@ -230,6 +230,9 @@ const OTHER_NAMES: Record<string, string> = {
   papua: 'raja ampat',
   'sumatera utara': 'toba',
   'north sumatra': 'toba',
+  sumatra: 'toba',
+  sumatera: 'toba',
+  tokio: 'tokyo',
 };
 /** “Gunung Bromo”, “Mount Bromo” and “Bromo” are one place. */
 const KIND = /^(?:gunung|mount|mt\.?|danau|lake|pulau|island of|kota|pantai)\s+(?=\S{3})/;

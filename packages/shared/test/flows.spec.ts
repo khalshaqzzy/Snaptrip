@@ -17,6 +17,7 @@ import {
   proofItems,
   remixDiff,
   restoreStopOps,
+  sensibleOrder,
   stopTimes,
   travelDay,
   type ExtractedBooking,
@@ -48,12 +49,16 @@ const flights = (...segments: ReturnType<typeof segment>[]): ExtractedBooking =>
   confidence: 0.9,
   lowConfidenceFields: [],
 });
-const confirm = (doc: ReturnType<typeof trip>, booking: ExtractedBooking) =>
+const confirm = (
+  doc: ReturnType<typeof trip>,
+  booking: ExtractedBooking,
+  itemIds: string[] | null = null,
+) =>
   applied(
     doc,
     proofConfirmOps(doc, booking, {
       paymentStatus: 'paid',
-      itemIds: null,
+      itemIds,
       amountIdr: null,
       documentId: 'proof-1',
       newId,
@@ -329,6 +334,69 @@ describe('forkStory', () => {
     expect(fork('AUTO')).toBe('TWO_WHEELER');
     expect(fork('DRIVE')).toBeUndefined();
   });
+});
+
+it('puts a train ticket on the ride it is for, and a hotel on the hour its room is ready', () => {
+  const doc = trip({ origin: 'Surabaya', destinations: ['Malang'] });
+  const [first, second] = doc.days;
+  const planned = applied(doc, [
+    stop('there', first!.id, '08:00', 120, { type: 'transfer', label: 'Train to Malang' }),
+    stop('ferry', second!.id, '08:00', 60, { type: 'transfer', label: 'Ferry' }),
+    stop('inn', first!.id, '16:00', 30, { type: 'stay', label: 'Inn', endDate: '2027-02-15' }),
+  ]).doc;
+  const train: ExtractedBooking = {
+    ...flights(),
+    category: 'transport',
+    provider: 'Contoh Rail',
+    ride: {
+      from: 'Surabaya Gubeng',
+      to: 'Malang',
+      departDate: '2027-02-12',
+      departTime: '07:10',
+      arriveDate: '2027-02-12',
+      arriveTime: '09:25',
+      sourcePage: 1,
+    },
+  };
+  expect(matchProofItems(planned, train)).toEqual(['there']);
+  const after = confirm(planned, train, ['there']);
+  expect(after.items.there).toMatchObject({
+    label: 'Train to Malang',
+    startTime: '07:10',
+    endTime: '09:25',
+    locked: true,
+  });
+  const hotel: ExtractedBooking = {
+    ...flights(),
+    category: 'stay',
+    provider: 'Inn',
+    stay: { checkIn: '2027-02-12', checkOut: '2027-02-15', checkInTime: '15:00', sourcePage: 1 },
+  };
+  expect(confirm(planned, hotel, ['inn']).items.inn).toMatchObject({ startTime: '15:00' });
+});
+
+it('does not put a much longer fare first for a small difference', () => {
+  const fare = (offerRef: string, amountIdr: number, arriveDate: string): Offer => ({
+    offerRef,
+    amountIdr,
+    travelers: 2,
+    outbound: [{ ...segment('2027-02-12', '07:50', 'CGK', 'HND'), arriveDate }],
+    inbound: [],
+    checkedBags: 0,
+    bookingUrl: 'https://example.test',
+    capturedAt: NOW,
+    outdated: false,
+  });
+  const long = fare('long', 15_300_000, '2027-02-14');
+  const short = fare('short', 15_320_000, '2027-02-12');
+  const dear = fare('dear', 21_000_000, '2027-02-12');
+  expect(sensibleOrder([dear, long, short]).map((o) => o.offerRef)).toEqual([
+    'short',
+    'long',
+    'dear',
+  ]);
+  const cheap = { ...long, amountIdr: 9_000_000 };
+  expect(sensibleOrder([short, cheap])[0]).toBe(cheap);
 });
 
 it('says where flights go that are not for this trip', () => {

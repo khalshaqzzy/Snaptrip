@@ -13,7 +13,7 @@ import { leadMove } from '../../ui/flip.js';
 import { followInto } from '../../ui/motion.js';
 import { toast } from '../../ui/toast.js';
 import { setDesk, useTrip, type Trip } from './context.js';
-import { undo } from './edits.js';
+import { undoLast } from './edits.js';
 import { dayNumber } from './when.js';
 
 /** The flight that brings the traveler to the trip. Nothing there happens before it lands. */
@@ -40,10 +40,11 @@ export function removeStop({ id, doc, edit }: Trip, item: Item): void {
   const next = neighbourOf(doc, item);
   if (!edit([{ type: 'remove_item', itemId: item.id }], `Deleted ${item.label}`)) return;
   focusStop(next);
+  const takeBack = undoLast(id);
   toast({
     message: `Deleted ${item.label}`,
     key: 'trip',
-    action: { label: 'Undo', run: () => void undo(id).then(() => focusStop(item.id)) },
+    action: { label: 'Undo', run: () => void takeBack().then(() => focusStop(item.id)) },
   });
 }
 
@@ -76,6 +77,7 @@ export function copyStop({ id, doc, live, edit }: Trip, item: Item): void {
   const placed = ops.find((op) => op.type === 'update_item' && op.itemId === itemId);
   const at = placed?.type === 'update_item' ? placed.patch.startTime : null;
   focusStop(itemId);
+  const takeBack = undoLast(id);
   toast({
     message: fitting
       ? at
@@ -85,7 +87,7 @@ export function copyStop({ id, doc, live, edit }: Trip, item: Item): void {
         ? `Day ${dayNumber(doc, dayId)} has no time for a copy, so it is in Ideas`
         : 'Copy added to Ideas',
     key: 'trip',
-    action: { label: 'Undo', run: () => void undo(id) },
+    action: { label: 'Undo', run: () => void takeBack() },
   });
 }
 
@@ -145,6 +147,7 @@ export function moveStop(
       : others.length
         ? `, ${others.length} more later`
         : '';
+  const takeBack = undoLast(trip.id);
   toast({
     ...((clash || lands) && { tone: 'info' as const }),
     message: clash
@@ -156,7 +159,7 @@ export function moveStop(
             `Moved${time ? ` to ${time}` : ''}${also}`
           : `${item.label} ${where}${day && at ? ` at ${at}` : ''}${also}`,
     key: 'trip',
-    action: { label: 'Undo', run: () => void undo(trip.id) },
+    action: { label: 'Undo', run: () => void takeBack() },
   });
 }
 

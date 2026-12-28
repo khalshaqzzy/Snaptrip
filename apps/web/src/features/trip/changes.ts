@@ -176,7 +176,7 @@ export function differences(
   return [
     ...pair(a.label, b.label),
     ...pair(day(before, a.dayId), day(after, b.dayId)),
-    ...pair(timeText(a, null) ?? 'no time', timeText(b, null) ?? 'no time'),
+    ...pair(timeText(a, null, before) ?? 'no time', timeText(b, null, after) ?? 'no time'),
     ...pair(amount(bookingOf(before, a)?.amountIdr), amount(bookingOf(after, b)?.amountIdr)),
   ];
 }

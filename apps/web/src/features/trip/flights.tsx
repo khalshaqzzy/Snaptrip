@@ -1,10 +1,12 @@
 import {
   airportZone,
   chooseOfferOps,
+  daysBetween,
   isBooked,
   bookingOf,
   isOfferStale,
   previewOps,
+  sensibleOrder,
   toInstant,
   type Offer,
 } from '@snaptrip/shared';
@@ -44,10 +46,7 @@ export function FlightsDialog() {
 function lastSearch(offers: Record<string, Offer>): Offer[] {
   const all = Object.values(offers);
   const newest = all.reduce((max, o) => (o.capturedAt > max ? o.capturedAt : max), '');
-  return all
-    .filter((o) => o.capturedAt === newest)
-    .sort((a, b) => a.amountIdr - b.amountIdr)
-    .slice(0, 5);
+  return sensibleOrder(all.filter((o) => o.capturedAt === newest)).slice(0, 5);
 }
 
 function Flights() {
@@ -347,6 +346,7 @@ function Way({ segments }: { segments: Offer['outbound'] }) {
         60_000
       : null;
   const stops = segments.slice(0, -1).map((s) => s.to);
+  const days = daysBetween(first.departDate, last.arriveDate);
   return (
     <span className="grid grid-cols-[auto_minmax(3rem,1fr)_auto] items-center gap-x-2.5">
       <span className="col-span-3 mb-0.5 text-xs text-slate">
@@ -373,8 +373,13 @@ function Way({ segments }: { segments: Offer['outbound'] }) {
       <span className="text-right">
         <span className="block font-semibold">
           {last.arriveTime}
-          {last.arriveDate !== first.departDate && (
-            <span className="ml-1 text-2xs text-slate">{dayMonth(last.arriveDate)}</span>
+          {days > 0 && (
+            <span
+              className={cx('ml-1 text-2xs', days > 1 ? 'font-semibold text-warn' : 'text-slate')}
+            >
+              {days > 1 && `${days} days later, `}
+              {dayMonth(last.arriveDate)}
+            </span>
           )}
         </span>
         <span className="block text-xs text-slate">{last.to}</span>

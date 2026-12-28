@@ -393,6 +393,14 @@ export function Feed({ state }: { state: ReturnType<typeof useFeedFilters> }) {
       </div>
     );
   }
+  // What is here belongs to another search, and this one cannot be asked for.
+  if (feed.isPlaceholderData && feed.fetchStatus === 'paused') {
+    return (
+      <EmptyState art={<Koper mood="worried" className="size-16" />} title="You are offline">
+        These trips appear by themselves once you are connected again.
+      </EmptyState>
+    );
+  }
   if (feed.isError && !entries.length) {
     return (
       <LoadFailed

@@ -20,6 +20,7 @@ import {
   rememberEdit,
   savedVersion,
   tripKey,
+  useEdits,
 } from './edits.js';
 import { useCompose } from './ask.js';
 import { changedStops } from './changes.js';
@@ -113,6 +114,8 @@ interface Wire {
   sending: { prompt: string } | null;
   /** Why the last message could not be sent. */
   problem: string | null;
+  /** That was because of changes that were not saved, so it is over once they are. */
+  unsaved?: boolean;
   /** The last run whose result this traveler has seen. */
   seen: string | null;
 }
@@ -229,6 +232,8 @@ export function useKoper(tripId: string): Koper {
   });
   const stored = useWire((s) => s[tripId]);
   const ended = useSessionEnded();
+  const { queue, clash } = useEdits(tripId);
+  const unsaved = queue.length > 0 || clash !== null;
   const [first] = useState(() => wireOf(tripId));
   const wire = stored ?? first;
   const turns = useMemo(() => query.data?.turns ?? [], [query.data]);
@@ -265,7 +270,7 @@ export function useKoper(tripId: string): Koper {
     retryLoad: () => void query.refetch(),
     active,
     sending: wire.sending,
-    problem: wire.problem,
+    problem: wire.unsaved && !unsaved ? null : wire.problem,
     // Signed out it cannot connect, and the page says that instead.
     lost: wire.lost && active !== null && !ended,
     unseen: last && !active && wire.seen !== last.run.id ? last : null,
@@ -289,12 +294,12 @@ export const clearProblem = (tripId: string) => setWire(tripId, { problem: null 
 /** Runs a request that starts a run. The words stay on screen whatever happens. */
 async function begin(tripId: string, prompt: string, start: () => Promise<Run>): Promise<boolean> {
   if (wireOf(tripId).sending) return false;
-  setWire(tripId, { sending: { prompt }, problem: null });
+  setWire(tripId, { sending: { prompt }, problem: null, unsaved: false });
   try {
     // Koper has to see the plan the way it is on screen.
     const problem = await notSaved(tripId);
     if (problem) {
-      setWire(tripId, { problem });
+      setWire(tripId, { problem, unsaved: true });
       return false;
     }
     addRun(tripId, await start());

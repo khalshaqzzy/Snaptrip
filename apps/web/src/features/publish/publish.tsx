@@ -16,10 +16,10 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { data, errorCode, errorSentence, persist, queryClient } from '../../lib/data/client.js';
 import { dateSpan, dayMonthLong, plural, sentence } from '../../lib/format.js';
-import { useDebounced, useDraft, useTitle } from '../../lib/hooks.js';
+import { useDebounced, useDraft, useOnline, useTitle } from '../../lib/hooks.js';
 import { Button } from '../../ui/button.js';
 import { cx } from '../../ui/cx.js';
-import { Notice, Skeleton } from '../../ui/feedback.js';
+import { Notice, Offline, Skeleton } from '../../ui/feedback.js';
 import { Field, Input, Switch } from '../../ui/fields.js';
 import { Koper } from '../../ui/koper.js';
 import { CostPanel } from '../../ui/money.js';
@@ -28,6 +28,7 @@ import { Segmented } from '../../ui/segmented.js';
 import { toast } from '../../ui/toast.js';
 import { SignedInOnly, SignedOut } from '../account/gate.js';
 import { useSessionEnded } from '../../app/session.js';
+import { notSaved, retrySaving, useEdits } from '../trip/edits.js';
 import { today } from '../remix/setup.js';
 import { StoryDays, StoryHead } from '../story/parts.js';
 import { TakeDownDialog } from '../story/story.js';
@@ -108,6 +109,11 @@ function Editor({ doc }: { doc: TripDocument }) {
   const [takeDown, setTakeDown] = useState(false);
   const [fixed, setFixed] = useState(false);
   const signedOut = useSessionEnded();
+  const online = useOnline();
+  // What people would see is the saved plan, and something taken out since would still be in it.
+  const { failure, clash } = useEdits(tripId);
+  const unsaved = clash !== null || failure !== null;
+  useEffect(() => retrySaving(tripId), [tripId]);
 
   const publication = useQuery({
     queryKey: ['publication', tripId],
@@ -144,6 +150,8 @@ function Editor({ doc }: { doc: TripDocument }) {
   }, []);
   const publish = useMutation({
     mutationFn: async () => {
+      // The button does not wait for an edit on its way, so this does.
+      if (await notSaved(tripId)) throw new Unsaved();
       await photosSaved();
       const request = { tripId, ...choices, title: choices.title.trim() };
       return data()
@@ -185,7 +193,10 @@ function Editor({ doc }: { doc: TripDocument }) {
   const badPhoto = about === 'photo' ? (publication.data?.photoId ?? null) : null;
   // Refused by the server before anyone had to look at it.
   // A session that ended has its own message, which goes once the traveler is back.
-  const failed = publish.isError && errorCode(publish.error) !== 'UNAUTHORIZED';
+  const failed =
+    publish.isError &&
+    errorCode(publish.error) !== 'UNAUTHORIZED' &&
+    !(publish.error instanceof Unsaved);
   const answer = failed ? errorSentence(publish.error) : null;
   const sameTitle = sent === null || sent === choices.title;
   const onTitle = answer?.startsWith('The title ') ?? false;
@@ -212,7 +223,14 @@ function Editor({ doc }: { doc: TripDocument }) {
       <Button
         className={className}
         busy={publish.isPending || checking}
-        disabled={cannot || noTitle || badTitle || state === 'hidden_by_operator' || !preview.data}
+        disabled={
+          cannot ||
+          noTitle ||
+          badTitle ||
+          unsaved ||
+          state === 'hidden_by_operator' ||
+          !preview.data
+        }
         onClick={() => publish.mutate()}
       >
         {checking ? 'Checking' : 'Publish'}
@@ -262,6 +280,31 @@ function Editor({ doc }: { doc: TripDocument }) {
           )}
         >
           {signedOut && <SignedOut>Sign in to publish. What you wrote here is kept.</SignedOut>}
+          {!online && <Offline />}
+          {unsaved && !signedOut && !live && (
+            <Notice
+              tone="stop"
+              role="alert"
+              title={
+                clash ? 'A change waits for your choice' : 'Your last changes are not saved yet'
+              }
+              action={
+                clash ? (
+                  <Button asChild size="sm">
+                    <Link to={`/trip/${tripId}`}>Back to the trip</Link>
+                  </Button>
+                ) : (
+                  <Button size="sm" onClick={() => retrySaving(tripId)}>
+                    Try again
+                  </Button>
+                )
+              }
+            >
+              {clash
+                ? 'It was also changed in another window. Choose which one counts before you publish.'
+                : 'What people will see does not have them. Save them before you publish.'}
+            </Notice>
+          )}
           <Standing
             // What was wrong the last time says nothing once a newer try got another answer.
             state={state === 'rejected' && (!refused || complaint) ? 'private' : state}
@@ -441,6 +484,8 @@ function Editor({ doc }: { doc: TripDocument }) {
   );
 }
 
+/** Changes of the plan are not saved. The page says so by itself. */
+class Unsaved extends Error {}
 /** Sent, and nobody can say yet what came of it. */
 class Unconfirmed extends Error {}
 

@@ -574,10 +574,18 @@ function TurnView({
             onShown={() => setTold(true)}
           />
         )}
+        {turn.text !== '' && !spoken && (
+          <details className="group text-sm text-slate">
+            <summary className="hit w-fit cursor-pointer rounded-sm font-medium hover:text-ink">
+              What Koper said about it
+            </summary>
+            <p className="mt-1.5 whitespace-pre-line">{turn.text}</p>
+          </details>
+        )}
         {turn.question && last && <Choices turn={turn} />}
         {koper.lost && working && (
           <EndNote
-            text="The connection was lost. Koper keeps working."
+            text="The connection was lost. Koper may be done by now."
             action="Connect again"
             onAction={() => reconnect(trip.id)}
           />
@@ -735,17 +743,21 @@ function LooseEnds({ findings }: { findings: Diagnostic[] }) {
 }
 
 const STAYS = /^((compare|find a cheaper) stay|bandingkan penginapan)/i;
+/** Another look at the fares for this trip. With more words, such as other hours, it is for Koper. */
+const FARES =
+  /^(compare flights|bandingkan penerbangan|(search|find|check|look for) (the )?(flights|fares)( again| now)?$|(cek|cari) (tiket|penerbangan|pesawat|tiket pesawat)( lagi)?$)/i;
+const BOOK = /^(book the (stay|flights)|pesan (penginapan|hotel|penerbangan|tiket pesawat))/i;
 /** Whether a suggestion still has something to work on. */
 const possible = ({ doc }: Trip, text: string) => !STAYS.test(text) || openStay(doc) !== undefined;
 
 /** A suggestion the page can do itself opens that place; anything else is the next message. */
 function followUp(trip: Trip, text: string, scope: RunScope | null = null): void {
   const stay = openStay(trip.doc);
-  if (/^(compare flights|bandingkan penerbangan)/i.test(text)) openDialog({ kind: 'flights' });
+  if (FARES.test(text)) openDialog({ kind: 'flights' });
   else if (stay && STAYS.test(text)) {
     openDialog({ kind: 'stays', itemId: stay.id });
-  } else if (/^book the (stay|flights)/i.test(text)) {
-    const type = /stay/i.test(text) ? 'stay' : 'flight';
+  } else if (BOOK.test(text)) {
+    const type = /stay|penginapan|hotel/i.test(text) ? 'stay' : 'flight';
     const item = Object.values(trip.doc.items).find((i) => i.type === type);
     if (item) openDialog({ kind: 'book', itemId: item.id });
   } else if (/^(review changes|lihat perubahan)/i.test(text)) openDialog({ kind: 'remix' });
@@ -1249,12 +1261,14 @@ function Receipt({ turn }: { turn: Turn }) {
   const rows = tellingChanges(receipt);
   const kept = receipt.protectedIds.length;
   const common = rows[0]?.action;
-  const added = rows.filter((r) => r.entity === 'item' && r.action === 'added').length;
+  // Notes are no stops, in the days below neither.
+  const isStop = (r: ChangeRowData) => r.entity === 'item' && r.stop?.type !== 'note';
+  const added = rows.filter((r) => isStop(r) && r.action === 'added').length;
   // A whole new plan reads as its days. Its stops are on the page already.
   const draft =
     added > SHORT &&
     (daysIn(turn) || receipt.changes.some((c) => c.entity === 'brief')) &&
-    added === rows.filter((r) => r.entity === 'item').length;
+    added === rows.filter(isStop).length;
   const about = rows.find((r) => r.entity === 'brief');
   // More people or nights change prices too, but the traveler asked for one thing.
   const details =
