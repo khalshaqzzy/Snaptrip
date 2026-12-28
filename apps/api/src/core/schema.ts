@@ -210,6 +210,8 @@ export interface UndoOutcome {
 
 /** A story waiting for the safety check, with the drafts its photos come from. */
 export interface PendingStory {
+  /** Tells this check from an earlier one of the same trip. */
+  id: string;
   story: PublicStorySnapshot;
-  photoIds: string[];
+  photos: { id: string; caption: string }[];
 }

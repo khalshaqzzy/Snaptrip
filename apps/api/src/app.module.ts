@@ -10,7 +10,7 @@ import {
 import { HttpException } from '@nestjs/common';
 import { APP_FILTER, NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
-import type { Request, Response } from 'express';
+import express, { type Request, type Response } from 'express';
 import { History } from './agent/history.js';
 import { Koper } from './agent/koper.js';
 import { Stays } from './agent/stays.js';
@@ -37,6 +37,7 @@ import { HealthController } from './health/health.controller.js';
 import { Readiness } from './health/readiness.js';
 import { createHandlers } from './http/handlers.js';
 import { answerErrors, createApiRouter } from './http/router.js';
+import { Feed } from './feed/feed.js';
 import { Handoff } from './handoff/handoff.js';
 import { Flights } from './kiwi/flights.js';
 import { Kiwi } from './kiwi/kiwi.js';
@@ -48,7 +49,9 @@ import { Intents } from './intents/intents.js';
 import { PrivateFiles, type Shelf } from './media/files.js';
 import { PhotoController } from './media/photo.controller.js';
 import { Photos } from './media/photos.js';
+import { PublicFiles } from './media/public-files.js';
 import { Proofs } from './proofs/proofs.js';
+import { Publications } from './publish/publications.js';
 import { Remixes } from './remix/remixes.js';
 import { Agent } from './runs/agent.js';
 import { RunLog } from './runs/run-log.js';
@@ -140,8 +143,27 @@ const services = (settings: Config): FactoryProvider[] => [
       gemini: Gemini,
     ) => new Koper(c, model, history, { runtime, log, flights, live, places, gemini }),
   },
-  provide(Runs, db, Units, Runtime, config, Limits, Log, TripStore, Approvals, RunLog, Agent),
-  provide(Stories, db, Runtime),
+  {
+    provide: PublicFiles,
+    inject: [config],
+    useFactory: (c: Config) => new PublicFiles(c.publicDir),
+  },
+  provide(Stories, db, Units, Runtime, Log, TripStore, PublicFiles),
+  provide(Feed, db),
+  provide(
+    Runs,
+    db,
+    Units,
+    Runtime,
+    config,
+    Limits,
+    Log,
+    TripStore,
+    Approvals,
+    RunLog,
+    Agent,
+    Stories,
+  ),
   {
     provide: PrivateFiles,
     inject: [config],
@@ -149,6 +171,21 @@ const services = (settings: Config): FactoryProvider[] => [
   },
   provide(Photos, db, Units, Runtime, TripStore, PrivateFiles),
   provide(Proofs, db, Units, Runtime, Log, TripStore, PrivateFiles, Gemini),
+  provide(
+    Publications,
+    db,
+    Units,
+    Runtime,
+    Log,
+    TripStore,
+    Photos,
+    LiveContexts,
+    PrivateFiles,
+    PublicFiles,
+    Gemini,
+    Spend,
+    config,
+  ),
   provide(Trips, db, Units, Runtime, TripStore, Approvals, Runs, Stories, PrivateFiles, Log),
   provide(Remixes, Units, Runtime, TripStore, Runs, Stories),
   provide(Intents, db, Units, Runtime, Trips, Runs, Stories, Remixes),
@@ -162,7 +199,20 @@ const services = (settings: Config): FactoryProvider[] => [
   provide(Readiness, db, config, Log),
   {
     provide: SweepList,
-    inject: [Sessions, SignIn, Intents, Flights, Places, Proofs, Photos, PrivateFiles, db],
+    inject: [
+      Sessions,
+      SignIn,
+      Intents,
+      Flights,
+      Places,
+      Proofs,
+      Photos,
+      PrivateFiles,
+      PublicFiles,
+      Stories,
+      Publications,
+      db,
+    ],
     useFactory: (
       sessions: Sessions,
       signIn: SignIn,
@@ -172,6 +222,9 @@ const services = (settings: Config): FactoryProvider[] => [
       proofs: Proofs,
       photos: Photos,
       files: PrivateFiles,
+      publicFiles: PublicFiles,
+      stories: Stories,
+      publications: Publications,
       database: Db,
     ) =>
       new SweepList([
@@ -183,6 +236,8 @@ const services = (settings: Config): FactoryProvider[] => [
         { name: 'booking files', run: () => proofs.sweep() },
         { name: 'photos', run: () => photos.sweep() },
         { name: 'files without a row', run: () => files.sweep(knownFiles(database)) },
+        { name: 'public photos', run: () => publicFiles.sweep((slugs) => stories.open(slugs)) },
+        { name: 'publishing', run: () => publications.resume() },
       ]),
   },
   provide(Sweeper, Log, SweepList),
@@ -228,7 +283,9 @@ export async function createApp(
     runs: app.get(Runs),
     approvals: app.get(Approvals),
     stories: app.get(Stories),
+    publications: app.get(Publications),
     remixes: app.get(Remixes),
+    feed: app.get(Feed),
     store: app.get(TripStore),
     flights: app.get(Flights),
     handoff: app.get(Handoff),
@@ -262,5 +319,12 @@ export async function createApp(
       },
     }),
   );
+  // In production Caddy serves these, and this process is not asked.
+  if (!settings.production) {
+    app.use(
+      '/uploads',
+      express.static(settings.publicDir, { index: false, cacheControl: false, redirect: false }),
+    );
+  }
   return app;
 }

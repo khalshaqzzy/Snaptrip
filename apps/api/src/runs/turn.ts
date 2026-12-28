@@ -52,6 +52,8 @@ export class Turn {
   /** True once a change waits for the traveler. The turn then ends. */
   held = false;
   tokens = { input: 0, output: 0 };
+  /** How often each tool was used, for the log. */
+  readonly tools = new Map<string, number>();
 
   /** The version this turn has seen. A newer edit of the traveler wins over what it sends. */
   private seen = 0;

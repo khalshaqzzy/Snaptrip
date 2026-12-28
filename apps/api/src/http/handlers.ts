@@ -5,6 +5,8 @@ import { HOUR_MS } from '../core/runtime.js';
 import type { Limits } from '../core/limits.js';
 import type { Intents } from '../intents/intents.js';
 import type { Photos } from '../media/photos.js';
+import type { Feed } from '../feed/feed.js';
+import type { Publications } from '../publish/publications.js';
 import type { Proofs } from '../proofs/proofs.js';
 import type { Remixes } from '../remix/remixes.js';
 import type { Flights } from '../kiwi/flights.js';
@@ -24,7 +26,9 @@ export interface Services {
   runs: Runs;
   approvals: Approvals;
   stories: Stories;
+  publications: Publications;
   remixes: Remixes;
+  feed: Feed;
   store: TripStore;
   flights: Flights;
   handoff: Handoff;
@@ -34,10 +38,6 @@ export interface Services {
   proofs: Proofs;
   photos: Photos;
 }
-
-const later = (): never => {
-  throw new SnaptripError('UPSTREAM_DEGRADED', 'This part of Snaptrip is not available yet');
-};
 
 /** What each endpoint of the registry does. Signing in is added where the response is at hand. */
 export function createHandlers(s: Services): Omit<Handlers, 'session'> {
@@ -143,8 +143,9 @@ export function createHandlers(s: Services): Omit<Handlers, 'session'> {
       restore: ({ photoId }, { userId }) => s.photos.restore(userId, photoId),
     },
     feed: {
-      list: later,
-      saved: later,
+      list: ({ filters, cursor }, caller) =>
+        s.feed.list(filters, cursor, caller.session?.userId ?? null),
+      saved: (_input, { userId }) => s.feed.saved(userId),
       save: async ({ slug }, { userId }) => {
         await s.stories.save(userId, slug);
         return {};
@@ -159,20 +160,33 @@ export function createHandlers(s: Services): Omit<Handlers, 'session'> {
         const { story, ownerId } = await s.stories.published(slug);
         return { story, isOwner: ownerId !== null && ownerId === caller.session?.userId };
       },
-      preview: later,
-      publish: later,
-      publication: later,
-      unpublish: later,
-      report: later,
-      hide: later,
+      preview: (input, { userId }) => s.publications.preview(userId, input),
+      publish: (input, { userId }) => {
+        s.limits.take(`publish:${userId}`, { max: 20, perMs: HOUR_MS });
+        return s.publications.publish(userId, input);
+      },
+      publication: ({ tripId }, { userId }) => s.publications.state(userId, tripId),
+      unpublish: async ({ slug }, { userId }) => {
+        await s.stories.unpublish(userId, slug);
+        return {};
+      },
+      report: async ({ slug, reason }, caller) => {
+        s.limits.take(`reports:${caller.limitKey}`, { max: 10, perMs: HOUR_MS });
+        await s.stories.report(slug, reason);
+        return {};
+      },
+      hide: async ({ slug }) => {
+        await s.stories.hide(slug);
+        return {};
+      },
     },
     remix: {
       start: async ({ clientRequestId, ...request }, { userId }) => {
         const { trip, run } = await s.remixes.start(userId, clientRequestId, request);
         return { trip: trip.doc, run };
       },
-      diff: later,
-      restore: later,
+      diff: ({ tripId }, { userId }) => s.remixes.diff(userId, tripId),
+      restore: (input, { userId }) => s.remixes.restore(userId, input),
     },
   };
 }

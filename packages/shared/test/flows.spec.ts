@@ -10,7 +10,7 @@ import {
   type ExtractedBooking,
   type Offer,
 } from '../src/index.js';
-import { applied, newId, NOW, trip } from './helpers.js';
+import { applied, newId, NOW, stop, trip } from './helpers.js';
 
 const segment = (departDate: string, departTime: string, from: string, to: string) => ({
   from,
@@ -169,6 +169,37 @@ describe('buildStorySnapshot', () => {
       byCategory: { flight: 1_500_001 },
     });
     expect(story.dates).toBeNull();
+  });
+
+  it('says nothing of the home city for someone who goes over land', () => {
+    const publicStops = (origin: string, destination: string) => {
+      const doc = trip({ origin, destinations: [destination] });
+      const day = (n: number) => doc.days[n]!.id;
+      const ride = (id: string, dayId: string, label: string, at: string) =>
+        stop(id, dayId, at, 60, { type: 'transfer', label });
+      const planned = applied(doc, [
+        ride('out', day(0), 'Train from Jakarta Gambir', '07:00'),
+        stop('walk', day(0), '12:00'),
+        ride('taxi', day(1), 'Taxi to the hills', '09:00'),
+        stop('view', day(1), '11:00'),
+        ride('back', day(2), 'Car to CGK area', '17:00'),
+      ]).doc;
+      return buildStorySnapshot(planned, {
+        slug: 'x',
+        title: 'x',
+        tripState: 'planned',
+        includeCosts: false,
+        includeDates: false,
+        publishedAt: NOW,
+      }).days.flatMap((d) => d.stops.filter((s) => s.type === 'transfer').map((s) => s.label));
+    };
+    expect(publicStops('Jakarta', 'Bandung')).toEqual([
+      'Way to Bandung',
+      'Taxi to the hills',
+      'Way home',
+    ]);
+    // Someone who shows their own city hides nothing by leaving its name out.
+    expect(publicStops('Jakarta', 'Jakarta')).toContain('Train from Jakarta Gambir');
   });
 
   it('names flights without the home airport and puts stops in the order they happen', () => {

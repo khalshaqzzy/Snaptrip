@@ -23,15 +23,16 @@ running on its mock
 | 5.2 Google places and routes | yes | integration tests with a replaced Google | not run with this code |
 | 5.3 Koper on DeepSeek (ADR 0007, 0009) | yes | integration tests with a replaced model | not run, no key |
 | 5.4 Booking files and draft photos | yes | integration tests with a replaced reader | not run with this code |
+| 6 Explore, copies, publishing, contract suite over HTTP | yes | integration tests with replaced providers | not run with this code |
 
-Nothing is deployed and there is no CI workflow. All screens run on the mock. Endpoints of Phase 6 (feed, comparison of a copy, publishing) answer
-`UPSTREAM_DEGRADED` (“not available yet”) until they are built.
+Nothing is deployed and there is no CI workflow. All screens run on the mock. The API answers every endpoint of the
+contract.
 They were checked by eye in headless Chromium at 1440, 1024, 768, 390 and 360 px.
 
 ## Verification (28 December 2026)
 
-- `pnpm verify`: all 10 checks pass, 563 unit tests.
-- `pnpm test:integration`: 104 tests pass on PostgreSQL 17, through the HTTP provider of the web app.
+- `pnpm verify`: all 10 checks pass, 579 unit tests.
+- `pnpm test:integration`: 155 tests pass on PostgreSQL 17, through the HTTP provider of the web app.
 - `pnpm test:e2e` was **not run** in this session: the machine cannot install the browser. The last run, before this branch, had 21
   passed and 1 skipped (journeys 1 to 4, a new trip as a guest, and recovery from failures, at 1440 and 390 px, with axe).
 
@@ -40,7 +41,7 @@ They were checked by eye in headless Chromium at 1440, 1024, 768, 390 and 360 px
 - What the API must keep for the web app to work, screen by screen: [Building the backend](#building-the-backend-what-the-web-app-depends-on)
   at the end of this file. Shared functions and the behaviour of the agent: `docs/api-and-agent-notes.md`. Read both before Phases 4 to 7.
 - Decisions for the API: `docs/adr/0004` (HTTP boundary), `0005` (runs), `0006` (live Google content), `0008` (structure and
-  storage) and `0009` (the loop of the agent) are built.
+  storage) `0009` (the loop of the agent) and `0010` (public trips) are built.
 - What the reviews of the backend changed and what was declined: `docs/backend-reviews.md`.
 - The design and its rules: `docs/design/DESIGN.md`. What the reviews changed and what was declined:
   `docs/design/reviews.md`.
@@ -79,7 +80,8 @@ They were checked by eye in headless Chromium at 1440, 1024, 768, 390 and 360 px
 
 ## Next step
 
-1. Phase 6: importer and feed, comparison of a copy, publishing. The provider contract suite then runs over HTTP.
+1. Phase 7: connect the web app (`loadDataProvider`, the proxy of the dev server, gaps 3 to 11 below), then `pnpm test:e2e` against the API.
+   Before that: `pnpm db:migrate && pnpm seed:import`. A development database of an earlier state of this branch has to be made anew.
 2. The owner fills in `DEEPSEEK_API_KEY` and runs `scripts/spikes/deepseek.mjs` (ADR 0007). Then the instructions in
    `apps/api/src/agent/prompt.ts` need a round of live runs.
 3. Fourteen of the 26 curated trips are still to be written (content ledger in `implementationPhases.md`).
@@ -116,6 +118,8 @@ Gaps in the contract or the web app. Each is small now and expensive later.
 | 6 | Proofs have the states `uploaded`, `validating` and `extracting`, but no screen shows or polls them | Such a file has no label, and its review is empty | Answer `proofs.upload` when reading is done (section 9), or add polling and a label |
 | 7 | The ride window shows only routes with status `ok` | An `estimated` route reads as “No route found” | Show it with the word “about”, or do not send it there |
 | 9 | A link `/?intent=<id>` acts at once in the account of whoever opens it signed in | A stranger could start a trip there, once per link | Ask first when the request was made in another browser. Decide when the web app is connected |
+| 10 | A refusal about a stop reads as “The title below needs another wording” | The traveler changes the wrong thing | Show `reason` when it is not about the title |
+| 11 | A check that was given up after a day ends as `private` without a word | “Checking” disappears | Say so on the page |
 | 8 | A feed cursor can answer `STALE` | “Try again” sends the same cursor and fails again | Use a keyset cursor, which never goes stale |
 
 ### 2. Replacing the mock

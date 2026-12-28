@@ -23,7 +23,7 @@
 | **Phase 3** | Frontend ReAct Stream UI, Approvals, Undo, Flights/OTA Handoff & Multimodal Proof Reconciliation | Dec 30 PM *(hard stop 22:00)* | `G-FE` | `done` on the mock | Phase 2 |
 | **Phase 4** | Backend Core — PostgreSQL 17 Migrations, Google OAuth, Guest Intents, Trips, `applyOps`, Approvals & Undo | Dec 31 | — | `done` | Phase 0 |
 | **Phase 5** | Backend External Adapters & ReAct Harness — Kiwi MCP, Google Maps Platform, DeepSeek SSE Loop & PDF Proof Extraction | Jan 1 – Jan 2 AM | — | `done`, live checks open | Phase 4 |
-| **Phase 6** | Backend Social, 26 Blueprints Importer, Live Remix Orchestration, Publishing/Moderation & TOS/Quota Audit | Jan 2 PM | `G-BE` | `in_progress` | Phase 5 |
+| **Phase 6** | Backend Social, 26 Blueprints Importer, Live Remix Orchestration, Publishing/Moderation & TOS/Quota Audit | Jan 2 PM | `G-BE` | `done`, live checks open | Phase 5 |
 | **Phase 7** | Full-Stack Frontend ↔ Backend Integration, Real SSE/OAuth/Maps Wiring & Live Provider Verification | Jan 3 *(P0 Feature Freeze)* | `G-INT` | `not_started` | Phase 3, Phase 6 |
 | **Phase 8** | Containerization (`api`/`edge` Non-Root Dockerfiles), Two-Volume Caddy 2 Edge & Local Production Parity | Jan 4 AM | `G-CONTAINER` | `not_started` | Phase 7 |
 | **Phase 9** | GitHub Actions CI/CD, GCP Provisioning, Live Production Deployment, Smoke Checks & 10× Demo Rehearsal | Jan 4 PM – Jan 5 | `G-DEPLOY` | `not_started` | Phase 8 |
@@ -225,7 +225,7 @@ Because the entire frontend is built before the backend, these six safeguards pr
 ---
 
 ### Phase 5 — Backend External Adapters, Streaming ReAct Harness & Multimodal Proof Engine
-**Status:** `in_progress` | **Target:** Jan 1 – Jan 2 AM | **Dependencies:** Phase 4
+**Status:** `done` 28 Dec 2026, live checks open | **Target:** Jan 1 – Jan 2 AM | **Dependencies:** Phase 4
 
 #### 5.1 Kiwi MCP Wrapper & Deterministic OTA Deep-Link Builder
 **Status:** `done` 28 Dec 2026, reviewed twice (`docs/backend-reviews.md`); live checks open
@@ -259,30 +259,30 @@ Because the entire frontend is built before the backend, these six safeguards pr
 ---
 
 ### Phase 6 — Backend Social Feed, Blueprint Seeder, Live Remix & Publishing/Moderation
-**Status:** `in_progress` | **Gate:** `G-BE` | **Target:** Jan 2 PM | **Dependencies:** Phase 5
+**Status:** `done` 28 Dec 2026 | **Gate:** `G-BE` | **Target:** Jan 2 PM | **Dependencies:** Phase 5
 
 #### 6.1 Seed Importer, Infinite-Scroll Explore Feed & Saves
-**Status:** `in_progress`
+**Status:** `done` 28 Dec 2026, reviewed twice (`docs/backend-reviews.md`). 12 of 26 trips are written
 - **Deliverables:**
   - Idempotent seed importer (`pnpm seed:import`) loading curated blueprints from `content/blueprints/` into `stories` + derived `feed_entries` (Trip Blueprint, Day Spotlight, Route Guide) referencing static WebP assets in `uploads_public/seed/<slug>/`.
   - `GET /api/feed` with keyset cursor pagination `(frozenSortKey, publishedAt, id)`, filters (destination, duration, IDR budget tier, vibe, sort), and `POST/DELETE /api/saves/:slug` + `GET /api/saves`.
 - **Acceptance Checks:** Cursor remains duplicate-free under concurrent publishes; `/api/feed` triggers zero Maps/DeepSeek/Vertex calls and responds ≤500 ms p95 (`FR-18`, `NFR-02`, `NFR-05`).
 
 #### 6.2 Option A Live AI Remix Orchestration
-**Status:** `not_started`
+**Status:** `done` 28 Dec 2026, reviewed twice; live checks open
 - **Deliverables:**
   - `POST /api/remix` taking Quick Setup inputs + source story slug, cloning structure into a clean private `TripDocument` (stripping private proofs, paid flags, personal photos, and live quotes; keeping old totals strictly as historical reference), triggering an initial ReAct Remix run (exempt from >40% gate on unlocked forked items), and exposing `GET /api/trips/:id/remix-diff` (`Kept / Adapted / Needs Attention`) + `POST /api/trips/:id/remix-restore/:itemId`.
 - **Acceptance Checks:** Forked trip contains zero source proofs/payments/photos; Remix diff and restore work cleanly (`FR-19`).
 
 #### 6.3 Community Story Publishing, Safety Check, `410 Gone` Unpublish & Moderation
-**Status:** `not_started`
+**Status:** `done` 28 Dec 2026, reviewed twice (ADR 0010); live checks open
 - **Deliverables:**
   - Private draft story photo upload (`uploads_private/story-drafts/`), allowlist-sanitized `POST /api/trips/:id/publish-preview` and `POST /api/trips/:id/publish` running automated content-safety check + `sharp` EXIF/GPS-stripped WebP copy to `uploads_public/stories/<storyId>/`, minting `/t/:slug`, and inserting into `feed_entries`.
   - Owner `POST /api/stories/:slug/unpublish`, user `POST /api/stories/:slug/report`, and operator `POST /api/stories/:slug/hide`: immediately removes Explore entry, deletes public WebP directory, makes `GET /api/stories/:slug` return **HTTP `410 Gone`**, blocks republish while `hidden_by_operator`, and mints a new slug on valid republish.
 - **Acceptance Checks:** Allowlist test proves zero PNRs/receipts/notes/emails in public snapshot; EXIF/GPS verified absent from published WebP; Unpublish returns `410` and deletes public files (`FR-17`, `FR-20`).
 
 #### 6.4 Backend Rate Limiting, Spend Caps, Telemetry & Contract Gate
-**Status:** `not_started`
+**Status:** `done` 28 Dec 2026: the whole contract suite passes over HTTP with replaced providers
 - **Deliverables:**
   - Per-user & IP rate limiters on AI runs, uploads, intents, and remix; global daily spend cap; structured PII-free telemetry per turn (tools, latency, tokens, Maps SKUs).
   - Run the **entire `providerContract.spec.ts` suite through `HttpDataProvider` against the running NestJS API** (with external providers faked) + sentinel-value TOS scan across `trips`, `trip_ops`, `run_events`, transcripts, and story snapshots.

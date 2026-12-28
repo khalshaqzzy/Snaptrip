@@ -120,6 +120,7 @@ export class Toolbox {
     if (!isTool(name)) return `There is no tool ${name}.`;
     const input = parse(name, given);
     if (!input.ok) return `Not run, the arguments are wrong: ${input.problem}`;
+    this.turn.tools.set(name, (this.turn.tools.get(name) ?? 0) + 1);
     const label = LABELS[name];
     const callId = this.s.runtime.id('call');
     if (label) {
@@ -589,6 +590,7 @@ export class Toolbox {
       parts: [{ text: [question, ...about.filter(Boolean)].join('\n') }],
       search: true,
       maxTokens: 700,
+      userId: this.turn.ownerId,
       signal: AbortSignal.any([this.turn.signal, AbortSignal.timeout(RESEARCH_MS)]),
     });
     await this.turn.emit({

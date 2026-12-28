@@ -21,6 +21,7 @@ import type { Unit, Units } from '../core/unit.js';
 import type { StoredTrip, TripStore } from '../trips/trip-store.js';
 import type { Agent, Finished } from './agent.js';
 import { toRun, type EventBody, type RunLog, type RunRow } from './run-log.js';
+import type { Stories } from '../stories/stories.js';
 import { Turn, TurnClosed } from './turn.js';
 
 const ACTIVE: Run['status'][] = ['queued', 'running'];
@@ -71,6 +72,7 @@ export class Runs implements OnModuleInit, BeforeApplicationShutdown {
     private readonly approvals: Approvals,
     private readonly events: RunLog,
     private readonly agent: Agent,
+    private readonly stories: Stories,
   ) {}
 
   /**
@@ -353,6 +355,7 @@ export class Runs implements OnModuleInit, BeforeApplicationShutdown {
       ms: Math.round(performance.now() - started),
       input_tokens: input,
       output_tokens: output,
+      tools: [...turn.tools].map(([name, times]) => `${name}:${times}`).join(' '),
     });
   }
 
@@ -400,7 +403,23 @@ export class Runs implements OnModuleInit, BeforeApplicationShutdown {
         })
         .where('id', '=', runId)
         .execute();
+      if (ending.status === 'completed' && run.kind === 'remix' && trip.remix) {
+        await this.countCopy(tx, run, trip.remix.source.slug, trip.ownerId);
+      }
     });
+  }
+
+  /** A trip that was copied once counts once, however many runs it took to adapt it. */
+  private async countCopy(tx: Tx, run: RunRow, slug: string, userId: string): Promise<void> {
+    const before = await tx
+      .selectFrom('agent_runs')
+      .select('id')
+      .where('trip_id', '=', run.trip_id)
+      .where('kind', '=', 'remix')
+      .where('status', '=', 'completed')
+      .where('id', '<>', run.id)
+      .executeTakeFirst();
+    if (!before) await this.stories.countCopy(tx, slug, userId);
   }
 
   /** The whole turn as one change, however many steps it took. */

@@ -2,7 +2,7 @@ import type { z } from 'zod';
 import { SnaptripError, type ModePreference, type TravelMode } from './common.js';
 import { createTrip } from './document.js';
 import { applyOps } from './apply.js';
-import { airportZone, isIndonesianZone } from './geography.js';
+import { airportForCity, airportZone, isIndonesianZone } from './geography.js';
 import { computeLedger, countTravelers, formatIdr } from './money.js';
 import type { TripOp } from './ops.js';
 import {
@@ -445,6 +445,22 @@ function flightLabel(doc: TripDocument, flights: readonly Item[], item: Item): s
   return item.flight ? `Flight ${item.flight.from} to ${item.flight.to}` : item.label;
 }
 
+/** Someone who goes by train or car would tell the same with "Train from Jakarta". */
+function transferLabel(doc: TripDocument, scheduled: readonly Item[], item: Item): string {
+  const origin = doc.brief.origin.value?.split(/[,(]/)[0]!.trim().toLowerCase();
+  const destinations = doc.brief.destinations.value;
+  if (!origin || destinations.some((d) => d.toLowerCase().includes(origin))) return item.label;
+  const code = airportForCity(origin)?.toLowerCase();
+  const words = item.label.toLowerCase();
+  if (!words.includes(origin) && !(code && words.split(/[^a-z]+/).includes(code))) {
+    return item.label;
+  }
+  const isStop = (i: Item) => i.type !== 'transfer' && i.type !== 'flight';
+  const at = scheduled.indexOf(item);
+  if (!scheduled.slice(0, at).some(isStop)) return `Way to ${destinations[0]}`;
+  return scheduled.slice(at).some(isStop) ? 'Transfer' : 'Way home';
+}
+
 /** A total that covers one homestay out of six stops would look like a very cheap trip. */
 function mostlyUnpriced(doc: TripDocument, scheduled: readonly Item[]): boolean {
   const priced = (i: Item) => bookingOf(doc, i)?.amountIdr != null;
@@ -498,7 +514,12 @@ export function buildStorySnapshot(
         const leg = next && legs.get(`${item.id}>${next.id}`);
         return {
           type: item.type as Exclude<Item['type'], 'note'>,
-          label: item.type === 'flight' ? flightLabel(doc, flights, item) : item.label,
+          label:
+            item.type === 'flight'
+              ? flightLabel(doc, flights, item)
+              : item.type === 'transfer'
+                ? transferLabel(doc, scheduled, item)
+                : item.label,
           startTime: item.startTime,
           photos: photos.filter((p) => p.itemId === item.id).map((p) => p.photo),
           onward: leg ? publicMode(doc, leg, input.suggestedMode) : null,

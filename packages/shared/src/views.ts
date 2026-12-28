@@ -107,7 +107,9 @@ export function restoreStopOps(doc: TripDocument, itemId: string, original: stri
   if (!item) {
     return [{ type: 'add_item', itemId, dayId: null, item: { type: 'activity', label: original } }];
   }
-  const ops: TripOp[] = [{ type: 'update_item', itemId, patch: { label: original } }];
+  // A story does not say where its stops are, and the place in the plan is that of the other stop.
+  const patch = { label: original, ...(item.label !== original && { placeId: null }) };
+  const ops: TripOp[] = [{ type: 'update_item', itemId, patch }];
   // The name of a price follows its stop.
   if (item.bookingId) {
     ops.push({ type: 'upsert_booking', bookingId: item.bookingId, patch: { title: original } });
@@ -137,21 +139,24 @@ export const keptPrivate = (doc: TripDocument) => {
 
 // --- the feed ------------------------------------------------------------------------------------
 
+/** What the choices of the filters mean: the least and the most, both included. */
+export const FEED_DAYS = {
+  '1-2': [1, 2],
+  '3-4': [3, 4],
+  '5-7': [5, 7],
+  '8+': [8, 1_000],
+} as const;
+export const FEED_BUDGETS = {
+  lt3: [0, 3e6 - 1],
+  '3-7': [3e6, 7e6 - 1],
+  '7-15': [7e6, 15e6],
+  gt15: [15e6 + 1, Number.MAX_SAFE_INTEGER],
+} as const;
+const within = (value: number, [least, most]: readonly [number, number]) =>
+  value >= least && value <= most;
+
 export function matchesFeedFilters(e: FeedEntry, f: Omit<FeedFilters, 'sort'>): boolean {
-  const days = e.durationDays;
   const cost = e.perPersonIdr;
-  const duration = {
-    '1-2': days <= 2,
-    '3-4': days === 3 || days === 4,
-    '5-7': days >= 5 && days <= 7,
-    '8+': days >= 8,
-  };
-  const budget = {
-    lt3: cost !== null && cost < 3e6,
-    '3-7': cost !== null && cost >= 3e6 && cost < 7e6,
-    '7-15': cost !== null && cost >= 7e6 && cost <= 15e6,
-    gt15: cost !== null && cost > 15e6,
-  };
   const needle = f.destination?.trim().toLowerCase();
   // Days and routes are for browsing. A search lists each trip once.
   const searching = Boolean(needle || f.duration || f.budget || f.tag);
@@ -160,8 +165,8 @@ export function matchesFeedFilters(e: FeedEntry, f: Omit<FeedFilters, 'sort'>): 
     (!needle ||
       e.destinations.some((d) => d.toLowerCase().includes(needle)) ||
       e.title.toLowerCase().includes(needle)) &&
-    (!f.duration || duration[f.duration]) &&
-    (!f.budget || budget[f.budget]) &&
+    (!f.duration || within(e.durationDays, FEED_DAYS[f.duration])) &&
+    (!f.budget || (cost !== null && within(cost, FEED_BUDGETS[f.budget]))) &&
     (!f.tag || e.tags.includes(f.tag))
   );
 }

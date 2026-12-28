@@ -241,8 +241,6 @@ CREATE TABLE feed_entries (
 );
 CREATE INDEX feed_entries_slug ON feed_entries (slug);
 CREATE INDEX feed_entries_rank ON feed_entries (rank, id);
-CREATE INDEX feed_entries_recent ON feed_entries (published_at DESC, id);
-CREATE INDEX feed_entries_budget ON feed_entries (per_person_idr, id);
 
 CREATE TABLE saves (
   user_id text NOT NULL REFERENCES users (id) ON DELETE CASCADE,

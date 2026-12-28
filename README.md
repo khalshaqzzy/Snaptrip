@@ -5,8 +5,8 @@ transport, budget and bookings.
 
 The shared trip engine, the data contracts and the whole user interface are in place. The interface runs
 on a mock data provider in the browser. The API has its database, sign-in, trips, edits, undo and proposals,
-the assistant ([how it works](docs/adr/0009-agent-loop.md)), fares, maps and booking files. Explore, copies and publishing are being
-added. The two are not connected yet.
+the assistant ([how it works](docs/adr/0009-agent-loop.md)), fares, maps, booking files, Explore, copies and publishing. The two are
+not connected yet.
 
 ## Setup
 
@@ -28,8 +28,10 @@ pnpm db:down
 Run the API at http://127.0.0.1:3000 (sign-in needs a Google OAuth client in `.env`):
 
 ```sh
-pnpm db:wait && pnpm db:migrate && pnpm build:api && pnpm start:api
+pnpm db:wait && pnpm db:migrate && pnpm seed:import && pnpm start:api
 ```
+
+`seed:import` builds the API and brings the curated trips of `content` into the database. Run it again after changing them.
 
 Run the app on the mock provider at http://localhost:5173:
 

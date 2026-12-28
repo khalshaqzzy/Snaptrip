@@ -70,12 +70,14 @@ export async function readBookings(
   gemini: Gemini,
   bytes: Uint8Array,
   type: FileType,
+  userId: string,
 ): Promise<ExtractedBookingsPayload> {
   const answer = await gemini.ask({
     system: PROMPT,
     parts: [await prepared(bytes, type), { text: 'Read the bookings in this file.' }],
     schema: ANSWER_SHAPE,
     maxTokens: 8_000,
+    userId,
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });
   const parsed = RawSchema.safeParse(parseJson(answer.text));

@@ -91,11 +91,12 @@ Do not reopen these without a reason from the user.
 | `apps/api/src/agent` | Koper: the loop (`koper.ts`), instructions (`prompt.ts`), tools (`toolbox.ts`), edits tried on a copy (`changes.ts`) |
 | `apps/api/src/ai`, `kiwi`, `maps`, `handoff` | DeepSeek, Gemini and spending; fares; Google places, routes and live context; booking sites |
 | `apps/api/src/media`, `proofs` | Private files, photos and the PDF worker; booking files |
+| `apps/api/src/feed`, `publish`, `stories`, `remix` | Explore and the importer of curated trips; the check before publishing; public pages; copies |
 | `apps/api/src/core`, `app.module.ts` | Database, transactions with work after the commit (`Units`), clock and ids, limits, log; the wiring of all classes |
 | `apps/api/test/support` | A database per test file, a browser with cookies, replaced Google and a scripted agent |
 | `scripts` | `verify.mjs`, database helpers, bundle and secret checks, `spikes/` for live providers |
 | `AGENTS.md`, `CLAUDE.md` | Entry points for coding agents; they point to `.agents/` |
-| `docs/adr`, `docs/spikes` | Decisions and provider findings. 0004 (HTTP boundary), 0005 (runs), 0006 (live Google content), 0008 (structure of the API) and 0009 (agent loop) are built; 0007 chose DeepSeek |
+| `docs/adr`, `docs/spikes` | Decisions and provider findings. 0004 (HTTP boundary), 0005 (runs), 0006 (live Google content), 0008 (structure of the API) and 0009 (agent loop) and 0010 (public trips) are built; 0007 chose DeepSeek |
 | `docs/api-and-agent-notes.md` | What the API and the real agent must do so the web app keeps working. Screen by screen: “Building the backend” in `sessionHandoff.md` |
 | `docs/backend-reviews.md` | What two reviewers per part of the backend changed, and what was declined |
 | `docs/design` | The design (`DESIGN.md`) and what the reviews changed or declined (`reviews.md`) |
@@ -139,6 +140,7 @@ Do not reopen these without a reason from the user.
 - Anything that starts because of a change goes through `unit.onCommit`, never right after the statement.
 - Koper hears outcomes only. Anything new it is told about a place or ride goes through `findings.ts`, never as Google's own figures.
 - `LiveContexts.of(doc)` without `for` asks nobody and uses what is in memory. With it, calls count against that person.
+- `publications.pending` holds what was agreed to. Never build a public page from the trip as it is later.
 - A day is free when it has nothing but a bed (`freeDays`). The mock has the same rule.
 - Error messages reach the traveler word for word.
 - Prices of stops in Ideas are not counted (`countedBookings`), and airport rides do not count towards the
@@ -188,7 +190,8 @@ Full results: `docs/spikes/provider-findings.md`.
 - The Maps key accepts `localhost:5173` only. On another port the map falls back to its list of rides.
 - Vite allows one dev server per folder. A second one needs a copy of the repository.
 - Anything that waits for Koper to finish must stay mounted while it works, or it forgets what was there before.
-- The contract suite needs changes before it can run over HTTP: its images are 12 bytes and its messages choose mock scripts.
+- The contract suite runs on the mock and, in `apps/api/test/integration/contract.spec.ts`, over HTTP. Its messages in brackets choose scripts
+  (`test/support/scripts.ts`). A change of the contract has to pass both.
 - Fixtures must be written by hand. Never save real Google responses.
 - The secret scan and `git diff` cannot tell whether an email or project ID is private. Check for them
   before pushing.

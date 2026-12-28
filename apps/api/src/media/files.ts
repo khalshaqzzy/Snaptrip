@@ -87,7 +87,7 @@ export async function writeWhole(
   }
 }
 
-async function list(directory: string): Promise<string[]> {
+export async function list(directory: string): Promise<string[]> {
   try {
     return await readdir(directory);
   } catch (error) {
@@ -96,7 +96,7 @@ async function list(directory: string): Promise<string[]> {
   }
 }
 
-async function isOld(path: string): Promise<boolean> {
+export async function isOld(path: string): Promise<boolean> {
   const found = await stat(path).catch(() => null);
   return found !== null && Date.now() - found.mtimeMs > HOUR_MS;
 }

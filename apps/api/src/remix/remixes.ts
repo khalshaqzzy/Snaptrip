@@ -1,9 +1,19 @@
-import { forkStory, zoneForCity, type RemixSetup, type Run } from '@snaptrip/shared';
+import {
+  forkStory,
+  remixDiff,
+  restoreStopOps,
+  zoneForCity,
+  type MutationResult,
+  type RemixDiff,
+  type RemixSetup,
+  type Run,
+} from '@snaptrip/shared';
+import { notFound } from '../core/errors.js';
 import type { Runtime } from '../core/runtime.js';
 import type { Unit, Units } from '../core/unit.js';
 import type { Runs } from '../runs/runs.js';
 import type { Stories } from '../stories/stories.js';
-import type { StoredTrip, TripStore } from '../trips/trip-store.js';
+import { toMutationResult, type StoredTrip, type TripStore } from '../trips/trip-store.js';
 
 /** Trips made from the story of another one. */
 export class Remixes {
@@ -34,7 +44,8 @@ export class Remixes {
     const trip = known ?? (await this.copy(unit, userId, requestId, slug, setup));
     const run = await this.runs.begin(unit, trip, {
       requestId,
-      prompt: setup.note.trim() || `Adapt “${trip.doc.brief.title.value}” for my dates and budget`,
+      // Without the title: someone else wrote it, and this is read as the traveler's own message.
+      prompt: setup.note.trim() || 'Adapt this trip for my dates and budget',
       kind: 'remix',
     });
     return { trip, run };
@@ -60,6 +71,33 @@ export class Remixes {
       const originals = Object.fromEntries(Object.values(doc.items).map((i) => [i.id, i.label]));
       const source = { slug, title: story.title, costs: story.costSummary };
       return { doc, remix: { originals, checked: [], reasons: {}, source } };
+    });
+  }
+
+  /** What became of each stop of the original. Empty for a trip that was not copied. */
+  async diff(userId: string, tripId: string): Promise<RemixDiff> {
+    const { doc, remix } = await this.store.owned(userId, tripId);
+    if (!remix) return remixDiff(doc, null, false);
+    return remixDiff(doc, remix, (await this.runs.active(userId, tripId)) !== null);
+  }
+
+  /** Puts a stop back as the original had it. */
+  async restore(
+    userId: string,
+    input: { tripId: string; itemId: string; clientMutationId: string },
+  ): Promise<MutationResult> {
+    return this.units.run(async ({ tx }) => {
+      const trip = await this.store.lock(tx, userId, input.tripId);
+      const originals = new Map(Object.entries(trip.remix?.originals ?? {}));
+      const original = originals.get(input.itemId);
+      if (!original) throw notFound('This stop of the original');
+      const applied = await this.store.apply(
+        tx,
+        trip,
+        restoreStopOps(trip.doc, input.itemId, original),
+        { actor: 'user', mutationId: input.clientMutationId, baseVersion: trip.doc.version },
+      );
+      return toMutationResult(trip, applied);
     });
   }
 }

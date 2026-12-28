@@ -64,3 +64,33 @@ Declined, with the reason:
 | A message of its own for bookings of a file that could not be read | It needs a new field and a change of the page. The request to compare says it within the contract |
 | Keep the share of a person in the database | The daily limit for everyone is stored. After a restart a person starts again, within that limit |
 | Send what web research found to Gemini only | The agent has to use it to answer. ADR 0009 names the open question about the terms |
+
+## Explore, publishing and copies
+
+Changed:
+
+| Found | Now |
+| --- | --- |
+| A photo of a stop that was deleted was not on the page, but its file was public | Only photos of the snapshot are checked and copied |
+| Interests and destinations were not searched for numbers and addresses, and unusual digits or invisible characters got past | All public texts are searched, after they are brought into one form |
+| Dates and amounts counted as long numbers | They are left out of the count |
+| “Train from Jakarta” showed the home city of someone who goes over land | A neutral label, in the shared engine |
+| The title of a stranger's trip became part of the message to the agent | A fixed sentence |
+| A check that failed on the disk waited for the hourly sweep, and each sweep paid for the model again | Tries with growing pauses, and one verdict |
+| After three failed tries the trip was silently private | It waits in `checking` for up to a day, as the PRD asks |
+| A refusal about a stop could not be cleared by changing the stop | It ends with the next change of the trip |
+| An operator who was a moment slower than the owner hid nothing | The story is read again under the lock, and hiding also blocks a trip that is offline |
+| When the answer to a commit was lost, photos of a public page were deleted | Only the sweep deletes after an error, and it asks the database |
+| Restoring a stop of a copy kept the place of its replacement | The place is dropped |
+| The model saw smaller photos than visitors, and one answer covered words and photos | 1,536 pixels, and two questions |
+| Publishing did not count towards the share of a person | Every question to Gemini does |
+| Photos of a hidden curated trip stayed public | They are deleted, and the importer does not bring them back |
+| Copies of one's own trip made it popular | Only copies by others count |
+
+Declined, with the reason:
+
+| Proposal | Reason |
+| --- | --- |
+| Give a reason together with `private` when a check was given up | The page does not show one for this state. It is in the follow-up work of ADR 0010 |
+| A new migration for each change of a table | Nothing is deployed and the branch is not merged, so `0001_init.sql` is still one file. From the first deployment on it stays as it is |
+| Show a card that moves up between two pages of “most copied” | It is seen after a reload and never twice. Freezing the order for each visitor is not worth it |
