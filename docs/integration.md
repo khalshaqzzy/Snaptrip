@@ -53,7 +53,7 @@ On one laptop with the API and its database beside the browser.
 | Requirement | Measured |
 | --- | --- |
 | First event of a run ≤ 2 s | 9 to 14 ms after it starts, on the screen within 0.5 s |
-| A draft within 45 to 60 s | 39 s for 3 days, 50 and 66 s for 4 days |
+| A draft within 45 to 60 s | 36 s for 3 days, 55 s for 4 days, with fares and a look at closures |
 | Reads and edits ≤ 500 ms | 95% within 40 ms; live hours and routes within 400 ms the first time |
 | No Google content stored | 0 matches in trips, edits, events, stories, proposals and the log |
 | Copying a trip | 13 and 21 s |
@@ -64,3 +64,41 @@ On one laptop with the API and its database beside the browser.
 
 Six rounds, three fresh reviewers in each, on the live environment. Every reviewer gets each of the three tasks twice: **A** the
 traveler who plans, **B** the traveler who books, publishes and copies, **C** the connection itself under bad conditions.
+
+### Round 1
+
+**A, planning.** Changed:
+
+- When Google refuses to look a place up, that is no longer read as “this place does not exist”. The stop goes in without a pin, the
+  answer says that places and hours were not checked, and the search rests for a minute.
+- A place found by its name has to be the place that was meant: the words that carry the name must agree, not only the town. The id of a
+  name is kept for 180 days, so the same place is searched once (ADR 0006).
+- A new name for the same place keeps its pin.
+- For dates that were stated, Koper looks up closures and events once while it searches fares. Nyepi now leaves its day free, with the reason.
+- A headline names an amount that is left only together with the rides that have no price yet, and the budget is not green while rides are unknown.
+- Koper checks once whether a day of the first draft was left empty, answers and offers buttons in the language of the message, and promises
+  nothing about what happens after an approval.
+- A first draft takes 36 to 55 s instead of 92 s, because nothing is searched one by one before the first stops are in.
+
+**B, booking, publishing and copying.** Changed:
+
+- The room of the first night moves behind the landing when a fare is chosen or a flight file confirmed. Nobody drives from tonight's
+  room to the airport at home any more, which had shown up as a ride of 19 hours.
+- A file about one half of a return fare pays for that half only. The other half goes back to “to book”.
+- A hotel file finds the stay in the plan by its nights, so it no longer adds a second one.
+- A booking of other dates says so before anything is confirmed, with a button to the trip dates. Errors stand above the buttons, where a
+  phone shows them.
+- In a copy, a stop that ended up in Ideas needs attention instead of counting as kept.
+- The check before publishing takes samples and demo tickets for personal documents too. A second refusal replaces the first.
+- Explore finds “Jogja”, “Singapura” and other everyday names. Prices without flights say so.
+
+**C, the connection.** Changed:
+
+- A tab that comes back asks who is signed in, so signing in again elsewhere is noticed at once.
+- Stop can be pressed again when the request was lost. A request that was finally refused is not repeated.
+- A clash keeps “Not saved” on the page until it is settled. An address of a trip that cannot be opened has a way back to My trips.
+- Beside a narrow page, the plan under Koper cannot be reached with the keyboard.
+- An answer of Koper that is older than the last edit is not shown as if it described the plan (`run.finished.version`).
+
+Declined: searching every place before the first edit (it made the first draft twice as slow), and raising the daily limit of Google
+searches in Google Cloud, which is a matter of money and stays with the owner. At 300 a day it is enough for about a dozen new plans.

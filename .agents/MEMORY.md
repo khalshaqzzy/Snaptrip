@@ -135,6 +135,8 @@ Do not reopen these without a reason from the user.
   provider methods are generated from the registry.
 - `EndpointRegistry` decides paths and methods. Another document that names a different path is wrong.
 - The API answers a refused edit with `status: error`. An HTTP error keeps it in the queue and blocks every later edit.
+- In the API, “could not look” and “not found” are different answers for a place (`FoundId`, `MAP_IS_DOWN`). A first draft must work without Google.
+- A stay that starts today comes after the flight of that day. `chooseOfferOps` and `proofConfirmOps` see to it, `deriveLegs` never drives from it to that flight.
 - Every ended run needs one stored terminal event, or a reloaded trip page waits over a minute for it.
 - All flight offers of one search share one `capturedAt`; the comparison shows only the newest search. `put_offers` drops fares
   that nobody chose once they are 30 minutes old.
@@ -164,6 +166,8 @@ Full results: `docs/spikes/provider-findings.md`.
   whole party.
 - **Google Routes** has no bicycle routes in Indonesia, only transit in Seoul, no transit or
   two-wheeler in Tokyo, and no two-wheeler in Paris.
+- **Google Text Search** has our own cap of 300 a day for the whole project (ADR 0002), about a dozen new plans. It resets at 15:00 WIB.
+  Afterwards plans go on without pins. `place_names` remembers the id of a name. Raising the cap before judging is the owner's decision.
 - **OTA links** are not verified. The sites block scripts, so check them by hand in a browser.
 
 ## 7. Local environment

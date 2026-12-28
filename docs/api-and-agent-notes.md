@@ -51,6 +51,8 @@ Do not write these rules again in the API.
 - A fare belongs to its dates and number of people. When either changes, the agent prices the same flight again; an
   offer that is still for the old ones is shown as outdated and cannot be counted on.
 - `StayOption.placeId`: choosing a stay also moves it on the map and drops its old travel times.
+- A confirmed or chosen flight moves the room of that night behind the landing (`checkInAfter`), unless it is booked or locked.
+- A file about one half of a return fare takes the other half out of that booking (`coveredBooking`). What was booked together stays.
 - A confirmed file renames a stay and clears its place when it names another hotel. A confirmed flight is
   placed by the clock.
 
@@ -93,6 +95,8 @@ A receipt is stored with the run. It must stay true when the plan changes again.
 - A trip of one day has no stay. Its stops go between the two flights, and nothing in the answer mentions a hotel.
 - `run.error.retryable` decides if “Try again” is offered. It is false when the same message would be refused again.
 - A run that was stopped says what is there: “Everything already added is saved” only when a stop was added.
+- `run.finished.version` is the version of the trip the answer is about. The page stops showing the headline above the plan once the
+  trip has changed since.
 - `run.finished.suggestions` has at most two entries, and `ask_user.choices` two to four.
 
 ### Stories, feed and copies
@@ -134,6 +138,8 @@ belongs in the agent's instructions and its tests.
   were added, which days are still empty, which city was left out.
 - When a booking is asked about that the plan does not have, start with that: “Your plan has no flight”.
 - When live fares cannot be checked, the headline says so and the answer says that the plan is unchanged.
+- What could not be checked is named as not checked. “The map did not answer” is never “it fits” and never “there is no such place”.
+- Money that is left is named together with the rides that have no price yet.
 - Say so when something cannot be done, and what can. The time of a flight, for example, changes only by choosing
   another flight.
 

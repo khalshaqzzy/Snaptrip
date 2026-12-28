@@ -29,9 +29,9 @@ Nothing is deployed and there is no CI workflow.
 
 ## Verification (29 December 2026)
 
-- `pnpm verify`: all 10 checks pass, 602 unit tests.
-- `pnpm test:integration`: 160 tests pass on PostgreSQL 17.
-- `pnpm test:e2e`: 46 passed, 2 skipped (keyboard only is checked at the laptop size), on the mock and on the API, at 1440 and 390 px.
+- `pnpm verify`: all 10 checks pass, 633 unit tests.
+- `pnpm test:integration`: 163 tests pass on PostgreSQL 17.
+- `pnpm test:e2e`: 52 passed, 2 skipped (keyboard only is checked at the laptop size), on the mock and on the API, at 1440 and 390 px.
 - Live, with the keys of `.env`: planning, changing, research, a booking file, publishing, refusing a photo of a ticket, copying.
   Numbers in `docs/integration.md`.
 
@@ -52,7 +52,9 @@ Nothing is deployed and there is no CI workflow.
 3. **Domain.** None is recorded. Needed before 9.1.
 4. **Google account.** The Cloud project belongs to the account active in `gcloud`, which differs from the repository owner's. Confirm
    that this account should own and pay for it. The service account for Vertex AI is not needed any more and can be deleted.
-5. **Balance of DeepSeek.** Everything a model does runs on it. An empty balance stops planning, files and publishing.
+5. **Daily limit of Google Text Search.** It is 300 a day for all travelers together, about a dozen new plans. Raise it in Google Cloud
+   before the judging (our own monthly counter stops at 4,750, before anything costs money).
+6. **Balance of DeepSeek.** Everything a model does runs on it. An empty balance stops planning, files and publishing.
 
 ## Read before continuing
 
