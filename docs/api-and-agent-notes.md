@@ -139,6 +139,8 @@ belongs in the agent's instructions and its tests.
 - When a booking is asked about that the plan does not have, start with that: “Your plan has no flight”.
 - When live fares cannot be checked, the headline says so and the answer says that the plan is unchanged.
 - What could not be checked is named as not checked. “The map did not answer” is never “it fits” and never “there is no such place”.
+- What is left is what is left now. The sum from before a change stands only next to the new one.
+- A proposal is described by what it holds. The tool answers with that list, and the words follow it.
 - Money that is left is named together with the rides that have no price yet.
 - Say so when something cannot be done, and what can. The time of a flight, for example, changes only by choosing
   another flight.
@@ -189,6 +191,7 @@ belongs in the agent's instructions and its tests.
 - During a first draft stops are only added. One that will not fit is never sent, because the traveler is watching.
 - A first draft has no error findings. The first day starts after the landing, and the last one leaves time for the
   airport.
+- A day that ends in the air, or starts with a landing at night, may stay empty (`travelDay`).
 - Plan the days the agent adds itself.
 - A moved stop that cannot work on the other day at any hour stays where it was, and the answer says why.
 - Give an added stop a place that causes no new problem. If the day has none, use another day and say so.

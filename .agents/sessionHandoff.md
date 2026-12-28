@@ -29,11 +29,12 @@ Nothing is deployed and there is no CI workflow.
 
 ## Verification (29 December 2026)
 
-- `pnpm verify`: all 10 checks pass, 633 unit tests.
+- `pnpm verify`: all 10 checks pass, 640 unit tests.
 - `pnpm test:integration`: 163 tests pass on PostgreSQL 17.
-- `pnpm test:e2e`: 52 passed, 2 skipped (keyboard only is checked at the laptop size), on the mock and on the API, at 1440 and 390 px.
+- `pnpm test:e2e`: 68 passed, 2 skipped (keyboard only is checked at the laptop size), on the mock and on the API, at 1440 and 390 px.
 - Live, with the keys of `.env`: planning, changing, research, a booking file, publishing, refusing a photo of a ticket, copying.
   Numbers in `docs/integration.md`.
+- Reviews of the connected app: rounds 1 and 2 of 6 are done and applied.
 
 ## Where things are written down
 

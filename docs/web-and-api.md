@@ -21,6 +21,8 @@ when the API answers differently. Three documents belong to it and are not repea
   oldest first (the first one inherits the cover), `trips.list` last changed first, `feed.saved` in the order saved.
 - **Ids are made by the browser** for stops, bookings and edits. They are unique within a trip, not in the database: use keys of
   trip and id. Ids match `^[A-Za-z0-9_:.-]{1,120}$`.
+- **A repeated id is the same request.** The browser sends edits, undos, messages, Stop and answers to proposals up to three times when no
+  proper answer comes (`persist`), with the same `clientMutationId` or `clientRequestId`. The second one gets the result of the first.
 - **The version only grows.** `acceptTrip` ignores a trip with a lower version than the one on screen. An undo, a restore or a repair
   must raise it.
 - **Clocks.** Undo compares the time of an edit (browser) with `createdAt` of a run (server), and “12 s” under an answer counts from
@@ -167,10 +169,10 @@ that in the dialog.
 - States on the card: waiting, approved (with Undo), declined, replaced by a newer one, no longer fits, expired. “Replaced” is a `stale` one with a
   newer `createdAt` for the same target.
 - `approve` checks hash, targets and expiry again, applies, and returns proposal **and** trip together. The page shows them in the same moment.
-- Approving twice changes nothing the second time.
+- Approving twice changes nothing the second time. Declining what was approved answers with the approved proposal, and the page says so.
 - `adapt` declines the proposal and starts the run in one step. The mock starts first; when another run is active, the proposal must
   stay as it was.
-- “Yes”, “keep my plan” and “undo that” are answered in the page and never reach the agent.
+- “Yes”, “keep my plan” and “undo that” are answered in the page and never reach the agent. “Undo that” asks `runs.list` first.
 
 ## 6. Travel and booking
 
@@ -242,6 +244,8 @@ Opening a site is never a purchase. Checks outlive a reload.
   changed something. `remix.diff` is made of that, also when the original is offline.
 - While the run works, stops go from `carried_over` to `checked` or `adapted`; after it, what is left is `not_checked`. The list is not empty for a copy,
   and that alone tells the page that a trip is one.
+- A copy also keeps the original hours of its stops (`RemixOrigin.times`). A stop with another hour is `adapted`, `was` in the list says
+  where it stood, and `remix.restore` brings back the hour as well. Copies from before that have no `times`.
 - `remix.restore` has no version; it applies to the current one.
 - The first run of a copy may change more than 40% of the stops (`initialRemix`). A resumed one as well; later ones may not.
 - Copying a story that just went offline answers `GONE`. The page then offers a new trip with what was typed.

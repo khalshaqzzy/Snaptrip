@@ -143,6 +143,8 @@ Do not reopen these without a reason from the user.
 - `runs.start`, `runs.stopAndSend` and `remix.start` carry a `clientRequestId`; a repeat answers with the first run.
 - In the API, lock the trip before a run or proposal of it, and never ask a provider or model inside a transaction.
 - Anything that starts because of a change goes through `unit.onCommit`, never right after the statement.
+- Writes from the browser go through `persist` (`lib/data/client.ts`), which repeats them with the same id. A new write needs an id the API knows, or it can happen twice.
+- Whatever lies over a page registers with `useClosedByBack` (`ui/back.ts`). React Router allows one blocker, and `BackCloses` in the shell is it.
 - Every amount in an answer of Koper must follow from the plan or from what it read (`agent/amounts.ts`). The page shows its own totals beside it.
 - Koper hears outcomes only. Anything new it is told about a place or ride goes through `findings.ts`, never as Google's own figures.
 - `LiveContexts.of(doc)` without `for` asks nobody and uses what is in memory. With it, calls count against that person.

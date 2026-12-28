@@ -102,3 +102,47 @@ traveler who plans, **B** the traveler who books, publishes and copies, **C** th
 
 Declined: searching every place before the first edit (it made the first draft twice as slow), and raising the daily limit of Google
 searches in Google Cloud, which is a matter of money and stays with the owner. At 300 a day it is enough for about a dozen new plans.
+
+### Round 2
+
+**A, planning.** Changed:
+
+- After a flight that lands the next day, the room waits for the landing. A day spent in the air says so and is not offered to be filled.
+- A first draft always has a headline and a text. When Koper only sends a remark after repairing its plan, the headline comes from the
+  plan. Sums that had to be left out of an answer are counted in the log.
+- An answer to an Indonesian message has Indonesian buttons.
+- Koper is told exactly what a proposal of it would do, so its words match the card.
+- What was left of the budget before a change is not accepted as what is left after it, unless the answer names both.
+- A budget from the message counts as stated, whatever Koper says about it.
+- A flight whose fare is for other dates or another number of people says so on its card.
+- Smaller: codes like “(o1)” no longer reach the traveler, headlines have short sums, a stop that only changed its hour is “Moved”.
+
+**B, booking, publishing and copying.** Changed:
+
+- A flight that was in the plan already moves to the place its hours give it, and the room behind it. A file for one half of a return
+  no longer locks the other half.
+- In a copy, a stop with another hour counts as adapted, and “Put back” restores the hour too.
+- A title that was refused can be corrected and published. The message goes as soon as the title changes.
+- The budget lists flights and stays without a price under “To book”, and says when a fare is for other facts.
+- The comparison says when only one flight was found, names both airlines of a return, and shows what an update costs.
+- Explore finds places with their kind (“Gunung Bromo”) and by province or country.
+- When the ride to the airport is not known, the time to spare is still checked, as “at least”.
+
+**C, the connection.** Changed:
+
+- “Undo that” first looks whether another window has a newer answer. If so it shows that one and takes nothing back.
+- A request that carries its own id is repeated by itself, twice, when no proper answer came (`persist`). A lost answer to an edit, an
+  undo, a message, Stop or a decision about a proposal no longer shows as a failure, and nothing happens twice.
+- A message sent before the conversation has loaded waits for it. A list that arrives late never replaces what was said meanwhile.
+- A message that failed looks for the run it may have started and follows that.
+- Back closes what lies over the page first: a sheet or dialog anywhere, and on a phone also Koper, the map and the budget.
+- A clash shows both values, says when the stop was removed, counts the changes that wait for the choice, and survives a reload.
+- Two windows side by side: the one that is used next catches up (`focus`, not only `visibilitychange`).
+- No network is called that. A page that could not be fetched says so and opens by itself once the network is back.
+- Messages about a session that ended, or about a run at work, go with their cause. A form is saved once however often it is pressed.
+- “Keep my plan” on a proposal that was approved in another window says that it was.
+
+Declined: a check-in that overlaps lunch as a finding. The check-in waits, which the plan says.
+
+Checked live after the round: a draft in Indonesian with a child (53 s), five days in Tokyo with a landing at 01:00 (60 s), new dates as a
+proposal (12 s), clearing a day and taking it back (2 to 4 s).
