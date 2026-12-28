@@ -3,7 +3,7 @@ const COMMON = new Set(
   `the and for with near from visit walk stroll stop trip lunch dinner breakfast brunch snack morning afternoon
   evening sunset sunrise dusk dawn before after pagi siang sore senja subuh sarapan makan santai jalan
   coffee kopi cafe kafe restaurant resto restoran warung rumah kedai temple pura candi beach pantai island pulau
-  museum market pasar park taman garden hotel resort villa guesthouse homestay hostel penginapan losmen
+  museum market pasar park taman garden grove forest hutan hotel resort villa guesthouse homestay hostel penginapan losmen
   bar shop store toko street road station stasiun terminal harbour harbor port pelabuhan mosque masjid church gereja
   town city central centre center pusat complex area district tour view viewpoint cabang branch official`.split(
     /\s+/,
@@ -20,7 +20,11 @@ const words = (text: string): string[] =>
 /** "terraces" and "terrace", "kraton" and "keraton", "sari" in "tamansari". */
 function alike(a: string, b: string): boolean {
   const [short, long] = a.length < b.length ? [a, b] : [b, a];
-  if (short === long || (short.length >= 3 && long.includes(short))) return true;
+  if (short === long) return true;
+  // A short word inside another one is chance: there is a “top” in “Entopia”.
+  const [starts, ends] = [long.startsWith(short), long.endsWith(short)];
+  if (short.length >= 3 && (starts || ends)) return true;
+  if (short.length >= 5 && long.includes(short)) return true;
   if (short.length < 5 || long.length - short.length > 1) return false;
   let i = 0;
   while (short[i] === long[i]) i += 1;

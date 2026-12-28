@@ -56,7 +56,7 @@ const Stop = z.string().describe('short name such as s3');
 const Money = z.int().min(0).max(10_000_000_000);
 const Mode = z.enum(['DRIVE', 'TRANSIT', 'TWO_WHEELER', 'WALK', 'BICYCLE']);
 const place = Text.optional().describe(
-  'the real place to put it on the map: its name and area, or a short name such as p2. Leave out when no single place is meant',
+  'the real place to put it on the map: its name and area, with the city when the trip has several, or a short name such as p2. Leave out when no single place is meant',
 );
 const cost = {
   cost_idr: Money.optional().describe('your estimate in rupiah; the server does all sums'),
@@ -652,6 +652,15 @@ export class Draft {
     if (change.duration_min && item.endTime) {
       // An end that was given would win over the new length.
       Object.assign(patch, { endTime: null, endDate: null });
+    }
+    if (change.cost_idr === undefined && bookingOf(this.doc, item)?.priceSource === 'ai_estimate') {
+      const city = this.doc.brief.destinations.value.join(' ');
+      const isSame =
+        !(renamed || (change.place && item.placeId)) ||
+        (placeId !== null && placeId === item.placeId) ||
+        isMeant(change.label ?? change.place!, item.label, city);
+      if (!isSame)
+        no('This is another place now, so it needs cost_idr: what it usually costs there');
     }
     if (Object.keys(patch).length) this.use([{ type: 'update_item', itemId: item.id, patch }]);
     if (change.start_time) {

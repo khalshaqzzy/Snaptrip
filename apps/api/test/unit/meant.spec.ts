@@ -6,6 +6,7 @@ describe('the place that was asked for', () => {
     ['Prambanan temple complex before dusk', 'Prambanan Temple'],
     ['Tirta Empul holy spring, Tampaksiring', 'Tirta Empul Temple'],
     ['Tegallalang rice terraces', 'Tegallalang Rice Terrace'],
+    ['Arashiyama Bamboo Grove', 'Arashiyama Bamboo Forest'],
     ['Kraton Yogyakarta', 'Keraton Ngayogyakarta Hadiningrat', 'Yogyakarta'],
     ['Museum Benteng Vredeburg', 'Museum Benteng Vredeburg Yogyakarta'],
     ['Taman Sari Water Castle', 'Tamansari', 'Yogyakarta'],
@@ -22,6 +23,7 @@ describe('the place that was asked for', () => {
   });
 
   it.each([
+    ['The Top at Komtar', 'Entopia'],
     ['Kopi Janji Jiwa', 'Ninggal janji coffee shop', 'Banyuwangi'],
     ['Bakso Boedjangan', 'Coklat Boedjangan 2.0', 'Banyuwangi'],
     ['Nasi Tempong Indra', 'Nasi Tempong Mbok Nah', 'Banyuwangi'],

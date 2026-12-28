@@ -155,7 +155,12 @@ export function proofConfirmOps(
           ? inOrder(doc, itemId, segment)
           : booking.ride
             ? inOrder(doc, itemId, booking.ride)
-            : []),
+            : patch.startDate
+              ? inOrder(doc, itemId, {
+                  departDate: patch.startDate,
+                  departTime: patch.startTime ?? doc.items[itemId]?.startTime ?? '14:00',
+                })
+              : []),
       ];
     }
     const dayId = doc.days.find((d) => d.date === patch.startDate)?.id ?? null;

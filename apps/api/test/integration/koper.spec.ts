@@ -259,6 +259,26 @@ describe('a first plan', () => {
     expect(server.web.to('places:searchText').length).toBeLessThanOrEqual(2);
   });
 
+  it('goes on with a long plan as long as every answer fills some days', async () => {
+    const day = (n: number) => edit(add(`Walk ${n}`, n, '10:00'));
+    const asked = fakeChatModel(
+      server.web,
+      edit({ do: 'set_trip', destination: 'Bali', start_date: '2027-02-12', days: 4 }),
+      day(1),
+      { text: 'Drafted' },
+      day(2),
+      { text: 'Drafted' },
+      day(3),
+      { text: 'Drafted' },
+      { text: 'Three days drafted' },
+    );
+    await say('4 days in Bali');
+    expect(items()).toHaveLength(3);
+    // The last time nothing was added, so it is not asked again.
+    expect(asked).toHaveLength(8);
+    expect(asked[7]!.messages.at(-1)!.content).toContain('Day 4 has no stops yet');
+  });
+
   it('asks where to go when nothing says so, and answers a question without planning', async () => {
     fakeChatModel(server.web, {
       calls: [
@@ -346,6 +366,87 @@ describe('a first plan that was stopped', () => {
 });
 
 describe('the names of places', () => {
+  /** Answers with every place whose name holds a word of the question, wherever it is. */
+  const googleKnows = (...known: [string, number, number][]) =>
+    server.web.on('places:searchText', ({ body }) => {
+      const asked = (body.textQuery as string).toLowerCase();
+      return {
+        places: known
+          .filter(([name]) =>
+            name
+              .toLowerCase()
+              .split(' ')
+              .some((word) => asked.includes(word)),
+          )
+          .map(([name, latitude, longitude]) => ({
+            id: `${name} ${latitude}`,
+            displayName: { text: name },
+            location: { latitude, longitude },
+            types: name === 'Karimunjawa' ? ['island', 'natural_feature'] : ['cafe'],
+          })),
+      };
+    });
+  const pins = () => Object.fromEntries(Object.values(trip.items).map((i) => [i.label, i.placeId]));
+
+  it('are looked for where the city is, also when it has no airport', async () => {
+    googleKnows(
+      ['Karimunjawa Coffee', -6.3, 106.9],
+      ['Karimunjawa', -5.85, 110.43],
+      // The same name in Jakarta comes first.
+      ['Amore Kitchen', -6.2, 106.8],
+      ['Amore Kitchen', -5.86, 110.42],
+      ['Bukit Love', -6.9, 107.6],
+    );
+    fakeChatModel(
+      server.web,
+      edit({ do: 'set_trip', destination: 'Karimunjawa', start_date: '2027-02-12', days: 1 }),
+      edit(
+        add('Lunch at Amore', 1, '12:00', { place: 'Amore Kitchen' }),
+        add('Bukit Love', 1, '16:00', { place: 'Bukit Love' }),
+      ),
+      { text: 'Drafted' },
+    );
+    await say('1 day in Karimunjawa');
+    expect(pins()).toEqual({ 'Lunch at Amore': 'Amore Kitchen -5.86', 'Bukit Love': null });
+    const { rows } = await database.client.query(
+      'SELECT name, area FROM place_names ORDER BY name',
+    );
+    expect(rows).toEqual([
+      { name: 'amore kitchen', area: '-6,110' },
+      { name: 'karimunjawa', area: 'cities' },
+    ]);
+  });
+
+  it('are found in every city of the trip', async () => {
+    googleKnows(
+      ['Senso-ji', 35.71, 139.8],
+      ['Kinkaku-ji', 35.04, 135.73],
+      ['Osaka Castle', 34.69, 135.53],
+    );
+    fakeChatModel(
+      server.web,
+      edit({
+        do: 'set_trip',
+        destination: 'Tokyo',
+        and_then: ['Kyoto', 'Osaka'],
+        start_date: '2027-02-12',
+        days: 3,
+      }),
+      edit(
+        add('Senso-ji', 1, '09:00', { place: 'Senso-ji' }),
+        add('Kinkaku-ji', 2, '09:00', { place: 'Kinkaku-ji, Kyoto' }),
+        add('Osaka Castle', 3, '09:00', { place: 'Osaka Castle' }),
+      ),
+      { text: 'Drafted' },
+    );
+    await say('Tokyo, Kyoto and Osaka in 3 days');
+    expect(Object.values(pins())).not.toContain(null);
+    const bias = server.web.to('places:searchText').map(({ body }) => body.locationBias);
+    // A name that says its city is looked for there, the others in all three.
+    expect(bias.filter((b) => b.rectangle)).toHaveLength(1);
+    expect(bias.filter((b) => b.circle?.center.longitude < 136)).toHaveLength(2);
+  });
+
   it('are searched once and remembered, also after a restart', async () => {
     trip = await plannedTrip(provider);
     const script = () => [
@@ -450,6 +551,29 @@ describe('changing a plan', () => {
     await say('Go to the beach in the morning');
     expect(trip.items.a).toMatchObject({ label: 'Morning at Boom beach', placeId: 'boom' });
     expect(trip.items.b).toMatchObject({ label: 'Coffee at Anomali', placeId: null });
+  });
+
+  it('asks for a price when a stop becomes another place', async () => {
+    trip = await apply(provider, trip, [
+      { type: 'update_item', itemId: 'a', patch: { label: 'Entopia', placeId: 'entopia' } },
+    ]);
+    const asked = fakeChatModel(
+      server.web,
+      (a) => edit({ do: 'change_stop', stop: named(a, 'Entopia'), cost_idr: 300_000 }),
+      (a) => edit({ do: 'change_stop', stop: named(a, 'Entopia'), label: 'The Top at Komtar' }),
+      (a) =>
+        edit({
+          do: 'change_stop',
+          stop: named(a, 'Entopia'),
+          label: 'The Top at Komtar',
+          cost_idr: 200_000,
+        }),
+      { text: 'Swapped' },
+    );
+    await say('Swap Entopia');
+    expect(toolAnswers(asked[2]!).join()).toContain('needs cost_idr');
+    expect(trip.items.a!.label).toBe('The Top at Komtar');
+    expect(trip.bookings[trip.items.a!.bookingId!]!.amountIdr).toBe(400_000);
   });
 
   it('repairs what it broke, at most twice, before it answers', async () => {

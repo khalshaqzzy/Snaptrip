@@ -741,8 +741,8 @@ const WORDS: [RegExp, ObjectName][] = [
     ),
     'tree',
   ],
-  [word('train|kereta|krl|lrt|mrt|subway|metro|station|stasiun|line'), 'train'],
-  [word('lake|river|danau|sungai'), 'boat'],
+  [word('train|kereta|krl|lrt|mrt|subway|metro|shinkansen|whoosh|station|stasiun|line'), 'train'],
+  [word('lake|river|danau|sungai|ferry|ferries|boat|speedboat|kapal|feri|cruise'), 'boat'],
   [word('show|concert|tickets?|dance|theme|ghibli|universal'), 'ticket'],
   // Only a hike. Shoes also stand for the way between two stops.
   [word('hikes?|hiking|trek\\w*'), 'shoe'],

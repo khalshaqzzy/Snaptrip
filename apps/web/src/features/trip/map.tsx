@@ -155,7 +155,10 @@ function Loaded({ full, mapId, onFail }: { full: boolean; mapId: string; onFail:
   const open = useDesk((s) => s.open);
   const chosen = open ? doc.items[open] : undefined;
   const mine = pins.filter((p) => p.day === day);
-  const center = (mine[0] ?? pins[0])?.at ?? { lat: -2.5, lng: 117.5 };
+  // A day without a place shows where the trip is at that time, not the whole world.
+  const nearest = [...pins].sort((a, b) => Math.abs(a.day - day) - Math.abs(b.day - day))[0]?.day;
+  const shownPins = mine.length ? mine : pins.filter((p) => p.day === nearest);
+  const center = shownPins[0]?.at ?? { lat: -2.5, lng: 117.5 };
   const placed = Object.values(doc.items).some((i) => i.placeId && i.dayId);
   const waiting: Waiting = { idle: !settling, loading: checking && placed, unknown: placed };
   // While it fades it goes on saying what it said, so the last thing read is not a false alarm.
@@ -185,7 +188,7 @@ function Loaded({ full, mapId, onFail }: { full: boolean; mapId: string; onFail:
           <StopPin key={p.item.id} pin={p} active={p.day === day} />
         ))}
         <DayLine day={day} pins={mine} />
-        <Camera day={day} pins={mine} empty={!pins.length} />
+        <Camera day={day} pins={shownPins} empty={!pins.length} />
       </GoogleMap>
       {/* Until the first stop has a place there is only a continent to see. */}
       <Fading on={!pins.length}>

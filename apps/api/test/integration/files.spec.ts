@@ -129,6 +129,25 @@ describe('booking files', () => {
     expect(server.logs.join()).not.toContain('K7X9Q2');
   });
 
+  it('are read once more when the first answer does not fit, and allow what is left out', async () => {
+    const { arrive_time: _, ...ride } = flight.segments[0]!;
+    const bus = {
+      ...flight,
+      category: 'transport',
+      passengers: undefined,
+      segments: [{ ...ride, from: 'Jakarta', to: 'Bandung', carrier: null, number: null }],
+    };
+    const answers = ['{"bookings": [{"category": "bus"}]}', JSON.stringify({ bookings: [bus] })];
+    server.reader.asked = [];
+    server.reader.reply = () => ({ text: answers.shift()! });
+    expect(await upload()).toMatchObject({
+      status: 'pending_confirmation',
+      extraction: { bookings: [{ ride: { from: 'Jakarta', arriveTime: null } }] },
+    });
+    expect(server.reader.asked).toHaveLength(2);
+    expect(server.logs.join()).toContain('bookings.0.category');
+  });
+
   it('keep numbers of people and cards out, and never guess a price', async () => {
     reads(
       {

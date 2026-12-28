@@ -20,7 +20,7 @@ export function timeText(item: Item, dayDate: string | null, doc?: TripDocument)
     const from = late
       ? `Check-in after you land, ${weekday(late.arriveDate)} ${late.arriveTime}`
       : item.startTime
-        ? `Check-in ${item.startTime}`
+        ? `Check-in from ${item.startTime}`
         : null;
     return (
       [from, nights ? plural(nights, 'night').replace(' ', '\u00a0') : null]

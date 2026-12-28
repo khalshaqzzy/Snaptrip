@@ -121,6 +121,7 @@ function Editor({ doc }: { doc: TripDocument }) {
     refetchInterval: (q) => (q.state.data?.state === 'checking' ? 1200 : false),
     refetchOnMount: 'always',
     refetchOnReconnect: 'always',
+    refetchOnWindowFocus: 'always',
   });
   const state = publication.data?.state ?? 'private';
   const slug = publication.data?.slug ?? null;
@@ -200,8 +201,15 @@ function Editor({ doc }: { doc: TripDocument }) {
   const answer = failed ? errorSentence(publish.error) : null;
   const sameTitle = sent === null || sent === choices.title;
   const onTitle = answer?.startsWith('The title ') ?? false;
-  const unsure = publish.error instanceof Unconfirmed;
-  const complaint = checking || live || (onTitle && !sameTitle) ? null : answer;
+  // Read once more since the answer was lost, the trip is known to be public or not.
+  const lost = publish.error instanceof Unconfirmed;
+  const unsure = lost && publication.dataUpdatedAt <= (publish.error as Unconfirmed).at;
+  const complaint =
+    checking || live || (onTitle && !sameTitle)
+      ? null
+      : lost && !unsure
+        ? 'The connection was lost before it arrived. Your trip is still private, so you can publish it again.'
+        : answer;
   const badTitle = (about === 'title' || onTitle) && sameTitle;
   const refused =
     badTitle ||
@@ -228,6 +236,7 @@ function Editor({ doc }: { doc: TripDocument }) {
           noTitle ||
           badTitle ||
           unsaved ||
+          !online ||
           state === 'hidden_by_operator' ||
           !preview.data
         }
@@ -280,7 +289,7 @@ function Editor({ doc }: { doc: TripDocument }) {
           )}
         >
           {signedOut && <SignedOut>Sign in to publish. What you wrote here is kept.</SignedOut>}
-          {!online && <Offline />}
+          {!online && <Offline>You can publish once you are connected again.</Offline>}
           {unsaved && !signedOut && !live && (
             <Notice
               tone="stop"
@@ -487,7 +496,9 @@ function Editor({ doc }: { doc: TripDocument }) {
 /** Changes of the plan are not saved. The page says so by itself. */
 class Unsaved extends Error {}
 /** Sent, and nobody can say yet what came of it. */
-class Unconfirmed extends Error {}
+class Unconfirmed extends Error {
+  readonly at = Date.now();
+}
 
 const LONG_CHECK_MS = 20_000;
 function Checking() {

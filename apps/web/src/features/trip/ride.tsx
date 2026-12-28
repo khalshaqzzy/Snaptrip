@@ -43,6 +43,7 @@ export function RideLine({
 }) {
   const { doc, ledger } = useTrip();
   const { leg, mode, route, updating, problem, leaveAt, arrivesAt, lateAt } = ride;
+  const isPart = ride.minutes === 0 && mode !== 'CUSTOM';
   // The range is in the choice of transport. A line only needs the size of it.
   const cost = rideCost(doc, mode, route, ledger.travelers, true);
   const time =
@@ -52,7 +53,7 @@ export function RideLine({
         : mode === 'CUSTOM'
           ? 'Add how long it takes'
           : 'Travel time not known'
-      : ride.minutes === 0 && mode !== 'CUSTOM'
+      : isPart
         ? (route?.message ?? 'Same place')
         : minutes(ride.minutes);
   const by = !ride.minutes ? null : MODES[mode].by;
@@ -74,7 +75,9 @@ export function RideLine({
         >
           <span
             className={cx(
-              'font-semibold whitespace-nowrap',
+              'font-semibold',
+              // A name of the traveler's own can be long.
+              !isPart && 'whitespace-nowrap',
               // A route that is known within a moment is not announced first.
               updating && (ride.minutes === null ? 'animate-late' : 'animate-breathe'),
             )}

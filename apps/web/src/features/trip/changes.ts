@@ -130,7 +130,10 @@ export function plannedText(doc: TripDocument, after: TripDocument | null, row: 
 
 /** "8 added, 2 moved" */
 export function countText(all: readonly Row[]): string {
-  const stops = all.filter((r) => r.entity === 'item');
+  const items = all.filter((r) => r.entity === 'item');
+  // A note is no stop. It counts only when there is nothing else to tell.
+  const stops = items.filter((r) => r.stop?.type !== 'note');
+  if (!stops.length && items.length) return `${plural(items.length, 'note')} ${items[0]!.action}`;
   const rows = stops.length ? stops : all;
   const count = (action: Row['action']) => rows.filter((r) => r.action === action).length;
   const said = (['added', 'moved', 'changed', 'removed', 'parked', 'priced'] as const)

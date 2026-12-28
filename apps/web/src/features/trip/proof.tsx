@@ -577,7 +577,12 @@ function rowsOf(
       sourcePage,
       [
         value(day(departDate), item?.startDate && day(item.startDate)),
-        value(arriveTime ? `${departTime} – ${arriveTime}` : departTime, item?.startTime),
+        value(
+          arriveTime ? `${departTime} – ${arriveTime}` : departTime,
+          item?.startTime && arriveTime && item.endTime
+            ? `${item.startTime} – ${item.endTime}`
+            : item?.startTime,
+        ),
         value(booking.provider, null),
       ],
       'segments',

@@ -54,7 +54,7 @@ const DESTINATION_ALIASES: [RegExp, string][] = [
   [/\b(bali|ubud|seminyak|canggu|sanur|uluwatu)\b/i, 'Bali'],
   [/\b(yogyakarta|jogja|yogya|jogjakarta)\b/i, 'Yogyakarta'],
   [/\b(singapore|singapura|sgp)\b/i, 'Singapore'],
-  [/\b(bandung|lembang)\b/i, 'Bandung'],
+  [/\b(bandung|bdg|lembang)\b/i, 'Bandung'],
   [/\b(lombok|gili)\b/i, 'Lombok'],
   [/\b(labuan bajo|komodo)\b/i, 'Labuan Bajo'],
   [/\b(malang|bromo|tumpak sewu)\b/i, 'Malang'],
@@ -67,8 +67,8 @@ const DESTINATION_ALIASES: [RegExp, string][] = [
   [/\b(paris)\b/i, 'Paris'],
   [/\b(bangkok)\b/i, 'Bangkok'],
   [/\b(kuala lumpur)\b/i, 'Kuala Lumpur'],
-  [/\b(jakarta)\b/i, 'Jakarta'],
-  [/\b(surabaya)\b/i, 'Surabaya'],
+  [/\b(jakarta|jkt)\b/i, 'Jakarta'],
+  [/\b(surabaya|sby)\b/i, 'Surabaya'],
   [/\b(london)\b/i, 'London'],
   [/\b(busan)\b/i, 'Busan'],
   [/\b(osaka)\b/i, 'Osaka'],
@@ -150,15 +150,18 @@ export function countryIn(prompt: string): { name: string; places: string[] } | 
 }
 
 const ORIGIN_CITIES: [RegExp, string][] = [
-  [/\bjakarta\b/i, 'Jakarta'],
-  [/\bsurabaya\b/i, 'Surabaya'],
-  [/\bbandung\b/i, 'Bandung'],
+  [/\b(?:jakarta|jkt)\b/i, 'Jakarta'],
+  [/\b(?:surabaya|sby)\b/i, 'Surabaya'],
+  [/\b(?:bandung|bdg)\b/i, 'Bandung'],
   [/\byogyakarta|jogja|yogya\b/i, 'Yogyakarta'],
   [/\bbali|denpasar\b/i, 'Bali'],
   [/\bsingapore|singapura\b/i, 'Singapore'],
   [/\bmedan\b/i, 'Medan'],
   [/\bsemarang\b/i, 'Semarang'],
   [/\bmakassar\b/i, 'Makassar'],
+  [/\bpalembang\b/i, 'Palembang'],
+  [/\bpadang\b/i, 'Padang'],
+  [/\bbalikpapan\b/i, 'Balikpapan'],
   [/\bkuala lumpur\b/i, 'Kuala Lumpur'],
   [/^(?:solo|surakarta)\b/i, 'Solo'],
 ];
@@ -206,9 +209,38 @@ function isoDate(year: number, month: number, day: number): string | null {
   return d.toISOString().slice(0, 10);
 }
 
+/** Where people live and leave from. Between two others, "Bali - Lombok" is a tour of both. */
+const HOMES = 'jakarta|jkt|surabaya|sby|bandung|bdg|medan|semarang|makassar|palembang|balikpapan';
+/** "Jakarta to Bali", "Bandung ke Singapura", "Surabaya - Bali": the first one is where they are now. */
+const ROUTE = new RegExp(
+  `(?<!\\b(?:to|ke|in|di|visit|and|dan)\\s+)\\b(?:(${HOMES}|padang|yogyakarta|jogja|yogya|bali|denpasar|singapore|singapura|kuala lumpur|surakarta)\\s+(?:to|ke)|(${HOMES})\\s*(?:-|–|→|>))\\s+(?=(\\p{L}+(?:\\s+\\p{L}+)?))`,
+  'iu',
+);
+
+function parseRoute(prompt: string): { origin: string; stripped: string } | null {
+  const [all, said, home, next] = ROUTE.exec(prompt) ?? [];
+  const from = said ?? home;
+  if (!all || !from || !next) return null;
+  const origin = ORIGIN_CITIES.find(([re]) => re.test(from))![1];
+  const known = DESTINATION_ALIASES.find(([re]) => next.search(re) === 0)?.[1];
+  // "Bali to Ubud" stays on the island, and "Jakarta to see friends" goes nowhere else.
+  if (known === origin) return null;
+  const word = next.split(/\s/)[0]!;
+  const isPlace =
+    known ??
+    (COUNTRIES.some(([re]) => next.search(re) === 0) ||
+      ((/^\p{Lu}/u.test(word) || /\bke\s+$/i.test(all)) &&
+        !NO_PLACE.test(word) &&
+        !MONTHS[word.toLowerCase()] &&
+        (!CARRIERS.test(word) || ORIGIN_CITIES.some(([re]) => re.test(word)))));
+  if (!isPlace) return null;
+  const at = prompt.indexOf(all);
+  return { origin, stripped: `${prompt.slice(0, at)} to ${prompt.slice(at + all.length)}` };
+}
+
 function parseOrigin(prompt: string): { origin: string | null; stripped: string } {
   const match = /\b(?:from|dari)\s+([a-z]+(?:\s+[a-z]+)?)/i.exec(prompt);
-  if (!match) return { origin: null, stripped: prompt };
+  if (!match) return parseRoute(prompt) ?? { origin: null, stripped: prompt };
   const candidate = match[1]!;
   for (const [re, city] of ORIGIN_CITIES) {
     if (re.test(candidate)) {
@@ -247,7 +279,10 @@ function unknownPlace(text: string): string | null {
   const words = found.trim().split(/\s+/);
   const plain = (w: string) => w.replace(/[^\p{L}]/gu, '');
   const first = plain(words[0]!);
-  return NO_PLACE.test(first) || CARRIERS.test(first) || words.some((w) => MONTHS[w.toLowerCase()])
+  const isCity = ORIGIN_CITIES.some(([re]) => re.test(first));
+  return NO_PLACE.test(first) ||
+    (CARRIERS.test(first) && !isCity) ||
+    words.some((w) => MONTHS[w.toLowerCase()])
     ? null
     : placeName(found);
 }
@@ -503,11 +538,37 @@ export function weekdayIn(prompt: string, today: string): string | null {
 const NUMBER = `(\\d|an?|${Object.keys(NUMBER_WORDS).join('|')})`;
 const NUMBERS: Record<string, number> = { a: 1, an: 1, ...NUMBER_WORDS };
 const numberOf = (said: string) => NUMBERS[said.toLowerCase()] ?? Number(said);
-const CHILDREN = new RegExp(
-  `\\b${NUMBER}\\s+(?:small |young |little )?(?:kids?|child(?:ren)?|toddlers?|anak(?:-anak)?|balita)\\b(?!-)`,
+const YOUNG = '(?:(?:small|young|little|\\d{1,2}[- ]years?[- ]old)\\s+)*';
+const AND = 'with|and|plus|sama|dan|bareng|bersama|dengan';
+/** Whoever is counted, and one who is only named: "our toddler", "sama istri dan anak". */
+const counted = (many: string, one: string): [RegExp, RegExp] => [
+  new RegExp(`\\b${NUMBER}\\s+${YOUNG}(?:${many})\\b(?!-|\\s+friendly)`, 'gi'),
+  new RegExp(
+    `\\b(?:(?:${AND})\\s+(?:(?:my|our|a|an)\\s+)?|(?:my|our)\\s+)${YOUNG}(?:${one})(?:ku|nya)?\\b(?!-|['’]s|\\s+(?:friendly|muda|tangga|buah))`,
+    'gi',
+  ),
+];
+const CHILDREN = counted(
+  'kids?|child(?:ren)?|sons?|daughters?|toddlers?|anak(?:-anak)?|balita',
+  'kid|child|son|daughter|toddler|anak(?:\\s+balita)?|balita',
+);
+const INFANTS = counted('infants?|baby|babies|bayi', 'infant|baby|bayi');
+/** Children without a number. No field can hold them, so the words have to stay. */
+const SOME_CHILDREN = new RegExp(
+  `\\b(?:${AND})\\s+(?:(?:my|our|the|small|young|little)\\s+)*(?:kids|children|sons|daughters|toddlers|babies|twins|grandchildren|anak-anak)\\b`,
   'i',
 );
-const INFANTS = new RegExp(`\\b${NUMBER}\\s+(?:infants?|baby|babies|bayi)\\b(?!-)`, 'i');
+
+function countIn(prompt: string, [many, one]: [RegExp, RegExp]): { n: number; rest: string } {
+  const [first, ...more] = [...prompt.matchAll(many)];
+  // "2 kids and a toddler" are three. "2 kids, 1 of them a toddler" are two.
+  const others = more.filter((m) =>
+    /(?:\b(?:and|plus|dan)|[&+])\s*$/i.test(prompt.slice(0, m.index)),
+  );
+  const said = [...(first ? [first] : []), ...others].reduce((sum, m) => sum + numberOf(m[1]!), 0);
+  const left = prompt.replace(many, ' ');
+  return { n: said + (left.match(one)?.length ?? 0), rest: left.replace(one, ' ') };
+}
 
 /** How many go, in one word. */
 const TOGETHER: Record<string, number> = {
@@ -542,14 +603,17 @@ function parseAdults(prompt: string): number | null {
 
 /** Who goes. Children and infants pay other fares, so they are never counted as adults. */
 function parseParty(prompt: string): Travelers | null {
-  const [kids, babies] = [CHILDREN, INFANTS].map((re) => numberOf(re.exec(prompt)?.[1] ?? '0'));
-  const children = Math.min(8, kids!);
-  const infants = Math.min(4, babies!);
+  const kids = countIn(prompt, CHILDREN);
+  const babies = countIn(kids.rest, INFANTS);
+  const children = Math.min(8, kids.n);
+  const infants = Math.min(4, babies.n);
   const between = (n: number) => Math.max(1, Math.min(9, n));
   // "A family of 4 with 2 kids" counts everyone. "2 people and 2 kids" counts the adults.
   const family = /\b(?:family|keluarga)\s+(?:of\s+)?(\d)\b/i.exec(prompt);
   if (family) return { adults: between(Number(family[1]) - children - infants), children, infants };
-  const adults = parseAdults(prompt.replace(CHILDREN, ' ').replace(INFANTS, ' '));
+  // "Me and my son" are one adult and one child.
+  const alone = /\b(?:me|aku|saya|gue)\s*(?:$|[,.])/i.test(babies.rest) && children + infants > 0;
+  const adults = parseAdults(babies.rest) ?? (alone ? 1 : null);
   if (adults === null && !children && !infants) return null;
   return { adults: between(adults ?? 2), children, infants };
 }
@@ -652,15 +716,15 @@ const CARRIERS = new RegExp(
     'want|wants|like|would|love|go|going|visit|see|plan|planning|make|please|can|you|help|need|starting|start|starts|leave|leaving',
     'trip|holiday|vacation|getaway|days?|nights?|weeks?|weekend|long|next|this|coming|early|mid|late|tomorrow',
     ...WEEKDAYS.flat(),
-    'people|persons?|pax|adults?|travell?ers?|orang|dewasa|kids?|child|children|toddlers?|infants?|baby|babies|anak|balita|bayi|family|couple|solo|alone|small|young|little',
+    'people|persons?|pax|adults?|travell?ers?|orang|dewasa|kids?|child|children|sons?|daughters?|toddlers?|infants?|baby|babies|anak|balita|bayi|family|couple|solo|alone|small|young|little',
     'budget|max|maximum|under|maks|anggaran|rp|idr|rupiah|million|mil|juta|jutaan|jt|jtan|ribu|ribuan|rb|rban|k|m',
-    'semalam|sehari|months?|sebulan|mulai|berangkat|ke|di|dari|untuk|buat|dan|dengan|mau|ingin|liburan|jalan|hari|malam|minggu|seminggu|akhir|pekan|depan|ini|besok|sendiri|sendirian|keluarga|sekeluarga|tanggal|tgl|awal|pertengahan|sama|bareng|bersama|bulan|sampai',
+    'semalam|sehari|months?|sebulan|mulai|berangkat|ke|di|dari|untuk|buat|dan|dengan|mau|ingin|liburan|jalan|hari|malam|minggu|seminggu|akhir|pekan|depan|ini|besok|sendiri|sendirian|keluarga|sekeluarga|tanggal|tgl|awal|pertengahan|sama|bareng|bersama|bulan|sampai|kami|kita|aku|saya|anakku',
     ...Object.keys(TOGETHER),
     ...Object.keys(NUMBERS),
     ...Object.keys(MONTHS),
     ...KNOWN_PLACES.flatMap((p) => `${p.name} ${p.country}`.toLowerCase().split(' ')),
     'jepang|selatan|turkey|turki|turkiye|prancis|inggris|uk|united|kingdom',
-    'medan|semarang|makassar|denpasar|jogja|yogya|jogjakarta|singapura',
+    'medan|semarang|makassar|palembang|padang|balikpapan|jkt|sby|bdg|denpasar|jogja|yogya|jogjakarta|singapura',
   ].join('|')})$`,
   'i',
 );
@@ -679,7 +743,7 @@ export function wishesIn(message: string): string {
     .replace(DAY_RANGE, ' ')
     // Who comes along is counted. "My wife loves museums" says more than that.
     .replace(new RegExp(`${COMPANION.source}(?=\\s*(?:$|[,.;\\d]|${ENDS_COMPANY}\\b))`, 'i'), ' ');
-  return prompt
+  const wishes = prompt
     .split(/[,.;\n]\s+/)
     .map((part) => {
       // How the days are shared between two places has no field, so the words stay as they are.
@@ -699,6 +763,10 @@ export function wishesIn(message: string): string {
     })
     .filter(Boolean)
     .join(', ');
+  const [some] = SOME_CHILDREN.exec(message) ?? [];
+  return some && !wishes.includes(some.split(/\s+/).at(-1)!)
+    ? [wishes, some].filter(Boolean).join(', ')
+    : wishes;
 }
 const ENDS_COMPANY =
   '(?:and|dan|budget|dari|from|ke|to|in|di|for|untuk|selama|tanggal|tgl|mulai|bulan)';

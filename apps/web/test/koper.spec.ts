@@ -201,6 +201,11 @@ describe('what changed', () => {
     ];
     expect(countText(rows)).toBe('1 changed, 3 prices updated');
     expect(countText(rows.slice(0, 2))).toBe('1 changed');
+    // A note is no stop.
+    const stop = { type: 'note', day: 1, startTime: null } as const;
+    const note = { ...rows[0]!, id: 'n', action: 'added', stop } as (typeof rows)[number];
+    expect(countText([...rows.slice(0, 2), note])).toBe('1 changed');
+    expect(countText([note])).toBe('1 note added');
   });
 
   it('does not list stops that only went along with new dates', () => {

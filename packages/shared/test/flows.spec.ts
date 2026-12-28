@@ -373,6 +373,16 @@ it('puts a train ticket on the ride it is for, and a hotel on the hour its room 
     stay: { checkIn: '2027-02-12', checkOut: '2027-02-15', checkInTime: '15:00', sourcePage: 1 },
   };
   expect(confirm(planned, hotel, ['inn']).items.inn).toMatchObject({ startTime: '15:00' });
+
+  // Listed before the flight, the stay goes behind it together with its hour.
+  const flown = applied(planned, [
+    stop('fly', first!.id, '17:00', 90, { type: 'flight', endTime: '18:30' }),
+    { type: 'move_item', itemId: 'inn', dayId: first!.id, afterItemId: null },
+  ]).doc;
+  const slept = confirm(flown, hotel, ['inn']);
+  expect(slept.items.inn!.startTime! > '18:30').toBe(true);
+  const order = itemsInDay(slept, first!.id).map((i) => i.id);
+  expect(order.indexOf('inn')).toBeGreaterThan(order.indexOf('fly'));
 });
 
 it('does not put a much longer fare first for a small difference', () => {

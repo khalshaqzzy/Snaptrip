@@ -87,6 +87,7 @@ export function BudgetView() {
   const unpriced = filter === 'open' ? bare.filter(needsBooking) : filter === 'all' ? bare : [];
   const count = (f: Filter) => all.filter((o) => MATCH[f](o.booking)).length;
   const money = moneyOf(trip);
+  const noFlight = money.noFlight && (filter === 'all' || filter === 'open');
   return (
     // Beside Koper a laptop has the width of a tablet, so the page itself decides.
     <div className="@container">
@@ -162,7 +163,7 @@ export function BudgetView() {
             >
               Prices appear here as soon as the plan has flights, a stay or stops.
             </EmptyState>
-          ) : shown.length + unpriced.length === 0 ? (
+          ) : shown.length + unpriced.length === 0 && !noFlight ? (
             <p className="mt-3 rounded-2xl bg-paper p-6 text-center shadow-card">
               {filter === 'open' ? 'Everything is booked.' : 'Nothing here yet.'}
             </p>
@@ -173,6 +174,21 @@ export function BudgetView() {
                   Flights and the stay need a booking. Most other stops can be paid when you are
                   there.
                 </p>
+              )}
+              {noFlight && (
+                <section
+                  aria-label={CATEGORIES.flight.label}
+                  className="flex min-w-0 flex-wrap items-center gap-2 rounded-2xl bg-paper px-3 py-2.5 shadow-card sm:px-4"
+                >
+                  <Obj name={CATEGORIES.flight.object} className="size-6" />
+                  <span className="min-w-32 flex-1">
+                    <h3 className="font-semibold">{CATEGORIES.flight.label}</h3>
+                    <span className="block text-sm text-slate">Not in your plan yet</span>
+                  </span>
+                  <Button size="sm" onClick={() => openDialog({ kind: 'flights' })}>
+                    Search flights
+                  </Button>
+                </section>
               )}
               {(Object.keys(CATEGORIES) as Booking['category'][]).map((category) => {
                 const rows = shown.filter((o) => o.booking.category === category);

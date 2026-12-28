@@ -87,7 +87,9 @@ export class Proofs implements OnApplicationBootstrap {
     if (failure || !type) return toProof(row);
 
     try {
-      const extraction = await readBookings(this.reader, bytes, type, userId);
+      const extraction = await readBookings(this.reader, bytes, type, userId, (fields) =>
+        this.log.warn('answer about a file does not fit', { fields }),
+      );
       const { doc } = await this.store.owned(userId, tripId);
       const found = extraction.bookings.length > 0;
       return toProof(

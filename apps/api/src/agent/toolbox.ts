@@ -423,23 +423,29 @@ export class Toolbox {
     if (!wanted.length) return new Map();
     const { doc } = await this.turn.current();
     const named = changes.find((c) => c.do === 'set_trip' && c.destination);
-    const city = named?.do === 'set_trip' ? named.destination : undefined;
-    return this.find(doc, wanted, city);
+    if (named?.do !== 'set_trip') return this.find(doc, wanted);
+    // The plan does not know its new cities yet.
+    const cities = [named.destination!, ...(named.and_then ?? [])];
+    const { brief } = doc;
+    const destinations = { ...brief.destinations, value: cities };
+    return this.find({ ...doc, items: {}, brief: { ...brief, destinations } }, wanted);
   }
 
-  private async find(
-    doc: TripDocument,
-    wanted: string[],
-    newCity?: string,
-  ): Promise<Map<string, FoundId>> {
-    const city = newCity ?? doc.brief.destinations.value[0];
-    const near = newCity ? null : await this.s.places.centre(doc);
-    const cities = [...new Set([city ?? '', ...doc.brief.destinations.value])].join(' ');
+  private async find(doc: TripDocument, wanted: string[]): Promise<Map<string, FoundId>> {
+    if (!wanted.length) return new Map();
+    const { places } = this.s;
+    const cities = doc.brief.destinations.value;
+    const near = await places.around(doc);
     const found = await Promise.all(
       wanted.map(async (name) => {
+        // “Nishiki Market, Kyoto” says itself which city of the trip it is in.
+        const said =
+          cities.length > 1 && cities.find((c) => name.toLowerCase().includes(c.toLowerCase()));
+        const there = said ? await places.city(said) : null;
         // Without a point to look around, the name of the city has to do.
-        const query = near || !city || name.includes(city) ? name : `${name}, ${city}`;
-        const place = await this.s.places.byName(query, near, cities);
+        const [city] = cities;
+        const query = near.length || !city || name.includes(city) ? name : `${name}, ${city}`;
+        const place = await places.byName(query, there ? [there] : near, cities.join(' '));
         return [name, place.ok ? place.value : undefined] as const;
       }),
     );

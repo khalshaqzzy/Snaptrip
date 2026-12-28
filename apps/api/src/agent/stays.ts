@@ -110,7 +110,7 @@ export class Stays {
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
     const stays = read(answer.message.content);
-    const near = await this.places.centre(doc);
+    const near = await this.places.around(doc);
     const seen = new Set<string>();
     const options = await Promise.all(
       stays

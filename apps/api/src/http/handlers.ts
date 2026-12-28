@@ -106,7 +106,7 @@ export function createHandlers(s: Services): Omit<Handlers, 'session'> {
       lookupPlaces: async ({ tripId, query }, { userId }) => {
         const { doc } = await s.store.owned(userId, tripId);
         s.limits.take(`places:${userId}`, { max: 120, perMs: HOUR_MS });
-        const found = await s.places.search(query, await s.places.centre(doc));
+        const found = await s.places.search(query, await s.places.around(doc));
         if (found.ok) return found.value;
         throw new SnaptripError('UPSTREAM_DEGRADED', 'Places cannot be searched right now');
       },

@@ -79,7 +79,7 @@ function maps(web: FakeWeb): void {
     shown(decodeURIComponent(url.split('/').at(-1)!)),
   );
   web.on('places:searchText', ({ body }) => {
-    const centre = body.locationBias?.circle.center;
+    const centre = body.locationBias?.circle?.center;
     const near = centre
       ? { lat: centre.latitude as number, lng: centre.longitude as number }
       : airportLocation('DPS')!;

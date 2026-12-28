@@ -51,6 +51,7 @@ const SearchSchema = z.object({
         displayName: TextSchema.optional(),
         formattedAddress: z.string().optional(),
         location: LocationSchema.optional(),
+        types: z.array(z.string()).default([]),
       }),
     )
     .default([]),
@@ -151,26 +152,38 @@ export class Places {
     };
   }
 
-  /** Places by name, near the trip. */
+  /** Places by name, near the trip, which can be in more than one part of a country. */
   async search(
     query: string,
-    near: LatLng | null,
+    near: LatLng[],
     max = 5,
     language = 'en',
   ): Promise<Found<FoundPlace[]>> {
+    const found = await this.ask(query, near, max, language);
+    return found.ok ? { ok: true, value: found.value.map(({ isArea: _, ...p }) => p) } : found;
+  }
+
+  private async ask(
+    query: string,
+    near: LatLng[],
+    max: number,
+    language = 'en',
+  ): Promise<Found<(FoundPlace & { isArea: boolean })[]>> {
     const answer = await this.maps.call(
       'place_search',
       'https://places.googleapis.com/v1/places:searchText',
-      ['places.id', 'places.displayName', 'places.formattedAddress', 'places.location'],
+      [
+        'places.id',
+        'places.displayName',
+        'places.formattedAddress',
+        'places.location',
+        'places.types',
+      ],
       {
         textQuery: query,
         pageSize: max,
         languageCode: language,
-        ...(near && {
-          locationBias: {
-            circle: { center: { latitude: near.lat, longitude: near.lng }, radius: 50_000 },
-          },
-        }),
+        ...(near.length && { locationBias: biasFor(near) }),
       },
     );
     if (!answer.ok) return answer;
@@ -184,6 +197,7 @@ export class Places {
             address: place.formattedAddress ?? null,
             location: place.location,
             attribution: ATTRIBUTION,
+            isArea: place.types.some((type) => AREAS.has(type)),
           }
         : [],
     );
@@ -193,34 +207,56 @@ export class Places {
 
   /**
    * The place someone means by a name, or null when Google's best answers are something else. Google
-   * always answers with something, so what it found has to look like what was asked for.
+   * always answers with something, so what it found has to look like what was asked for, and it has to
+   * be where the trip is.
    */
-  async byName(query: string, near: LatLng | null, city = ''): Promise<Found<string | null>> {
-    const area = near ? `${near.lat.toFixed(0)},${near.lng.toFixed(0)}` : '';
+  async byName(query: string, near: LatLng[], city = ''): Promise<Found<string | null>> {
+    return this.idOf(
+      query,
+      areaOf(near),
+      // In English, Kawah Putih is the White Crater. A traveler may use either name.
+      near[0] && isAroundIndonesia(near[0]) ? ['en', 'id'] : ['en'],
+      async (language) => {
+        const answer = await this.search(query, near, 3, language);
+        if (!answer.ok) return answer;
+        const match = answer.value.find(
+          (place) =>
+            isMeant(query, place.displayName, city) &&
+            (!near.length || near.some((at) => distanceKm(at, place.location) < FAR_AWAY_KM)),
+        );
+        return { ok: true, value: match?.placeId ?? null };
+      },
+    );
+  }
+
+  /** The id for a name in an area, from memory, from the table, or from Google in each way to ask. */
+  private idOf(
+    query: string,
+    area: string,
+    ways: string[],
+    ask: (way: string) => Promise<Found<string | null>>,
+  ): Promise<Found<string | null>> {
     const name = query.toLowerCase().replace(/\s+/g, ' ').trim();
     return this.named.get(
       `${name}|${area}`,
       async () => {
-        const known = await this.db
-          .selectFrom('place_names')
-          .select('place_id')
-          .where('name', '=', name)
-          .where('area', '=', area)
-          .where('found_at', '>', this.runtime.after(-NAMES_MS))
-          .executeTakeFirst();
+        const known =
+          area &&
+          (await this.db
+            .selectFrom('place_names')
+            .select('place_id')
+            .where('name', '=', name)
+            .where('area', '=', area)
+            .where('found_at', '>', this.runtime.after(-NAMES_MS))
+            .executeTakeFirst());
         if (known) return { ok: true, value: known.place_id };
-        // In English, Kawah Putih is the White Crater. A traveler may use either name.
-        for (const language of near && isAroundIndonesia(near) ? ['en', 'id'] : ['en']) {
-          const answer = await this.search(query, near, 3, language);
+        for (const way of ways) {
+          const answer = await ask(way);
           if (!answer.ok) return answer;
-          const match = answer.value.find(
-            (place) =>
-              isMeant(query, place.displayName, city) &&
-              (!near || distanceKm(near, place.location) < FAR_AWAY_KM),
-          );
-          if (!match) continue;
-          await this.keepName(name, area, match.placeId);
-          return { ok: true, value: match.placeId };
+          if (!answer.value) continue;
+          // Without an area nobody checked where it is, so it is not kept for other trips.
+          if (area) await this.keepName(name, area, answer.value);
+          return answer;
         }
         return { ok: true, value: null };
       },
@@ -237,9 +273,33 @@ export class Places {
       .execute();
   }
 
-  /** The middle of the trip as far as it is known without a call, to look for places near it. */
-  async centre(doc: TripDocument): Promise<LatLng | null> {
-    const city = doc.brief.destinations.value[0];
+  /** Where a city or island is. One without an airport of its own is looked up, once for everyone. */
+  async city(name: string): Promise<LatLng | null> {
+    const airport = airportLocation(airportForCity(name) ?? '');
+    if (airport) return airport;
+    // “Nara” alone finds a coffee shop near the server, “Nara city” the town in Japan.
+    const found = await this.idOf(name, CITIES, [name, `${name} city`], async (query) => {
+      const answer = await this.ask(query, [], 3);
+      if (!answer.ok) return answer;
+      const match = answer.value.find((p) => p.isArea && isMeant(name, p.displayName));
+      return { ok: true, value: match?.placeId ?? null };
+    });
+    if (!found.ok || !found.value) return null;
+    const spot = await this.spot(found.value, () => true);
+    return spot.ok ? spot.value : null;
+  }
+
+  /** The points to look for places of a trip around: the middle of its stops, and its cities. */
+  async around(doc: TripDocument): Promise<LatLng[]> {
+    const cities = await Promise.all(doc.brief.destinations.value.map((name) => this.city(name)));
+    const known = cities.filter((at) => at !== null);
+    // The middle of stops in several cities is a place between them.
+    if (known.length > 1) return known;
+    const middle = await this.middle(doc);
+    return middle ? [middle, ...known] : known;
+  }
+
+  private async middle(doc: TripDocument): Promise<LatLng | null> {
     const ids = Object.values(doc.items).flatMap((item) => item.placeId ?? []);
     const stored = ids.length
       ? await this.db
@@ -249,7 +309,7 @@ export class Places {
           .where('coords_fetched_at', '>', this.runtime.after(-COORDS_MS))
           .execute()
       : [];
-    if (!stored.length) return airportLocation(airportForCity(city) ?? '') ?? null;
+    if (!stored.length) return null;
     const middle = (values: number[]) =>
       values.sort((a, b) => a - b)[Math.floor(values.length / 2)]!;
     return { lat: middle(stored.map((s) => s.lat)), lng: middle(stored.map((s) => s.lng)) };
@@ -299,6 +359,34 @@ const bare = (location: LatLng): LivePlace => ({
 });
 
 const FAR_AWAY_KM = 200;
+/** The names of cities stand beside those of stops, in an area of their own. */
+const CITIES = 'cities';
+/** What towns, regions and islands are to Google, unlike a shop that has the name of one. */
+const AREAS = new Set(['political', 'natural_feature', 'colloquial_area', 'archipelago', 'island']);
+
+/** Points this close are one part of the country, and the first one stands for all. */
+const ONE_AREA_KM = 100;
+const isOneArea = ([first, ...others]: LatLng[]) =>
+  others.every((at) => distanceKm(first!, at) < ONE_AREA_KM);
+const areaOf = (near: LatLng[]) =>
+  (isOneArea(near) ? near.slice(0, 1) : near)
+    .map(({ lat, lng }) => `${lat.toFixed(0)},${lng.toFixed(0)}`)
+    .join(';');
+
+/** Google prefers what lies in here. Around one point a circle does, cities apart need a frame. */
+function biasFor(near: LatLng[]) {
+  const point = (lat: number, lng: number) => ({ latitude: lat, longitude: lng });
+  const { lat, lng } = near[0]!;
+  if (isOneArea(near)) return { circle: { center: point(lat, lng), radius: 50_000 } };
+  const [lats, lngs] = [near.map((at) => at.lat), near.map((at) => at.lng)];
+  const margin = 0.4;
+  return {
+    rectangle: {
+      low: point(Math.min(...lats) - margin, Math.min(...lngs) - margin),
+      high: point(Math.max(...lats) + margin, Math.max(...lngs) + margin),
+    },
+  };
+}
 const isAroundIndonesia = ({ lat, lng }: LatLng) => lat > -11 && lat < 6 && lng > 95 && lng < 141;
 const DAY_MIN = 1440;
 

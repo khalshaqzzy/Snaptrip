@@ -25,6 +25,7 @@ import { WhenField } from '../../ui/when.js';
 import { WhoField } from '../../ui/who.js';
 import { usePlacePhoto } from '../explore/queries.js';
 import { MODE_LABELS, ORIGINS, today } from '../remix/setup.js';
+import { useReturnCheck } from './book.js';
 import { closeDialog, openDialog, useDesk, useTrip } from './context.js';
 import { useIsCopy } from './remix.js';
 
@@ -61,6 +62,8 @@ export function BriefLine({
   const { doc, settling } = useTrip();
   const { brief } = doc;
   const copy = useIsCopy(doc.id);
+  // The question after a booking site takes the place of that message.
+  const returning = useReturnCheck().check !== null;
   const asked = useDesk((s) => (s.dialog?.kind === 'brief' ? s.dialog.dates : undefined));
   const dates = asked ?? brief.dates.value;
   const { value: budget } = brief.targetBudgetIdr;
@@ -183,7 +186,7 @@ export function BriefLine({
           {origin ? 'Choosing dates' : 'Choosing dates and airport'}
         </span>
       )}
-      {copy && !news && (
+      {copy && (!news || returning) && (
         <button
           type="button"
           onClick={() => openDialog({ kind: 'remix' })}

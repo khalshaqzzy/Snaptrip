@@ -1,9 +1,10 @@
-import type {
-  Booking,
-  CostSummary,
-  EndpointOutput,
-  EndpointRegistry,
-  Item,
+import {
+  itemsInDay,
+  type Booking,
+  type CostSummary,
+  type EndpointOutput,
+  type EndpointRegistry,
+  type Item,
 } from '@snaptrip/shared';
 import { ArrowCounterClockwiseIcon } from '@phosphor-icons/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
@@ -131,22 +132,20 @@ function CostThen({
   /** Stops of the original that are in Ideas or gone. */
   parked: number;
 }) {
-  const { doc, ledger } = useTrip();
+  const { ledger } = useTrip();
   const mine = ledger.projectedIdr;
   if (!mine) return null;
-  const totals = new Map<Booking['category'], number>();
-  for (const b of Object.values(doc.bookings)) {
-    totals.set(b.category, (totals.get(b.category) ?? 0) + (b.amountIdr ?? 0));
-  }
+  // What waits in Ideas is not in the total, and so not in its parts.
+  const totals = ledger.byCategory;
   // Rides are paid on the way and not in a plan's total, so they come off the original as well.
-  const rides = totals.get('transport') ? 0 : (costs.byCategory.transport ?? 0) * ledger.travelers;
+  const rides = totals.transport ? 0 : (costs.byCategory.transport ?? 0) * ledger.travelers;
   const then = costs.perPersonIdr * ledger.travelers - rides;
   const parts = (Object.keys(CATEGORIES) as Booking['category'][])
     .map((key) => ({
       key,
-      delta: (totals.get(key) ?? 0) - (costs.byCategory[key] ?? 0) * ledger.travelers,
+      delta: (totals[key] ?? 0) - (costs.byCategory[key] ?? 0) * ledger.travelers,
       added: !costs.byCategory[key],
-      missing: !totals.get(key),
+      missing: !totals[key],
     }))
     .filter((p) => Math.abs(p.delta) >= 50_000 && !(rides && p.key === 'transport'))
     .sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta))
@@ -222,7 +221,12 @@ function EntryRow({ entry }: { entry: Entry }) {
   const item = doc.items[entry.itemId];
   const renamed = entry.originalLabel !== null && entry.originalLabel !== entry.label;
   // A flight has its new name and hours from a real fare, and another fare is what changes them.
-  const canPutBack = item?.type !== 'flight' && (renamed || !item || Boolean(entry.was?.time));
+  // The hour of a check-in comes from the landing of that day, and an earlier one would be before it.
+  const waits =
+    item?.type === 'stay' &&
+    itemsInDay(doc, item.dayId).some((i) => i.type === 'flight' && i.endDate === item.startDate);
+  const canPutBack =
+    item?.type !== 'flight' && (renamed || !item || (Boolean(entry.was?.time) && !waits));
   const restore = useMutation({
     mutationFn: async () => {
       await savedVersion(id);

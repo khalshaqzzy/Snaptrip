@@ -34,7 +34,10 @@ export abstract class Reader {
 const PRICE_PER_PAGE_USD = 0.000225;
 const PDF = 'application/pdf';
 /** Only a few files are read at once for one account, and each takes seconds. */
-const BUSY_PAUSES_MS = [2_000, 5_000];
+const BUSY_PAUSES_MS = [2_000, 5_000, 8_000];
+/** Now and then a page full of text comes back with none. Asked again, it is there. */
+const BLANK_TRIES = 3;
+const BLANK_LETTERS = 12;
 
 const PagesSchema = z.object({
   pages: z.array(z.object({ index: z.int(), text: z.string() })).min(1),
@@ -97,6 +100,16 @@ export class ModelReader extends Reader {
 
   private async textOf(pdf: Buffer, who: string, signal: AbortSignal): Promise<string> {
     await this.spend.check(who);
+    let pages: string[] = [];
+    for (let tries = 0; tries < BLANK_TRIES; tries++) {
+      pages = await this.pagesOf(pdf, who, signal);
+      if (pages.join('').replace(/[^\p{L}\d]/gu, '').length >= BLANK_LETTERS) break;
+    }
+    return pages.map((text, i) => `Page ${i + 1}:\n${text}`).join('\n\n');
+  }
+
+  /** The text of each page, in order. */
+  private async pagesOf(pdf: Buffer, who: string, signal: AbortSignal): Promise<string[]> {
     const { apiKey, baseUrl } = this.config.deepseek;
     const body = new FormData();
     body.set('purpose', 'text_recognition');
@@ -126,7 +139,7 @@ export class ModelReader extends Reader {
     const { pages } = read.data;
     await this.spend.add(pages.length * PRICE_PER_PAGE_USD, who);
     return pages
-      .map(({ index, text }) => `Page ${index + 1}:\n${text.replace(POSITIONS, '').trim()}`)
-      .join('\n\n');
+      .sort((a, b) => a.index - b.index)
+      .map(({ text }) => text.replace(POSITIONS, '').trim());
   }
 }

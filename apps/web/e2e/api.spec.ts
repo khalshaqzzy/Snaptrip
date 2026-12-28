@@ -403,6 +403,42 @@ test('does nothing later that was asked for without a connection', async ({ page
   await expect(card).toBeVisible();
 });
 
+test('takes back an edit that was made without a connection', async ({ page }) => {
+  const before = await openTrip(page);
+  let sent = 0;
+  await page.context().setOffline(true);
+  await moveSecondStop(page);
+  await expect(page.getByRole('alert').getByText('Your changes are not saved yet')).toBeVisible();
+  await button(page, /^Undo: /).click();
+  await expect(page.getByText(/^Undid: /)).toBeVisible();
+  await expect.poll(() => order(page)).toEqual(before);
+  await page.route('**/api/trips/*/ops', (route) => {
+    sent += 1;
+    return route.continue();
+  });
+  await page.context().setOffline(false);
+  await page.waitForTimeout(1500);
+  expect(sent).toBe(0);
+  expect(await order(page)).toEqual(before);
+});
+
+test('does not pull the traveler away from another page', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/new');
+  await page.route('**/api/trips', async (route) => {
+    if (route.request().method() === 'POST') await new Promise((r) => setTimeout(r, 1500));
+    return route.continue();
+  });
+  await page.getByRole('combobox', { name: 'City or island' }).fill('Bali');
+  await page.keyboard.press('Escape');
+  await button(page, 'Plan 4 days in Bali').click();
+  await page.getByRole('link', { name: 'Snaptrip home' }).click();
+  await expect(page.getByText('Your trip is being planned')).toBeVisible();
+  expect(new URL(page.url()).pathname).toBe('/');
+  await button(page, 'Open').click();
+  await page.waitForURL(/\/trip\//);
+});
+
 test('publishes nothing while a change is not saved', async ({ page }) => {
   await openTrip(page);
   await page.route('**/api/trips/*/ops', (route) => route.fulfill({ status: 502, body: '' }));

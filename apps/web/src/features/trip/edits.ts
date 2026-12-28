@@ -267,7 +267,8 @@ async function send(tripId: string): Promise<void> {
       const saved = savedDoc(tripId);
       const entry = stateOf(tripId).queue[0];
       if (!saved || !entry) break;
-      if (!entry.sent) {
+      // Without a connection it goes nowhere, so it can still be taken back here.
+      if (!entry.sent && navigator.onLine) {
         const [, ...rest] = stateOf(tripId).queue;
         patch(tripId, { queue: [{ ...entry, sent: true }, ...rest] });
       }
@@ -367,6 +368,7 @@ onSessionBack(sendAll);
 export function settleClash(tripId: string, keep: 'mine' | 'theirs'): void {
   const { clash, queue } = stateOf(tripId);
   if (!clash) return;
+  dropToast('trip');
   patch(tripId, {
     clash: null,
     queue: keep === 'mine' ? [{ ...clash.edit, id: newId('edit') }, ...queue] : queue,
@@ -420,6 +422,12 @@ export function undoLast(tripId: string): () => Promise<void> {
 /** Takes back the last change, whoever made it. With `only`, nothing but that one. */
 export async function undo(tripId: string, only?: string): Promise<void> {
   if (stateOf(tripId).undoing) return;
+  if (stateOf(tripId).clash) {
+    // The change that waits is the last one. What was saved before it is not what is meant.
+    scrollTo({ top: 0, behavior: 'smooth' });
+    toast({ message: 'Choose first which of the two changes counts', tone: 'info', key: 'trip' });
+    return;
+  }
   patch(tripId, { undoing: true });
   try {
     await idle(tripId);

@@ -103,6 +103,8 @@ export function useSave() {
   const gate = useGate();
   const change = useMutation({
     mutationKey: ['save'],
+    // One after the other, or the first press could arrive last and win.
+    scope: { id: 'save' },
     mutationFn: ({ slug, saved }: { slug: string; saved: boolean }) =>
       persist(() => (saved ? data().feed.save({ slug }) : data().feed.unsave({ slug }))),
     onMutate: ({ slug, saved }) => markSaved(slug, saved),

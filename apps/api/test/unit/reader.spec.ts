@@ -85,6 +85,22 @@ describe('reading files', () => {
     expect(spent).toBeGreaterThan(0.00045);
   });
 
+  it('asks again for a PDF that comes back without its text', async () => {
+    const texts = ['', '---', 'Contoh Rail, Surabaya to Malang'];
+    web.on('/v1/tools/ocr', () => ({ pages: [{ index: 0, text: texts.shift()! }] }));
+    const asked = fakeChatModel(web, { text: '{}' });
+    await ask(pdf);
+    expect(asked[0]!.messages[1]!.content).toEqual([
+      { type: 'text', text: 'Page 1:\nContoh Rail, Surabaya to Malang' },
+    ]);
+    // A page can really be empty, and then the answer is about that.
+    web.on('/v1/tools/ocr', () => ({ pages: [{ index: 0, text: '' }] }));
+    web.calls = [];
+    fakeChatModel(web, { text: '{}' });
+    await ask(pdf);
+    expect(web.to('/ocr')).toHaveLength(3);
+  });
+
   it('says so when the text cannot be recognized, also with status 200', async () => {
     const asked = fakeChatModel(web, { text: '{}' });
     web.on('/v1/tools/ocr', () => ({ error: { message: 'OCR did not finish in time' } }));
@@ -92,7 +108,7 @@ describe('reading files', () => {
     web.calls = [];
     web.on('/v1/tools/ocr', () => new Response('busy', { status: 429 }));
     await expect(ask(pdf)).rejects.toMatchObject({ code: 'UPSTREAM_DEGRADED' });
-    expect(web.to('/ocr')).toHaveLength(3);
+    expect(web.to('/ocr')).toHaveLength(4);
     expect(asked).toHaveLength(0);
   });
 

@@ -752,16 +752,20 @@ const possible = ({ doc }: Trip, text: string) => !STAYS.test(text) || openStay(
 
 /** A suggestion the page can do itself opens that place; anything else is the next message. */
 function followUp(trip: Trip, text: string, scope: RunScope | null = null): void {
-  const stay = openStay(trip.doc);
-  if (FARES.test(text)) openDialog({ kind: 'flights' });
-  else if (stay && STAYS.test(text)) {
-    openDialog({ kind: 'stays', itemId: stay.id });
-  } else if (BOOK.test(text)) {
-    const type = /stay|penginapan|hotel/i.test(text) ? 'stay' : 'flight';
-    const item = Object.values(trip.doc.items).find((i) => i.type === type);
-    if (item) openDialog({ kind: 'book', itemId: item.id });
-  } else if (/^(review changes|lihat perubahan)/i.test(text)) openDialog({ kind: 'remix' });
+  const place = placeOf(trip.doc, text);
+  if (place) openDialog(place);
+  else if (/^(review changes|lihat perubahan)/i.test(text)) openDialog({ kind: 'remix' });
   else void sendMessage(trip.id, text, scope);
+}
+/** The window that does what these words ask for. */
+function placeOf(doc: TripDocument, text: string): Parameters<typeof openDialog>[0] | null {
+  if (FARES.test(text)) return { kind: 'flights' };
+  const stay = openStay(doc);
+  if (stay && STAYS.test(text)) return { kind: 'stays', itemId: stay.id };
+  if (!BOOK.test(text)) return null;
+  const type = /stay|penginapan|hotel/i.test(text) ? 'stay' : 'flight';
+  const item = Object.values(doc.items).find((i) => i.type === type);
+  return item ? { kind: 'book', itemId: item.id } : null;
 }
 
 function EndNote({
@@ -1253,6 +1257,7 @@ type ChangeRowData = ReturnType<typeof tellingChanges>[number];
 function Receipt({ turn }: { turn: Turn }) {
   const { id, doc } = useTrip();
   const [all, setAll] = useState(false);
+  const [sure, setSure] = useState(false);
   const stopsPerDay =
     turn.receipt!.stopsPerDay ??
     doc.days.map((d) => itemsInDay(doc, d.id).filter((s) => s.type !== 'note').length);
@@ -1323,8 +1328,29 @@ function Receipt({ turn }: { turn: Turn }) {
       </section>
     );
   }
-  const undo = (
-    <Button size="sm" variant="secondary" busy={undoing.isPending} onClick={() => undoing.mutate()}>
+  // Under a whole plan that was worked on since, one press would leave stops without a trip around them.
+  const much = draft && doc.version > (turn.end?.version ?? Infinity);
+  const undo = sure ? (
+    <span className="flex gap-1.5">
+      <Button
+        size="sm"
+        variant="secondary"
+        disabled={undoing.isPending}
+        onClick={() => setSure(false)}
+      >
+        Keep it
+      </Button>
+      <Button size="sm" variant="danger" busy={undoing.isPending} onClick={() => undoing.mutate()}>
+        Take back the plan
+      </Button>
+    </span>
+  ) : (
+    <Button
+      size="sm"
+      variant="secondary"
+      busy={undoing.isPending}
+      onClick={() => (much ? setSure(true) : undoing.mutate())}
+    >
       Undo
     </Button>
   );
@@ -1494,8 +1520,13 @@ function ApprovalCard({
       false);
   const decide = useMutation({
     mutationFn: (how: 'approve' | 'reject') => decideOn(id, turn, asked.id, how),
-    onError: (error) => toast({ message: errorText(error), tone: 'problem' }),
   });
+  // Next to the buttons, which a message over the page would cover on a phone.
+  const failed = decide.isError && (
+    <p role="alert" className="mt-2 text-sm font-medium text-stop">
+      {errorSentence(decide.error)}
+    </p>
+  );
   const undoing = useMutation({ mutationFn: () => undoTurn(id, turn, true) });
   if (!approval) return <Skeleton className="h-28 rounded-lg" />;
   if (approval.status !== 'pending') {
@@ -1676,6 +1707,7 @@ function ApprovalCard({
             </ul>
           </>
         )}
+        {failed}
         <div className="mt-3 flex flex-wrap gap-1.5">
           {risky ? keep : approve}
           {risky ? approve : keep}
@@ -1730,6 +1762,7 @@ function ApprovalCard({
           Your ticket stays the same. Change the flight with the airline first.
         </p>
       )}
+      {failed}
       {/* The best way out takes a row of its own when three do not fit in one. */}
       <div
         className={cx(
@@ -1744,6 +1777,9 @@ function ApprovalCard({
     </section>
   );
 }
+
+/** With more words there is a wish in them, and that is for Koper. */
+const FEW_WORDS = 4;
 
 // --- writing ---------------------------------------------------------------------------------------
 
@@ -1794,6 +1830,8 @@ function Composer({ koper }: { koper: KoperState }) {
       });
       return;
     }
+    const place = message.split(/\s+/).length <= FEW_WORDS && placeOf(trip.doc, message);
+    if (place) return openDialog(place);
     if (back === 'by hand') return undo(trip.id);
     if (back?.whole) {
       // Every stop would go, and two words are too few to be sure of that.

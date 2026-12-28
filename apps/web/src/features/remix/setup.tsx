@@ -164,7 +164,8 @@ export function RemixSetup({
   return (
     <Dialog
       open={open}
-      onOpenChange={onOpenChange}
+      // The copy is on its way, and the page goes to it as soon as it is there.
+      onOpenChange={(next) => (next || !start.isPending) && onOpenChange(next)}
       title="Plan a similar trip"
       onOpenAutoFocus={(e) => {
         // A finger gets the whole form first, not a keyboard over half of it.
@@ -177,7 +178,7 @@ export function RemixSetup({
           <p className="mr-auto text-sm text-slate max-md:hidden">
             You can change everything later
           </p>
-          <Button variant="quiet" onClick={() => onOpenChange(false)}>
+          <Button variant="quiet" disabled={start.isPending} onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
           <Button busy={start.isPending} onClick={submit} className="max-md:flex-1">

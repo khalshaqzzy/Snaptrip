@@ -176,7 +176,7 @@ function Flights() {
             <Button size="sm" busy={search.isPending} onClick={() => search.mutate()}>
               Check again
             </Button>
-            {flights[0] && (
+            {flights[0] ? (
               <Button
                 size="sm"
                 variant="secondary"
@@ -184,11 +184,18 @@ function Flights() {
               >
                 Look on booking sites
               </Button>
+            ) : (
+              <Button size="sm" variant="secondary" onClick={() => openDialog({ kind: 'proof' })}>
+                Add a booking file
+              </Button>
             )}
           </>
         }
       >
-        {search.isError ? `${errorSentence(search.error)} ` : ''}Your plan keeps its estimate.
+        {search.isError ? `${errorSentence(search.error)} ` : ''}
+        {flights[0]
+          ? 'Your plan keeps its estimate.'
+          : 'Your plan has no flight yet. Once you booked one elsewhere, its file puts it in your plan.'}
       </Notice>
     );
   }

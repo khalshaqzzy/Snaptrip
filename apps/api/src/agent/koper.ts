@@ -29,6 +29,8 @@ const MOST_REPEATS = 3;
 const AT_ONCE = 4;
 /** After this Koper has to answer with what it has. The run itself ends later, by force. */
 const WORK_MS = 3.5 * 60_000;
+/** A first plan of ten days or more takes longer than any other message. */
+const DRAFT_MS = 5 * 60_000;
 /** What it thinks counts as well. */
 const ROUND_TOKENS = 24_000;
 const ANSWER_TOKENS = 10_000;
@@ -73,9 +75,10 @@ export class Koper extends Agent {
     messages: ChatMessage[],
     isDraft: boolean,
   ): Promise<string> {
-    const late = performance.now() + WORK_MS;
+    const late = performance.now() + (isDraft ? DRAFT_MS : WORK_MS);
     const seen = new Set<string>();
     let [repairs, cuts, repeats] = [0, 0, 0];
+    let unfilled = Infinity;
     for (let round = 1; ; round++) {
       const forced =
         round >= MOST_ROUNDS ||
@@ -115,10 +118,11 @@ export class Koper extends Agent {
         }
       }
       if (isDraft) {
-        // An empty day in a first plan reads as if the place had nothing to see.
-        isDraft = false;
+        // An empty day in a first plan reads as if the place had nothing to see. As long as every
+        // answer fills some of them, the rest is asked for as well.
         const empty = freeDays((await turn.current()).doc);
-        if (empty.length) {
+        if (empty.length && empty.length < unfilled) {
+          unfilled = empty.length;
           messages.push({ role: 'user', content: unplanned(empty) });
           continue;
         }
