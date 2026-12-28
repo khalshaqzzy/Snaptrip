@@ -1,13 +1,19 @@
 import { z } from 'zod';
 import { applyOps, type ApplyContext, type ApplyResult, type Notice } from './apply.js';
-import { IdSchema } from './common.js';
+import { IdSchema, LocalTimeSchema } from './common.js';
+import { getEntity, groupsOf, pick, type Entity } from './changes.js';
 import { diagnoseTrip, type Diagnostic } from './diagnose.js';
 import type { EphemeralLiveContext } from './live.js';
+import { deepEqual } from './hash.js';
 import { computeLedger } from './money.js';
 import { EntityKindSchema, type Change, type EntityKind, type TripOp } from './ops.js';
-import { bookingOf, deriveLegs, isProtected } from './schedule.js';
+import { bookingOf, deriveLegs, isProtected, itemsInDay } from './schedule.js';
+import { daysBetween } from './time.js';
 import { legTiming } from './transport.js';
-import type { BriefKey, TripDocument } from './trip.js';
+import { DateRangeSchema, ItemTypeSchema, type BriefKey, type TripDocument } from './trip.js';
+
+/** An amount in IDR, a number of people or nights, or the dates of the trip. */
+const FactSchema = z.union([z.int(), DateRangeSchema]).nullable();
 
 /** The part of a receipt that may be stored: ids, authored labels and booking money only. */
 export const StoredReceiptSchema = z.strictObject({
@@ -16,12 +22,29 @@ export const StoredReceiptSchema = z.strictObject({
       entity: EntityKindSchema,
       id: IdSchema,
       label: z.string(),
-      action: z.enum(['added', 'removed', 'moved', 'parked', 'changed']),
+      /** The name before, when another stop took its place. */
+      was: z.string().optional(),
+      action: z.enum(['added', 'removed', 'moved', 'parked', 'changed', 'priced']),
+      /** The stop right after the change, so an old answer still reads as it did. */
+      stop: z
+        .strictObject({
+          type: ItemTypeSchema,
+          /** 0 is Ideas. */
+          day: z.int().min(0),
+          startTime: LocalTimeSchema.nullable(),
+        })
+        .optional(),
+      /** What a number or date was and is: the budget, the travelers, the dates, a price, the nights of a stay. */
+      value: z.strictObject({ was: FactSchema, is: FactSchema }).optional(),
     }),
   ),
   protectedIds: z.array(IdSchema),
   projectedDeltaIdr: z.int(),
   paidDeltaIdr: z.int(),
+  /** The total right after it. The same as the difference when these are the first prices. */
+  projectedIdr: z.int().optional(),
+  /** Stops on each day right after it, notes left out. */
+  stopsPerDay: z.array(z.int().min(0)).optional(),
 });
 export type StoredReceipt = z.infer<typeof StoredReceiptSchema>;
 
@@ -74,6 +97,31 @@ function travelMinutes(doc: TripDocument, live: EphemeralLiveContext): number | 
   return total;
 }
 
+/** The stop itself is as it was; only what it costs is new. */
+const onlyMoney = (was: Entity, is: Entity) =>
+  groupsOf('item').every(
+    ([group, fields]) => group === 'money' || deepEqual(pick(was, fields), pick(is, fields)),
+  );
+
+type Fact = z.infer<typeof FactSchema>;
+/** The one number or date a row is about, or null when it is about something else. */
+function factOf(doc: TripDocument, entity: EntityKind, id: string): Fact {
+  if (entity === 'booking') return doc.bookings[id]?.amountIdr ?? null;
+  if (entity === 'item') {
+    const item = doc.items[id];
+    if (item?.type !== 'stay' || !item.startDate || !item.endDate) return null;
+    return daysBetween(item.startDate, item.endDate);
+  }
+  if (entity !== 'brief') return null;
+  if (id === 'targetBudgetIdr') return doc.brief.targetBudgetIdr.value;
+  if (id === 'dates') return doc.brief.dates.value;
+  if (id === 'travelers') {
+    const { adults, children, infants } = doc.brief.travelers.value;
+    return adults + children + infants;
+  }
+  return null;
+}
+
 export function buildReceipt(
   before: TripDocument,
   after: TripDocument,
@@ -85,16 +133,40 @@ export function buildReceipt(
   const rows = new Map<string, StoredReceipt['changes'][number]>();
   for (const change of changes) {
     const { entity, id } = change;
+    // Several edits read as one: only what differs between the two documents counts.
+    const [was, is] = [getEntity(before, entity, id), getEntity(after, entity, id)];
+    if (!was && !is) continue;
     let action: StoredReceipt['changes'][number]['action'];
-    if (change.kind === 'created') action = 'added';
-    else if (change.kind === 'removed') action = 'removed';
+    if (!was) action = 'added';
+    else if (!is) action = 'removed';
+    else if (change.kind !== 'updated') action = 'changed';
     else if (entity === 'item' && change.group === 'position') {
       action = change.after.dayId === null && change.before.dayId !== null ? 'parked' : 'moved';
     } else action = 'changed';
+    if (action === 'changed' && entity === 'item' && onlyMoney(was!, is!)) action = 'priced';
     const key = `${entity}:${id}`;
     const row = rows.get(key);
-    if (row && (row.action !== 'changed' || action === 'changed')) continue;
-    rows.set(key, { entity, id, label: label(before, after, entity, id), action });
+    if (row && (!['changed', 'priced'].includes(row.action) || action === 'changed')) continue;
+    const name = label(before, after, entity, id);
+    const old = was && is && entity === 'item' ? before.items[id]!.label : name;
+    const stop = entity === 'item' ? (after.items[id] ?? before.items[id]) : undefined;
+    const home = after.items[id] ? after : before;
+    const [had, has] = [factOf(before, entity, id), factOf(after, entity, id)];
+    rows.set(key, {
+      entity,
+      id,
+      label: name,
+      ...(old !== name && { was: old }),
+      action,
+      ...(stop && {
+        stop: {
+          type: stop.type,
+          day: home.days.findIndex((d) => d.id === stop.dayId) + 1,
+          startTime: stop.startTime,
+        },
+      }),
+      ...(was && is && !deepEqual(had, has) && { value: { was: had, is: has } }),
+    });
   }
   const touched = new Set(changes.map((c) => `${c.entity}:${c.id}`));
   const protectedIds = Object.values(before.items)
@@ -118,6 +190,10 @@ export function buildReceipt(
       protectedIds,
       projectedDeltaIdr: b.projectedIdr - a.projectedIdr,
       paidDeltaIdr: b.paidIdr - a.paidIdr,
+      projectedIdr: b.projectedIdr,
+      stopsPerDay: after.days.map(
+        (d) => itemsInDay(after, d.id).filter((i) => i.type !== 'note').length,
+      ),
     },
     live: {
       travelDeltaMin:

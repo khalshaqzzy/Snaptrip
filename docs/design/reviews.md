@@ -1,0 +1,55 @@
+# Design reviews
+
+The frontend was reviewed in passes. In each pass three reviewers who had not seen it before used the product as
+a traveler and as a picky designer, without seeing each other's findings. The findings worth fixing were
+fixed before the next pass. What was declined is listed too, so it is not raised again without a new reason.
+
+The design itself is in [DESIGN.md](DESIGN.md).
+
+## Fixed
+
+| Pass | What was fixed |
+| --- | --- |
+| 1 | The approval card, Koper's follow-up, the trip header, laptop layout with Koper, the file check, booking sites, budget rows, drafts with impossible stops |
+| 2 | Late landings carried through the whole day, fixes that can be applied at once, Koper's undo in the header, the first question before a plan exists, unplanned days said openly, dragging over days, the account menu on tablets, cut amounts on phones, money left said before rides, moved stops that make room for the ride, Koper's changes shown as stops and days of the plan |
+| 3 | Quick fixes that never leave another clash, one finding per clash, countries asked down to a place, moving, removing and lightening on request, a real “Work around it”, open approvals kept in view, later days listed on large screens, no empty frames before a new plan, a destination photo and one line of facts at the head of the trip, one button for all clashes of a day, added stops that cause no new problem, clashes moved to another day instead of dropped, copied trips priced per category from the original, stays that match the comparison |
+| 4 | Koper does what was asked or says what it did instead (counts, part of the day, own words, swapped days, weather, “undo that”, fuller days), a larger opening for the trip page, free days that look free, Ideas that cost nothing, stays compared at the plan's own price, no airport rides in the travel warning, copied trips that trade a stop only for its own kind, first drafts with more than one stop a day, weekends and months read as dates, approval buttons that stay in view |
+| 5 | A question never changes the plan and gets a real answer (day, stop, cost, bookings), Indonesian hours and meals, a choice when a name fits several stops, replacements of the same kind without made-up captions, stays that sit where they are, stops dropped after closing time, a photo at the head of the trip on phones and in My trips, budget warnings that are never cut, the drafted fare known in the comparison, a next step for every picked stay, the old name in Koper's change card, the booking check with two columns that scroll on their own, messages above open dialogs, no “Rp 0” while a plan is being made |
+| 6 | Budget, people and dates changed in words (they were read as stops or as a wish for something cheaper), times read off the plan, new dates asked for with the old and new ones side by side, a flight home and a stay that follow the last day, answers that keep showing what they changed, savings that never repeat, more Lombok places, no travel times while a copied trip is still being adapted, a flight that would break the plan marked in the list, every other day under the open one on large screens, all days of a longer trip in the strip, money left that is never cut, one quiet cost per ride line, a sticky day strip that is not cut by the header, focus back on the button that opened a dialog |
+| 7 | The question about new dates shows old and new dates and the bookings that stay behind, no “Work around it” where there is none, changed facts as one line with old and new values, a first draft's card that keeps its own days, no false “Moved since”, an added day that is planned, a first day that starts after the landing, shorter rides for a day that is too long, answers that lead with what was asked, dishes that go in under their own name, one question at a time while a proposal waits, one chip for everything assumed, stops without a price named, budget columns that follow the room they have, readable place names |
+| 8 | A proposal answered in words, dishes and places added under their own name, halal and accessibility never claimed, a named day respected, “add a free day” that asks which one, fares priced again for other people or dates and marked as outdated until then, a day after the flight home named before it is approved and offered to be filled after, a late first day said to be the hotel only, land trips without a flight's early hours, longer drafts without empty days or repeated stops, days in reading order after the open one, a cover made of the days when a story has no photo, estimates that do not depend on the length of a trip, a stay priced as in its comparison, a declined proposal that leaves no advice behind, prices that can be added by touch, warnings before savings, a new trip that keeps its layout from the first frame |
+
+## Declined, and why
+
+**Pass 1.** Changing the time notation inside the browser's own time field (the browser decides
+it), and preselecting “New” when a booking file names another airline (rebooking is the usual case; the
+airline is shown as a difference instead).
+
+**Pass 3.** Undo in the header for a whole first draft (one press would empty the plan, and there
+is no redo; Koper's card has it), a subtotal on budget cards with one row, a stored note that a ticket
+shows another time than the plan (there is no field for it in the contract; Koper's card says it), and
+flights on the map.
+
+**Pass 4.** A longer ride to Borobudur in the mock (real times come from Google), hiding business
+pins on the map (that needs a style in Google Cloud), a border or fill for the idle Koper panel, and taller
+controls with a mouse (touch already has 44 px).
+
+**Pass 5.** Photos in the rows of the plan (one picture per row, and Google's may not be stored), day
+dots that count only numbered stops (a flight and a check-in also take time of the day), a white panel for a
+free day that is open (it is where the traveler works, and it says that it is free), a taller photo on wide
+screens, and places left out for the general stops of a city the mock knows little about.
+
+**Pass 6.** A strip that scrolls on wide screens from eight days on (the days share the width there,
+so all of them stay in view), a second button that takes a flight and repairs the day around it (the offer
+warns; Koper can repair it afterwards), and “Estimates” instead of “To book” (the filter lost its count and
+says that estimates are included).
+
+**Pass 7.** Moving every later stop when one is dragged past a place that then closes (the finding on
+the stop has a button that solves it), and keeping a booking on a day of the new dates it is not booked for
+(it waits in Ideas and says so).
+
+**Pass 8.** Opening a day in place among the others (the days after the open one follow it and the earlier ones
+stand under “Earlier”, so the open day keeps its place at the top), a stock picture as the cover of a story without
+photos (the days are the cover), a last odd day of a story in one column only, lunch between the landing and the
+check-in (the ride already fills most of it), a second fade above the buttons of the file check (it has a line and
+a shadow), and a new fade behind the phone tab bar (it has one; the page got more room below it instead).

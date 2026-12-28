@@ -6,19 +6,24 @@ import {
   IdrSchema,
   IsoInstantSchema,
   LatLngSchema,
+  TravelModeSchema,
 } from './common.js';
-import { EphemeralLiveContextSchema } from './live.js';
+import { EphemeralLiveContextSchema, LiveLegSchema } from './live.js';
 import { ApprovalSchema, EntityKindSchema, TripOpSchema } from './ops.js';
 import { StoredReceiptSchema } from './receipt.js';
 import {
+  CostSummarySchema,
+  DraftPhotoSchema,
   ExtractedBookingsPayloadSchema,
   FeedEntrySchema,
   FeedFiltersSchema,
   IntentActionSchema,
   PendingIntentSchema,
+  PublicationSchema,
   PublicStorySnapshotSchema,
   RemixSetupSchema,
   SlugSchema,
+  StayOptionSchema,
 } from './social.js';
 import type { RunEvent } from './sse.js';
 import { OfferSchema, PaymentStatusSchema, TripDocumentSchema } from './trip.js';
@@ -31,12 +36,20 @@ export const SessionSchema = z.strictObject({
 });
 export type Session = z.infer<typeof SessionSchema>;
 
+/** What a message is about, when it was sent from a stop or a day. */
+export const RunScopeSchema = z.strictObject({
+  dayId: IdSchema.nullable(),
+  itemId: IdSchema.nullable(),
+});
+export type RunScope = z.infer<typeof RunScopeSchema>;
+
 export const RunSchema = z.strictObject({
   id: IdSchema,
   tripId: IdSchema,
   turnId: IdSchema,
   status: z.enum(['queued', 'running', 'completed', 'stopped', 'interrupted', 'failed']),
   prompt: z.string(),
+  scope: RunScopeSchema.nullable(),
   lastSeq: z.int().min(0),
   createdAt: IsoInstantSchema,
 });
@@ -48,10 +61,21 @@ export const TripSummarySchema = z.strictObject({
   destinations: z.array(z.string()),
   startDate: z.string().nullable(),
   endDate: z.string().nullable(),
+  /** For the whole group. */
   projectedIdr: IdrSchema,
+  travelers: z.int().min(1),
+  /** The first stops of the first planned day. */
+  opening: z.array(z.string()).max(3),
   attention: z.enum(['needs_approval', 'proof_to_review', 'building', 'published']).nullable(),
+  /** Scheduled stops per day, in day order. */
+  stopsPerDay: z.array(z.int().min(0)),
+  /** Public story of this trip, if one is live. */
+  publishedSlug: SlugSchema.nullable(),
+  /** Booking files that deleting the trip would remove. */
+  proofCount: z.int().min(0),
   updatedAt: IsoInstantSchema,
 });
+export type TripSummary = z.infer<typeof TripSummarySchema>;
 
 const NoticeSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('PARKED'), itemIds: z.array(IdSchema) }),
@@ -119,10 +143,16 @@ export const ProofSchema = z.strictObject({
   extraction: ExtractedBookingsPayloadSchema.nullable(),
   /** Candidate items per extracted booking, best first. More than one means ambiguous. */
   matches: z.array(z.array(IdSchema)),
+  /** Name of an earlier file in this trip with identical content. */
+  duplicateOf: z.string().nullable(),
 });
 export type Proof = z.infer<typeof ProofSchema>;
 
 export const RemixDiffSchema = z.strictObject({
+  /** What was copied, with its cost at that moment; null for a trip that was not copied. */
+  original: z
+    .strictObject({ slug: SlugSchema, title: z.string(), costs: CostSummarySchema.nullable() })
+    .nullable(),
   entries: z.array(
     z.strictObject({
       itemId: IdSchema,
@@ -250,15 +280,15 @@ export const EndpointRegistry = {
   },
   runs: {
     active: endpoint('user', 'GET', '/api/trips/:tripId/runs/active', TripId, RunSchema.nullable()),
+    /** Every run of the trip, oldest first, so a reload can rebuild the conversation. */
+    list: endpoint('user', 'GET', '/api/trips/:tripId/runs', TripId, z.array(RunSchema)),
     start: endpoint(
       'user',
       'POST',
       '/api/trips/:tripId/runs',
       TripId.extend({
         prompt: z.string().min(1).max(4000),
-        scope: z
-          .strictObject({ dayId: IdSchema.nullable(), itemId: IdSchema.nullable() })
-          .nullable(),
+        scope: RunScopeSchema.nullable(),
       }),
       RunSchema,
     ),
@@ -274,7 +304,11 @@ export const EndpointRegistry = {
       'user',
       'POST',
       '/api/runs/:runId/stop-and-send',
-      z.strictObject({ runId: IdSchema, prompt: z.string().min(1).max(4000) }),
+      z.strictObject({
+        runId: IdSchema,
+        prompt: z.string().min(1).max(4000),
+        scope: RunScopeSchema.nullable(),
+      }),
       RunSchema,
     ),
     resume: endpoint(
@@ -321,6 +355,26 @@ export const EndpointRegistry = {
         offers: z.array(OfferSchema).max(5),
         trip: TripDocumentSchema,
       }),
+    ),
+    /** One leg routed with another mode, for the preview before switching. */
+    routeLeg: endpoint(
+      'user',
+      'GET',
+      '/api/trips/:tripId/route',
+      TripId.extend({
+        fromItemId: IdSchema,
+        toItemId: IdSchema,
+        mode: TravelModeSchema.exclude(['CUSTOM']),
+      }),
+      LiveLegSchema,
+    ),
+    /** Estimated places to stay for the nights of one stay item. */
+    compareStays: endpoint(
+      'user',
+      'POST',
+      '/api/trips/:tripId/items/:itemId/stays',
+      TripId.extend({ itemId: IdSchema }),
+      z.array(StayOptionSchema).max(5),
     ),
     lookupPlaces: endpoint(
       'user',
@@ -410,8 +464,67 @@ export const EndpointRegistry = {
       z.strictObject({ proofId: IdSchema }),
       ProofSchema,
     ),
+    /** The original file, for checking fields against its pages. */
+    file: endpoint(
+      'user',
+      'GET',
+      '/api/proofs/:proofId/file',
+      z.strictObject({ proofId: IdSchema }),
+      z.strictObject({ mimeType: z.string(), bytes: z.instanceof(Uint8Array) }),
+    ),
+    /** Deletes the file for good. Bookings keep their confirmed values. */
+    remove: endpoint(
+      'user',
+      'DELETE',
+      '/api/proofs/:proofId',
+      z.strictObject({ proofId: IdSchema }),
+      z.strictObject({ trip: TripDocumentSchema }),
+    ),
+  },
+  photos: {
+    list: endpoint('user', 'GET', '/api/trips/:tripId/photos', TripId, z.array(DraftPhotoSchema)),
+    upload: endpoint(
+      'user',
+      'POST',
+      '/api/trips/:tripId/photos',
+      TripId.extend({
+        fileName: z.string().min(1).max(255),
+        bytes: z.instanceof(Uint8Array),
+      }),
+      DraftPhotoSchema,
+    ),
+    update: endpoint(
+      'user',
+      'POST',
+      '/api/photos/:photoId',
+      z.strictObject({
+        photoId: IdSchema,
+        itemId: IdSchema.nullable().optional(),
+        caption: z.string().max(300).optional(),
+        /** Only one photo is the cover; setting it clears the previous one. */
+        isCover: z.boolean().optional(),
+      }),
+      DraftPhotoSchema,
+    ),
+    /** When the cover goes, the oldest photo that is left becomes the cover. */
+    remove: endpoint(
+      'user',
+      'DELETE',
+      '/api/photos/:photoId',
+      z.strictObject({ photoId: IdSchema }),
+      Empty,
+    ),
+    /** Undo of a removal, for as long as the server still has the file. Returns every photo. */
+    restore: endpoint(
+      'user',
+      'POST',
+      '/api/photos/:photoId/restore',
+      z.strictObject({ photoId: IdSchema }),
+      z.array(DraftPhotoSchema),
+    ),
   },
   feed: {
+    /** Without filters the feed mixes in single days and routes; a search returns whole trips only. */
     list: endpoint(
       'public',
       'GET',
@@ -440,6 +553,10 @@ export const EndpointRegistry = {
       Slug,
       z.strictObject({ story: PublicStorySnapshotSchema, isOwner: z.boolean() }),
     ),
+    /**
+     * The page as it would be published. Its photos are not public yet, so their addresses are
+     * `/uploads/stories/preview/<photoId>.webp`; show each draft's own `previewUrl` instead.
+     */
     preview: endpoint(
       'user',
       'POST',
@@ -465,6 +582,14 @@ export const EndpointRegistry = {
         slug: SlugSchema.nullable(),
       }),
     ),
+    /** Current visibility; poll it while a publish is `checking`. */
+    publication: endpoint(
+      'user',
+      'GET',
+      '/api/trips/:tripId/publication',
+      TripId,
+      PublicationSchema,
+    ),
     unpublish: endpoint('user', 'POST', '/api/stories/:slug/unpublish', Slug, Empty),
     report: endpoint(
       'public',
@@ -483,6 +608,7 @@ export const EndpointRegistry = {
       z.strictObject({ slug: SlugSchema, setup: RemixSetupSchema }),
       z.strictObject({ trip: TripDocumentSchema, run: RunSchema }),
     ),
+    /** Every stop of the original trip; empty for a trip that was not copied. */
     diff: endpoint('user', 'GET', '/api/trips/:tripId/remix-diff', TripId, RemixDiffSchema),
     restore: endpoint(
       'user',

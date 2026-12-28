@@ -1,0 +1,439 @@
+import {
+  countTravelers,
+  daysBetween,
+  parseIdr,
+  previewOps,
+  titleForDays,
+  type BriefKey,
+  type BriefValues,
+  type ModePreference,
+  type TripDocument,
+  type TripOp,
+} from '@snaptrip/shared';
+import { CopyIcon, PencilSimpleIcon } from '@phosphor-icons/react';
+import { useState } from 'react';
+import { dateSpan, formatIdr, plural, shortIdr } from '../../lib/format.js';
+import { Button } from '../../ui/button.js';
+import { cx } from '../../ui/cx.js';
+import { CountField, Field, Input, Select } from '../../ui/fields.js';
+import { Notice } from '../../ui/feedback.js';
+import { Dialog } from '../../ui/overlay.js';
+import { Segmented } from '../../ui/segmented.js';
+import { usePlacePhoto } from '../explore/queries.js';
+import { MODE_LABELS, ORIGINS } from '../remix/setup.js';
+import { closeDialog, openDialog, useDesk, useTrip } from './context.js';
+import { useIsCopy } from './remix.js';
+
+const PACES: Record<BriefValues['pace'], string> = {
+  relaxed: 'Relaxed',
+  balanced: 'Balanced',
+  packed: 'Full days',
+};
+
+export function travelersText(doc: TripDocument): string {
+  const { adults, children, infants } = doc.brief.travelers.value;
+  const total = countTravelers(doc);
+  if (!children && !infants) return plural(total, 'person', 'people');
+  return [
+    plural(adults, 'adult'),
+    children ? plural(children, 'child', 'children') : null,
+    infants ? plural(infants, 'infant') : null,
+  ]
+    .filter(Boolean)
+    .join(', ');
+}
+
+/** The facts the plan is built on, in one line. What is missing or only assumed stands apart. */
+export function BriefLine({
+  onPhoto,
+  news,
+  className,
+}: {
+  onPhoto: boolean;
+  /** Koper's message about the copy is on screen and leads to the same comparison. */
+  news: boolean;
+  className?: string;
+}) {
+  const { doc } = useTrip();
+  const { brief } = doc;
+  const copy = useIsCopy(doc.id);
+  const { value: dates } = brief.dates;
+  const { value: budget } = brief.targetBudgetIdr;
+  const { value: origin } = brief.origin;
+  const facts: { key: BriefKey; text: string | null; short?: string; missing: string }[] = [
+    { key: 'destinations', text: brief.destinations.value.join(', '), missing: 'Where to?' },
+    {
+      key: 'dates',
+      text: dates && dateSpan(dates.startDate, dates.endDate),
+      ...(dates && { short: dateSpan(dates.startDate, dates.endDate).replace(/ \d{4}$/, '') }),
+      missing: 'Add dates',
+    },
+    { key: 'travelers', text: travelersText(doc), missing: '' },
+    // A phone leaves out what the traveler knows best.
+    { key: 'origin', text: origin && `from ${origin}`, short: '', missing: 'Leaving from?' },
+  ];
+  const guessed = (key: BriefKey) => brief[key].provenance === 'assumed';
+  const known = facts.filter((f) => f.text && !guessed(f.key));
+  const candidates = [
+    ...facts.filter((f) => !f.text || guessed(f.key)),
+    // The cost next to the photo says when there is none, and leads to where it is set.
+    ...((budget === null && !onPhoto) || (budget !== null && guessed('targetBudgetIdr'))
+      ? [
+          {
+            key: 'targetBudgetIdr' as const,
+            text: budget === null ? null : `${shortIdr(budget)} budget`,
+            missing: 'Set a budget',
+          },
+        ]
+      : []),
+  ];
+  // Everything Koper assumed is checked in one place, so it is one chip.
+  const assumed = candidates.filter((f) => f.text);
+  const open = [
+    ...(assumed.length
+      ? [
+          {
+            key: 'assumed',
+            text: assumed.map((f) => ('short' in f && f.short) || f.text).join(', '),
+            missing: '',
+          },
+        ]
+      : []),
+    ...candidates.filter((f) => !f.text),
+  ];
+  const edit = () => openDialog({ kind: 'brief' });
+  return (
+    <div className={cx('flex flex-wrap items-center gap-1.5 py-0.5', className)}>
+      {known.length > 0 && (
+        <button
+          type="button"
+          onClick={edit}
+          className={cx(
+            'hit group -ml-1.5 flex h-8 max-w-full min-w-0 items-center gap-2 rounded-sm px-1.5 font-semibold transition-colors',
+            onPhoto ? 'hover:bg-white/15' : 'hover:bg-ink/5',
+          )}
+        >
+          <span className="truncate sm:hidden">
+            {sentence(
+              known
+                .map((f) => f.short ?? f.text)
+                .filter(Boolean)
+                .join(', '),
+            )}
+          </span>
+          <span className="truncate max-sm:hidden">
+            {sentence(known.map((f) => f.text).join(', '))}
+          </span>
+          <PencilSimpleIcon
+            className={cx(
+              'size-4 shrink-0',
+              onPhoto ? 'text-white/85' : 'text-slate group-hover:text-ink',
+            )}
+            aria-hidden
+          />
+          <span className="sr-only">. Change trip details</span>
+        </button>
+      )}
+      {open.map((f) => (
+        <button
+          key={f.key}
+          type="button"
+          onClick={edit}
+          className={cx(
+            'hit flex h-8 shrink-0 items-center gap-1.5 rounded-full px-3 text-sm font-medium whitespace-nowrap transition-colors',
+            onPhoto
+              ? 'bg-ink/45 ring-1 ring-white/60 ring-inset hover:bg-ink/65'
+              : f.text
+                ? 'bg-well text-ink hover:bg-rule'
+                : 'text-slate ring-1 ring-edge/60 ring-inset hover:text-ink',
+          )}
+        >
+          {f.text ? sentence(f.text) : f.missing}
+          {f.text && (
+            <span className={cx('text-xs', onPhoto ? 'text-[#ffd55c]' : 'text-warn')}>assumed</span>
+          )}
+        </button>
+      ))}
+      {copy && !news && (
+        <button
+          type="button"
+          onClick={() => openDialog({ kind: 'remix' })}
+          className={cx(
+            'hit flex h-8 shrink-0 items-center gap-1.5 rounded-full px-3 text-sm font-medium whitespace-nowrap transition-colors',
+            onPhoto
+              ? 'bg-ink/45 ring-1 ring-white/60 ring-inset hover:bg-ink/65'
+              : 'bg-well text-ink hover:bg-rule',
+          )}
+        >
+          <CopyIcon className={cx('size-4', !onPhoto && 'text-slate')} aria-hidden />
+          Compare with the original
+        </button>
+      )}
+    </div>
+  );
+}
+const sentence = (text: string) => text.replace(/^./, (c) => c.toUpperCase());
+
+export function BriefDialog() {
+  const open = useDesk((s) => s.dialog?.kind === 'brief');
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => !next && closeDialog()}
+      title="Trip details"
+      size="lg"
+    >
+      {open && <BriefForm />}
+    </Dialog>
+  );
+}
+
+function BriefForm() {
+  const { doc, live, edit, ledger } = useTrip();
+  const { brief } = doc;
+  const photo = usePlacePhoto(brief.destinations.value[0]);
+  const [form, setForm] = useState(() => ({
+    title: brief.title.value,
+    destinations: brief.destinations.value.join(', '),
+    origin: brief.origin.value ?? '',
+    startDate: brief.dates.value?.startDate ?? '',
+    endDate: brief.dates.value?.endDate ?? '',
+    ...brief.travelers.value,
+    budget: brief.targetBudgetIdr.value === null ? '' : formatIdr(brief.targetBudgetIdr.value),
+    interests: brief.interests.value.join(', '),
+    pace: brief.pace.value,
+    mode: brief.transportPreference.value,
+  }));
+  const [tried, setTried] = useState(false);
+  const set = (patch: Partial<typeof form>) => setForm((f) => ({ ...f, ...patch }));
+  const list = (text: string) =>
+    text
+      .split(',')
+      .map((t) => t.trim())
+      .filter(Boolean);
+  const budget = parseIdr(form.budget, {
+    travelers: form.adults + form.children + form.infants,
+  });
+  const errors = {
+    title: form.title.trim() ? undefined : 'Give the trip a name',
+    dates:
+      Boolean(form.startDate) !== Boolean(form.endDate)
+        ? 'Choose both dates'
+        : form.endDate < form.startDate
+          ? 'The last day is before the first day'
+          : undefined,
+    budget: form.budget.trim() && !budget.ok ? 'Write an amount such as 8,5 juta' : undefined,
+  };
+
+  const length = form.startDate && form.endDate ? daysBetween(form.startDate, form.endDate) + 1 : 0;
+  const values: Partial<BriefValues> = {
+    // "4 days in Bali" counts along, unless the traveler is writing a name.
+    title:
+      length > 0 && form.title === brief.title.value
+        ? titleForDays(form.title, length)
+        : form.title.trim(),
+    destinations: list(form.destinations),
+    origin: form.origin.trim() || null,
+    dates:
+      form.startDate && form.endDate ? { startDate: form.startDate, endDate: form.endDate } : null,
+    travelers: { adults: form.adults, children: form.children, infants: form.infants },
+    targetBudgetIdr: budget.ok ? budget.amountIdr : null,
+    interests: list(form.interests),
+    pace: form.pace,
+    transportPreference: form.mode,
+  };
+  const changed = (Object.keys(values) as BriefKey[]).filter(
+    (key) =>
+      JSON.stringify(values[key as keyof typeof values]) !== JSON.stringify(brief[key].value),
+  );
+  const patch = Object.fromEntries(
+    changed.map((key) => [key, { value: values[key as keyof typeof values] }]),
+  );
+  const ops = [{ type: 'set_meta', patch } as Extract<TripOp, { type: 'set_meta' }>];
+  const invalid = Object.values(errors).some(Boolean);
+  const preview =
+    changed.length && !invalid
+      ? previewOps(doc, ops, { actor: 'user', baseVersion: doc.version, now: live.now }, live)
+      : null;
+  const notices = preview?.status === 'ok' ? preview.notices : [];
+  const parked = notices.find((n) => n.kind === 'PARKED');
+  const outdated = notices.some((n) => n.kind === 'OFFERS_OUTDATED');
+  const assumed = (key: BriefKey) =>
+    brief[key].provenance === 'assumed' && !changed.includes(key) && brief[key].value !== null
+      ? 'Assumed by Koper'
+      : undefined;
+
+  return (
+    <form
+      className="flex flex-col gap-4"
+      onSubmit={(e) => {
+        e.preventDefault();
+        setTried(true);
+        if (invalid) return;
+        if (!changed.length || edit(ops, 'Trip details')) closeDialog();
+      }}
+    >
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Trip name" error={tried ? errors.title : undefined}>
+          {(p) => (
+            <Input {...p} value={form.title} onChange={(e) => set({ title: e.target.value })} />
+          )}
+        </Field>
+        <Field label="Going to" hint={assumed('destinations')}>
+          {(p) => (
+            <Input
+              {...p}
+              placeholder="Bali, Lombok"
+              value={form.destinations}
+              onChange={(e) => set({ destinations: e.target.value })}
+            />
+          )}
+        </Field>
+      </div>
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+        <Field label="First day" hint={assumed('dates')} error={errors.dates}>
+          {(p) => (
+            <Input
+              {...p}
+              type="date"
+              value={form.startDate}
+              onChange={(e) => set({ startDate: e.target.value })}
+            />
+          )}
+        </Field>
+        <Field label="Last day">
+          {(p) => (
+            <Input
+              {...p}
+              type="date"
+              min={form.startDate}
+              value={form.endDate}
+              onChange={(e) => set({ endDate: e.target.value })}
+            />
+          )}
+        </Field>
+        <Field label="Leaving from" hint={assumed('origin')} className="max-sm:col-span-2">
+          {(p) => (
+            <>
+              <Input
+                {...p}
+                list="origins"
+                value={form.origin}
+                onChange={(e) => set({ origin: e.target.value })}
+              />
+              <datalist id="origins">
+                {ORIGINS.map((o) => (
+                  <option key={o} value={o} />
+                ))}
+              </datalist>
+            </>
+          )}
+        </Field>
+      </div>
+      <div className="grid grid-cols-3 gap-3">
+        <CountField
+          label="Adults"
+          value={form.adults}
+          min={1}
+          max={9}
+          onChange={(adults) => set({ adults })}
+        />
+        <CountField
+          label="Children"
+          value={form.children}
+          min={0}
+          max={8}
+          onChange={(children) => set({ children })}
+        />
+        <CountField
+          label="Infants"
+          value={form.infants}
+          min={0}
+          max={4}
+          onChange={(infants) => set({ infants })}
+        />
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field
+          label="Budget for everyone"
+          optional
+          hint={budget.ok ? budget.interpretation : assumed('targetBudgetIdr')}
+          error={errors.budget}
+        >
+          {(p) => (
+            <Input
+              {...p}
+              placeholder="8,5 juta"
+              value={form.budget}
+              onChange={(e) => set({ budget: e.target.value })}
+            />
+          )}
+        </Field>
+        <Field label="Getting around">
+          {(p) => (
+            <Select
+              {...p}
+              value={form.mode}
+              onChange={(e) => set({ mode: e.target.value as ModePreference })}
+            >
+              {Object.entries(MODE_LABELS).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </Select>
+          )}
+        </Field>
+        <Field label="Interests" optional hint={assumed('interests')}>
+          {(p) => (
+            <Input
+              {...p}
+              placeholder="Coffee, beaches, history"
+              value={form.interests}
+              onChange={(e) => set({ interests: e.target.value })}
+            />
+          )}
+        </Field>
+        <div className="flex flex-col gap-1.5">
+          <span className="text-sm font-semibold">Pace</span>
+          <Segmented
+            label="Pace"
+            fill
+            value={form.pace}
+            options={(Object.keys(PACES) as BriefValues['pace'][]).map((value) => ({
+              value,
+              label: PACES[value],
+            }))}
+            onChange={(pace) => set({ pace })}
+          />
+        </div>
+      </div>
+      {preview?.status === 'error' && <Notice tone="stop">{preview.error.message}</Notice>}
+      {(parked || outdated || (changed.includes('travelers') && ledger.projectedIdr > 0)) && (
+        <Notice title="What this changes">
+          <ul className="flex flex-col gap-0.5">
+            {parked?.kind === 'PARKED' && (
+              <li>
+                {plural(parked.itemIds.length, 'stop')} from the days you remove move to Ideas.
+                Nothing is deleted.
+              </li>
+            )}
+            {outdated && <li>Flight fares were for the old details and need a new search.</li>}
+            {changed.includes('travelers') && ledger.projectedIdr > 0 && (
+              <li>Prices stay as they are. Check the ones that depend on how many of you go.</li>
+            )}
+          </ul>
+        </Notice>
+      )}
+      <div className="flex items-center justify-end gap-2">
+        {photo?.credit && (
+          <p className="mr-auto min-w-0 text-xs text-slate">Photo by {photo.credit}</p>
+        )}
+        <Button variant="quiet" onClick={closeDialog}>
+          Cancel
+        </Button>
+        <Button type="submit">Save details</Button>
+      </div>
+    </form>
+  );
+}

@@ -52,7 +52,7 @@ describe('selective turn undo', () => {
     const doc = trip();
     const turn = applied(
       doc,
-      [stop('a', null), stop('b', null), stop('c', null), ...booking('bk', 100, ['b'])],
+      [stop('a', null), stop('b', doc.days[0]!.id), stop('c', null), ...booking('bk', 100, ['b'])],
       agent(),
     );
     let next = applied(turn.doc, [
@@ -103,8 +103,9 @@ describe('selective turn undo', () => {
 
 describe('session undo', () => {
   it('restores a deleted item with its booking and leaves agent work alone', () => {
-    let doc = applied(trip(), [
-      stop('a', null),
+    const start = trip();
+    let doc = applied(start, [
+      stop('a', start.days[0]!.id),
       stop('b', null),
       ...booking('bk', 400_000, ['a']),
     ]).doc;

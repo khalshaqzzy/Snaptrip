@@ -1,0 +1,228 @@
+import { replyIn } from '../src/features/trip/reply.js';
+import { type Approval, type Run, type RunEvent, type StoredReceipt } from '@snaptrip/shared';
+import { describe, expect, it } from 'vitest';
+import {
+  approvalTitle,
+  countText,
+  differences,
+  outcomeText,
+  tellingChanges,
+  valueText,
+} from '../src/features/trip/changes.js';
+import { advance, daysToPlan, joinReceipts, newTurn } from '../src/features/trip/turns.js';
+import { applied, booking, NOW, stop, trip } from '../../../packages/shared/test/helpers.js';
+
+const run: Run = {
+  id: 'run-1',
+  tripId: 'trip-1',
+  turnId: 'turn-1',
+  status: 'running',
+  prompt: 'Plan it',
+  scope: null,
+  lastSeq: 0,
+  createdAt: NOW,
+};
+type Row = StoredReceipt['changes'][number];
+const row = (entity: Row['entity'], id: string, action: Row['action'], label = id): Row => ({
+  entity,
+  id,
+  label,
+  action,
+});
+const receipt = (changes: Row[], projectedDeltaIdr = 0): StoredReceipt => ({
+  changes,
+  protectedIds: [],
+  projectedDeltaIdr,
+  paidDeltaIdr: 0,
+});
+const text = (seq: number, value: string): RunEvent => ({
+  runId: run.id,
+  seq,
+  type: 'text.delta',
+  data: { text: value },
+});
+
+describe('a turn with Koper', () => {
+  it('ends the same when a reconnect repeats events', () => {
+    const events: RunEvent[] = [
+      text(1, 'Hello '),
+      {
+        runId: run.id,
+        seq: 2,
+        type: 'tool.started',
+        data: { callId: 'c', tool: 'search_places', label: 'Looking' },
+      },
+      {
+        runId: run.id,
+        seq: 3,
+        type: 'tool.finished',
+        data: { callId: 'c', tool: 'search_places', outcome: 'degraded', summary: 'Found 2' },
+      },
+      text(4, 'there'),
+    ];
+    const once = events.reduce(advance, newTurn(run));
+    const twice = [...events.slice(0, 3), ...events].reduce(advance, newTurn(run));
+    expect(twice).toEqual(once);
+    expect(once.text).toBe('Hello there');
+    expect(once.tools).toEqual([
+      { id: 'c', tool: 'search_places', text: 'Found 2', state: 'degraded' },
+    ]);
+  });
+
+  it('ignores another run and ends on an error', () => {
+    const turn = newTurn(run);
+    expect(advance(turn, { ...text(1, 'x'), runId: 'other' })).toBe(turn);
+    const failed = advance(turn, {
+      runId: run.id,
+      seq: 1,
+      type: 'run.error',
+      data: { error: { code: 'RATE_LIMITED', message: 'Busy' }, retryable: true },
+    });
+    expect(failed.end).toMatchObject({ status: 'failed', message: 'Busy' });
+  });
+
+  it('knows which days are still being planned', () => {
+    const turn = advance(newTurn(run), {
+      runId: run.id,
+      seq: 1,
+      type: 'plan',
+      data: {
+        steps: [
+          { id: 'a', label: 'Day 1', status: 'done' },
+          { id: 'b', label: 'Day 2', status: 'active' },
+          { id: 'c', label: 'Day 3', status: 'pending' },
+          { id: 'd', label: 'Find flights', status: 'pending' },
+        ],
+      },
+    });
+    expect([...daysToPlan(turn)]).toEqual([2, 3]);
+    expect([...daysToPlan(null)]).toEqual([]);
+  });
+});
+
+describe('what changed', () => {
+  it('joins several saves into one receipt', () => {
+    const joined = joinReceipts(
+      receipt([row('item', 'a', 'added'), row('item', 'b', 'added'), row('item', 'c', 'moved')], 5),
+      receipt([row('item', 'a', 'moved'), row('item', 'b', 'removed')], -2),
+    );
+    expect(joined.changes.map((c) => [c.id, c.action])).toEqual([
+      ['a', 'added'],
+      ['c', 'moved'],
+    ]);
+    expect(joined.projectedDeltaIdr).toBe(3);
+  });
+
+  it('keeps the value from before the first save when it joins them', () => {
+    const budget = (was: number, is: number) =>
+      receipt([
+        { ...row('brief', 'targetBudgetIdr', 'changed'), label: 'Budget', value: { was, is } },
+      ]);
+    const [change] = joinReceipts(budget(8, 5), budget(5, 6)).changes;
+    expect(change!.value).toEqual({ was: 8, is: 6 });
+  });
+
+  it('writes what a fact was and is, with the unit once', () => {
+    const text = (entity: Row['entity'], id: string, value: Row['value']) => {
+      const said = valueText({ ...row(entity, id, 'changed'), value });
+      return said && [said.was, said.is];
+    };
+    const dates = (startDate: string, endDate: string) => ({ startDate, endDate });
+    expect(text('brief', 'travelers', { was: 1, is: 4 })).toEqual(['1', '4 people']);
+    expect(text('item', 'stay', { was: 3, is: 4 })).toEqual(['3', '4 nights']);
+    expect(
+      text('brief', 'dates', {
+        was: dates('2027-02-12', '2027-02-15'),
+        is: dates('2027-02-19', '2027-02-22'),
+      }),
+    ).toEqual(['12 – 15', '19 – 22 Feb 2027']);
+    expect(
+      text('brief', 'dates', {
+        was: dates('2027-02-12', '2027-02-15'),
+        is: dates('2027-03-12', '2027-03-15'),
+      }),
+    ).toEqual(['12 – 15 Feb', '12 – 15 Mar 2027']);
+  });
+
+  it('lists a stop once, without its own booking or the new days', () => {
+    const rows = tellingChanges(
+      receipt([
+        row('day', 'd1', 'added'),
+        row('brief', 'dates', 'changed', 'Dates'),
+        row('brief', 'targetBudgetIdr', 'changed', 'Budget'),
+        row('booking', 'b1', 'changed', 'Hotel'),
+        row('item', 'i1', 'changed', 'Hotel'),
+        row('leg', 'x--y', 'removed', 'Ride'),
+      ]),
+    );
+    expect(rows.map((r) => r.label)).toEqual(['Hotel', 'Dates and budget']);
+    expect(countText(rows)).toBe('1 changed');
+  });
+
+  it('says exactly what is different', () => {
+    const base = trip();
+    const [one, two] = base.days.map((d) => d.id) as [string, string];
+    const before = applied(base, [stop('a', one, '09:00'), ...booking('b', 100_000, ['a'])]).doc;
+    const after = applied(before, [
+      { type: 'move_item', itemId: 'a', dayId: two },
+      { type: 'update_item', itemId: 'a', patch: { startTime: '15:00' } },
+      { type: 'upsert_booking', bookingId: 'b', patch: { amountIdr: 250_000 } },
+    ]).doc;
+    const said = differences(before, after, row('item', 'a', 'changed'));
+    expect(said[0]).toEqual({ was: 'Day 1', is: 'Day 2' });
+    expect(said[1]!.was).toMatch(/^09:00/);
+    expect(said[1]!.is).toMatch(/^15:00/);
+    expect(said[2]!.was).toMatch(/Rp\s?100\.000/);
+    expect(said[2]!.is).toMatch(/Rp\s?250\.000/);
+  });
+
+  it('names a proposal by what it does to which stop', () => {
+    const base = trip();
+    const doc = applied(base, [
+      stop('f', base.days[0]!.id, '09:00', 60, { type: 'flight', label: 'Flight out' }),
+      ...booking('b', 100_000, ['f'], { paymentStatus: 'paid' }),
+    ]).doc;
+    const proposal = {
+      reasons: ['PROTECTED_ITEM'],
+      ops: [{ type: 'update_item', itemId: 'f', patch: { startTime: '15:00' } }],
+    } as unknown as Approval;
+    expect(approvalTitle(doc, proposal)).toBe('Move your booked flight?');
+    expect(outcomeText(doc, proposal)).toBe('Flight out now departs at 15:00');
+    expect(approvalTitle(doc, { ...proposal, reasons: ['STATED_TRIP_CHANGE'] })).toBe(
+      'Change your destination?',
+    );
+    const later = {
+      reasons: ['STATED_TRIP_CHANGE'],
+      ops: [
+        {
+          type: 'set_meta',
+          patch: { dates: { value: { startDate: '2027-02-12', endDate: '2027-02-16' } } },
+        },
+      ],
+    } as unknown as Approval;
+    expect(approvalTitle(doc, later)).toBe('Change your dates?');
+    expect(outcomeText(doc, later)).toBe('Your trip is 12 – 16 Feb 2027 now');
+    const longer = applied(doc, later.ops).doc;
+    expect(differences(doc, longer, row('brief', 'dates', 'changed'))).toEqual([
+      { was: '12 – 15 Feb 2027', is: '12 – 16 Feb 2027' },
+    ]);
+  });
+});
+
+describe('an answer to a proposal in words', () => {
+  it.each([
+    ['yes', 'approve'],
+    ['Yes, approve', 'approve'],
+    ['ok go ahead', 'approve'],
+    ['iya, setuju', 'approve'],
+    ['Setuju', 'approve'],
+    ['no', 'reject'],
+    ['No thanks', 'reject'],
+    ['keep my plan', 'reject'],
+    ['Jangan', 'reject'],
+    ['Work around it', 'adapt'],
+    ['no, move it to day 3', null],
+    ['yes but keep the dinner', null],
+    ['Add a coffee stop', null],
+  ])('%s', (words, reply) => expect(replyIn(words)).toBe(reply));
+});

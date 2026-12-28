@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   computeLedger,
+  countedBookings,
   formatIdr,
   maskConfirmationCode,
   MaskedCodeSchema,
@@ -77,8 +78,8 @@ describe('parseIdr', () => {
       const r = parseIdr(s, ctx);
       return r.ok && r.interpretation;
     };
-    expect(text('1,25jt/org')).toBe('Rp 2.500.000 total for 2 people (2 × Rp 1.250.000)');
-    expect(text('850rb')).toBe('Rp 850.000 total for 2 people');
+    expect(text('1,25jt/org')).toBe('Rp\u00a02.500.000 total for 2 people (2 × Rp\u00a01.250.000)');
+    expect(text('850rb')).toBe('Rp\u00a0850.000 total for 2 people');
   });
 });
 
@@ -109,10 +110,10 @@ describe('ledger', () => {
 
   it('formats rupiah', () => {
     expect([0, 950, 1_250_000, -2_000].map(formatIdr)).toEqual([
-      'Rp 0',
-      'Rp 950',
-      'Rp 1.250.000',
-      '-Rp 2.000',
+      'Rp\u00a00',
+      'Rp\u00a0950',
+      'Rp\u00a01.250.000',
+      '-Rp\u00a02.000',
     ]);
   });
 });
@@ -122,5 +123,22 @@ describe('confirmation codes', () => {
     expect(maskConfirmationCode('k7-abc9')).toBe('K7••••');
     expect(maskConfirmationCode('AB1')).toBe('••••');
     expect(MaskedCodeSchema.safeParse('K7ABC9').success).toBe(false);
+  });
+});
+
+describe('stops without a day', () => {
+  it('cost nothing until they have a day, unless they are booked', () => {
+    const doc = trip();
+    const ops = [
+      stop('a', doc.days[0]!.id, '10:00'),
+      stop('idea', null),
+      stop('ticket', null),
+      ...booking('b-a', 100_000, ['a']),
+      ...booking('b-idea', 250_000, ['idea']),
+      ...booking('b-ticket', 400_000, ['ticket'], { paymentStatus: 'paid' }),
+    ];
+    const parked = applied(doc, ops).doc;
+    expect(countedBookings(parked).map((b) => b.id)).toEqual(['b-a', 'b-ticket']);
+    expect(computeLedger(parked).projectedIdr).toBe(500_000);
   });
 });

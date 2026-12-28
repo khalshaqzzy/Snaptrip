@@ -1,0 +1,174 @@
+{
+  "slug": "seoul-old-and-new",
+  "title": "Seoul palaces and neighborhood walks",
+  "region": "global",
+  "destinations": ["Seoul"],
+  "timeZone": "Asia/Seoul",
+  "tags": ["city", "culture", "food", "coffee"],
+  "perPersonIdr": 6800000,
+  "byCategory": {
+    "stay": 3450000,
+    "food": 2100000,
+    "activity": 750000,
+    "transport": 500000
+  },
+  "cover": {
+    "file": "gyeongbokgung",
+    "caption": "Gyeonghoeru pavilion stands on its pond inside Gyeongbokgung."
+  },
+  "days": [
+    {
+      "title": "Downtown to the tower",
+      "mode": "TRANSIT",
+      "stops": [
+        {
+          "key": "jongno-checkin",
+          "type": "stay",
+          "label": "Check in near Jongno or Euljiro",
+          "startTime": "12:30",
+          "durationMin": 45,
+          "photo": null
+        },
+        {
+          "key": "cheonggyecheon",
+          "type": "activity",
+          "label": "Cheonggyecheon stream walk downtown",
+          "startTime": "14:00",
+          "durationMin": 90,
+          "photo": null
+        },
+        {
+          "key": "gwangjang-market",
+          "type": "food",
+          "label": "Mung bean pancakes at Gwangjang",
+          "startTime": "16:30",
+          "durationMin": 75,
+          "photo": {
+            "file": "gwangjang-market",
+            "caption": "Mung bean pancakes frying at a stall in Gwangjang Market."
+          }
+        },
+        {
+          "key": "n-seoul-tower",
+          "type": "activity",
+          "label": "N Seoul Tower evening overlook",
+          "startTime": "19:00",
+          "durationMin": 90,
+          "photo": null
+        }
+      ]
+    },
+    {
+      "title": "Palace and hanok lanes",
+      "mode": "WALK",
+      "stops": [
+        {
+          "key": "gyeongbokgung",
+          "type": "activity",
+          "label": "Gyeongbokgung Palace and guard ceremony",
+          "startTime": "09:30",
+          "durationMin": 120,
+          "photo": {
+            "file": "gyeongbokgung",
+            "caption": "Gyeonghoeru pavilion stands on its pond inside Gyeongbokgung."
+          }
+        },
+        {
+          "key": "seochon-lunch",
+          "type": "food",
+          "label": "Ginseng chicken soup near Seochon",
+          "startTime": "12:00",
+          "durationMin": 60,
+          "photo": null
+        },
+        {
+          "key": "bukchon-hanok",
+          "type": "activity",
+          "label": "Bukchon Hanok Village hillside lanes",
+          "startTime": "13:30",
+          "durationMin": 105,
+          "photo": {
+            "file": "bukchon-hanok",
+            "caption": "Curved grey roof tiles line the narrow residential alleys of Bukchon Hanok Village."
+          }
+        },
+        {
+          "key": "insadong",
+          "type": "activity",
+          "label": "Insadong craft alleys and teahouse",
+          "startTime": "16:00",
+          "durationMin": 90,
+          "photo": null
+        }
+      ]
+    },
+    {
+      "title": "Seongsu and the forest",
+      "mode": "TRANSIT",
+      "stops": [
+        {
+          "key": "seoul-forest",
+          "type": "activity",
+          "label": "Seoul Forest morning park walk",
+          "startTime": "09:30",
+          "durationMin": 90,
+          "photo": null
+        },
+        {
+          "key": "seongsu-coffee",
+          "type": "food",
+          "label": "Roastery coffee in Seongsu-dong",
+          "startTime": "11:30",
+          "durationMin": 60,
+          "photo": null
+        },
+        {
+          "key": "seongsu-walk",
+          "type": "activity",
+          "label": "Seongsu warehouse design shops",
+          "startTime": "13:30",
+          "durationMin": 120,
+          "photo": null
+        },
+        {
+          "key": "euljiro-bbq",
+          "type": "food",
+          "label": "Charcoal pork barbecue in Euljiro",
+          "startTime": "18:00",
+          "durationMin": 90,
+          "photo": null
+        }
+      ]
+    },
+    {
+      "title": "Yeonnam and Hongdae",
+      "mode": "WALK",
+      "stops": [
+        {
+          "key": "yeonnam-park",
+          "type": "activity",
+          "label": "Gyeongui Line Forest Park stroll",
+          "startTime": "10:00",
+          "durationMin": 90,
+          "photo": null
+        },
+        {
+          "key": "yeonnam-lunch",
+          "type": "food",
+          "label": "Knife-cut noodle lunch in Yeonnam",
+          "startTime": "12:00",
+          "durationMin": 60,
+          "photo": null
+        },
+        {
+          "key": "hongdae-walk",
+          "type": "activity",
+          "label": "Hongdae indie bookshops and alleys",
+          "startTime": "14:00",
+          "durationMin": 120,
+          "photo": null
+        }
+      ]
+    }
+  ]
+}

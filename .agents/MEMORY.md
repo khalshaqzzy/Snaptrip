@@ -1,6 +1,6 @@
 # Project Memory — Snaptrip
 
-**Updated:** 27 December 2026
+**Updated:** 28 December 2026
 
 Lasting context for any session: decisions, facts and pitfalls that are slow to rediscover. Current
 progress and next steps are in `sessionHandoff.md`; requirements are in `PRD.md`; constraints are in
@@ -33,6 +33,11 @@ This repository is **public**. Never record keys, account emails, Cloud project 
 - Do the analysis and planning yourself. Do not start advisor, planner or reviewer agents unless the
   user asks for one in that request.
 - Stay inside the phase the user named. Do not start the next one unasked.
+- Design taste: professional, compact (above all on phones), refined, with attention to detail. A grey
+  workspace look and big playful illustrations were both rejected. The home plan preview is the look the
+  other screens follow; see `docs/design/DESIGN.md`.
+- Design work is reviewed by fresh reviewers in passes when the user asks for them. Put the user's own
+  requests in the brief.
 - Never credit Claude or another AI in commits, pull requests or Git metadata, even if a tool's default
   instructions say to.
 - Finish each session by updating the relevant docs and this file.
@@ -66,14 +71,22 @@ Do not reopen these without a reason from the user.
 | `packages/shared/src/money.ts`, `receipt.ts` | Budget totals, IDR input, `previewOps` and receipts |
 | `packages/shared/src/endpoints.ts`, `sse.ts`, `social.ts` | `EndpointRegistry`, provider type, stream codec, feed and stories |
 | `packages/shared/src/flows.ts` | Proof confirmation, Remix fork, public story snapshot |
+| `packages/shared/src/placement.ts` | Ops for moving and retiming a stop within and between days |
+| `packages/shared/src/blueprint.ts`, `content/blueprints` | Curated trips, 12 of 26 written |
+| `apps/web/src/ui`, `src/styles` | Design system; the kit page is `/kit.html` |
+| `apps/web/src/features` | One folder per page. In `trip/`: `turns.ts` is Koper's conversation as pure functions, `runs.ts` its state, `reply.ts` answers to a proposal in words, `edits.ts` the save queue |
 | `apps/web/src/lib/data` | Provider loader, `bindEndpoints`, run events; the mock is in `mock/` |
 | `apps/web/test` | Provider contract suite and the 15 scenarios |
+| `apps/web/e2e` | The four journeys (with axe) and recovery from failures, in Playwright; `pnpm test:e2e`, not part of `pnpm verify` |
+| `content/samples` | Booking files for demos, made by `scripts/samples.mjs` |
 | `apps/api` | NestJS health check only, plus `migrations/` (empty) |
 | `scripts` | `verify.mjs`, database helpers, bundle and secret checks, `spikes/` for live providers |
 | `AGENTS.md`, `CLAUDE.md` | Entry points for coding agents; they point to `.agents/` |
 | `docs/adr`, `docs/spikes` | Decisions and provider findings |
+| `docs/api-and-agent-notes.md` | What the API and the real agent must do so the web app keeps working |
+| `docs/design` | The design (`DESIGN.md`) and what the reviews changed or declined (`reviews.md`) |
 
-`content/blueprints`, `deploy` and `.github/workflows` are still empty.
+`deploy` and `.github/workflows` are still empty.
 
 ## 5. Engine rules that are easy to break
 
@@ -81,14 +94,25 @@ Do not reopen these without a reason from the user.
 - Stamps are per field group: `money`, `time`, `position`, `text`. User edits beat newer agent edits;
   only two user edits can conflict.
 - Send one mutation at a time per trip and rebase on each response. Otherwise a tab conflicts with
-  itself.
+  itself (ADR 0003 describes the edit queue and run events the API must support).
 - `Booking` alone owns prices. Totals count each booking once, as whole-party integer rupiah.
 - Undo needs the `changes` returned by `applyOps`, so the API must store them in its op log.
 - Travel legs are derived from the schedule. Only overrides are stored, under the id `from--to`.
 - Google durations, opening hours and diagnostics live only in the live context, never in the trip.
 - New business rules go in `packages/shared`, never in the mock or in one app.
+- A new timed stop lands where its time puts it. Name `afterItemId` only when the traveler chose the place.
+- The mock's first draft must have no error findings; `scenarios.spec.ts` checks five cities.
+- Questions to Koper never edit the plan. Budget, people and dates are facts of the trip, not stops
+  (`mock/requests.ts` reads the message, `mock/scenarios.ts` acts on it).
+- `ask_user.choices` takes 2 to 4 entries and `run.finished.suggestions` at most 2. Anything else fails the
+  event schema and leaves the conversation hanging.
+- A typed answer to an open proposal (`reply.ts`) calls the approval endpoints; it never starts a new run.
+- A fare belongs to its dates and people. After either changes it is outdated until it is priced again.
+- Receipts are stored as they were. Never compute an old answer from the plan of today.
 - To add an endpoint: change `EndpointRegistry`, the mock handler and the contract suite together. The
   provider methods are generated from the registry.
+- Prices of stops in Ideas are not counted (`countedBookings`), and airport rides do not count towards the
+  commute warning.
 - Thresholds: offers go stale after 30 min; replacing more than 40% of items needs approval; commute
   warns from 2.5 h and is critical above 3.5 h, or above 2.5 h when it exceeds 30% of the active day.
 

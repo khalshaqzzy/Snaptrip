@@ -5,6 +5,7 @@ import {
   IsoDateSchema,
   IsoInstantSchema,
   ModePreferenceSchema,
+  TravelModeSchema,
 } from './common.js';
 import {
   BookingCategorySchema,
@@ -28,10 +29,21 @@ export const StoryPhotoSchema = z.strictObject({
   aiIllustration: z.boolean(),
 });
 
+/** `partial` means that many stops have no price, so the real cost is higher. */
+export const CostBasisSchema = z.enum(['estimate', 'actual', 'partial']);
+
 /**
  * Everything a public story may contain. Snapshots are built field by field from this list, never
  * by removing private fields from a trip.
  */
+export const CostSummarySchema = z.strictObject({
+  perPersonIdr: IdrSchema,
+  basis: CostBasisSchema,
+  /** Per person, like the total. */
+  byCategory: z.partialRecord(BookingCategorySchema, IdrSchema),
+});
+export type CostSummary = z.infer<typeof CostSummarySchema>;
+
 export const PublicStorySnapshotSchema = z.strictObject({
   slug: SlugSchema,
   title: Label,
@@ -42,22 +54,22 @@ export const PublicStorySnapshotSchema = z.strictObject({
   dates: z.strictObject({ startDate: IsoDateSchema, endDate: IsoDateSchema }).nullable(),
   tags: z.array(Label),
   cover: StoryPhotoSchema.nullable(),
-  costSummary: z
-    .strictObject({
-      perPersonIdr: IdrSchema,
-      basis: z.enum(['estimate', 'actual']),
-      byCategory: z.partialRecord(BookingCategorySchema, IdrSchema),
-    })
-    .nullable(),
+  /** Photos of the trip as a whole, apart from the cover. */
+  photos: z.array(StoryPhotoSchema),
+  costSummary: CostSummarySchema.nullable(),
   days: z.array(
     z.strictObject({
       number: z.int().min(1),
+      title: Label.nullable(),
+      /** In the order they happen; stops without a time come last. */
       stops: z.array(
         z.strictObject({
           type: ItemTypeSchema.exclude(['note']),
           label: Label,
           startTime: z.string().nullable(),
           photos: z.array(StoryPhotoSchema),
+          /** Planned way to the next stop. Never a duration, which would be Google's. */
+          onward: TravelModeSchema.nullable(),
         }),
       ),
     }),
@@ -70,16 +82,22 @@ export const FeedEntrySchema = z.strictObject({
   id: IdSchema,
   kind: z.enum(['trip', 'day_spotlight', 'route_guide']),
   slug: SlugSchema,
+  /** Title of the whole trip, also for a single day or a route of it. */
   title: Label,
   destinations: z.array(Label).min(1),
   durationDays: z.int().min(1),
   perPersonIdr: IdrSchema.nullable(),
+  costBasis: CostBasisSchema.nullable(),
   tags: z.array(Label),
   provenance: ProvenanceLabel,
   tripState: z.enum(['planned', 'traveled']).nullable(),
   cover: StoryPhotoSchema.nullable(),
   remixCount: z.int().min(0),
   saved: z.boolean(),
+  /** Stop labels per day, so a card can show the shape of the trip. */
+  outline: z.array(z.array(Label).max(12)).min(1).max(60),
+  /** Day of the story that a day spotlight is about. */
+  dayNumber: z.int().min(1).nullable(),
   publishedAt: IsoInstantSchema,
 });
 export type FeedEntry = z.infer<typeof FeedEntrySchema>;
@@ -115,6 +133,51 @@ export const PendingIntentSchema = z.strictObject({
   expiresAt: IsoInstantSchema,
 });
 export type PendingIntent = z.infer<typeof PendingIntentSchema>;
+
+/** A photo waiting to be published. Only its owner can load `previewUrl`. */
+export const DraftPhotoSchema = z.strictObject({
+  id: IdSchema,
+  tripId: IdSchema,
+  fileName: z.string().max(255),
+  previewUrl: z.string(),
+  /** Stop the photo belongs to; null shows it with the trip as a whole. */
+  itemId: IdSchema.nullable(),
+  caption: z.string().max(300),
+  isCover: z.boolean(),
+  /** True when the original file carried location or camera data, which is removed on publish. */
+  hadMetadata: z.boolean(),
+});
+export type DraftPhoto = z.infer<typeof DraftPhotoSchema>;
+
+export const PublicationSchema = z.strictObject({
+  state: z.enum([
+    'private',
+    'checking',
+    'published_public',
+    'rejected',
+    'unpublished',
+    'hidden_by_operator',
+  ]),
+  slug: SlugSchema.nullable(),
+  /** Why the safety check refused the story, in traveler wording. */
+  reason: z.string().nullable(),
+  /** The draft photo the reason is about, if there is one. */
+  photoId: IdSchema.nullable(),
+});
+export type Publication = z.infer<typeof PublicationSchema>;
+
+/** An estimated range written by the assistant's model; never a live price. */
+export const StayOptionSchema = z.strictObject({
+  id: IdSchema,
+  label: Label,
+  area: Label,
+  /** Where it is, so its rides can be checked. Null when only the area is known. */
+  placeId: z.string().nullable(),
+  summary: z.string().max(300),
+  nightlyMinIdr: IdrSchema,
+  nightlyMaxIdr: IdrSchema,
+});
+export type StayOption = z.infer<typeof StayOptionSchema>;
 
 /** Strict output of the zero-tool extraction call. Identity and card numbers have no field here. */
 export const ExtractedBookingSchema = z.strictObject({

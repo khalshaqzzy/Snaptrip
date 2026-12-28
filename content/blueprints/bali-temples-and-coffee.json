@@ -1,0 +1,144 @@
+{
+  "slug": "bali-temples-and-coffee",
+  "title": "Bali temples and coffee hills",
+  "region": "indonesia",
+  "destinations": ["Bali", "Ubud"],
+  "timeZone": "Asia/Makassar",
+  "tags": ["culture", "coffee", "nature", "slow travel"],
+  "perPersonIdr": 2600000,
+  "byCategory": {
+    "stay": 900000,
+    "food": 650000,
+    "activity": 450000,
+    "transport": 600000
+  },
+  "cover": {
+    "file": "tegallalang",
+    "caption": "Stepped rice paddies line the steep valley walls north of Ubud in Tegallalang."
+  },
+  "days": [
+    {
+      "title": "Ubud on foot",
+      "mode": "WALK",
+      "stops": [
+        {
+          "key": "ubud-checkin",
+          "type": "stay",
+          "label": "Check in near Ubud centre",
+          "startTime": "11:00",
+          "durationMin": 45,
+          "photo": null
+        },
+        {
+          "key": "ubud-lunch",
+          "type": "food",
+          "label": "Nasi campur lunch off Jalan Raya",
+          "startTime": "12:30",
+          "durationMin": 60,
+          "photo": null
+        },
+        {
+          "key": "saraswati-temple",
+          "type": "activity",
+          "label": "Pura Taman Saraswati and palace",
+          "startTime": "14:30",
+          "durationMin": 90,
+          "photo": {
+            "file": "saraswati-temple",
+            "caption": "Lotus ponds frame the carved brick gate of Pura Taman Saraswati in central Ubud."
+          }
+        },
+        {
+          "key": "campuhan-ridge",
+          "type": "activity",
+          "label": "Campuhan Ridge late afternoon walk",
+          "startTime": "17:00",
+          "durationMin": 75,
+          "photo": null
+        }
+      ]
+    },
+    {
+      "title": "Temples above Ubud",
+      "mode": "TWO_WHEELER",
+      "stops": [
+        {
+          "key": "tirta-empul",
+          "type": "activity",
+          "label": "Pura Tirta Empul in Tampaksiring",
+          "startTime": "08:00",
+          "durationMin": 90,
+          "photo": {
+            "file": "tirta-empul",
+            "caption": "Spring-fed purification pools sit inside the courtyard of Pura Tirta Empul in Tampaksiring."
+          }
+        },
+        {
+          "key": "tegallalang",
+          "type": "activity",
+          "label": "Tegallalang rice terraces",
+          "startTime": "10:15",
+          "durationMin": 75,
+          "photo": {
+            "file": "tegallalang",
+            "caption": "Stepped rice paddies line the steep valley walls north of Ubud in Tegallalang."
+          }
+        },
+        {
+          "key": "kintamani-coffee",
+          "type": "food",
+          "label": "Coffee tasting without kopi luwak",
+          "startTime": "12:30",
+          "durationMin": 90,
+          "photo": null
+        },
+        {
+          "key": "ulun-danu-batur",
+          "type": "activity",
+          "label": "Pura Ulun Danu Batur courtyard",
+          "startTime": "15:00",
+          "durationMin": 75,
+          "photo": null
+        }
+      ]
+    },
+    {
+      "title": "Caves and waterfalls",
+      "mode": "TWO_WHEELER",
+      "stops": [
+        {
+          "key": "penestanan-coffee",
+          "type": "food",
+          "label": "Single-origin pour-over in Penestanan",
+          "startTime": "08:30",
+          "durationMin": 60,
+          "photo": null
+        },
+        {
+          "key": "goa-gajah",
+          "type": "activity",
+          "label": "Goa Gajah carved cave temple",
+          "startTime": "10:00",
+          "durationMin": 75,
+          "photo": null
+        },
+        {
+          "key": "gianyar-lunch",
+          "type": "food",
+          "label": "Roast pork lunch in Gianyar",
+          "startTime": "12:15",
+          "durationMin": 60,
+          "photo": null
+        },
+        {
+          "key": "tegenungan",
+          "type": "activity",
+          "label": "Tegenungan waterfall valley stairs",
+          "startTime": "14:00",
+          "durationMin": 90,
+          "photo": null
+        }
+      ]
+    }
+  ]
+}

@@ -1,10 +1,12 @@
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
+  computeLedger,
   buildReceipt,
   emptyLiveContext,
   encodeRunEvent,
   EndpointRegistry,
+  itemsInDay,
   ExtractedBookingsPayloadSchema,
   parseRunEvent,
   previewOps,
@@ -14,6 +16,7 @@ import {
   StoredReceiptSchema,
   TripDocumentSchema,
   type RunEvent,
+  type StoredReceipt,
   type TripOp,
 } from '../src/index.js';
 import { agent, applied, booking, NOW, stop, trip } from './helpers.js';
@@ -54,6 +57,7 @@ describe('persisted schemas', () => {
       dates: null,
       tags: [],
       cover: null,
+      photos: [],
       costSummary: null,
       days: [],
       publishedAt: NOW,
@@ -145,6 +149,8 @@ describe('change receipt', () => {
     expect(preview.receipt).toEqual(buildReceipt(doc, commit.doc, commit.changes, live));
     expect(preview.receipt.stored).toMatchObject({
       projectedDeltaIdr: 150_000,
+      projectedIdr: computeLedger(commit.doc).projectedIdr,
+      stopsPerDay: commit.doc.days.map((d) => itemsInDay(commit.doc, d.id).length),
       paidDeltaIdr: 250_000,
       protectedIds: ['c'],
     });
@@ -166,6 +172,38 @@ describe('change receipt', () => {
     expect(doc.items.c).toBeDefined();
   });
 
+  it('leaves out what a turn both added and removed again', () => {
+    const doc = trip();
+    const dayId = doc.days[0]!.id;
+    const first = applied(doc, [stop('a', dayId, '09:00'), stop('b', dayId, '11:00')]);
+    const second = applied(first.doc, [{ type: 'remove_item', itemId: 'b' }]);
+    const changes = [...first.changes, ...second.changes];
+    const { stored } = buildReceipt(doc, second.doc, changes, emptyLiveContext(NOW));
+    expect(stored.changes.map((c) => [c.id, c.action])).toEqual([['a', 'added']]);
+  });
+
+  it('tells a new price from a changed stop', () => {
+    const before = applied(trip(), [stop('a', null)]).doc;
+    const priced = applied(before, [
+      { type: 'upsert_booking', bookingId: 'x', patch: { title: 'Entry', category: 'activity' } },
+      { type: 'link_booking', target: { kind: 'item', itemId: 'a' }, bookingId: 'x' },
+    ]);
+    const live = emptyLiveContext(NOW);
+    const actionOf = (r: { stored: StoredReceipt }) =>
+      r.stored.changes.find((c) => c.entity === 'item')?.action;
+    expect(actionOf(buildReceipt(before, priced.doc, priced.changes, live))).toBe('priced');
+    const renamed = applied(priced.doc, [
+      { type: 'update_item', itemId: 'a', patch: { label: 'Another stop' } },
+    ]);
+    const both = [...priced.changes, ...renamed.changes];
+    expect(actionOf(buildReceipt(before, renamed.doc, both, live))).toBe('changed');
+    // Another name says what it stands in for. A new price does not.
+    const nameWas = (r: ReturnType<typeof buildReceipt>) =>
+      r.stored.changes.find((c) => c.entity === 'item')?.was;
+    expect(nameWas(buildReceipt(before, renamed.doc, both, live))).toBeTruthy();
+    expect(nameWas(buildReceipt(before, priced.doc, priced.changes, live))).toBeUndefined();
+  });
+
   it('stores no live values', () => {
     const { doc } = setup();
     const ops: TripOp[] = [{ type: 'move_item', itemId: 'a', dayId: null }];
@@ -174,7 +212,13 @@ describe('change receipt', () => {
     expect(StoredReceiptSchema.parse(stored)).toEqual(stored);
     expect(StoredReceiptSchema.safeParse({ ...stored, travelDeltaMin: 5 }).success).toBe(false);
     expect(stored.changes).toEqual([
-      { entity: 'item', id: 'a', label: 'Stop a', action: 'parked' },
+      {
+        entity: 'item',
+        id: 'a',
+        label: 'Stop a',
+        action: 'parked',
+        stop: { type: 'activity', day: 0, startTime: '10:00' },
+      },
     ]);
   });
 });

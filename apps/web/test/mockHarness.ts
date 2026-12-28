@@ -1,12 +1,13 @@
 import { vi } from 'vitest';
 import { MockBackend } from '../src/lib/data/mock/backend.js';
-import { memoryStorage } from '../src/lib/data/mock/state.js';
+import { memoryStorage, type MockBackendOptions } from '../src/lib/data/mock/state.js';
 import type { ProviderHarness } from './contract/providerContract.js';
 
 /** Requires fake timers. `reload()` drops all memory, as a full page load would. */
-export function createMockHarness() {
+export function createMockHarness(options: MockBackendOptions = {}) {
   const storage = memoryStorage();
-  let backend = new MockBackend(storage);
+  const resolved: MockBackendOptions = { seedDemoTrips: false, ...options };
+  let backend = new MockBackend(storage, resolved);
   const harness = {
     provider: backend.createProvider(),
     get backend() {
@@ -14,7 +15,7 @@ export function createMockHarness() {
     },
     storage,
     reload() {
-      backend = new MockBackend(storage);
+      backend = new MockBackend(storage, resolved);
       // Keeps `provider` references valid after the simulated page load.
       Object.assign(harness.provider, backend.createProvider());
     },

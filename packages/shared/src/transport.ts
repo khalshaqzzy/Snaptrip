@@ -1,7 +1,7 @@
 import type { LatLng, ModePreference, TravelMode } from './common.js';
-import type { EphemeralLiveContext } from './live.js';
-import type { DerivedLeg } from './schedule.js';
-import { itemStart, MINUTE_MS } from './time.js';
+import type { EphemeralLiveContext, LiveLeg } from './live.js';
+import { deriveLegs, leaveFrom, type DerivedLeg } from './schedule.js';
+import { fromInstant, itemEnd, itemStart, MINUTE_MS } from './time.js';
 import type { Item, TripDocument } from './trip.js';
 
 export function distanceKm(a: LatLng, b: LatLng): number {
@@ -89,6 +89,18 @@ export function airportBuffer(flight: Item, side: 'arrival' | 'departure'): numb
   return AIRPORT_BUFFERS_MIN[flight.flight?.international ? 'international' : 'domestic'][side];
 }
 
+/** Landing at this hour or later leaves time for the bed only, after bags, border and the ride. */
+export const LATE_LANDING = { domestic: '18:00', international: '16:30' } as const;
+/** The local time of a landing that leaves nothing of the day, or null. */
+export function lateLanding(flight: Item): string | null {
+  const end = itemEnd(flight);
+  if (flight.type !== 'flight' || end === null) return null;
+  const { time } = fromInstant(end, flight.endZone);
+  return time >= LATE_LANDING[flight.flight?.international ? 'international' : 'domestic']
+    ? time
+    : null;
+}
+
 export interface LegTiming {
   /** null when neither live routing nor a custom duration is available. */
   travelMin: number | null;
@@ -105,6 +117,34 @@ export function legTiming(leg: DerivedLeg, live: EphemeralLiveContext): LegTimin
   if (leg.from.type === 'flight') bufferMin += airportBuffer(leg.from, 'arrival');
   if (leg.to.type === 'flight') bufferMin += airportBuffer(leg.to, 'departure');
   return { travelMin, bufferMin };
+}
+
+/**
+ * When you can really leave each stop. A stay waits for whoever arrives late, so a late landing
+ * reaches the stop after check-in; every other stop counts from its own plan.
+ */
+export function departures(
+  legs: readonly DerivedLeg[],
+  live: EphemeralLiveContext,
+): Map<string, number | null> {
+  const out = new Map<string, number | null>();
+  for (const leg of legs) {
+    if (leg.kind === 'from_stay') continue;
+    if (!out.has(leg.from.id)) out.set(leg.from.id, leaveFrom(leg.from));
+    if (leg.kind !== 'stop' || leg.to.type !== 'stay') continue;
+    const [left, planned] = [out.get(leg.from.id) ?? null, leaveFrom(leg.to)];
+    const { travelMin } = legTiming(leg, live);
+    const arrival =
+      left === null || travelMin === null
+        ? null
+        : left + (travelMin + legTiming(leg, live).bufferMin) * MINUTE_MS;
+    const checkedIn = arrival === null ? null : arrival + (leg.to.durationMin ?? 0) * MINUTE_MS;
+    out.set(
+      leg.to.id,
+      planned === null || checkedIn === null ? planned : Math.max(planned, checkedIn),
+    );
+  }
+  return out;
 }
 
 /** Latest instant to leave for a leg's destination, or null when it cannot be known. */
@@ -156,6 +196,45 @@ export function estimateRideFare(input: {
   const fare = (rate.baseIdr + rate.perKmIdr * input.distanceKm) * vehicles;
   const round = (n: number) => Math.round(n / 1000) * 1000;
   return { minIdr: round(fare * 0.9), maxIdr: round(fare * 1.3), vehicles };
+}
+
+const RIDE_HAILING = /^Asia\/(Jakarta|Pontianak|Makassar|Jayapura)$/;
+/** What a car or motorbike costs the whole group. null outside Indonesia, which the table covers. */
+export function rideFare(
+  doc: TripDocument,
+  mode: TravelMode,
+  route: LiveLeg | undefined,
+  travelers: number,
+): { minIdr: number; maxIdr: number } | null {
+  if ((mode !== 'DRIVE' && mode !== 'TWO_WHEELER') || !route?.distanceM) return null;
+  if (!RIDE_HAILING.test(doc.brief.timeZone.value)) return null;
+  return estimateRideFare({
+    city: doc.brief.destinations.value[0] ?? '',
+    mode,
+    distanceKm: route.distanceM / 1000,
+    travelers,
+  });
+}
+
+/** What all rides of the trip cost together, as far as it is known. null without a paid ride. */
+export function ridesCost(
+  doc: TripDocument,
+  live: EphemeralLiveContext,
+  travelers: number,
+): { minIdr: number; maxIdr: number } | null {
+  const sum = { minIdr: 0, maxIdr: 0 };
+  let paid = false;
+  for (const leg of doc.days.flatMap((day) => deriveLegs(doc, day))) {
+    const route = live.legs[leg.id];
+    const wanted = resolveMode(doc, leg);
+    const mode = wanted.source === 'auto' ? (route?.mode ?? wanted.mode) : wanted.mode;
+    if (mode !== 'DRIVE' && mode !== 'TWO_WHEELER' && mode !== 'TRANSIT') continue;
+    paid = true;
+    const fare = rideFare(doc, mode, route, travelers);
+    sum.minIdr += fare?.minIdr ?? 0;
+    sum.maxIdr += fare?.maxIdr ?? 0;
+  }
+  return paid ? sum : null;
 }
 
 /** Keyless Google Maps directions link. */

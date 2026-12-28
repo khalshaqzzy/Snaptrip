@@ -1,0 +1,220 @@
+{
+  "slug": "tokyo-first-timers",
+  "title": "Tokyo first trip by rail",
+  "region": "global",
+  "destinations": ["Tokyo"],
+  "timeZone": "Asia/Tokyo",
+  "tags": ["city", "food", "culture", "coffee"],
+  "perPersonIdr": 9750000,
+  "byCategory": {
+    "stay": 4800000,
+    "food": 2800000,
+    "activity": 1200000,
+    "transport": 950000
+  },
+  "cover": {
+    "file": "sensoji-temple",
+    "caption": "The Hozomon gate at Senso-ji in Asakusa."
+  },
+  "days": [
+    {
+      "title": "Around Shinjuku",
+      "mode": "WALK",
+      "stops": [
+        {
+          "key": "shinjuku-checkin",
+          "type": "stay",
+          "label": "Check in near Shinjuku station",
+          "startTime": "13:00",
+          "durationMin": 45,
+          "photo": null
+        },
+        {
+          "key": "shinjuku-gyoen",
+          "type": "activity",
+          "label": "Shinjuku Gyoen garden stroll",
+          "startTime": "14:30",
+          "durationMin": 105,
+          "photo": null
+        },
+        {
+          "key": "tocho-observatory",
+          "type": "activity",
+          "label": "Metropolitan Government Building observatory",
+          "startTime": "17:00",
+          "durationMin": 75,
+          "photo": null
+        },
+        {
+          "key": "omoide-yokocho",
+          "type": "food",
+          "label": "Yakitori dinner in Omoide Yokocho",
+          "startTime": "19:00",
+          "durationMin": 75,
+          "photo": null
+        }
+      ]
+    },
+    {
+      "title": "Old Tokyo",
+      "mode": "WALK",
+      "stops": [
+        {
+          "key": "sensoji",
+          "type": "activity",
+          "label": "Senso-ji temple and Nakamise lane",
+          "startTime": "08:30",
+          "durationMin": 105,
+          "photo": {
+            "file": "sensoji-temple",
+            "caption": "The Hozomon gate at Senso-ji in Asakusa."
+          }
+        },
+        {
+          "key": "asakusa-lunch",
+          "type": "food",
+          "label": "Tempura bowl lunch in Asakusa",
+          "startTime": "11:00",
+          "durationMin": 60,
+          "photo": null
+        },
+        {
+          "key": "ueno-museum",
+          "type": "activity",
+          "label": "Tokyo National Museum in Ueno",
+          "startTime": "13:00",
+          "durationMin": 120,
+          "photo": null
+        },
+        {
+          "key": "yanaka-ginza",
+          "type": "activity",
+          "label": "Yanaka Ginza old shopping street",
+          "startTime": "16:00",
+          "durationMin": 90,
+          "photo": null
+        }
+      ]
+    },
+    {
+      "title": "Harajuku to Shibuya",
+      "mode": "WALK",
+      "stops": [
+        {
+          "key": "meiji-jingu",
+          "type": "activity",
+          "label": "Meiji Jingu forested shrine walk",
+          "startTime": "09:00",
+          "durationMin": 90,
+          "photo": {
+            "file": "meiji-jingu",
+            "caption": "Autumn leaves in the forest around Meiji Jingu."
+          }
+        },
+        {
+          "key": "omotesando-coffee",
+          "type": "food",
+          "label": "Specialty drip coffee in Omotesando",
+          "startTime": "11:00",
+          "durationMin": 60,
+          "photo": null
+        },
+        {
+          "key": "cat-street",
+          "type": "activity",
+          "label": "Cat Street walk toward Shibuya",
+          "startTime": "13:00",
+          "durationMin": 120,
+          "photo": null
+        },
+        {
+          "key": "shibuya-crossing",
+          "type": "activity",
+          "label": "Shibuya Crossing and Miyashita Park",
+          "startTime": "16:30",
+          "durationMin": 90,
+          "photo": {
+            "file": "shibuya-crossing",
+            "caption": "Crowds wait and cross at Shibuya Crossing."
+          }
+        }
+      ]
+    },
+    {
+      "title": "Tsukiji and Ginza",
+      "mode": "WALK",
+      "stops": [
+        {
+          "key": "tsukiji-breakfast",
+          "type": "food",
+          "label": "Seafood breakfast at Tsukiji market",
+          "startTime": "08:30",
+          "durationMin": 90,
+          "photo": null
+        },
+        {
+          "key": "hamarikyu",
+          "type": "activity",
+          "label": "Hamarikyu Gardens waterfront teahouse",
+          "startTime": "11:00",
+          "durationMin": 105,
+          "photo": null
+        },
+        {
+          "key": "ginza-walk",
+          "type": "activity",
+          "label": "Ginza stationery shops and galleries",
+          "startTime": "13:30",
+          "durationMin": 120,
+          "photo": null
+        },
+        {
+          "key": "tokyo-station-ramen",
+          "type": "food",
+          "label": "Ramen dinner beneath Tokyo Station",
+          "startTime": "17:00",
+          "durationMin": 75,
+          "photo": null
+        }
+      ]
+    },
+    {
+      "title": "Day trip to Kamakura",
+      "mode": "TRANSIT",
+      "stops": [
+        {
+          "key": "train-kamakura",
+          "type": "transfer",
+          "label": "JR Yokosuka line to Kamakura",
+          "startTime": "08:30",
+          "durationMin": 60,
+          "photo": null
+        },
+        {
+          "key": "kamakura-buddha",
+          "type": "activity",
+          "label": "Great Buddha and Hasedera temple",
+          "startTime": "10:00",
+          "durationMin": 120,
+          "photo": null
+        },
+        {
+          "key": "kamakura-lunch",
+          "type": "food",
+          "label": "Shirasu rice bowl near Komachi",
+          "startTime": "12:30",
+          "durationMin": 60,
+          "photo": null
+        },
+        {
+          "key": "hachimangu",
+          "type": "activity",
+          "label": "Tsurugaoka Hachimangu shrine approach",
+          "startTime": "14:30",
+          "durationMin": 90,
+          "photo": null
+        }
+      ]
+    }
+  ]
+}

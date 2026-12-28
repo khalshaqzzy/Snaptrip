@@ -1,0 +1,259 @@
+import { CheckIcon, XIcon } from '@phosphor-icons/react';
+import { Dialog as RDialog, DropdownMenu, Popover as RPopover } from 'radix-ui';
+import { useRef, useState, type ComponentProps, type ReactNode } from 'react';
+import { IconButton } from './button.js';
+import { cx } from './cx.js';
+
+/** What opened a dialog. A menu item is gone by the time it closes, so its menu button stands in. */
+function openedBy(): HTMLElement | null {
+  const active = document.activeElement as HTMLElement | null;
+  const menu = active?.closest('[role=menu]')?.getAttribute('aria-labelledby');
+  return menu ? document.getElementById(menu) : active;
+}
+
+/** A centred dialog on wide screens and a bottom sheet on phones. */
+export function Dialog({
+  open,
+  onOpenChange,
+  title,
+  description,
+  children,
+  footer,
+  size = 'md',
+  onOpenAutoFocus,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  title: ReactNode;
+  description?: ReactNode;
+  children?: ReactNode;
+  footer?: ReactNode;
+  size?: 'sm' | 'md' | 'lg' | 'xl';
+  onOpenAutoFocus?: (event: Event) => void;
+}) {
+  // Noted before a field inside takes the focus, so closing leads back to what opened it.
+  const [opener, setOpener] = useState<{ open: boolean; element: HTMLElement | null }>({
+    open: false,
+    element: null,
+  });
+  if (open !== opener.open) setOpener({ open, element: open ? openedBy() : opener.element });
+  return (
+    <RDialog.Root open={open} onOpenChange={onOpenChange}>
+      <RDialog.Portal>
+        <RDialog.Overlay className="fixed inset-0 z-50 animate-fade bg-ink/40" />
+        <RDialog.Content
+          {...(description === undefined && { 'aria-describedby': undefined })}
+          onOpenAutoFocus={(e) => {
+            onOpenAutoFocus?.(e);
+            if (e.defaultPrevented) return;
+            // The dialog itself, not its Close button, so the title is read and nothing is armed.
+            e.preventDefault();
+            (e.currentTarget as HTMLElement).focus();
+          }}
+          // Answering a message about the last step does not close this one.
+          onInteractOutside={(e) => {
+            const target = e.detail.originalEvent.target as Element | null;
+            if (target?.closest('[data-toast]')) e.preventDefault();
+          }}
+          onCloseAutoFocus={(e) => {
+            e.preventDefault();
+            if (opener.element?.isConnected) opener.element.focus({ preventScroll: true });
+          }}
+          className={cx(
+            'fixed z-50 flex flex-col bg-paper shadow-lift focus:outline-none',
+            'inset-x-0 bottom-0 max-h-[92dvh] animate-sheet rounded-t-2xl',
+            'md:inset-auto md:top-1/2 md:left-1/2 md:max-h-[88dvh] md:w-[calc(100vw-3rem)] md:-translate-x-1/2 md:-translate-y-1/2 md:animate-pop-center md:rounded-2xl',
+            size === 'sm' && 'md:max-w-md',
+            size === 'md' && 'md:max-w-lg',
+            size === 'lg' && 'md:max-w-2xl',
+            size === 'xl' && 'md:max-w-5xl',
+          )}
+        >
+          <span
+            aria-hidden
+            className="absolute top-1.5 left-1/2 h-1 w-9 -translate-x-1/2 rounded-full bg-ink/15 md:hidden"
+          />
+          <header className="flex items-start gap-3 px-4 pt-4 pb-3 md:px-6 md:pt-5">
+            <div className="min-w-0 flex-1">
+              <RDialog.Title className="display text-xl">{title}</RDialog.Title>
+              {description !== undefined && (
+                <RDialog.Description className="mt-1 text-slate">{description}</RDialog.Description>
+              )}
+            </div>
+            <RDialog.Close asChild>
+              <IconButton label="Close" size="sm" className="-mt-1 -mr-1">
+                <XIcon />
+              </IconButton>
+            </RDialog.Close>
+          </header>
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pt-px pb-5 md:px-6 md:pb-6">
+            {children}
+          </div>
+          {footer && (
+            <footer className="pb-safe flex flex-wrap items-center justify-end gap-2 border-t border-rule px-4 pt-3 md:px-6 md:pb-4">
+              {footer}
+            </footer>
+          )}
+        </RDialog.Content>
+      </RDialog.Portal>
+    </RDialog.Root>
+  );
+}
+export const DialogClose = RDialog.Close;
+
+const surface = 'z-50 animate-pop rounded-lg bg-paper p-1.5 shadow-float focus:outline-none';
+
+export function Menu({
+  trigger,
+  children,
+  align = 'end',
+}: {
+  trigger: ReactNode;
+  children: ReactNode;
+  align?: 'start' | 'end';
+}) {
+  const button = useRef<HTMLButtonElement>(null);
+  const pressed = useRef(false);
+  return (
+    <DropdownMenu.Root modal={false}>
+      <DropdownMenu.Trigger ref={button} asChild>
+        {trigger}
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.Content
+          align={align}
+          sideOffset={6}
+          collisionPadding={12}
+          onPointerDown={() => (pressed.current = true)}
+          onKeyDown={() => (pressed.current = false)}
+          onCloseAutoFocus={(e) => {
+            // After a click the ring would look like a state of the button.
+            if (!pressed.current) return;
+            e.preventDefault();
+            const quiet = { preventScroll: true, focusVisible: false };
+            button.current?.focus(quiet);
+          }}
+          className={cx(surface, 'max-h-[min(26rem,80dvh)] min-w-48 overflow-y-auto')}
+        >
+          {children}
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
+  );
+}
+
+/** One of several values, with a check on the current one. */
+export function MenuChoices<T extends string>({
+  value,
+  options,
+  onChange,
+}: {
+  value: T;
+  options: readonly { value: T; label: string }[];
+  onChange: (value: T) => void;
+}) {
+  return (
+    <DropdownMenu.RadioGroup value={value} onValueChange={(next) => onChange(next as T)}>
+      {options.map((o) => (
+        <DropdownMenu.RadioItem key={o.value} value={o.value} className={menuItem}>
+          <CheckIcon weight="bold" className={cx(o.value !== value && 'invisible')} aria-hidden />
+          {o.label}
+        </DropdownMenu.RadioItem>
+      ))}
+    </DropdownMenu.RadioGroup>
+  );
+}
+const menuItem =
+  'flex min-h-8 w-full cursor-pointer items-center gap-2 rounded-sm px-2.5 py-1.5 text-base font-medium outline-none select-none ' +
+  'data-highlighted:bg-well data-disabled:pointer-events-none data-disabled:opacity-45 pointer-coarse:min-h-11 [&_svg]:size-4 [&_svg]:shrink-0';
+
+export function MenuItem({
+  icon,
+  danger = false,
+  children,
+  className,
+  ...rest
+}: ComponentProps<typeof DropdownMenu.Item> & { icon?: ReactNode; danger?: boolean }) {
+  return (
+    <DropdownMenu.Item className={cx(menuItem, danger && 'text-stop', className)} {...rest}>
+      {icon}
+      {children}
+    </DropdownMenu.Item>
+  );
+}
+export function MenuSub({
+  icon,
+  label,
+  children,
+}: {
+  icon?: ReactNode;
+  label: string;
+  children: ReactNode;
+}) {
+  return (
+    <DropdownMenu.Sub>
+      <DropdownMenu.SubTrigger className={cx(menuItem, 'data-[state=open]:bg-well')}>
+        {icon}
+        {label}
+        <span aria-hidden className="ml-auto pl-3 text-slate">
+          ›
+        </span>
+      </DropdownMenu.SubTrigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.SubContent
+          sideOffset={4}
+          collisionPadding={12}
+          className={cx(surface, 'max-h-80 min-w-44 overflow-y-auto')}
+        >
+          {children}
+        </DropdownMenu.SubContent>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Sub>
+  );
+}
+export function MenuLabel({ children }: { children: ReactNode }) {
+  return (
+    <DropdownMenu.Label className="px-2.5 pt-1.5 pb-1 text-xs text-slate">
+      {children}
+    </DropdownMenu.Label>
+  );
+}
+export function MenuRule() {
+  return <DropdownMenu.Separator className="mx-2.5 my-1 h-px bg-rule" />;
+}
+
+export function Popover({
+  open,
+  onOpenChange,
+  trigger,
+  children,
+  label,
+  align = 'start',
+  className,
+}: {
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  trigger: ReactNode;
+  children: ReactNode;
+  label: string;
+  align?: 'start' | 'center' | 'end';
+  className?: string;
+}) {
+  return (
+    <RPopover.Root {...(open !== undefined && { open })} {...(onOpenChange && { onOpenChange })}>
+      <RPopover.Trigger asChild>{trigger}</RPopover.Trigger>
+      <RPopover.Portal>
+        <RPopover.Content
+          aria-label={label}
+          align={align}
+          sideOffset={8}
+          collisionPadding={12}
+          className={cx(surface, 'w-76 max-w-[calc(100vw-1.5rem)] p-3.5', className)}
+        >
+          {children}
+        </RPopover.Content>
+      </RPopover.Portal>
+    </RPopover.Root>
+  );
+}
+export const PopoverClose = RPopover.Close;

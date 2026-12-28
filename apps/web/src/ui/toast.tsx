@@ -1,0 +1,106 @@
+import { CheckCircleIcon, InfoIcon, WarningCircleIcon, XIcon } from '@phosphor-icons/react';
+import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { useLocation } from 'react-router';
+import { create } from 'zustand';
+import { cx } from './cx.js';
+
+export interface ToastInput {
+  message: string;
+  tone?: 'done' | 'info' | 'problem';
+  action?: { label: string; run: () => void };
+  /** Keeps one toast per key, so repeated edits replace the last message. */
+  key?: string;
+}
+type Toast = ToastInput & { id: number; at: number };
+
+const useToasts = create<{ toasts: Toast[] }>(() => ({ toasts: [] }));
+let next = 0;
+
+export function dismissToast(id: number): void {
+  useToasts.setState((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) }));
+}
+/** Removes the message about something that has changed again since. */
+export const dropToast = (key: string) =>
+  useToasts.setState((s) => ({ toasts: s.toasts.filter((t) => t.key !== key) }));
+export function toast(input: ToastInput | string): void {
+  const value: ToastInput = typeof input === 'string' ? { message: input } : input;
+  const item: Toast = { ...value, id: ++next, at: Date.now() };
+  useToasts.setState((s) => ({
+    toasts: [...s.toasts.filter((t) => !value.key || t.key !== value.key), item].slice(-2),
+  }));
+}
+
+function ToastRow({ toast: t }: { toast: Toast }) {
+  const [held, setHeld] = useState(false);
+  useEffect(() => {
+    if (held) return;
+    const timer = setTimeout(() => dismissToast(t.id), t.action ? 8000 : 5000);
+    return () => clearTimeout(timer);
+  }, [t, held]);
+  const Icon =
+    t.tone === 'problem' ? WarningCircleIcon : t.tone === 'info' ? InfoIcon : CheckCircleIcon;
+  return (
+    <div
+      data-toast
+      onPointerEnter={() => setHeld(true)}
+      onPointerLeave={() => setHeld(false)}
+      onFocus={() => setHeld(true)}
+      onBlur={() => setHeld(false)}
+      className="pointer-events-auto flex min-h-10.5 max-w-full animate-pop items-center gap-2 rounded-xl bg-ink py-1 pr-1.5 pl-3.5 text-white shadow-float ring-1 ring-white/16"
+    >
+      <Icon
+        weight="fill"
+        aria-hidden
+        className={cx(
+          'size-4.5 shrink-0',
+          t.tone === 'problem' ? 'text-[#ffb3a8]' : 'text-[#b9ec6b]',
+        )}
+      />
+      <span className="min-w-0 py-1 leading-snug">{t.message}</span>
+      {t.action && (
+        <button
+          type="button"
+          className="hit ml-1 h-7.5 shrink-0 rounded-full bg-white/14 px-3 text-sm font-semibold hover:bg-white/22 focus-visible:outline-white"
+          onClick={() => {
+            t.action!.run();
+            dismissToast(t.id);
+          }}
+        >
+          {t.action.label}
+        </button>
+      )}
+      <button
+        type="button"
+        aria-label="Dismiss"
+        className="hit grid size-7.5 shrink-0 place-items-center rounded-full text-white/80 hover:bg-white/14 focus-visible:outline-white"
+        onClick={() => dismissToast(t.id)}
+      >
+        <XIcon />
+      </button>
+    </div>
+  );
+}
+
+export function Toaster() {
+  const toasts = useToasts((s) => s.toasts);
+  const { pathname } = useLocation();
+  // A message about the last page would be a riddle on this one. One that came with the move stays.
+  useEffect(() => {
+    useToasts.setState((s) => ({ toasts: s.toasts.filter((t) => Date.now() - t.at < 1000) }));
+  }, [pathname]);
+  // Next to the dialogs, not under them. Over an open one it stays clear of the buttons at its foot.
+  return createPortal(
+    <div
+      role="status"
+      aria-live="polite"
+      data-toasts
+      className="pointer-events-none fixed inset-x-3 bottom-[calc(var(--dock,0px)+1rem)] z-60 flex flex-col items-center gap-2 lg:right-auto lg:bottom-6 lg:left-[var(--toast-left,1.5rem)] lg:items-start"
+    >
+      {toasts.map((t) => (
+        <ToastRow key={t.id} toast={t} />
+      ))}
+    </div>,
+    document.body,
+  );
+}

@@ -1,0 +1,212 @@
+{
+  "slug": "raja-ampat-island-days",
+  "title": "Raja Ampat reefs and karst islands",
+  "region": "indonesia",
+  "destinations": ["Raja Ampat", "Waisai"],
+  "timeZone": "Asia/Jayapura",
+  "tags": ["islands", "nature", "beach", "slow travel"],
+  "perPersonIdr": 8500000,
+  "byCategory": {
+    "stay": 2800000,
+    "food": 1200000,
+    "activity": 2900000,
+    "transport": 1600000
+  },
+  "cover": {
+    "file": "piaynemo",
+    "caption": "Limestone islets cluster inside turquoise lagoons below the wooden viewpoint on Piaynemo."
+  },
+  "days": [
+    {
+      "title": "Boats to Kri",
+      "mode": "CUSTOM",
+      "stops": [
+        {
+          "key": "sorong-waisai-ferry",
+          "type": "transfer",
+          "label": "Fast ferry from Sorong to Waisai",
+          "startTime": "09:00",
+          "durationMin": 120,
+          "photo": null
+        },
+        {
+          "key": "waisai-kri-boat",
+          "type": "transfer",
+          "label": "Longboat from Waisai to Kri",
+          "startTime": "11:45",
+          "durationMin": 60,
+          "photo": null
+        },
+        {
+          "key": "kri-checkin",
+          "type": "stay",
+          "label": "Check in at Kri Island homestay",
+          "startTime": "13:15",
+          "durationMin": 45,
+          "photo": null
+        },
+        {
+          "key": "kri-house-reef",
+          "type": "activity",
+          "label": "House reef snorkeling off the jetty",
+          "startTime": "15:30",
+          "durationMin": 90,
+          "photo": null
+        }
+      ]
+    },
+    {
+      "title": "Piaynemo and Arborek",
+      "mode": "CUSTOM",
+      "stops": [
+        {
+          "key": "boat-piaynemo",
+          "type": "transfer",
+          "label": "Speedboat west to Piaynemo",
+          "startTime": "07:30",
+          "durationMin": 90,
+          "photo": null
+        },
+        {
+          "key": "piaynemo",
+          "type": "activity",
+          "label": "Piaynemo karst lagoon viewpoint stairs",
+          "startTime": "09:30",
+          "durationMin": 90,
+          "photo": {
+            "file": "piaynemo",
+            "caption": "Limestone islets cluster inside turquoise lagoons below the wooden viewpoint on Piaynemo."
+          }
+        },
+        {
+          "key": "melissas-garden",
+          "type": "food",
+          "label": "Packed fish lunch by coral gardens",
+          "startTime": "12:00",
+          "durationMin": 60,
+          "photo": null
+        },
+        {
+          "key": "arborek",
+          "type": "activity",
+          "label": "Arborek village jetty snorkeling",
+          "startTime": "14:00",
+          "durationMin": 90,
+          "photo": {
+            "file": "arborek-jetty",
+            "caption": "Shallow coral gardens like these lie just off the islands of Raja Ampat."
+          }
+        }
+      ]
+    },
+    {
+      "title": "Birds, reefs and a sandbank",
+      "mode": "CUSTOM",
+      "stops": [
+        {
+          "key": "gam-birding",
+          "type": "activity",
+          "label": "Dawn walk for birds of paradise",
+          "startTime": "05:30",
+          "durationMin": 120,
+          "photo": null
+        },
+        {
+          "key": "kri-breakfast",
+          "type": "food",
+          "label": "Homestay breakfast by the water",
+          "startTime": "09:00",
+          "durationMin": 60,
+          "photo": null
+        },
+        {
+          "key": "friwen-wall",
+          "type": "activity",
+          "label": "Friwen Wall drift snorkeling",
+          "startTime": "11:00",
+          "durationMin": 120,
+          "photo": null
+        },
+        {
+          "key": "pasir-timbul",
+          "type": "activity",
+          "label": "Pasir Timbul tidal sandbank visit",
+          "startTime": "16:00",
+          "durationMin": 75,
+          "photo": null
+        }
+      ]
+    },
+    {
+      "title": "Kabui Bay",
+      "mode": "CUSTOM",
+      "stops": [
+        {
+          "key": "kabui-bay",
+          "type": "transfer",
+          "label": "Boat through Kabui Bay karst channel",
+          "startTime": "08:00",
+          "durationMin": 60,
+          "photo": {
+            "file": "kabui-bay",
+            "caption": "A green channel runs between the limestone islands near Piaynemo."
+          }
+        },
+        {
+          "key": "kali-biru",
+          "type": "activity",
+          "label": "Kali Biru cold river swim",
+          "startTime": "10:00",
+          "durationMin": 120,
+          "photo": null
+        },
+        {
+          "key": "gam-lunch",
+          "type": "food",
+          "label": "Grilled reef fish lunch on Gam",
+          "startTime": "13:00",
+          "durationMin": 60,
+          "photo": null
+        },
+        {
+          "key": "kri-sunset",
+          "type": "activity",
+          "label": "Sunset paddle along Kri shoreline",
+          "startTime": "16:30",
+          "durationMin": 60,
+          "photo": null
+        }
+      ]
+    },
+    {
+      "title": "The way back",
+      "mode": "CUSTOM",
+      "stops": [
+        {
+          "key": "kri-morning",
+          "type": "food",
+          "label": "Final morning coffee on the pier",
+          "startTime": "07:30",
+          "durationMin": 60,
+          "photo": null
+        },
+        {
+          "key": "kri-waisai-boat",
+          "type": "transfer",
+          "label": "Longboat back to Waisai harbor",
+          "startTime": "09:30",
+          "durationMin": 60,
+          "photo": null
+        },
+        {
+          "key": "waisai-sorong-ferry",
+          "type": "transfer",
+          "label": "Afternoon fast ferry to Sorong",
+          "startTime": "14:00",
+          "durationMin": 120,
+          "photo": null
+        }
+      ]
+    }
+  ]
+}

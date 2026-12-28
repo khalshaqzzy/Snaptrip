@@ -1,0 +1,320 @@
+import { describe, expect, it } from 'vitest';
+import {
+  buildStorySnapshot,
+  chooseOfferOps,
+  forkStory,
+  itemsInDay,
+  legId,
+  proofConfirmOps,
+  proofItems,
+  type ExtractedBooking,
+  type Offer,
+} from '../src/index.js';
+import { applied, newId, NOW, trip } from './helpers.js';
+
+const segment = (departDate: string, departTime: string, from: string, to: string) => ({
+  from,
+  to,
+  departDate,
+  departTime,
+  arriveDate: departDate,
+  arriveTime: `${String(Number(departTime.slice(0, 2)) + 1).padStart(2, '0')}${departTime.slice(2)}`,
+  carrier: 'Nusa Air',
+  number: 'NA1',
+  sourcePage: 1,
+});
+const flights = (...segments: ReturnType<typeof segment>[]): ExtractedBooking => ({
+  category: 'flight',
+  provider: 'Nusa Air',
+  confirmationMasked: null,
+  total: 3_000_001,
+  currency: 'IDR',
+  paymentStatus: 'paid',
+  passengers: 2,
+  segments,
+  stay: null,
+  confidence: 0.9,
+  lowConfidenceFields: [],
+});
+const confirm = (doc: ReturnType<typeof trip>, booking: ExtractedBooking) =>
+  applied(
+    doc,
+    proofConfirmOps(doc, booking, {
+      paymentStatus: 'paid',
+      itemIds: null,
+      amountIdr: null,
+      documentId: 'proof-1',
+      newId,
+    }),
+  ).doc;
+const withStops = () => {
+  const doc = trip({ destinations: ['Bali'] });
+  const dayId = doc.days[0]!.id;
+  return applied(doc, [
+    {
+      type: 'add_item',
+      itemId: 'lunch',
+      dayId,
+      item: { type: 'food', label: 'Lunch', startTime: '13:00' },
+    },
+    { type: 'add_item', itemId: 'idea', dayId, item: { type: 'activity', label: 'No time yet' } },
+    {
+      type: 'add_item',
+      itemId: 'dinner',
+      dayId,
+      item: { type: 'food', label: 'Dinner', startTime: '19:00' },
+    },
+  ]).doc;
+};
+
+describe('proofConfirmOps', () => {
+  it('places booked flights by the clock among the stops of the day', () => {
+    const doc = confirm(
+      withStops(),
+      flights(
+        segment('2027-02-12', '07:50', 'CGK', 'SUB'),
+        segment('2027-02-12', '10:10', 'SUB', 'DPS'),
+      ),
+    );
+    expect(itemsInDay(doc, doc.days[0]!.id).map((i) => i.startTime)).toEqual([
+      '07:50',
+      '10:10',
+      '13:00',
+      null,
+      '19:00',
+    ]);
+  });
+
+  it('puts a later flight right after the last stop before it', () => {
+    const doc = confirm(withStops(), flights(segment('2027-02-12', '15:00', 'DPS', 'CGK')));
+    expect(itemsInDay(doc, doc.days[0]!.id).map((i) => i.startTime)).toEqual([
+      '13:00',
+      '15:00',
+      null,
+      '19:00',
+    ]);
+  });
+});
+
+describe('chooseOfferOps', () => {
+  const offer = (offerRef: string, depart: string, amountIdr: number): Offer => {
+    const { sourcePage: _a, ...out } = segment('2027-02-12', depart, 'CGK', 'SUB');
+    const { sourcePage: _b, ...on } = segment('2027-02-12', '15:00', 'SUB', 'DPS');
+    const { sourcePage: _c, ...back } = segment('2027-02-15', '18:00', 'DPS', 'CGK');
+    return {
+      offerRef,
+      amountIdr,
+      travelers: 2,
+      outbound: [out, on],
+      inbound: [back],
+      checkedBags: 0,
+      bookingUrl: 'https://example.com/f',
+      capturedAt: NOW,
+      outdated: false,
+    };
+  };
+  const found = (doc: ReturnType<typeof trip>, ...offers: Offer[]) =>
+    applied(doc, [{ type: 'put_offers', offers }], { actor: 'system' }).doc;
+  const flightsOf = (doc: ReturnType<typeof trip>) =>
+    Object.values(doc.items).filter((i) => i.type === 'flight');
+
+  it('adds one stop per direction, in order, under one price', () => {
+    const base = found(withStops(), offer('o1', '09:00', 3_000_000));
+    const { doc } = applied(base, chooseOfferOps(base, base.offers.o1!, newId));
+    const [out, back] = flightsOf(doc);
+    expect(out).toMatchObject({ startTime: '09:00', endTime: '16:00', endZone: 'Asia/Makassar' });
+    expect(out!.flight).toMatchObject({ from: 'CGK', to: 'DPS' });
+    expect(itemsInDay(doc, doc.days[0]!.id)[0]!.id).toBe(out!.id);
+    expect(back!.bookingId).toBe(out!.bookingId);
+    expect(doc.bookings[out!.bookingId!]).toMatchObject({
+      amountIdr: 3_000_000,
+      priceSource: 'kiwi_quote',
+      offerRef: 'o1',
+    });
+  });
+
+  it('replaces the fare chosen before and moves the flight to its new time', () => {
+    const offers = [offer('o1', '09:00', 3_000_000), offer('o2', '14:00', 2_500_000)];
+    const base = found(withStops(), ...offers);
+    const first = applied(base, chooseOfferOps(base, base.offers.o1!, newId)).doc;
+    const { doc } = applied(first, chooseOfferOps(first, first.offers.o2!, newId));
+    expect(flightsOf(doc)).toHaveLength(2);
+    expect(Object.keys(doc.bookings)).toHaveLength(1);
+    expect(itemsInDay(doc, doc.days[0]!.id).map((i) => i.label)[0]).toBe('Lunch');
+  });
+
+  it('leaves a booked flight alone', () => {
+    const doc = confirm(
+      found(withStops(), offer('o1', '09:00', 1)),
+      flights(segment('2027-02-12', '07:00', 'CGK', 'DPS')),
+    );
+    expect(() => chooseOfferOps(doc, doc.offers.o1!, newId)).toThrow('already booked');
+  });
+});
+
+describe('buildStorySnapshot', () => {
+  it('publishes both the total and the categories per person', () => {
+    const doc = confirm(withStops(), flights(segment('2027-02-12', '07:50', 'CGK', 'DPS')));
+    const story = buildStorySnapshot(doc, {
+      slug: 'bali',
+      title: 'Bali',
+      tripState: 'planned',
+      includeCosts: true,
+      includeDates: false,
+      publishedAt: NOW,
+    });
+    expect(story.costSummary).toEqual({
+      perPersonIdr: 1_500_001,
+      basis: 'partial',
+      byCategory: { flight: 1_500_001 },
+    });
+    expect(story.dates).toBeNull();
+  });
+
+  it('names flights without the home airport and puts stops in the order they happen', () => {
+    const doc = confirm(
+      withStops(),
+      flights(
+        segment('2027-02-12', '07:50', 'CGK', 'DPS'),
+        segment('2027-02-13', '18:00', 'DPS', 'CGK'),
+      ),
+    );
+    const story = buildStorySnapshot(doc, {
+      slug: 'bali',
+      title: 'Bali',
+      tripState: 'planned',
+      includeCosts: false,
+      includeDates: false,
+      publishedAt: NOW,
+    });
+    expect(story.days[0]!.stops[0]!.label).toBe('Flight to Bali');
+    expect(story.days[1]!.stops.at(-1)!.label).toBe('Flight home');
+    expect(JSON.stringify(story)).not.toContain('CGK');
+    expect(story.days[0]!.stops.map((s) => s.startTime)).toEqual(['07:50', '13:00', '19:00', null]);
+  });
+});
+
+it('publishes the ride the plan shows, or none', () => {
+  const doc = applied(withStops(), [{ type: 'remove_item', itemId: 'idea' }]).doc;
+  const onward = (suggestedMode?: () => 'WALK') =>
+    buildStorySnapshot(doc, {
+      slug: 'bali',
+      title: 'Bali',
+      tripState: 'planned',
+      includeCosts: false,
+      includeDates: false,
+      publishedAt: NOW,
+      ...(suggestedMode && { suggestedMode }),
+    }).days[0]!.stops[0]!.onward;
+  expect(onward()).toBeNull();
+  expect(onward(() => 'WALK')).toBe('WALK');
+});
+
+describe('forkStory', () => {
+  const story = buildStorySnapshot(
+    applied(withStops(), [
+      { type: 'remove_item', itemId: 'idea' },
+      {
+        type: 'set_mode',
+        target: { scope: 'leg', fromItemId: 'lunch', toItemId: 'dinner', mode: 'TWO_WHEELER' },
+      },
+    ]).doc,
+    {
+      slug: 'bali',
+      title: 'Bali',
+      tripState: 'planned',
+      includeCosts: false,
+      includeDates: false,
+      publishedAt: NOW,
+    },
+  );
+  const fork = (transportPreference: 'AUTO' | 'DRIVE') => {
+    const doc = forkStory(
+      story,
+      {
+        origin: 'Jakarta',
+        startDate: '2027-03-01',
+        travelers: { adults: 1, children: 0, infants: 0 },
+        targetBudgetIdr: null,
+        transportPreference,
+        note: '',
+      },
+      { tripId: 'trip-2', mutationId: 'fork', newId, now: NOW },
+    );
+    const [lunch, dinner] = itemsInDay(doc, doc.days[0]!.id);
+    return doc.legs[legId(lunch!.id, dinner!.id)]?.mode;
+  };
+
+  it('gets around the way the original did, unless the traveler has a wish', () => {
+    expect(fork('AUTO')).toBe('TWO_WHEELER');
+    expect(fork('DRIVE')).toBeUndefined();
+  });
+});
+
+describe('a hotel file for a stay in the plan', () => {
+  const at = (provider: string) => {
+    const doc = trip({ destinations: ['Bali'] });
+    const planned = applied(doc, [
+      {
+        type: 'add_item',
+        itemId: 'stay',
+        dayId: doc.days[0]!.id,
+        item: { type: 'stay', label: 'Guesthouse in Ubud', placeId: 'place-ubud' },
+      },
+    ]).doc;
+    const file: ExtractedBooking = {
+      ...flights(),
+      category: 'stay',
+      provider,
+      stay: { checkIn: '2027-02-12', checkOut: '2027-02-15', sourcePage: 1 },
+    };
+    return applied(
+      planned,
+      proofConfirmOps(planned, file, {
+        paymentStatus: 'paid',
+        itemIds: ['stay'],
+        amountIdr: null,
+        documentId: 'proof-1',
+        newId,
+      }),
+    ).doc.items.stay;
+  };
+
+  it('names the stay after the hotel that was booked and forgets the old place', () => {
+    expect(at('Sanur Hotel')).toMatchObject({ label: 'Sanur Hotel', placeId: null });
+  });
+
+  it('keeps the place when the hotel is the same', () => {
+    expect(at('Guesthouse in Ubud')).toMatchObject({ placeId: 'place-ubud' });
+  });
+});
+
+describe('stops of a booking file', () => {
+  const there = segment('2027-02-12', '08:00', 'CGK', 'DPS');
+  const back = segment('2027-02-15', '18:00', 'DPS', 'CGK');
+  const planned = () => {
+    const doc = trip({ destinations: ['Bali'] });
+    const flight = (itemId: string, day: number, from: string, to: string) => ({
+      type: 'add_item' as const,
+      itemId,
+      dayId: doc.days[day]!.id,
+      item: {
+        type: 'flight' as const,
+        label: `${from} to ${to}`,
+        flight: { from, to, number: null, international: false },
+      },
+    });
+    return applied(doc, [flight('out', 0, 'CGK', 'DPS'), flight('in', 3, 'DPS', 'CGK')]).doc;
+  };
+
+  it('gives every flight its own stop, in the order of the file', () => {
+    expect(proofItems(planned(), flights(back, there), ['out', 'in'])).toEqual(['in', 'out']);
+  });
+
+  it('adds the booking as new when one flight has no stop', () => {
+    const doc = planned();
+    expect(proofItems(doc, flights(there, back), ['out'])).toBeNull();
+    expect(proofItems(doc, flights(there, there), ['out', 'in'])).toBeNull();
+    expect(proofItems(doc, flights(), [])).toBeNull();
+  });
+});

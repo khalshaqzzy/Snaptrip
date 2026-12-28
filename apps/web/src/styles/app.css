@@ -1,0 +1,413 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/instrument-sans';
+@import './days.css';
+
+/* Tokens. docs/design/DESIGN.md explains what each one is for. */
+@theme {
+  --font-sans: 'Instrument Sans Variable', ui-sans-serif, system-ui, sans-serif;
+
+  --text-2xs: 0.6875rem;
+  --text-2xs--line-height: 0.875rem;
+  --text-xs: 0.75rem;
+  --text-xs--line-height: 1rem;
+  --text-sm: 0.8125rem;
+  --text-sm--line-height: 1.125rem;
+  --text-base: 0.875rem;
+  --text-base--line-height: 1.25rem;
+  --text-lg: 1rem;
+  --text-lg--line-height: 1.375rem;
+  --text-xl: 1.125rem;
+  --text-xl--line-height: 1.4375rem;
+  --text-2xl: 1.375rem;
+  --text-2xl--line-height: 1.6875rem;
+  --text-3xl: 1.75rem;
+  --text-3xl--line-height: 2rem;
+  --text-4xl: 2.25rem;
+  --text-4xl--line-height: 2.375rem;
+  --text-5xl: 3.25rem;
+  --text-5xl--line-height: 3.25rem;
+
+  --color-*: initial;
+  --color-white: #ffffff;
+  --color-transparent: transparent;
+  --color-current: currentColor;
+  --color-mist: #f6f7f9;
+  --color-paper: #ffffff;
+  --color-well: #eef0f3;
+  --color-rule: #e4e7ec;
+  --color-edge: #858b97;
+  --color-ink: #16181d;
+  --color-ink-soft: #2f323a;
+  --color-slate: #5e6470;
+  --color-signal: #1d5fd8;
+  --color-signal-wash: #e3eeff;
+  --color-koper: #ff7a4d;
+  --color-ok: #0f6b3a;
+  --color-ok-wash: #d6f5dc;
+  --color-warn: #8a4b00;
+  --color-warn-wash: #ffedb8;
+  --color-warn-mark: #d97a00;
+  --color-stop: #b3231f;
+  --color-stop-wash: #ffe1dc;
+
+  --radius-*: initial;
+  --radius-xs: 0.375rem;
+  --radius-sm: 0.5rem;
+  --radius-md: 0.625rem;
+  --radius-lg: 0.875rem;
+  --radius-xl: 1.125rem;
+  --radius-2xl: 1.5rem;
+  --radius-full: 999px;
+
+  --shadow-*: initial;
+  /* A hairline edge plus a contact shadow: how every white surface sits on the page. */
+  --shadow-card: 0 0 0 1px rgb(22 24 29 / 0.06), 0 1px 2px rgb(22 24 29 / 0.04);
+  --shadow-raised:
+    0 0 0 1px rgb(22 24 29 / 0.06), 0 2px 4px rgb(22 24 29 / 0.04),
+    0 12px 24px -12px rgb(22 24 29 / 0.16);
+  --shadow-float:
+    0 0 0 1px rgb(22 24 29 / 0.07), 0 4px 8px -2px rgb(22 24 29 / 0.08),
+    0 16px 40px -8px rgb(22 24 29 / 0.2);
+  --shadow-lift: 0 0 0 1px rgb(22 24 29 / 0.07), 0 32px 72px -16px rgb(22 24 29 / 0.36);
+
+  --ease-settle: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-spring: linear(0, 0.35 11%, 0.86 26%, 1.07 38%, 1.09 45%, 1.02 62%, 0.99 74%, 1);
+
+  --breakpoint-*: initial;
+  --breakpoint-sm: 40rem;
+  --breakpoint-md: 48rem;
+  --breakpoint-lg: 64rem;
+  --breakpoint-xl: 77.5rem;
+
+  --animate-point: point 1.4s ease-out;
+  --animate-fade: fade 160ms var(--ease-settle);
+  --animate-pop: pop 220ms var(--ease-settle);
+  --animate-pop-center: pop-center 220ms var(--ease-settle);
+  --animate-sheet: sheet 280ms var(--ease-settle);
+  --animate-breathe: breathe 1.6s ease-in-out infinite;
+  --animate-rise: rise 420ms var(--ease-settle) backwards;
+  --animate-land: land 520ms var(--ease-spring) backwards;
+  --animate-hop: hop 900ms ease-in-out infinite;
+  --animate-look: look 2.4s ease-in-out infinite;
+}
+
+/* How far the edges of a sideways row fade. */
+@property --fade-start {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+@property --fade-end {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+
+/* Registered so that a panel can glide from one day's colour to the next. */
+@property --day-tint {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #b3d6ff;
+}
+
+/* Inline, so each utility reads the day class it sits in instead of the root value. */
+@theme inline {
+  --color-tint: var(--day-tint);
+  --color-line: var(--day-line);
+  --color-deep: var(--day-deep);
+}
+
+/* Points once at the day a link leads to. */
+@keyframes point {
+  0%,
+  45% {
+    box-shadow: 0 0 0 3px color-mix(in oklab, var(--day-deep), transparent 45%);
+  }
+  100% {
+    box-shadow: 0 0 0 3px transparent;
+  }
+}
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes pop {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+}
+@keyframes pop-center {
+  from {
+    opacity: 0;
+    scale: 0.96;
+  }
+}
+@keyframes sheet {
+  from {
+    transform: translateY(100%);
+  }
+}
+@keyframes breathe {
+  50% {
+    opacity: 0.45;
+  }
+}
+/* Rows of a plan arriving in the order they happen. */
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+@keyframes land {
+  from {
+    opacity: 0;
+    transform: translateY(-14px) scale(0.86) rotate(-4deg);
+  }
+}
+@keyframes hop {
+  0%,
+  100% {
+    transform: translateY(0) rotate(0);
+  }
+  30% {
+    transform: translateY(-7%) rotate(-3deg);
+  }
+  60% {
+    transform: translateY(0) rotate(0);
+  }
+  80% {
+    transform: translateY(-3%) rotate(2deg);
+  }
+}
+@keyframes look {
+  0%,
+  100% {
+    transform: translateX(-3px);
+  }
+  50% {
+    transform: translateX(3px);
+  }
+}
+
+@layer base {
+  html {
+    color-scheme: light;
+    background: var(--color-mist);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-size: 100%;
+    -webkit-text-size-adjust: 100%;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    font-synthesis: none;
+    scrollbar-color: #c3c7cf transparent;
+  }
+  body {
+    margin: 0;
+    font-size: var(--text-base);
+    line-height: var(--text-base--line-height);
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: break-word;
+  }
+  #root {
+    isolation: isolate;
+  }
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+  p {
+    text-wrap: pretty;
+  }
+  button,
+  [role='button'],
+  summary {
+    cursor: pointer;
+  }
+  /* The browser's own marks give way to ones that match the rest of the icons. */
+  input[list]::-webkit-calendar-picker-indicator {
+    display: none !important;
+  }
+  input[type='date']::-webkit-calendar-picker-indicator,
+  input[type='time']::-webkit-calendar-picker-indicator {
+    width: 1rem;
+    height: 1rem;
+    margin: 0;
+    cursor: pointer;
+    opacity: 0.6;
+    background: no-repeat center / contain
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256'%3E%3Cpath d='M208 28h-20v-4a12 12 0 0 0-24 0v4H92v-4a12 12 0 0 0-24 0v4H48a20 20 0 0 0-20 20v160a20 20 0 0 0 20 20h160a20 20 0 0 0 20-20V48a20 20 0 0 0-20-20ZM68 52a12 12 0 0 0 24 0h72a12 12 0 0 0 24 0h16v24H52V52ZM52 204V100h152v104Z'/%3E%3C/svg%3E");
+  }
+  input[type='time']::-webkit-calendar-picker-indicator {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256'%3E%3Cpath d='M128 20a108 108 0 1 0 108 108A108.1 108.1 0 0 0 128 20Zm0 192a84 84 0 1 1 84-84 84.1 84.1 0 0 1-84 84Zm68-84a12 12 0 0 1-12 12h-56a12 12 0 0 1-12-12V72a12 12 0 0 1 24 0v44h44a12 12 0 0 1 12 12Z'/%3E%3C/svg%3E");
+  }
+  input[type='search']::-webkit-search-cancel-button {
+    display: none;
+  }
+  button:disabled {
+    cursor: not-allowed;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-focus, var(--color-ink));
+    outline-offset: 2px;
+  }
+  ::selection {
+    background: #ffd95a;
+  }
+  /* iOS zooms into inputs below 16px. */
+  @media (pointer: coarse) {
+    input,
+    textarea,
+    select {
+      font-size: 16px !important;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after {
+      animation-duration: 1ms !important;
+      animation-delay: 0ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 1ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+/* Headings and amounts: the same face, tighter and heavier. */
+@utility display {
+  font-weight: 600;
+  letter-spacing: -0.028em;
+}
+/* A panel in the colour of its day, lit from the top left. */
+@utility tinted {
+  background: linear-gradient(
+    155deg,
+    color-mix(in oklab, var(--day-tint), white 34%),
+    var(--day-tint) 68%
+  );
+  transition: --day-tint 360ms var(--ease-settle);
+}
+/* Keeps white text readable on the lower part of any photo. */
+/* White type on a bright sky. */
+@utility text-shadow-photo {
+  text-shadow: 0 1px 3px rgb(10 12 18 / 0.4);
+}
+@utility scrim {
+  background: linear-gradient(
+    to top,
+    rgb(10 12 18 / 0.78),
+    rgb(10 12 18 / 0.5) 35%,
+    transparent 78%
+  );
+}
+/* The one content width. */
+@utility page {
+  width: 100%;
+  max-width: 80rem;
+  margin-inline: auto;
+  padding-inline: 1rem;
+  @media (width >= 48rem) {
+    padding-inline: 1.75rem;
+  }
+}
+@utility scroll-none {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+/* A row that scrolls sideways fades at the side where more is waiting. */
+/* Actions that stay in view while a form scrolls under them. */
+@utility foot {
+  border-top: 1px solid var(--color-rule);
+  box-shadow: 0 -10px 14px -12px rgb(22 24 29 / 0.28);
+}
+
+@utility rail {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+  @supports (animation-timeline: scroll(self inline)) {
+    mask-image: linear-gradient(
+      to right,
+      transparent,
+      #000 var(--fade-start) calc(100% - var(--fade-end)),
+      transparent
+    );
+    animation: rail 1ms linear both;
+    animation-timeline: scroll(self inline);
+  }
+}
+@utility pb-safe {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+/* Keeps a compact control easy to hit on touch screens without changing its look. */
+@utility hit {
+  position: relative;
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 50% auto auto 50%;
+    width: max(100%, 44px);
+    height: max(100%, 44px);
+    transform: translate(-50%, -50%);
+  }
+  @media (pointer: fine) {
+    &::after {
+      content: none;
+    }
+  }
+}
+
+/* A trip photo grows from its card into the cover of the story. */
+::view-transition-group(cover) {
+  animation-duration: 320ms;
+  animation-timing-function: var(--ease-settle);
+}
+::view-transition-old(cover),
+::view-transition-new(cover) {
+  height: 100%;
+  overflow: clip;
+  border-radius: var(--radius-2xl);
+  object-fit: cover;
+}
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 180ms;
+}
+@keyframes rail {
+  0% {
+    --fade-start: 0px;
+    --fade-end: 2.25rem;
+  }
+  12% {
+    --fade-start: 2.25rem;
+  }
+  88% {
+    --fade-end: 2.25rem;
+  }
+  100% {
+    --fade-start: 2.25rem;
+    --fade-end: 0px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+}
+
+/* Over an open dialog, messages stay clear of the buttons at its foot. */
+body:has([role='dialog'][data-state='open']) [data-toasts] {
+  inset: 0.75rem 0.75rem auto;
+  align-items: center;
+}

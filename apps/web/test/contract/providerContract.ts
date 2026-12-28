@@ -1,4 +1,10 @@
-import type { RunEvent, SnaptripDataProvider, TripDocument, TripOp } from '@snaptrip/shared';
+import {
+  itemsInDay,
+  type RunEvent,
+  type SnaptripDataProvider,
+  type TripDocument,
+  type TripOp,
+} from '@snaptrip/shared';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 export interface ProviderHarness {
@@ -11,6 +17,12 @@ export interface ProviderHarness {
 }
 
 export const PDF_BYTES = new TextEncoder().encode('%PDF-1.7 synthetic sample');
+export const PNG_BYTES = new Uint8Array([
+  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
+]);
+export const JPEG_EXIF_BYTES = new Uint8Array([
+  0xff, 0xd8, 0xff, 0xe1, 0x00, 0x10, 0x45, 0x78, 0x69, 0x66, 0x00, 0x00,
+]);
 
 /** Behaviour every provider must share. Runs against the mock and, later, the HTTP client. */
 export function describeProviderContract(name: string, create: () => Promise<ProviderHarness>) {
@@ -233,6 +245,19 @@ export function describeProviderContract(name: string, create: () => Promise<Pro
         await p.trips.delete({ tripId: trip.id });
         await expect(p.trips.get({ tripId: trip.id })).rejects.toMatchObject({ code: 'NOT_FOUND' });
       });
+
+      it('summarises stops per day, published slug and proof count', async () => {
+        let trip = await planned();
+        trip = await apply(trip, [stop(trip, 'a'), stop(trip, 'b', '14:00')]);
+        await p.proofs.upload({ tripId: trip.id, fileName: 'ticket.pdf', bytes: PDF_BYTES });
+        const [summary] = await p.trips.list({});
+        expect(summary).toMatchObject({
+          id: trip.id,
+          stopsPerDay: [2, 0, 0, 0],
+          publishedSlug: null,
+          proofCount: 1,
+        });
+      });
     });
 
     describe('runs', () => {
@@ -249,6 +274,8 @@ export function describeProviderContract(name: string, create: () => Promise<Pro
         });
         expect(await p.runs.active({ tripId: trip.id })).toBeNull();
         expect(await collect(run.id, 3)).toEqual(events.slice(3));
+        const history = await p.runs.list({ tripId: trip.id });
+        expect(history.map((r) => r.id)).toEqual([run.id]);
       });
 
       it('allows one active run and can stop and send', async () => {
@@ -257,7 +284,9 @@ export function describeProviderContract(name: string, create: () => Promise<Pro
         await expect(
           p.runs.start({ tripId: trip.id, prompt: 'x', scope: null }),
         ).rejects.toMatchObject({ code: 'CONFLICT' });
-        const second = await p.runs.stopAndSend({ runId: first.id, prompt: '[ask]' });
+        const scope = { dayId: trip.days[0]!.id, itemId: null };
+        const second = await p.runs.stopAndSend({ runId: first.id, prompt: '[ask]', scope });
+        expect([first.scope, second.scope]).toEqual([null, scope]);
         expect((await p.runs.active({ tripId: trip.id }))?.id).toBe(second.id);
         expect((await collect(first.id)).at(-1)).toMatchObject({ data: { status: 'stopped' } });
       });
@@ -347,6 +376,54 @@ export function describeProviderContract(name: string, create: () => Promise<Pro
         expect(Object.values(result.trip.items).map((i) => i.locked)).toEqual([true, true]);
         expect(result.receipt.paidDeltaIdr).toBe(3_450_000);
         expect((await p.proofs.confirm(confirm)).status).toBe('duplicate');
+
+        const downloaded = await p.proofs.file({ proofId: proof.id });
+        expect(downloaded.mimeType).toBe('application/pdf');
+        expect(Array.from(downloaded.bytes)).toEqual(Array.from(PDF_BYTES));
+
+        const dup = await p.proofs.upload({
+          tripId: trip.id,
+          fileName: 'round-trip-copy.pdf',
+          bytes: PDF_BYTES,
+        });
+        expect(dup.duplicateOf).toBe('round-trip.pdf');
+
+        const removed = await p.proofs.remove({ proofId: proof.id });
+        expect(Object.values(removed.trip.bookings)[0]).toMatchObject({
+          amountIdr: 3_450_000,
+          paymentStatus: 'paid',
+          documentId: null,
+        });
+        await expect(p.proofs.file({ proofId: proof.id })).rejects.toMatchObject({
+          code: 'NOT_FOUND',
+        });
+      });
+
+      it('routes a single leg and compares stays', async () => {
+        let trip = await planned();
+        trip = await apply(trip, [
+          stop(trip, 'a', '10:00'),
+          stop(trip, 'b', '14:00'),
+          {
+            type: 'add_item',
+            itemId: 'stay-1',
+            dayId: trip.days[0]!.id,
+            item: { type: 'stay', label: 'Ubud guesthouse', startTime: '14:00' },
+          },
+        ]);
+        const leg = await p.travel.routeLeg({
+          tripId: trip.id,
+          fromItemId: 'a',
+          toItemId: 'b',
+          mode: 'TWO_WHEELER',
+        });
+        expect(leg).toMatchObject({ mode: 'TWO_WHEELER', status: 'ok', betaNotice: true });
+        expect(leg.durationMin).toBeGreaterThan(0);
+
+        const stays = await p.travel.compareStays({ tripId: trip.id, itemId: 'stay-1' });
+        expect(stays.length).toBeGreaterThan(0);
+        expect(stays.length).toBeLessThanOrEqual(5);
+        expect(stays[0]!.nightlyMinIdr).toBeLessThanOrEqual(stays[0]!.nightlyMaxIdr);
       });
     });
 
@@ -362,8 +439,63 @@ export function describeProviderContract(name: string, create: () => Promise<Pro
           ids.push(...page.entries.map((e) => e.id));
           cursor = page.nextCursor;
         } while (cursor);
-        expect(ids.length).toBeGreaterThan(6);
+        expect(ids.length).toBeGreaterThan(12);
         expect(new Set(ids).size).toBe(ids.length);
+      });
+
+      it('manages draft photos, cover selection and EXIF reporting', async () => {
+        await signIn();
+        let trip = await planned();
+        trip = await apply(trip, [stop(trip, 'a')]);
+
+        const first = await p.photos.upload({
+          tripId: trip.id,
+          fileName: 'morning.jpg',
+          bytes: JPEG_EXIF_BYTES,
+        });
+        expect(first).toMatchObject({ isCover: true, hadMetadata: true, itemId: null });
+
+        const second = await p.photos.upload({
+          tripId: trip.id,
+          fileName: 'temple.png',
+          bytes: PNG_BYTES,
+        });
+        expect(second).toMatchObject({ isCover: false, hadMetadata: false });
+
+        const updated = await p.photos.update({
+          photoId: second.id,
+          itemId: 'a',
+          caption: 'Morning light',
+          isCover: true,
+        });
+        expect(updated).toMatchObject({ itemId: 'a', caption: 'Morning light', isCover: true });
+        const listed = await p.photos.list({ tripId: trip.id });
+        expect(listed.find((ph) => ph.id === first.id)?.isCover).toBe(false);
+
+        const preview = await p.stories.preview({
+          tripId: trip.id,
+          title: 'Photo trip',
+          tripState: 'traveled',
+          includeCosts: false,
+          includeDates: false,
+        });
+        expect(preview.leftOut.photosWithMetadata).toBe(1);
+        expect(preview.story.cover?.caption).toBe('Morning light');
+
+        // Removing the cover hands it to the photo that is left, and undoing gives it back.
+        await p.photos.remove({ photoId: second.id });
+        expect(await p.photos.list({ tripId: trip.id })).toMatchObject([
+          { id: first.id, isCover: true },
+        ]);
+        const restored = await p.photos.restore({ photoId: second.id });
+        expect(restored.find((ph) => ph.id === second.id)).toMatchObject({
+          isCover: true,
+          caption: 'Morning light',
+        });
+        expect(restored.find((ph) => ph.id === first.id)?.isCover).toBe(false);
+
+        await p.photos.remove({ photoId: first.id });
+        expect((await p.photos.list({ tripId: trip.id })).map((ph) => ph.id)).toEqual([second.id]);
       });
 
       it('filters', async () => {
@@ -375,6 +507,7 @@ export function describeProviderContract(name: string, create: () => Promise<Pro
         expect(entries.every((e) => e.destinations.includes('Bali') && e.durationDays === 3)).toBe(
           true,
         );
+        expect(entries.every((e) => e.outline.length > 0)).toBe(true);
       });
 
       it('publishes without private data and withdraws with GONE', async () => {
@@ -393,12 +526,23 @@ export function describeProviderContract(name: string, create: () => Promise<Pro
         };
         const preview = await p.stories.preview(input);
         expect(preview.leftOut.privateNotes).toBe(1);
-        const { slug } = await p.stories.publish(input);
+        expect((await p.stories.publication({ tripId: trip.id })).state).toBe('private');
+        const initial = await p.stories.publish(input);
+        let slug = initial.slug;
+        if (initial.status === 'checking') {
+          expect((await p.stories.publication({ tripId: trip.id })).state).toBe('checking');
+          await h.advance(2_000);
+          const pub = await p.stories.publication({ tripId: trip.id });
+          expect(pub.state).toBe('published_public');
+          slug = pub.slug;
+        }
+        expect(slug).toBeTruthy();
         expect((await p.stories.publish(input)).slug).toBe(slug);
         const { story, isOwner } = await p.stories.get({ slug: slug! });
         expect(isOwner).toBe(true);
         expect(JSON.stringify(story)).not.toMatch(/PRIVATE-NOTE|Jakarta|2027-02/);
         await p.stories.unpublish({ slug: slug! });
+        expect((await p.stories.publication({ tripId: trip.id })).state).toBe('unpublished');
         await expect(p.stories.get({ slug: slug! })).rejects.toMatchObject({ code: 'GONE' });
         const { entries } = await p.feed.list({ filters: { sort: 'recent' }, cursor: null });
         expect(entries.some((e) => e.slug === slug)).toBe(false);
@@ -440,7 +584,9 @@ export function describeProviderContract(name: string, create: () => Promise<Pro
         ),
       ).toBe(true);
       await collect(run.id);
-      const { entries } = await p.remix.diff({ tripId: trip.id });
+      const { entries, original } = await p.remix.diff({ tripId: trip.id });
+      expect(original).toMatchObject({ slug: 'bali-temples-and-coffee' });
+      expect(original?.costs?.perPersonIdr).toBeGreaterThan(0);
       const adapted = entries.filter((e) => e.state === 'adapted');
       expect(adapted).toHaveLength(1);
       expect(entries.filter((e) => e.state === 'kept')).toHaveLength(entries.length - 1);
@@ -451,6 +597,13 @@ export function describeProviderContract(name: string, create: () => Promise<Pro
       });
       if (restored.status !== 'applied') throw new Error('expected applied');
       expect(restored.trip.items[adapted[0]!.itemId]!.label).toBe(adapted[0]!.originalLabel);
+      // Koper places the flight first and keeps the stay of the original instead of adding another.
+      const day = itemsInDay(restored.trip, restored.trip.days[0]!.id);
+      expect(day[0]!.type).toBe('flight');
+      expect(day.filter((i) => i.type === 'stay')).toHaveLength(1);
+
+      const own = await p.trips.create({ clientMutationId: id() });
+      expect(await p.remix.diff({ tripId: own.id })).toEqual({ original: null, entries: [] });
     });
   });
 }

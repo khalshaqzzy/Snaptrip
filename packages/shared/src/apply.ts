@@ -7,7 +7,15 @@ import {
   type Stamp,
 } from './common.js';
 import { diffDocuments, getEntity, getStamp, groupsOf, setStamp, type Entity } from './changes.js';
-import { bookingReferences, completeTiming, layoutDays, placeItem, pruneLegs } from './document.js';
+import {
+  bookingReferences,
+  completeTiming,
+  layoutDays,
+  orderKey,
+  placeItem,
+  pruneLegs,
+  slotByTime,
+} from './document.js';
 import { deepEqual, hashOps } from './hash.js';
 import type { Approval, ApprovalReason, Change, EntityKind, OpOf, Target, TripOp } from './ops.js';
 import { allLegIds, bookingOf, isBooked, isProtected, legId } from './schedule.js';
@@ -249,6 +257,9 @@ class Reducer {
     };
     placeItem(this.draft, item, day, op.afterItemId);
     completeTiming(item, day?.date ?? null);
+    if (day && op.afterItemId === undefined) {
+      item.order = orderKey(this.draft, day.id, slotByTime(this.draft, item), item.id);
+    }
     this.draft.items[item.id] = item;
   }
 
@@ -300,7 +311,7 @@ class Reducer {
 
     const manualSource = op.fromProof
       ? 'proof_extracted'
-      : actor === 'agent'
+      : actor === 'agent' || op.estimated
         ? 'ai_estimate'
         : 'user_edited';
     let booking = this.draft.bookings[op.bookingId];

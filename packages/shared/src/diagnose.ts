@@ -6,6 +6,7 @@ import {
   bookingOf,
   deriveLegs,
   isBooked,
+  isProtected,
   stayForNight,
   timedItems,
   type DerivedLeg,
@@ -18,7 +19,7 @@ import {
   MINUTE_MS,
   shiftTiming,
 } from './time.js';
-import { distanceKm, legTiming } from './transport.js';
+import { departures, distanceKm, legTiming } from './transport.js';
 import type { Day, Item, TripDocument } from './trip.js';
 
 export type DiagnosticCode =
@@ -47,11 +48,13 @@ export interface Diagnostic {
   critical: boolean;
   dayId: string | null;
   itemIds: string[];
+  /** Stands alone. `onStop` says the same next to the stop it is about, without its name. */
   message: string;
+  onStop: string;
   quickFix: { label: string; ops: TripOp[] } | null;
 }
 
-const TIGHT_MIN = 10;
+export const TIGHT_MIN = 10;
 const CLOSES_SOON_MIN = 30;
 const OUTLIER_KM = 15;
 const COMMUTE_WARNING_MIN = 150;
@@ -112,9 +115,16 @@ export function rippleDay(
   const result: RippleResult = { ops: [], blockedBy: null };
   if (!day) return result;
   const legs = legsByPair(doc, day);
-  const items = timedItems(doc, dayId).filter((i) => i.type !== 'stay');
+  const items = timedItems(doc, dayId);
   let previousEnd: number | null = null;
   let previous: Item | null = null;
+  /** The stop before it was moved here and now leaves this one too little room. */
+  const crowded = (needed: number, room: number, item: Item) =>
+    result.ops.length > 0 &&
+    needed + room > itemStart(item)! &&
+    item.type !== 'flight' &&
+    !isProtected(doc, item) &&
+    (item.flexibility !== 'preferred' || acceptedPreferred.has(item.id));
   for (const item of items) {
     const start = itemStart(item)!;
     let actual = start;
@@ -123,9 +133,14 @@ export function rippleDay(
       const timing = leg ? legTiming(leg, live) : null;
       const needed =
         previousEnd + ((timing?.travelMin ?? 0) + (timing?.bufferMin ?? 0)) * MINUTE_MS;
-      if (needed > start) {
+      // What moves gets a little room for its ride, so the fix is not the next thing to fix.
+      const room = timing?.travelMin == null ? 0 : TIGHT_MIN * MINUTE_MS;
+      if (needed > start && item.type === 'stay') {
+        // Check-in waits. The stops after it do not.
+        actual = needed;
+      } else if (needed > start || crowded(needed, room, item)) {
         const step = SHIFT_STEP_MIN * MINUTE_MS;
-        const target = Math.ceil(needed / step) * step;
+        const target = Math.ceil((needed + room) / step) * step;
         const op: TripOp = {
           type: 'update_item',
           itemId: item.id,
@@ -152,7 +167,8 @@ export function rippleDay(
         actual = target;
       }
     }
-    const length = (itemDurationMin(item) ?? 0) * MINUTE_MS;
+    const length =
+      ((item.type === 'stay' ? item.durationMin : itemDurationMin(item)) ?? 0) * MINUTE_MS;
     previousEnd = Math.max(previousEnd ?? -Infinity, actual + length);
     previous = item;
   }
@@ -163,7 +179,14 @@ function legsByPair(doc: TripDocument, day: Day): Map<string, DerivedLeg> {
   return new Map(deriveLegs(doc, day).map((l) => [`${l.from.id}>${l.to.id}`, l]));
 }
 
-/** Returns the fix only when it applies cleanly and leaves nothing blocked. */
+/** Problems that make a day impossible as planned, apart from opening hours. */
+const TIMING = new Set<DiagnosticCode>([
+  'TIME_OVERLAP',
+  'IMPOSSIBLE_TRANSFER',
+  'FLIGHT_BUFFER_MISSED',
+]);
+
+/** Returns the fix only when the day works afterwards. */
 function rippleFix(
   doc: TripDocument,
   live: EphemeralLiveContext,
@@ -180,11 +203,103 @@ function rippleFix(
     newId: () => `check-${n++}`,
   });
   if (check.status !== 'applied') return null;
+  // Moving one stop can put it behind the next, so the whole day is looked at again.
+  const left = diagnose(check.doc, live, false);
+  if (left.some((d) => d.dayId === dayId && TIMING.has(d.code))) return null;
   return { label: ops.length === 1 ? 'Move 1 stop later' : `Move ${ops.length} stops later`, ops };
+}
+
+/**
+ * Gives one stop another start, but only when that leaves the day in the same order with nothing
+ * late or overlapping. Otherwise the choice is not a one-press fix.
+ */
+function retimeFix(
+  doc: TripDocument,
+  live: EphemeralLiveContext,
+  item: Item,
+  target: number,
+  label: string,
+): Diagnostic['quickFix'] {
+  const { dayId } = item;
+  const day = doc.days.find((d) => d.id === dayId);
+  if (!day || item.locked || item.type === 'flight' || isBooked(bookingOf(doc, item))) return null;
+  if (fromInstant(target, item.startZone).date !== day.date) return null;
+  const place = item.placeId ? live.places[item.placeId] : undefined;
+  const hours = hoursAt(place, target, item.startZone);
+  if (hours === 'closed' || hours === 'after_close') return null;
+  const ops: TripOp[] = [
+    {
+      type: 'update_item',
+      itemId: item.id,
+      patch: { ...shiftTiming(item, target), flexibility: item.flexibility },
+    },
+  ];
+  const check = applyOps(doc, ops, {
+    actor: 'user',
+    mutationId: 'quick-fix-check',
+    baseVersion: doc.version,
+    now: live.now,
+    newId: () => 'check',
+  });
+  if (check.status !== 'applied') return null;
+  const order = (d: TripDocument) =>
+    timedItems(d, day.id)
+      .map((i) => i.id)
+      .join();
+  const after = rippleDay(check.doc, live, day.id);
+  return order(doc) === order(check.doc) && !after.ops.length && !after.blockedBy
+    ? { label, ops }
+    : null;
+}
+
+/** Moves a visit into the opening hours of the same day, as close to the plan as they allow. */
+function openingFix(
+  doc: TripDocument,
+  live: EphemeralLiveContext,
+  item: Item,
+): Diagnostic['quickFix'] {
+  const start = itemStart(item);
+  const periods = item.placeId ? live.places[item.placeId]?.openingPeriods : null;
+  if (start === null || !periods) return null;
+  const local = fromInstant(start, item.startZone);
+  const weekday = new Date(`${local.date}T00:00:00Z`).getUTCDay();
+  const [h, m] = local.time.split(':').map(Number) as [number, number];
+  const now = h * 60 + m;
+  const length = Math.max(CLOSES_SOON_MIN, itemDurationMin(item) ?? 0);
+  const starts = periods
+    .filter((p) => p.weekday === weekday && p.close > p.open)
+    .flatMap((p) => [Math.ceil(p.open / 15) * 15, Math.floor((p.close - length) / 15) * 15])
+    .sort((a, b) => Math.abs(a - now) - Math.abs(b - now));
+  for (const minute of starts) {
+    const target = start + (minute - now) * MINUTE_MS;
+    const label = `Move to ${fromInstant(target, item.startZone).time}`;
+    const fix = retimeFix(doc, live, item, target, label);
+    if (fix) return fix;
+  }
+  return null;
+}
+
+/** "45 min", "1 h 20 min" */
+export const span = (min: number) =>
+  min < 60 ? `${min} min` : `${Math.floor(min / 60)} h${min % 60 ? ` ${min % 60} min` : ''}`;
+
+const dateText = (date: string) =>
+  new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(
+    new Date(`${date}T00:00:00Z`),
+  );
+
+function endsText(item: Item): string {
+  const end = itemEnd(item);
+  const at = end === null ? '' : ` at ${fromInstant(end, item.endZone).time}`;
+  return item.type === 'flight' ? `your flight lands${at}` : `${item.label} ends${at}`;
 }
 
 /** Pure schedule and budget checks. Missing live data yields "unverified", never a guess. */
 export function diagnoseTrip(doc: TripDocument, live: EphemeralLiveContext): Diagnostic[] {
+  return diagnose(doc, live, true);
+}
+
+function diagnose(doc: TripDocument, live: EphemeralLiveContext, fixes: boolean): Diagnostic[] {
   const out: Diagnostic[] = [];
   const add = (
     code: DiagnosticCode,
@@ -192,7 +307,7 @@ export function diagnoseTrip(doc: TripDocument, live: EphemeralLiveContext): Dia
     dayId: string | null,
     itemIds: string[],
     message: string,
-    extra: { critical?: boolean; quickFix?: Diagnostic['quickFix'] } = {},
+    extra: { critical?: boolean; quickFix?: Diagnostic['quickFix']; onStop?: string } = {},
   ) =>
     out.push({
       id: [code, dayId ?? '-', ...itemIds].join('|'),
@@ -202,6 +317,7 @@ export function diagnoseTrip(doc: TripDocument, live: EphemeralLiveContext): Dia
       dayId,
       itemIds,
       message,
+      onStop: extra.onStop ?? message,
       quickFix: extra.quickFix ?? null,
     });
 
@@ -210,57 +326,75 @@ export function diagnoseTrip(doc: TripDocument, live: EphemeralLiveContext): Dia
     const items = timedItems(doc, day.id);
     const stops = items.filter((i) => i.type !== 'stay');
     let fix: Diagnostic['quickFix'] | undefined;
-    const quickFix = () => (fix ??= rippleFix(doc, live, day.id));
+    const quickFix = () => {
+      if (fix === undefined) fix = fixes ? rippleFix(doc, live, day.id) : null;
+      return fix;
+    };
 
     const overlapping = new Set<string>();
-    stops.forEach((item, i) => {
-      const start = itemStart(item)!;
-      const clash = stops.slice(0, i).find((p) => (itemEnd(p) ?? itemStart(p)!) > start);
-      if (!clash) return;
-      overlapping.add(`${clash.id}>${item.id}`);
+    stops.forEach((next, i) => {
+      const start = itemStart(next)!;
+      const previous = stops.slice(0, i).find((p) => (itemEnd(p) ?? itemStart(p)!) > start);
+      if (!previous) return;
+      // On the day of arrival nothing can happen before the landing, so the stop is what is wrong.
+      const arrival = dayIndex === 0 && next.type === 'flight' && previous.type !== 'flight';
+      const [clash, item] = arrival ? [next, previous] : [previous, next];
+      // The ride between them runs in the order of the day, which may be the other way round.
+      overlapping.add(`${clash.id}>${item.id}`).add(`${item.id}>${clash.id}`);
       add(
         'TIME_OVERLAP',
         'error',
         day.id,
         [clash.id, item.id],
-        `"${item.label}" starts before "${clash.label}" ends`,
+        `${item.label} starts before ${clash.label} ${clash.type === 'flight' ? 'lands' : 'ends'}`,
         {
           quickFix: quickFix(),
+          onStop: `Starts before ${endsText(clash)}`,
         },
       );
     });
 
     let commute = 0;
-    for (const leg of deriveLegs(doc, day)) {
+    const legs = deriveLegs(doc, day);
+    const leaving = departures(legs, live);
+    for (const leg of legs) {
       const { travelMin, bufferMin } = legTiming(leg, live);
       if (travelMin === null) continue;
-      commute += travelMin;
-      const from = leg.kind === 'from_stay' ? null : itemEnd(leg.from);
+      // The way to and from an airport is not something another plan would shorten.
+      if (leg.from.type !== 'flight' && leg.to.type !== 'flight') commute += travelMin;
+      const from = leg.kind === 'from_stay' ? null : (leaving.get(leg.from.id) ?? null);
       const to = leg.kind === 'to_stay' || leg.to.type === 'stay' ? null : itemStart(leg.to);
       if (from === null || to === null || overlapping.has(`${leg.from.id}>${leg.to.id}`)) continue;
       const spare = (to - from) / MINUTE_MS - travelMin - bufferMin;
       const ids = [leg.from.id, leg.to.id];
       const isFlight = leg.from.type === 'flight' || leg.to.type === 'flight';
       if (spare < 0) {
-        const late = Math.ceil(-spare);
+        const late = span(Math.ceil(-spare));
         add(
           isFlight ? 'FLIGHT_BUFFER_MISSED' : 'IMPOSSIBLE_TRANSFER',
           'error',
           day.id,
           ids,
           isFlight
-            ? `Not enough airport time around "${isFlight && leg.to.type === 'flight' ? leg.to.label : leg.from.label}" (${late} min short)`
-            : `You would reach "${leg.to.label}" ${late} min late`,
-          { quickFix: quickFix() },
+            ? leg.to.type === 'flight'
+              ? `You would reach the airport for ${leg.to.label} ${late} late`
+              : `You would reach ${leg.to.label} ${late} late after landing`
+            : `You would reach ${leg.to.label} ${late} late`,
+          {
+            quickFix: quickFix(),
+            onStop:
+              leg.to.type === 'flight'
+                ? `You would be at the airport ${late} late`
+                : `You would arrive ${late} late`,
+          },
         );
       } else if (spare < TIGHT_MIN) {
-        add(
-          'TIGHT_CONNECTION',
-          'warning',
-          day.id,
-          ids,
-          `Only ${Math.floor(spare)} min to spare before "${leg.to.label}"`,
-        );
+        const left = Math.floor(spare);
+        const room = left ? `Only ${left} min to spare` : 'No time to spare';
+        add('TIGHT_CONNECTION', 'warning', day.id, ids, `${room} before ${leg.to.label}`, {
+          onStop: room,
+          quickFix: roomFix(leg.to, TIGHT_MIN - spare),
+        });
       }
     }
     const firstStart = stops[0] ? itemStart(stops[0])! : 0;
@@ -275,8 +409,8 @@ export function diagnoseTrip(doc: TripDocument, live: EphemeralLiveContext): Dia
         'warning',
         day.id,
         [],
-        `About ${(commute / 60).toFixed(1)} h of travel this day`,
-        { critical },
+        `Day ${dayIndex + 1} has ${span(Math.round(commute))} of travel`,
+        { critical, onStop: `${span(Math.round(commute))} of travel this day` },
       );
     }
 
@@ -291,18 +425,34 @@ export function diagnoseTrip(doc: TripDocument, live: EphemeralLiveContext): Dia
         'info',
         day.id,
         [],
-        `${visits.length} stops may be too many for one day`,
+        `${visits.length} stops may be too many for Day ${dayIndex + 1}`,
+        { onStop: `${visits.length} stops may be too many for one day` },
       );
     }
     checkOutliers(day);
 
     if (dayIndex < doc.days.length - 1 && !stayForNight(doc, day.date) && !fliesOvernight(day)) {
-      add('NO_LODGING_NIGHT', 'warning', day.id, [], `No stay for the night of ${day.date}`);
+      add(
+        'NO_LODGING_NIGHT',
+        'warning',
+        day.id,
+        [],
+        `No stay for the night of ${dateText(day.date)}`,
+      );
     }
   });
 
+  function roomFix(item: Item, missingMin: number) {
+    const more = Math.ceil(missingMin / SHIFT_STEP_MIN) * SHIFT_STEP_MIN;
+    if (!fixes) return null;
+    const target = itemStart(item)! + more * MINUTE_MS;
+    return retimeFix(doc, live, item, target, `Start ${more} min later`);
+  }
+
   function checkHours(item: Item, dayId: string) {
-    if (!item.placeId) return;
+    const openAgain = () => (fixes ? openingFix(doc, live, item) : null);
+    // Guests of a place to stay come and go as they like.
+    if (!item.placeId || item.type === 'stay') return;
     const state = hoursAt(live.places[item.placeId], itemStart(item)!, item.startZone);
     if (state === 'unverified')
       add(
@@ -310,17 +460,25 @@ export function diagnoseTrip(doc: TripDocument, live: EphemeralLiveContext): Dia
         'info',
         dayId,
         [item.id],
-        `Opening hours for "${item.label}" are not verified`,
+        `Opening hours for ${item.label} are not verified`,
+        { onStop: 'Opening hours not verified' },
       );
     if (state === 'closed')
-      add('CLOSED_AT_VISIT', 'error', dayId, [item.id], `"${item.label}" is closed at that time`);
+      add('CLOSED_AT_VISIT', 'error', dayId, [item.id], `${item.label} is closed at that time`, {
+        onStop: 'Closed at that time',
+        quickFix: openAgain(),
+      });
     if (state === 'after_close')
       add(
         'ARRIVES_AFTER_CLOSE',
         'error',
         dayId,
         [item.id],
-        `You would reach "${item.label}" after it closes`,
+        `You would reach ${item.label} after it closes`,
+        {
+          onStop: 'You would arrive after it closes',
+          quickFix: openAgain(),
+        },
       );
     if (state === 'closes_soon')
       add(
@@ -328,7 +486,11 @@ export function diagnoseTrip(doc: TripDocument, live: EphemeralLiveContext): Dia
         'warning',
         dayId,
         [item.id],
-        `"${item.label}" closes within 30 min of your arrival`,
+        `${item.label} closes within 30 min of your arrival`,
+        {
+          onStop: 'Closes within 30 min of your arrival',
+          quickFix: openAgain(),
+        },
       );
   }
 
@@ -350,7 +512,8 @@ export function diagnoseTrip(doc: TripDocument, live: EphemeralLiveContext): Dia
           'info',
           day.id,
           [item.id],
-          `"${item.label}" is ${Math.round(nearest)} km from the other stops`,
+          `${item.label} is ${Math.round(nearest)} km from the other stops`,
+          { onStop: `${Math.round(nearest)} km from the other stops` },
         );
       }
     }
@@ -381,7 +544,10 @@ export function diagnoseTrip(doc: TripDocument, live: EphemeralLiveContext): Dia
         'warning',
         item.dayId,
         [item.id],
-        `"${item.label}" is booked for ${item.startDate}, which does not match the plan`,
+        `${item.label} is booked for ${dateText(item.startDate)}, which does not match the plan`,
+        {
+          onStop: `Booked for ${dateText(item.startDate)}, ${day ? 'not this day' : 'a day this trip no longer has'}`,
+        },
       );
     }
   }
@@ -394,7 +560,7 @@ export function diagnoseTrip(doc: TripDocument, live: EphemeralLiveContext): Dia
       'warning',
       null,
       linked.map((i) => i.id),
-      `The fare for "${booking.title}" needs a fresh check`,
+      `The fare for ${booking.title} needs a fresh check`,
     );
   }
   const rank = { error: 0, warning: 1, info: 2 };

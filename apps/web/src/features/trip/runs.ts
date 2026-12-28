@@ -1,0 +1,276 @@
+import { isTerminal, type Run, type RunEvent, type RunScope } from '@snaptrip/shared';
+import { useQuery } from '@tanstack/react-query';
+import { useEffect, useMemo, useState } from 'react';
+import { create } from 'zustand';
+import { data, errorCode, errorText, newId, queryClient } from '../../lib/data/client.js';
+import { toast } from '../../ui/toast.js';
+import { acceptTrip, forgetEdit, rememberEdit, savedVersion, tripKey } from './edits.js';
+import { changedStops } from './changes.js';
+import { advance, isWorking, newTurn, type Turn } from './turns.js';
+
+/**
+ * The conversation with Koper. Each message starts a run on the server; its events are kept there and
+ * replayed, so a reload, another tab or a lost connection rebuilds exactly the same conversation.
+ */
+// --- the conversation on screen ------------------------------------------------------------------
+
+const PAGE = 10;
+interface Conversation {
+  turns: Turn[];
+  /** Older messages that are not loaded yet. */
+  earlier: Run[];
+}
+const key = (tripId: string) => ['conversation', tripId] as const;
+const read = (tripId: string) => queryClient.getQueryData<Conversation>(key(tripId));
+const write = (tripId: string, change: (c: Conversation) => Conversation) =>
+  queryClient.setQueryData<Conversation>(key(tripId), (old) =>
+    change(old ?? { turns: [], earlier: [] }),
+  );
+const patchTurn = (tripId: string, runId: string, change: (t: Turn) => Turn) =>
+  write(tripId, (c) => ({
+    ...c,
+    turns: c.turns.map((t) => (t.run.id === runId ? change(t) : t)),
+  }));
+
+async function replay(run: Run): Promise<Turn> {
+  let turn = newTurn(run);
+  if (run.status === 'running' || run.status === 'queued') return turn;
+  for await (const event of data().runs.events({ runId: run.id, afterSeq: 0 })) {
+    turn = advance(turn, event);
+  }
+  return turn;
+}
+async function loadConversation(tripId: string): Promise<Conversation> {
+  const runs = await data().runs.list({ tripId });
+  return {
+    turns: await Promise.all(runs.slice(-PAGE).map(replay)),
+    earlier: runs.slice(0, -PAGE),
+  };
+}
+export async function loadEarlier(tripId: string): Promise<void> {
+  const { earlier } = read(tripId) ?? { earlier: [] };
+  const turns = await Promise.all(earlier.slice(-PAGE).map(replay));
+  write(tripId, (c) => ({ turns: [...turns, ...c.turns], earlier: earlier.slice(0, -PAGE) }));
+}
+
+const refresh = (...keys: string[][]) =>
+  keys.forEach((queryKey) => void queryClient.invalidateQueries({ queryKey }));
+
+function react(tripId: string, event: RunEvent): void {
+  if (event.type === 'ops.applied' || event.type === 'flight_offers') refresh([...tripKey(tripId)]);
+  if (event.type === 'approval.requested') refresh(['approvals', tripId]);
+  if (isTerminal(event)) {
+    refresh([...tripKey(tripId)], ['live', tripId], ['approvals', tripId], ['trips']);
+    refresh(['remix-diff', tripId]);
+    const turn = read(tripId)?.turns.find((t) => t.run.id === event.runId);
+    if (turn && canUndo(turn)) {
+      rememberEdit(tripId, turn.run.turnId, `Koper: ${turn.end?.message ?? 'its changes'}`, () =>
+        undoTurn(tripId, turn),
+      );
+    }
+  }
+}
+/** A change to the plan. A whole new plan is only taken back from its own message. */
+const canUndo = (turn: Turn) =>
+  turn.receipt !== null && turn.receipt.changes.length > 0 && changedStops(turn.receipt) <= 6;
+
+interface Wire {
+  /** Connection to a run that could not be restored. */
+  lost: boolean;
+  /** A message on its way, shown before the server has answered. */
+  sending: { prompt: string } | null;
+  /** Why the last message could not be sent. */
+  problem: string | null;
+  /** The last run whose result this traveler has seen. */
+  seen: string | null;
+}
+const QUIET: Wire = { lost: false, sending: null, problem: null, seen: null };
+const useWire = create<Record<string, Wire>>(() => ({}));
+const seenKey = (tripId: string) => `koper-seen:${tripId}`;
+const wireOf = (tripId: string): Wire =>
+  useWire.getState()[tripId] ?? { ...QUIET, seen: localStorage.getItem(seenKey(tripId)) };
+const setWire = (tripId: string, change: Partial<Wire>) =>
+  useWire.setState({ [tripId]: { ...wireOf(tripId), ...change } });
+
+const following = new Map<string, AbortController>();
+/** Stays with a run until it ends. Reconnects on its own and continues where it was. */
+async function follow(tripId: string, runId: string): Promise<void> {
+  if (following.has(runId)) return;
+  const control = new AbortController();
+  following.set(runId, control);
+  setWire(tripId, { lost: false });
+  try {
+    const afterSeq = read(tripId)?.turns.find((t) => t.run.id === runId)?.seq ?? 0;
+    const events = data().runs.events({ runId, afterSeq, signal: control.signal });
+    for await (const event of events) {
+      patchTurn(tripId, runId, (t) => advance(t, event));
+      react(tripId, event);
+    }
+  } catch {
+    if (!control.signal.aborted) setWire(tripId, { lost: true });
+  } finally {
+    following.delete(runId);
+  }
+}
+export function reconnect(tripId: string): void {
+  const last = read(tripId)?.turns.at(-1);
+  if (last && isWorking(last)) void follow(tripId, last.run.id);
+}
+
+function addRun(tripId: string, run: Run): void {
+  write(tripId, (c) =>
+    c.turns.some((t) => t.run.id === run.id) ? c : { ...c, turns: [...c.turns, newTurn(run)] },
+  );
+  void follow(tripId, run.id);
+}
+
+export interface Koper {
+  turns: Turn[];
+  earlier: number;
+  loading: boolean;
+  failed: boolean;
+  retryLoad: () => void;
+  /** The run in progress, if any. */
+  active: Turn | null;
+  sending: Wire['sending'];
+  problem: Wire['problem'];
+  lost: boolean;
+  /** A result that arrived while the conversation was closed. */
+  unseen: Turn | null;
+}
+
+export function useKoper(tripId: string): Koper {
+  const query = useQuery({
+    queryKey: key(tripId),
+    queryFn: () => loadConversation(tripId),
+    staleTime: Infinity,
+  });
+  const stored = useWire((s) => s[tripId]);
+  const [first] = useState(() => wireOf(tripId));
+  const wire = stored ?? first;
+  const turns = useMemo(() => query.data?.turns ?? [], [query.data]);
+  const last = turns.at(-1);
+  const active = last && isWorking(last) ? last : null;
+  const running = active?.run.id;
+  useEffect(() => {
+    if (running) void follow(tripId, running);
+  }, [tripId, running]);
+  // Leaving the trip ends the connection, not the run. Coming back continues after the last event.
+  useEffect(
+    () => () => {
+      for (const t of read(tripId)?.turns ?? []) following.get(t.run.id)?.abort();
+    },
+    [tripId],
+  );
+  return {
+    turns,
+    earlier: query.data?.earlier.length ?? 0,
+    loading: query.isPending,
+    failed: query.isError,
+    retryLoad: () => void query.refetch(),
+    active,
+    sending: wire.sending,
+    problem: wire.problem,
+    lost: wire.lost && active !== null,
+    unseen: last && !active && wire.seen !== last.run.id ? last : null,
+  };
+}
+
+export function markSeen(tripId: string, runId: string): void {
+  if (wireOf(tripId).seen === runId) return;
+  localStorage.setItem(seenKey(tripId), runId);
+  setWire(tripId, { seen: runId });
+}
+export const clearProblem = (tripId: string) => setWire(tripId, { problem: null });
+
+/** Runs a request that starts a run. The words stay on screen whatever happens. */
+async function begin(tripId: string, prompt: string, start: () => Promise<Run>): Promise<boolean> {
+  if (wireOf(tripId).sending) return false;
+  setWire(tripId, { sending: { prompt }, problem: null });
+  try {
+    // Koper has to see the plan the way it is on screen.
+    await savedVersion(tripId);
+    addRun(tripId, await start());
+    return true;
+  } catch (error) {
+    if (errorCode(error) === 'CONFLICT') {
+      // Another tab was faster. Show what it asked for.
+      const run = await data()
+        .runs.active({ tripId })
+        .catch(() => null);
+      if (run) addRun(tripId, run);
+    }
+    setWire(tripId, { problem: errorText(error) });
+    return false;
+  } finally {
+    setWire(tripId, { sending: null });
+  }
+}
+
+/** Sends a message. With a run in progress, that one stops first. */
+export function sendMessage(
+  tripId: string,
+  prompt: string,
+  scope: RunScope | null = null,
+): Promise<boolean> {
+  const last = read(tripId)?.turns.at(-1);
+  return begin(tripId, prompt, () =>
+    last && isWorking(last)
+      ? data().runs.stopAndSend({ runId: last.run.id, prompt, scope })
+      : data().runs.start({ tripId, prompt, scope }),
+  );
+}
+export const resumeRun = (tripId: string, run: Run) =>
+  begin(tripId, run.prompt, () => data().runs.resume({ runId: run.id }));
+export const adaptApproval = (tripId: string, approvalId: string) =>
+  begin(tripId, 'Work around it', () => data().approvals.adapt({ approvalId })).then((ok) => {
+    refresh(['approvals', tripId]);
+    return ok;
+  });
+
+export async function stopRun(runId: string): Promise<void> {
+  try {
+    await data().runs.stop({ runId });
+  } catch (error) {
+    toast({ message: errorText(error), tone: 'problem' });
+  }
+}
+
+const UNDO =
+  /^(?:please |tolong )?(?:undo|revert|batalkan|balikin|kembalikan|take (?:it|that) back)(?: (?:that|it|this|please|yang tadi|itu|the last (?:change|one)|(?:your|the) (?:last )?changes?))*[.!]?$/i;
+/** The turn a message like "undo that" is about: the last one, while it can still be taken back. */
+export function turnToUndo(tripId: string, prompt: string): Turn | null {
+  if (!UNDO.test(prompt.trim())) return null;
+  const last = read(tripId)?.turns.at(-1);
+  return last && !isWorking(last) && last.receipt?.changes.length && !last.undone ? last : null;
+}
+
+/** Takes back what is left of a turn. Whatever the traveler changed since stays. */
+export async function undoTurn(tripId: string, turn: Turn, quiet = false): Promise<void> {
+  try {
+    await savedVersion(tripId);
+    const { trip, revertedCount, keptCount } = await data().trips.undoTurn({
+      tripId,
+      turnId: turn.run.turnId,
+      clientMutationId: newId('undo'),
+    });
+    acceptTrip(trip);
+    patchTurn(tripId, turn.run.id, (t) => ({
+      ...t,
+      undone: { reverted: revertedCount, kept: keptCount },
+    }));
+    forgetEdit(tripId, turn.run.turnId);
+    // Next to the message itself, the message says so.
+    if (quiet) return refresh(['trips']);
+    toast({
+      message: revertedCount
+        ? `Undid: ${turn.end?.message ?? 'what Koper changed'}`
+        : 'Nothing left to undo',
+      ...(!revertedCount && { tone: 'info' as const }),
+      key: 'trip',
+    });
+    refresh(['trips']);
+  } catch (error) {
+    toast({ message: errorText(error), tone: 'problem' });
+  }
+}

@@ -1,0 +1,136 @@
+{
+  "slug": "singapore-by-mrt",
+  "title": "Singapore neighborhoods by MRT",
+  "region": "global",
+  "destinations": ["Singapore"],
+  "timeZone": "Asia/Singapore",
+  "tags": ["city", "food", "culture", "family"],
+  "perPersonIdr": 5500000,
+  "byCategory": {
+    "stay": 2800000,
+    "food": 1350000,
+    "activity": 1100000,
+    "transport": 250000
+  },
+  "cover": {
+    "file": "gardens-by-the-bay",
+    "caption": "The Supertrees and the walkway between them, lit up after dark."
+  },
+  "days": [
+    {
+      "title": "Hawkers and gardens",
+      "mode": "TRANSIT",
+      "stops": [
+        {
+          "key": "bugis-checkin",
+          "type": "stay",
+          "label": "Check in near Bugis MRT",
+          "startTime": "11:30",
+          "durationMin": 45,
+          "photo": null
+        },
+        {
+          "key": "maxwell-lunch",
+          "type": "food",
+          "label": "Chicken rice lunch at Maxwell hawker",
+          "startTime": "12:45",
+          "durationMin": 60,
+          "photo": null
+        },
+        {
+          "key": "national-gallery",
+          "type": "activity",
+          "label": "National Gallery and Padang walk",
+          "startTime": "14:30",
+          "durationMin": 120,
+          "photo": null
+        },
+        {
+          "key": "gardens-by-the-bay",
+          "type": "activity",
+          "label": "Gardens by the Bay Supertree Grove",
+          "startTime": "17:30",
+          "durationMin": 120,
+          "photo": {
+            "file": "gardens-by-the-bay",
+            "caption": "The Supertrees and the walkway between them, lit up after dark."
+          }
+        }
+      ]
+    },
+    {
+      "title": "Chinatown to Kampong Glam",
+      "mode": "TRANSIT",
+      "stops": [
+        {
+          "key": "chinatown-breakfast",
+          "type": "food",
+          "label": "Kaya toast and kopi in Chinatown",
+          "startTime": "08:30",
+          "durationMin": 60,
+          "photo": null
+        },
+        {
+          "key": "chinatown-temple",
+          "type": "activity",
+          "label": "Buddha Tooth Relic Temple and shophouses",
+          "startTime": "10:00",
+          "durationMin": 90,
+          "photo": {
+            "file": "singapore-chinatown",
+            "caption": "Tiled shophouse roofs above Chinatown Food Street."
+          }
+        },
+        {
+          "key": "tiong-bahru-lunch",
+          "type": "food",
+          "label": "Hawker noodle lunch in Tiong Bahru",
+          "startTime": "12:30",
+          "durationMin": 60,
+          "photo": null
+        },
+        {
+          "key": "kampong-gelam",
+          "type": "activity",
+          "label": "Sultan Mosque and Haji Lane walk",
+          "startTime": "15:00",
+          "durationMin": 120,
+          "photo": {
+            "file": "sultan-mosque",
+            "caption": "The golden dome of Masjid Sultan anchors the pedestrian lanes of Kampong Gelam."
+          }
+        }
+      ]
+    },
+    {
+      "title": "Orchids and laksa",
+      "mode": "TRANSIT",
+      "stops": [
+        {
+          "key": "botanic-gardens",
+          "type": "activity",
+          "label": "Singapore Botanic Gardens orchid walk",
+          "startTime": "08:30",
+          "durationMin": 120,
+          "photo": null
+        },
+        {
+          "key": "katong-laksa",
+          "type": "food",
+          "label": "Katong laksa lunch on East Coast",
+          "startTime": "11:30",
+          "durationMin": 60,
+          "photo": null
+        },
+        {
+          "key": "joo-chiat",
+          "type": "activity",
+          "label": "Joo Chiat Peranakan terrace houses",
+          "startTime": "13:30",
+          "durationMin": 90,
+          "photo": null
+        }
+      ]
+    }
+  ]
+}

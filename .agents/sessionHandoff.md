@@ -1,26 +1,36 @@
 # Session Handoff — Snaptrip
 
-**Updated:** 27 December 2026 · **Branch:** `main` · **Scope of session:** Phase 0 only
+**Updated:** 28 December 2026 · **Branch:** `feat/web-frontend`, pull request to `main` ·
+**Scope of session:** Phases 1–3, frontend on the mock provider
 
 ## State
 
 | Area | In source | Tests pass | Live check |
 | --- | --- | --- | --- |
-| 0.1 Workspace and tooling | yes | yes | — |
-| 0.2 Contracts and SSE codec | yes | yes | — |
-| 0.3 Shared engines | yes | yes | — |
-| 0.4 Provider contract, mock, 15 scenarios | yes | yes (mock only) | — |
-| 0.5 Spikes and Google Cloud | yes | — | Vertex AI, Kiwi and Maps checked; OTA links not |
+| Phase 0 | yes | yes | Vertex AI, Kiwi and Maps checked; OTA links not |
+| 1.1 Design system, shell, home | yes | unit and type checks | — |
+| 1.2 Sign-in, My trips, Saved | yes | unit and type checks | — |
+| 1.3 Explore, story, publish, Remix | yes | unit, type and browser tests | — |
+| 2 Trip page: schedule, budget, map, rides | yes | unit, type and browser tests | — |
+| 3 Koper, flights, stays, booking files | yes | unit, type and browser tests | — |
 
-Nothing is deployed. There is no UI, database schema, OAuth or CI workflow yet.
+Nothing is deployed. There is no database schema, real OAuth or CI workflow. All screens run on the mock.
+They were checked by eye in headless Chromium at 1440, 1024, 768, 390 and 360 px.
 
-## Verification (27 December 2026)
+## Verification (28 December 2026)
 
-- `pnpm verify`: all 10 checks pass (format, lint, 156 unit tests, build, typecheck, compiled API
-  import, web bundle, compose config, Gitleaks, whitespace).
-- `pnpm test:integration` on `postgres:17-alpine`: 2 pass.
-- Undo property tests passed once at 5,000 runs each; the suite uses 400.
-- Six deliberate defects were each caught by the suite.
+- `pnpm verify`: all 10 checks pass, 413 unit tests.
+- `pnpm test:e2e`: 19 pass, 1 skipped (keyboard test on the phone size). Journeys 1–4 and recovery from
+  failed saves, expired sessions, lost connections and a visit to a booking site, at 1440 and 390 px, with axe (WCAG 2.2 A and AA) on each main screen. Google Maps is blocked there; the map was checked by
+  eye.
+
+## Where things are written down
+
+- What the API and the agent must do for the app to keep working: `docs/api-and-agent-notes.md`. Read it before
+  Phases 4 to 7.
+- The design and its rules: `docs/design/DESIGN.md`. What the reviews changed and what was declined:
+  `docs/design/reviews.md`.
+- How edits are saved and how Koper's stream works: `docs/adr/0003-edit-queue-and-replayable-runs.md`.
 
 ## Needs the account owner
 
@@ -42,6 +52,8 @@ Nothing is deployed. There is no UI, database schema, OAuth or CI workflow yet.
   - Kiwi reports failures inside a successful response and failed most calls. 5.1 needs cache, retry
     and fallback from the start, and the live demo cannot rely on a fresh fare.
 - Engine rules: `docs/adr/0001-shared-trip-engine-and-undo.md`. Send one mutation at a time per trip.
+- What the API must support for saving and for Koper's stream:
+  `docs/adr/0003-edit-queue-and-replayable-runs.md`.
 - Choices made where the documents disagreed:
   - Endpoint contracts and the provider type live in `packages/shared`; `apps/web` re-exports the type.
   - `locked` is its own field, not a `flexibility` value.
@@ -54,4 +66,10 @@ Nothing is deployed. There is no UI, database schema, OAuth or CI workflow yet.
 
 ## Next step
 
-Phase 1.1: write `docs/design/DESIGN.md` and agree on it with the user before building screens.
+1. Review and merge the pull request. The product screens were reviewed in eight passes, each followed by fixes, so
+   the design is settled; `docs/design/reviews.md` lists what not to reopen.
+2. Start Phase 4 with 4.1 (migrations) and 4.3 (trips, `applyOps`, undo). 4.2 waits for the OAuth client above.
+3. Fourteen of the 26 curated trips are still to be written (content ledger in `implementationPhases.md`).
+
+Known limits of the mock, to expect when the real providers replace it: prices, places and travel times are made up,
+the agent understands a fixed set of requests, and data lives in one browser tab and is gone when it closes.
