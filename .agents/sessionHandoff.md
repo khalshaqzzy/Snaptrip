@@ -1,8 +1,8 @@
 # Session Handoff — Snaptrip
 
 **Updated:** 28 December 2026 · **Branch:** `feat/new-trip-and-motion`, on top of
-`feat/web-frontend` (pull request 1 to `main`, open) · **Scope of session:** the start of a trip, Koper's states and
-motion, on the mock provider
+`feat/web-frontend` (pull request 1 to `main`, open), with a pull request of its own to `main` · **Scope of session:**
+the start of a trip, Koper's states and motion, on the mock provider, and four rounds of design review (passes 9 to 12)
 
 ## State
 
@@ -68,8 +68,9 @@ They were checked by eye in headless Chromium at 1440, 1024, 768, 390 and 360 px
 
 ## Next step
 
-1. Merge pull request 1, then open one for this branch. It adds `setup` to `trips.create` and to the `plan_prompt`
-   intent, so Phase 4 should start from it. `docs/design/reviews.md` lists what not to reopen.
+1. Merge pull request 1 first, with a merge commit, then the pull request of this branch. A squash of the first one would
+   leave its commits in the second. This branch adds `setup` to `trips.create` and to the `plan_prompt` intent, so Phase 4
+   should start after both. `docs/design/reviews.md` lists what not to reopen.
 2. Start Phase 4 with 4.1 (migrations) and 4.3 (trips, `applyOps`, undo). 4.2 waits for the OAuth client above.
 3. Fourteen of the 26 curated trips are still to be written (content ledger in `implementationPhases.md`).
 

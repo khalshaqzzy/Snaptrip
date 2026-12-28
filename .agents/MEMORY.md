@@ -78,7 +78,7 @@ Do not reopen these without a reason from the user.
 | `packages/shared/src/placement.ts` | Ops for moving and retiming a stop within and between days |
 | `packages/shared/src/blueprint.ts`, `content/blueprints` | Curated trips, 12 of 26 written |
 | `apps/web/src/ui`, `src/styles` | Design system; the kit page is `/kit.html` |
-| `apps/web/src/features` | One folder per page. In `trip/`: `turns.ts` is Koper's conversation as pure functions, `runs.ts` its state, `reply.ts` answers to a proposal in words, `edits.ts` the save queue, `route.tsx` Koper's steps while it plans, `left.ts` the list “Left for you”, `opening.tsx` the page while it loads. `new/` is the page for a new trip |
+| `apps/web/src/features` | One folder per page. In `trip/`: `turns.ts` is Koper's conversation as pure functions, `runs.ts` its state, `reply.ts` answers to a proposal in words, `edits.ts` the save queue, `route.tsx` Koper's steps while it plans, `left.ts` the list “Left for you”, `opening.tsx` the page while it loads and after a reload. `new/` is the page for a new trip |
 | `apps/web/src/lib/data` | Provider loader, `bindEndpoints`, run events; the mock is in `mock/` |
 | `apps/web/test` | Provider contract suite and the 15 scenarios |
 | `apps/web/e2e` | The four journeys (with axe) and recovery from failures, in Playwright; `pnpm test:e2e`, not part of `pnpm verify` |
@@ -155,6 +155,8 @@ Full results: `docs/spikes/provider-findings.md`.
 - A figure in `Rolling` is read from its hidden copy; tests find that text, not the digits on screen.
 - An `aria-label` must contain the words on screen, or axe fails (`label-content-name-mismatch`). Prefer `sr-only` text.
 - The Maps key accepts `localhost:5173` only. On another port the map falls back to its list of rides.
+- Vite allows one dev server per folder. A second one needs a copy of the repository.
+- Anything that waits for Koper to finish must stay mounted while it works, or it forgets what was there before.
 - Fixtures must be written by hand. Never save real Google responses.
 - The secret scan and `git diff` cannot tell whether an email or project ID is private. Check for them
   before pushing.
