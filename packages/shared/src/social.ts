@@ -6,6 +6,7 @@ import {
   IsoInstantSchema,
   ModePreferenceSchema,
   TravelModeSchema,
+  LocalTimeSchema,
 } from './common.js';
 import {
   BookingCategorySchema,
@@ -68,6 +69,8 @@ export const PublicStorySnapshotSchema = z.strictObject({
           type: ItemTypeSchema.exclude(['note']),
           label: Label,
           startTime: z.string().nullable(),
+          /** How long the traveler planned to be there. Stories of before this was kept have none. */
+          durationMin: z.int().min(0).nullable().optional(),
           photos: z.array(StoryPhotoSchema),
           /** Planned way to the next stop. Never a duration, which would be Google's. */
           onward: TravelModeSchema.nullable(),
@@ -185,6 +188,8 @@ export const PublicationSchema = z.strictObject({
   slug: SlugSchema.nullable(),
   /** Why the safety check refused the story, in traveler wording. */
   reason: z.string().nullable(),
+  /** What the reason is about. Null when the check did not come to an end. */
+  about: z.enum(['title', 'stop', 'photo', 'other']).nullable(),
   /** The draft photo the reason is about, if there is one. */
   photoId: IdSchema.nullable(),
 });
@@ -218,8 +223,27 @@ export const ExtractedBookingSchema = z.strictObject({
   passengers: z.int().min(1).nullable(),
   segments: z.array(FlightSegmentSchema.extend({ sourcePage: z.int().min(1) })),
   stay: z
-    .strictObject({ checkIn: IsoDateSchema, checkOut: IsoDateSchema, sourcePage: z.int().min(1) })
+    .strictObject({
+      checkIn: IsoDateSchema,
+      checkOut: IsoDateSchema,
+      /** The hour from which the room is ready, when the file says so. */
+      checkInTime: LocalTimeSchema.nullable().optional(),
+      sourcePage: z.int().min(1),
+    })
     .nullable(),
+  /** A train, bus or ferry, by the names of its stations. */
+  ride: z
+    .strictObject({
+      from: z.string().min(1).max(80),
+      to: z.string().min(1).max(80),
+      departDate: IsoDateSchema,
+      departTime: LocalTimeSchema,
+      arriveDate: IsoDateSchema.nullable(),
+      arriveTime: LocalTimeSchema.nullable(),
+      sourcePage: z.int().min(1),
+    })
+    .nullable()
+    .optional(),
   confidence: z.number().min(0).max(1),
   lowConfidenceFields: z.array(z.string()),
 });

@@ -1,6 +1,6 @@
 import { itemsInDay, type ItemType, type TripOp } from '@snaptrip/shared';
 import { MapPinIcon, XIcon } from '@phosphor-icons/react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { newId } from '../../lib/data/client.js';
 import { addDays, dayMonth, minutes } from '../../lib/format.js';
 import { Button, IconButton } from '../../ui/button.js';
@@ -20,6 +20,9 @@ const TYPES: { value: ItemType; label: string; object: ObjectName }[] = [
   { value: 'note', label: 'Note', object: 'notes' },
 ];
 
+/** A name that was typed and not added yet. Closing the form by accident does not lose it. */
+let unfinished = { tripId: '', label: '' };
+
 export function AddDialog() {
   const dialog = useDesk((s) => s.dialog);
   const open = dialog?.kind === 'add';
@@ -31,9 +34,14 @@ export function AddDialog() {
 }
 
 function AddForm({ dayId: initial, type: first }: { dayId: string | null; type: ItemType }) {
-  const { doc, edit } = useTrip();
+  const { id, doc, edit } = useTrip();
   const [type, setType] = useState<ItemType>(first);
-  const [label, setLabel] = useState('');
+  const [label, setLabel] = useState(unfinished.tripId === id ? unfinished.label : '');
+  useEffect(() => void (unfinished = { tripId: id, label }), [id, label]);
+  const leave = () => {
+    closeDialog();
+    setLabel('');
+  };
   const [place, setPlace] = useState<{ id: string; name: string } | null>(null);
   const [searching, setSearching] = useState(true);
   const [dayId, setDayId] = useState(initial);
@@ -68,7 +76,7 @@ function AddForm({ dayId: initial, type: first }: { dayId: string | null; type: 
         : undefined;
     const op = after === undefined ? add : { ...add, afterItemId: after };
     if (!edit([op], `Added ${label.trim()}`)) return;
-    closeDialog();
+    leave();
     setDesk({ view: 'plan', day: dayNumber(doc, dayId), open: null });
   };
   return (
@@ -102,6 +110,7 @@ function AddForm({ dayId: initial, type: first }: { dayId: string | null; type: 
           <Input
             {...p}
             autoFocus
+            onFocus={(e) => e.target.select()}
             placeholder={type === 'food' ? 'Lunch at the market' : 'Sunset at the temple'}
             value={label}
             onChange={(e) => {
@@ -170,7 +179,7 @@ function AddForm({ dayId: initial, type: first }: { dayId: string | null; type: 
         )}
       </div>
       <div className="flex justify-end gap-2">
-        <Button variant="quiet" onClick={closeDialog}>
+        <Button variant="quiet" onClick={leave}>
           Cancel
         </Button>
         <Button type="submit">Add stop</Button>

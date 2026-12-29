@@ -7,7 +7,7 @@ import {
 } from '@snaptrip/shared';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { data, newId } from '../../lib/data/client.js';
+import { data, newId, errorSentence } from '../../lib/data/client.js';
 import { formatIdr, idrRange, nightsOf, plural, shortIdr } from '../../lib/format.js';
 import { Button } from '../../ui/button.js';
 import { cx } from '../../ui/cx.js';
@@ -48,13 +48,24 @@ function Stays({ itemId }: { itemId: string }) {
   if (query.isPending) {
     return (
       <div role="status" aria-label="Loading stays" className="flex flex-col gap-2">
+        <p className="text-slate">
+          Looking for places near your stops. This takes about ten seconds.
+        </p>
         {[0, 1, 2].map((i) => (
           <Skeleton key={i} className="h-24 rounded-lg" />
         ))}
       </div>
     );
   }
-  if (query.isError) return <LoadFailed what="Stays" onRetry={() => void query.refetch()} />;
+  if (query.isError) {
+    return (
+      <LoadFailed
+        what="Stays"
+        message={errorSentence(query.error)}
+        onRetry={() => void query.refetch()}
+      />
+    );
+  }
   const nights = Math.max(1, nightsOf(item));
   const options = [...query.data].sort((a, b) => a.nightlyMinIdr - b.nightlyMinIdr);
   const rooms = roomsFor(doc);

@@ -23,7 +23,9 @@ export interface Money {
    * What the rides may cost together, 0 when no price is known. They are paid on the way, so they are
    * never in the total.
    */
-  rides?: { minIdr: number; maxIdr: number } | null;
+  rides?: { minIdr: number; maxIdr: number; unknown?: number } | null;
+  /** The trip needs a flight and has none, so what is left has to pay for it too. */
+  noFlight?: boolean;
   /** The same total by kind of cost. */
   kinds?: Partial<Record<Category, number>>;
 }
@@ -37,26 +39,39 @@ const spoken = ({ paid, later, open }: Pick<Money, 'paid' | 'later' | 'open'>) =
   `Paid ${formatIdr(paid)}, booked to pay later ${formatIdr(later)}, still to book ${formatIdr(open)}`;
 
 /** "Rp 1.550.000 left before rides", or what it is over by. */
-export function budgetLine(total: number, budget: number | null, rides?: Money['rides']): string {
+export function budgetLine(
+  total: number,
+  budget: number | null,
+  rides?: Money['rides'],
+  noFlight = false,
+): string {
   if (budget === null) return 'No budget set';
   // Without a cost there is nothing left over yet.
   if (total === 0) return `Budget ${formatIdr(budget)}`;
   const left = budget - total;
   if (left < 0) return `${formatIdr(-left)} over your budget`;
   if (left === 0) return 'Exactly on budget';
+  if (noFlight) return `${formatIdr(left)} left before flights${rides ? ' and rides' : ''}`;
   if (rides && left < rides.maxIdr)
     return `${shortIdr(left)} left, rides up to ${shortIdr(rides.maxIdr)}`;
   return `${formatIdr(left)} left ${rides ? 'before rides' : `of ${formatIdr(budget)}`}`;
 }
-/** Money left that the rides may use up is not green. */
-const budgetTone = (total: number, budget: number | null, rides?: Money['rides']) =>
+/** Money left that the rides may use up is not green, and neither is it while some have no price. */
+const budgetTone = (
+  total: number,
+  budget: number | null,
+  rides?: Money['rides'],
+  noFlight = false,
+) =>
   budget === null || total === 0
     ? 'text-white/70'
     : total > budget
       ? 'text-[#ffa391]'
       : rides && budget - total < rides.maxIdr
         ? 'text-[#ffb35c]'
-        : 'text-[#b8e86f]';
+        : rides?.unknown || noFlight
+          ? 'text-white/75'
+          : 'text-[#b8e86f]';
 const ground =
   'bg-ink bg-[radial-gradient(120%_120%_at_0%_0%,#2b2e37,#16181d_62%)] text-white focus-within:[--color-focus:white]';
 
@@ -99,6 +114,7 @@ export function MoneyStrip({
   inside = false,
   pending = false,
   unpriced = 0,
+  wrong = null,
   ...m
 }: Money & {
   className?: string;
@@ -106,6 +122,8 @@ export function MoneyStrip({
   pending?: boolean;
   /** Stops that are not in the total because nobody knows their price yet. */
   unpriced?: number;
+  /** Why the total is not right as it stands. */
+  wrong?: string | null;
   ticks?: number;
   /** With what the colours mean on a line of its own. */
   tall?: boolean;
@@ -123,8 +141,9 @@ export function MoneyStrip({
   /** Nothing is booked, so all of it is an estimate. */
   const guess = m.open > 0 && !m.paid && !m.later;
   /** The rides may use up what is left. A phone says so on the line below. */
-  const tight = m.budget !== null && m.rides != null && left > 0 && left < m.rides.maxIdr;
-  const missing = pending ? 0 : unpriced;
+  const tight =
+    m.budget !== null && m.rides != null && !m.noFlight && left > 0 && left < m.rides.maxIdr;
+  const missing = pending || wrong ? 0 : unpriced;
   // One colour across the whole bar would read as money that is gone. Without a budget, and with
   // nothing booked, it says what the money is for.
   const parts = (
@@ -164,19 +183,20 @@ export function MoneyStrip({
           className={cx(
             'truncate text-xs font-medium transition-colors duration-280',
             // Whether it fits is only known once every day has its costs.
-            pending ? 'text-white/75' : budgetTone(total, m.budget, m.rides),
+            pending ? 'text-white/75' : budgetTone(total, m.budget, m.rides, m.noFlight),
           )}
         >
           <span className="@max-[27rem]:hidden">
             {early
               ? m.budget !== null && `Your budget is ${formatIdr(m.budget)}`
-              : budgetLine(total, m.budget, m.rides)}
+              : // Beside a long total there is room for the larger of the two. The budget page has both.
+                budgetLine(total, m.budget, m.noFlight ? null : m.rides, m.noFlight)}
           </span>
           <span className="@min-[27rem]:hidden">
             {early
               ? ''
               : total > 0 && (left > 0 || over)
-                ? `${shortIdr(Math.abs(left))} ${over ? 'over' : m.rides && !tight && !guess ? 'left before rides' : 'left'}`
+                ? `${shortIdr(Math.abs(left))} ${over ? 'over' : m.rides && !tight && !guess && !m.noFlight ? 'left before rides' : 'left'}`
                 : budgetLine(total, m.budget)}
           </span>
         </p>
@@ -194,7 +214,7 @@ export function MoneyStrip({
       <div
         className={cx(
           'mt-2 flex flex-wrap justify-between gap-x-3 gap-y-0.5 text-xs @max-[24rem]:text-2xs',
-          !tall && '@min-[40rem]:hidden',
+          !tall && !wrong && '@min-[40rem]:hidden',
           // Its line is there from the start, so the page below does not move when it fills.
           pending && 'min-h-[1lh]',
         )}
@@ -204,11 +224,14 @@ export function MoneyStrip({
           short={parts.length > 2 || (missing > 0 && parts.length > 1)}
           className=""
         />
-        {(tight || (guess && m.rides && left > 0)) && (
+        {(tight || ((m.noFlight || (guess && m.rides)) && left > 0 && total > 0)) && (
           <p className={cx('@min-[27rem]:hidden', tight ? 'text-[#ffb35c]' : 'text-white/75')}>
-            {tight ? `Rides up to ${shortIdr(m.rides!.maxIdr)}` : 'before rides'}
+            {tight
+              ? `Rides up to ${shortIdr(m.rides!.maxIdr)}`
+              : `before ${[m.noFlight && 'flights', m.rides && 'rides'].filter(Boolean).join(' and ')}`}
           </p>
         )}
+        {wrong && <p className="font-medium text-[#ffb35c]">{wrong}</p>}
         {missing > 0 && (
           <p className="text-white/75">
             <span className="@max-[34rem]:hidden">{plural(missing, 'stop')} without a price</span>
@@ -222,23 +245,37 @@ export function MoneyStrip({
 
 /** What the trip costs, on ink. Colour stands for days everywhere else, so money has its own ground. */
 export function MoneyPanel({
+  id,
   paid,
   later,
   open,
   budget,
   people,
   rides,
+  noFlight,
   note,
   action,
   className,
   ticks = 48,
-}: Money & { note?: ReactNode; action?: ReactNode; className?: string; ticks?: number }) {
+}: Money & {
+  id?: string;
+  note?: ReactNode;
+  action?: ReactNode;
+  className?: string;
+  ticks?: number;
+}) {
   const total = paid + later + open;
   const over = budget !== null && total > budget;
   return (
     <section
+      id={id}
+      tabIndex={id ? -1 : undefined}
       aria-label="Trip cost"
-      className={cx(ground, 'relative flex flex-col overflow-hidden rounded-2xl p-4', className)}
+      className={cx(
+        ground,
+        'relative flex flex-col overflow-hidden rounded-2xl p-4 focus:outline-none',
+        className,
+      )}
     >
       <Obj name="wallet" className="absolute top-3.5 right-3.5 size-12" />
       <p className="pr-14 text-sm text-white/75">
@@ -246,8 +283,8 @@ export function MoneyPanel({
         {people > 1 && ` for ${people}`}
       </p>
       <p className="display mt-0.5 pr-14 text-3xl whitespace-nowrap">{formatIdr(total)}</p>
-      <p className={cx('mt-0.5 text-sm font-medium', budgetTone(total, budget, rides))}>
-        {budgetLine(total, budget, rides)}
+      <p className={cx('mt-0.5 text-sm font-medium', budgetTone(total, budget, rides, noFlight))}>
+        {budgetLine(total, budget, rides, noFlight)}
       </p>
       <TickBar
         className="mt-auto pt-4"
@@ -324,6 +361,10 @@ export function CostPanel({
   id?: string;
 }) {
   const parts = kindsOf(byCategory);
+  const without = [
+    ...(byCategory.flight ? [] : ['flights']),
+    ...(byCategory.transport ? [] : ['rides on the way']),
+  ].join(' and ');
   return (
     <section
       {...(id && { id })}
@@ -333,9 +374,9 @@ export function CostPanel({
       <Obj name="wallet" className="absolute top-3.5 right-3.5 size-12" />
       <p className="pr-14 text-sm text-white/75">{COST_BASIS[basis].label}</p>
       <p className="display mt-0.5 pr-14 text-3xl whitespace-nowrap">{formatIdr(perPersonIdr)}</p>
-      {(basis === 'partial' || !byCategory.transport) && (
+      {(basis === 'partial' || without) && (
         <p className="mt-0.5 pr-10 text-sm text-white/75">
-          {basis === 'partial' ? 'Many stops here have no price yet.' : 'Without rides on the way.'}
+          {basis === 'partial' ? 'Some prices are still missing.' : `Without ${without}.`}
         </p>
       )}
       <TickBar

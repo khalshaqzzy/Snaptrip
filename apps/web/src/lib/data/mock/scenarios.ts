@@ -751,7 +751,7 @@ const coldStart: Scenario = async (api) => {
 
   const planLabels = [
     'Trip brief',
-    'Flights and stay',
+    'Travel and stay',
     ...Array.from({ length: dayCount }, (_, i) => `Day ${i + 1}`),
     'Check timing and budget',
   ];
@@ -2335,6 +2335,8 @@ async function directRequest(
             ? []
             : [{ id: 'longer', label: 'One more day', detail: 'Your trip gets a day longer' }]),
         ],
+        // The day that gives up the fewest stops.
+        suggestedId: `day-${[...choices].sort((a, b) => out(a.stops) - out(b.stops))[0]!.n}`,
       });
       if (calm.length > 3) {
         api.emit('text.delta', {
@@ -3472,6 +3474,15 @@ const throttled: Scenario = async (api) => {
   throw new SnaptripError('RATE_LIMITED', 'Koper is busy. Your trip is still editable.');
 };
 
+const retry: Scenario = async (api) => {
+  await api.wait(500);
+  api.emit('retrying', { state: 'waiting', attempt: 2, of: 3 });
+  await api.wait(4000);
+  api.emit('retrying', { state: 'over', attempt: 2, of: 3 });
+  await api.wait(800);
+  return done('Your plan is as it was');
+};
+
 const kiwiDown: Scenario = async (api) => {
   const found = api.offers('down');
   await tool(
@@ -3496,9 +3507,10 @@ const askUser: Scenario = async (api) => {
     questionId: api.newId(),
     question: 'Which area would you like to stay in?',
     choices: [
-      { id: 'ubud', label: 'Ubud', detail: 'Quiet, inland' },
+      { id: 'ubud', label: 'Ubud', detail: 'Close to the temples in your plan' },
       { id: 'sanur', label: 'Sanur', detail: 'Calm beach' },
     ],
+    suggestedId: 'ubud',
   });
   return done('Waiting for your choice');
 };
@@ -3514,7 +3526,6 @@ const research: Scenario = async (api) => {
   });
   api.emit('research_citations', {
     citations: [{ title: 'Example travel advice', url: 'https://example.com/advice' }],
-    searchSuggestionsHtml: `<div style="font:13px system-ui,sans-serif;display:inline-block;border:1px solid #d5d8df;border-radius:99px;padding:6px 14px">${temples ? 'what to wear in a temple' : 'quiet hours at popular places'}</div>`,
   });
   return done('Here is what I found');
 };
@@ -3726,6 +3737,7 @@ const TAG_MAP: [string, ScenarioKey][] = [
   ['[concurrent]', 'concurrent'],
   ['[approval]', 'approval'],
   ['[throttled]', 'throttled'],
+  ['[retry]', 'retry'],
   ['[kiwi-down]', 'kiwi_down'],
   ['[ask]', 'ask'],
   ['[research]', 'research'],
@@ -3740,6 +3752,7 @@ const SCENARIOS: Record<ScenarioKey, Scenario> = {
   concurrent: concurrentEdit,
   approval,
   throttled,
+  retry,
   kiwi_down: kiwiDown,
   ask: askUser,
   research,

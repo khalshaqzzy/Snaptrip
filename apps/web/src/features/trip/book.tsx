@@ -1,6 +1,7 @@
 import {
   bookingOf,
   computeLedger,
+  isBooked,
   type EndpointOutput,
   type EndpointRegistry,
   type Item,
@@ -237,7 +238,12 @@ export function ReturnCheck({ check, onLater }: { check: Check; onLater: () => v
 
 /** The open check to ask about now, or null. "Still looking" is quiet until the next return. */
 export function useReturnCheck(): { check: Check | null; later: () => void } {
-  const checks = useChecks().data;
+  const { doc } = useTrip();
+  // A booking file or another device can have answered it already.
+  const checks = useChecks().data?.filter((c) => {
+    const item = doc.items[c.itemId];
+    return item && !isBooked(bookingOf(doc, item));
+  });
   const [asked, setAsked] = useState(true);
   useEffect(() => {
     // Shown on coming back to the tab, and after a reload.

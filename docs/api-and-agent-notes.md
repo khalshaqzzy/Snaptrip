@@ -10,11 +10,9 @@ Related documents:
 - [ADR 0003](adr/0003-edit-queue-and-replayable-runs.md): saving and streaming.
 - [ADR 0004](adr/0004-http-boundary-between-web-and-api.md), [0005](adr/0005-run-lifecycle-and-persistence.md) and
   [0006](adr/0006-live-google-context.md), all accepted: requests and errors, runs, and live Google content.
-- [Session handoff](../.agents/sessionHandoff.md), “Building the backend”: the states and flows of each screen, the gaps to
-  settle first, and the order of work.
+- [What the web app depends on](web-and-api.md): the states and flows of each screen.
 
 ## 1. Use the shared functions
-
 Do not write these rules again in the API.
 
 | Function | File | What it decides |
@@ -41,6 +39,8 @@ Do not write these rules again in the API.
 - New dates take an open flight home, an open flight out and a stay for the whole trip along. Locked and
   booked ones stay. A booking for a day that no longer exists waits in Ideas.
 - Rides nobody chose are derived. A late landing is carried through the stay to the next stops.
+- `STILL_FLYING` is a day with more than two stops before the landing, and stands for all of them. `NIGHT_BEFORE_LANDING` is a warning on a stay
+  that starts the day before you arrive, with its fix. `findings.ts` puts both into words for the agent.
 - `HIGH_COMMUTE_LOAD` leaves out rides to and from an airport.
 - `Diagnostic.onStop` is the short text next to the stop, `message` stands alone, and `quickFix` holds ready
   operations.
@@ -53,6 +53,8 @@ Do not write these rules again in the API.
 - A fare belongs to its dates and number of people. When either changes, the agent prices the same flight again; an
   offer that is still for the old ones is shown as outdated and cannot be counted on.
 - `StayOption.placeId`: choosing a stay also moves it on the map and drops its old travel times.
+- A confirmed or chosen flight moves the room of that night behind the landing (`checkInAfter`), unless it is booked or locked.
+- A file about one half of a return fare takes the other half out of that booking (`coveredBooking`). What was booked together stays.
 - A confirmed file renames a stay and clears its place when it names another hotel. A confirmed flight is
   placed by the clock.
 
@@ -93,8 +95,11 @@ A receipt is stored with the run. It must stay true when the plan changes again.
 - `run.finished.message` is also a headline of two short lines on a phone, so it uses short amounts (“14 days drafted,
   Rp 3,1 jt over”). The answer itself has the exact ones.
 - A trip of one day has no stay. Its stops go between the two flights, and nothing in the answer mentions a hotel.
-- `run.error.retryable` decides if “Try again” is offered. It is false when the same message would be refused again.
+- `run.error.retryable` decides if “Try again” is offered. It is false when the same message would be refused again, also when the model
+  provider refuses every request (`ModelRefused`).
 - A run that was stopped says what is there: “Everything already added is saved” only when a stop was added.
+- `run.finished.version` is the version of the trip the answer is about. The page stops showing the headline above the plan once the
+  trip has changed since.
 - `run.finished.suggestions` has at most two entries, and `ask_user.choices` two to four.
 
 ### Stories, feed and copies
@@ -109,6 +114,7 @@ A receipt is stored with the run. It must stay true when the plan changes again.
   oldest photo left the cover.
 - A filtered feed returns whole trips only. Day and route cards appear only in the open feed. The mock sends 6 per
   page; the contract allows 12.
+- `forkStory` keeps how long each stop takes; a story of before lengths were kept gets 60 min for a meal and 90 for the rest.
 - `forkStory` keeps the original's way between two stops unless the traveler prefers another. The copy keeps its
   check-in; the run adds the flight first in day 1 and prices the stay.
 - `remix.diff` returns `original` for the cost comparison, and an empty list for a trip that was not copied.
@@ -136,6 +142,10 @@ belongs in the agent's instructions and its tests.
   were added, which days are still empty, which city was left out.
 - When a booking is asked about that the plan does not have, start with that: “Your plan has no flight”.
 - When live fares cannot be checked, the headline says so and the answer says that the plan is unchanged.
+- What could not be checked is named as not checked. “The map did not answer” is never “it fits” and never “there is no such place”.
+- What is left is what is left now. The sum from before a change stands only next to the new one.
+- A proposal is described by what it holds. The tool answers with that list, and the words follow it.
+- Money that is left is named together with the rides that have no price yet.
 - Say so when something cannot be done, and what can. The time of a flight, for example, changes only by choosing
   another flight.
 
@@ -176,6 +186,10 @@ belongs in the agent's instructions and its tests.
 
 - Dates and destination the traveler stated need an approval. That proposal carries the stay's new estimate.
 - The estimate for a stay is within the nightly range the comparison gives for it.
+- The nightly price of a stay changes only with the place, or when the traveler names one (`price_from_traveler`). A tight budget is no
+  reason to lower an estimate: say how much the plan is over.
+- Cities up to about four hours apart by land or sea share a trip. The first one is `destinations[0]`, where the flights go. The mock still
+  plans one place per trip and says so.
 - With more people or nights, recount only the agent's own estimates. Prices typed, quoted or paid stay.
 - Move a stop that no longer fits before putting it in Ideas, and never one that is paid or locked.
 - After a declined change, look for another way on the same day before giving up.
@@ -185,6 +199,7 @@ belongs in the agent's instructions and its tests.
 - During a first draft stops are only added. One that will not fit is never sent, because the traveler is watching.
 - A first draft has no error findings. The first day starts after the landing, and the last one leaves time for the
   airport.
+- A day that ends in the air, or starts with a landing at night, may stay empty (`travelDay`).
 - Plan the days the agent adds itself.
 - A moved stop that cannot work on the other day at any hour stays where it was, and the answer says why.
 - Give an added stop a place that causes no new problem. If the day has none, use another day and say so.

@@ -1,6 +1,6 @@
 # ADR 0006: Google content as a live context next to the trip
 
-- **Status:** Accepted and built (`apps/api/src/maps`); not yet checked against the live services with this code
+- **Status:** Accepted, built (`apps/api/src/maps`) and checked against the live services
 - **Date:** 28 December 2026
 
 ## Context
@@ -65,6 +65,15 @@ of 700 ms, and once more when a run ends. Every day has several rides, and Googl
 | `trips.applyOps`, undo, confirm, `buildReceipt` for a stored receipt | no, `emptyLiveContext` |
 | `trips.list`, feed, story, `stories.publication` | never |
 | `stories.preview`, which is asked again while a title is typed | no new call; what is in the cache, or nothing |
+
+### Finding a place by its name
+
+- Koper names places; the server looks them up. A match counts only when the words that carry the name agree (`maps/meant.ts`). A
+  wrong pin is worse than none.
+- `place_names` keeps the name that was asked, the area and the place id Google answered with, for 180 days. The name is ours and the id
+  may be stored; nothing else of the answer is. The same place in another trip costs no search.
+- “Google did not answer” and “Google knows no such place” are different outcomes, down to the sentence the traveler reads. After a
+  refusal for too many requests, that service rests for 60 seconds, and refused calls are not counted as used.
 
 ## Consequences
 

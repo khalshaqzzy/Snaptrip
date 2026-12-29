@@ -1,7 +1,7 @@
 import { SlidersHorizontalIcon } from '@phosphor-icons/react';
 import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { errorText } from '../../lib/data/client.js';
+import { errorSentence } from '../../lib/data/client.js';
 import { useDraft } from '../../lib/hooks.js';
 import { Button } from '../../ui/button.js';
 import { Notice } from '../../ui/feedback.js';
@@ -116,7 +116,7 @@ export function TripPrompt({
       </form>
       {error && (
         <Notice tone="stop" role="alert" className="mt-3">
-          {errorText(error)}
+          {errorSentence(error)}
         </Notice>
       )}
       {scenes.length > 0 && (

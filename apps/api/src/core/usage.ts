@@ -3,15 +3,16 @@ import type { Db } from './db.js';
 import type { Runtime } from './runtime.js';
 
 /**
- * Calls per month that cost nothing, with some room below. After that the feature gives way instead
- * of sending a bill. Google Cloud has daily quotas on top (ADR 0002).
+ * The most calls per month. The owner agreed to pay for what is above the free part, so these stop a
+ * mistake or an abuse, not a busy week. After that the feature gives way instead of sending a larger
+ * bill. Google Cloud has daily quotas on top (ADR 0002).
  */
 const MONTHLY = {
-  routes_essentials: 9_500,
-  routes_two_wheeler: 950,
-  place_location: 9_500,
-  place_hours: 950,
-  place_search: 4_750,
+  routes_essentials: 15_000,
+  routes_two_wheeler: 2_000,
+  place_location: 15_000,
+  place_hours: 3_000,
+  place_search: 10_000,
 } as const;
 export type Sku = keyof typeof MONTHLY;
 

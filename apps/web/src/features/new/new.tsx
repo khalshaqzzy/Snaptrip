@@ -1,11 +1,12 @@
 import { countryIn, KNOWN_PLACES, MAX_SETUP_DAYS, placeName, setupPrompt } from '@snaptrip/shared';
 import { ArrowLeftIcon } from '@phosphor-icons/react';
 import { useEffect, useRef, useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router';
-import { errorText } from '../../lib/data/client.js';
+import { Link, useNavigate } from 'react-router';
+import { errorSentence } from '../../lib/data/client.js';
 import { mediaUrl } from '../../lib/data/media.js';
 import { plural, shortIdr } from '../../lib/format.js';
 import { useMediaQuery, useTitle } from '../../lib/hooks.js';
+import { cameFromHere } from '../../ui/back.js';
 import { Button } from '../../ui/button.js';
 import { Combobox } from '../../ui/combobox.js';
 import { cx } from '../../ui/cx.js';
@@ -86,7 +87,7 @@ export default function NewTripPage() {
     <>
       {error && (
         <Notice tone="stop" role="alert" className="mb-2.5">
-          {errorText(error)} Nothing you filled in is lost.
+          {errorSentence(error)} Nothing you filled in is lost.
         </Notice>
       )}
       <Button type="submit" form={FORM} size="lg" busy={busy} className="w-full">
@@ -284,12 +285,11 @@ const nameOf = (text: string) =>
 /** Leads to the page the traveler came from, or to their trips after a reload. */
 function Back() {
   const navigate = useNavigate();
-  const { key } = useLocation();
   return (
     <Link
       to="/trips"
       onClick={(e) => {
-        if (key === 'default' || e.metaKey || e.ctrlKey) return;
+        if (!cameFromHere() || e.metaKey || e.ctrlKey) return;
         e.preventDefault();
         void navigate(-1);
       }}

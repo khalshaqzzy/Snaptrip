@@ -1,7 +1,7 @@
 import type { LatLng, ModePreference, TravelMode } from './common.js';
 import { isIndonesianZone } from './geography.js';
 import type { EphemeralLiveContext, LiveLeg } from './live.js';
-import { deriveLegs, leaveFrom, type DerivedLeg } from './schedule.js';
+import { deriveLegs, itemsInDay, leaveFrom, type DerivedLeg } from './schedule.js';
 import { fromInstant, itemEnd, itemStart, MINUTE_MS } from './time.js';
 import type { Item, TripDocument } from './trip.js';
 
@@ -65,9 +65,12 @@ export function resolveMode(
     (d) => d.id === leg.dayId,
   )?.transportMode;
   if (day && day !== 'AUTO') return { mode: day, source: 'day' };
-  const trip = doc.brief.transportPreference.value;
+  const { value: trip, provenance } = doc.brief.transportPreference;
   // An explicit AUTO on a day opts that day out of the trip-wide mode.
-  if (day !== 'AUTO' && trip !== 'AUTO') return { mode: trip, source: 'trip' };
+  if (day !== 'AUTO' && trip !== 'AUTO') {
+    // What Koper assumed is a suggestion, which gives way where there are no such routes.
+    return { mode: trip, source: provenance === 'stated' ? 'trip' : 'auto' };
+  }
   const isAirportLeg = leg.from.type === 'flight' || leg.to.type === 'flight';
   return {
     mode: autoMode({
@@ -100,6 +103,28 @@ export function lateLanding(flight: Item): string | null {
   return time >= LATE_LANDING[flight.flight?.international ? 'international' : 'domestic']
     ? time
     : null;
+}
+
+/** Before this hour a flight home leaves no time on its day, after the way there and check-in. */
+export const EARLY_FLIGHT = { domestic: '12:00', international: '14:00' } as const;
+/**
+ * The flight that takes a whole day for itself, or null: a late landing or a night on the plane on
+ * the first day, an early flight home on the last.
+ */
+export function travelDay(doc: TripDocument, index: number): Item | null {
+  const day = doc.days[index];
+  if (!day) return null;
+  const flights = itemsInDay(doc, day.id).filter((i) => i.type === 'flight' && i.startTime);
+  const [first, last] = [flights[0], flights.at(-1)];
+  if (index === 0 && first) {
+    const overnight = first.startDate && first.endDate && first.endDate > first.startDate;
+    if (overnight || lateLanding(first)) return first;
+  }
+  if (index > 0 && index === doc.days.length - 1 && last) {
+    const latest = EARLY_FLIGHT[last.flight?.international ? 'international' : 'domestic'];
+    if (last.startTime! < latest) return last;
+  }
+  return null;
 }
 
 export interface LegTiming {
@@ -216,21 +241,26 @@ export function rideFare(
   });
 }
 
-/** What all rides of the trip cost together, as far as it is known. null without a paid ride. */
+/**
+ * What all rides of the trip cost together, and how many of them have no price yet. null without a
+ * paid ride.
+ */
 export function ridesCost(
   doc: TripDocument,
   live: EphemeralLiveContext,
   travelers: number,
-): { minIdr: number; maxIdr: number } | null {
-  const sum = { minIdr: 0, maxIdr: 0 };
+): { minIdr: number; maxIdr: number; unknown: number } | null {
+  const sum = { minIdr: 0, maxIdr: 0, unknown: 0 };
   let paid = false;
   for (const leg of doc.days.flatMap((day) => deriveLegs(doc, day))) {
     const route = live.legs[leg.id];
     const wanted = resolveMode(doc, leg);
     const mode = wanted.source === 'auto' ? (route?.mode ?? wanted.mode) : wanted.mode;
     if (mode !== 'DRIVE' && mode !== 'TWO_WHEELER' && mode !== 'TRANSIT') continue;
+    if (route?.status === 'ok' && route.distanceM === 0) continue;
     paid = true;
     const fare = rideFare(doc, mode, route, travelers);
+    if (!fare) sum.unknown += 1;
     sum.minIdr += fare?.minIdr ?? 0;
     sum.maxIdr += fare?.maxIdr ?? 0;
   }

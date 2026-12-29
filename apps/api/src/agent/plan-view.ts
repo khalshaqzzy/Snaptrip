@@ -1,4 +1,5 @@
 import {
+  lacksFlight,
   bookingOf,
   computeLedger,
   daysBetween,
@@ -6,7 +7,9 @@ import {
   isOfferStale,
   itemDurationMin,
   itemsInDay,
+  ridesCost,
   type BriefKey,
+  type EphemeralLiveContext,
   type Item,
   type Offer,
   type TripDocument,
@@ -40,18 +43,6 @@ export function planForModel(doc: TripDocument, names: Names, now: string): stri
     `getting around: ${brief.transportPreference.value} (${how('transportPreference')})`,
     `time zone: ${brief.timeZone.value}`,
   ];
-  const ledger = computeLedger(doc);
-  const money = [
-    `planned ${formatIdr(ledger.projectedIdr)}`,
-    `paid ${formatIdr(ledger.paidIdr)}`,
-    ...(ledger.remainingIdr === null
-      ? []
-      : ledger.remainingIdr < 0
-        ? [`${formatIdr(-ledger.remainingIdr)} over the budget`]
-        : [`${formatIdr(ledger.remainingIdr)} left`]),
-    `${formatIdr(ledger.perPersonIdr)} per person`,
-    ...Object.entries(ledger.byCategory).map(([name, idr]) => `${name} ${formatIdr(idr)}`),
-  ];
   const days = doc.days.map((day, i) => {
     const mode = day.transportMode ? `, by ${day.transportMode}` : '';
     const stops = itemsInDay(doc, day.id).map((item) => `  ${stopForModel(doc, item, names)}`);
@@ -71,7 +62,7 @@ export function planForModel(doc: TripDocument, names: Names, now: string): stri
   const offers = Object.values(doc.offers).filter((o) => !o.outdated && !isOfferStale(o, now));
   return [
     ...facts,
-    `money: ${money.join(', ')}`,
+    `money: ${moneyForModel(doc)}`,
     ...days,
     ...(ideas.length ? ['Ideas without a day:', ...ideas] : []),
     ...(rides.length ? ['Rides with a chosen way:', ...rides] : []),
@@ -79,6 +70,40 @@ export function planForModel(doc: TripDocument, names: Names, now: string): stri
       ? ['Fares found lately:', ...offers.map((o) => `  ${offerForModel(o, names)}`)]
       : []),
   ].join('\n');
+}
+
+/** What the plan costs, in the words Koper may repeat. */
+export function moneyForModel(doc: TripDocument): string {
+  const ledger = computeLedger(doc);
+  return [
+    `planned ${formatIdr(ledger.projectedIdr)}`,
+    `paid ${formatIdr(ledger.paidIdr)}`,
+    ...(ledger.remainingIdr === null
+      ? []
+      : ledger.remainingIdr < 0
+        ? [`${formatIdr(-ledger.remainingIdr)} over the budget`]
+        : [
+            `${formatIdr(ledger.remainingIdr)} left${lacksFlight(doc) ? ' before flights: none is in the plan, so never name what is left without saying that flights come on top' : ''}`,
+          ]),
+    `${formatIdr(ledger.perPersonIdr)} per person`,
+    ...Object.entries(ledger.byCategory).map(([name, idr]) => `${name} ${formatIdr(idr)}`),
+  ].join(', ');
+}
+
+/** Whether the rides still fit in what is left. Their prices follow from Google's distances, so they stay here. */
+export function ridesForModel(doc: TripDocument, live: EphemeralLiveContext): string {
+  const { remainingIdr, travelers } = computeLedger(doc);
+  const rides = ridesCost(doc, live, travelers);
+  if (!rides) return 'none that cost anything';
+  const open = rides.unknown ? `; ${rides.unknown} of them have no price yet` : '';
+  if (!rides.maxIdr) return 'paid on the way, not in the sums, prices not known';
+  const fit =
+    remainingIdr === null || remainingIdr < 0
+      ? ''
+      : rides.maxIdr > remainingIdr
+        ? ', and they may cost more than what is left of the budget'
+        : ', and they fit in what is left of the budget';
+  return `paid on the way, not in the sums${fit}${open}`;
 }
 
 export function stopForModel(doc: TripDocument, item: Item, names: Names): string {

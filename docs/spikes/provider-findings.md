@@ -5,25 +5,36 @@ what works, not service levels. No Google Maps content was stored.
 
 | Provider | Decision | Main risk |
 | --- | --- | --- |
-| DeepSeek | Chosen for the agent loop from its documentation | **Not checked live yet** |
-| Vertex AI | Go, for files, web research and images | Slow first token and shared-capacity 429s |
+| DeepSeek | Go, for the agent, web research, booking files and the check before publishing | One provider for everything a model does |
+| Vertex AI | No longer used (ADR 0011) | — |
 | Kiwi MCP | Go, only with cache and fallback | Most calls failed |
 | Google Maps | Go | Regional gaps, listed below |
 | OTA links | Fallback until checked by hand | Scripts are blocked, so no template is verified |
 
 ## DeepSeek (`https://api.deepseek.com`)
 
-Read in the official documentation on 28 December 2026. Nothing here was measured: run
-`node --env-file=.env scripts/spikes/deepseek.mjs` once a key exists and replace this section with the results.
+Checked live on 28 and 29 December 2026 through the app itself. The numbers are in ADR 0011.
 
-- The model id is `deepseek-flash`, served by DeepSeek-V4.1-Flash-1214. The dated release cannot be pinned.
+- The model id is `deepseek-flash`, served by DeepSeek-V4.1-Flash-1214. The dated release cannot be pinned. It takes text and pictures
+  (JPEG, PNG, GIF, WebP; at most 1,024 tokens each). `deepseek-v4-pro` is the only other chat model, takes text only and costs three to
+  four times as much. There is no model that makes pictures.
 - With tools, `reasoning_content` of every earlier assistant message must be sent back, or the request fails with 400.
 - In thinking mode `tool_choice` may only be `auto` or `none`, and `temperature` has no effect.
-- `reasoning_effort` is `none`, `low`, `high` or `max`; the default is `high`, which is slow for a conversation.
-- PDF files are not accepted, and its own web search cannot be combined with other tools.
+- `reasoning_effort` is `none`, `low`, `high` or `max`. The app uses `high`.
+- Thoughts count towards `max_tokens`. A limit made for the answer alone cuts it off.
+- `response_format: json_object` promises JSON, not its shape, and an answer can be empty.
+- PDF files cannot go into a chat. `POST /v1/tools/ocr` returns their text by page in 2 to 3 s, keeps nothing, costs 0.225 US dollars per
+  1,000 pages, answers 429 above 15 files at once, and can report a failure with status 200. Measured later: 429 comes already at three or
+  four files at once, and 5 of 12 answers had a page without its text. Asking again helps.
+- `POST /v1/tools/search` answers in about 0.4 s with summaries and a score; `lang:id,en` in the query sets the languages. 0.75 US
+  dollars per 1,000 searches.
+- Content it does not accept comes back as status 400 “Content Exists Risk”, or with `finish_reason: content_filter`.
 - 402 means the balance is used up. It does not pass by itself, so it must not be retried.
+- Prices double on weekdays from 01:00 to 04:00 and 06:00 to 10:00 UTC. The app always counts the higher price.
 
-## Vertex AI (`global` endpoint)
+## Vertex AI (`global` endpoint, no longer used)
+
+Kept for comparison. One more finding from the app: a schema with `maxItems: 50` on a list of objects is refused with 400.
 
 `gemini-3.8-flash` was the main model until ADR 0007 replaced it. Its results stay here for comparison.
 
@@ -68,6 +79,7 @@ One city-centre pair per city; "empty" means HTTP 200 without a route.
 
 - Bicycle needs an estimate or a custom duration in Indonesia. `REGION_MODES` in
   `packages/shared/src/transport.ts` holds this table.
+- Singapore and Seoul answer transit rides with `transitFare: {}`, without a currency or an amount. Treat the fare as optional.
 - Working field masks: `routes.duration`; `places.id,places.location`;
   `id,regularOpeningHours.periods,utcOffsetMinutes`.
 - Key separation was tested: the browser key is refused by Places, and the server key by Geocoding.

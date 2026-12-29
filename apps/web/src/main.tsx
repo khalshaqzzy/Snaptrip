@@ -3,6 +3,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { RouterProvider } from 'react-router';
 import { createRouter } from './app/router.js';
+import { noteSessionEnded } from './app/session.js';
 import { queryClient, startDataProvider } from './lib/data/client.js';
 import { Button } from './ui/button.js';
 import { EmptyState } from './ui/feedback.js';
@@ -10,7 +11,7 @@ import './styles/app.css';
 
 const root = createRoot(document.getElementById('root')!);
 
-startDataProvider()
+startDataProvider({ onSessionEnded: noteSessionEnded })
   .then(() => {
     const router = createRouter();
     root.render(

@@ -12,9 +12,16 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useSession } from '../../app/session.js';
-import { data, errorCode, errorText, queryClient } from '../../lib/data/client.js';
+import {
+  data,
+  errorCode,
+  errorSentence,
+  persistRemoval,
+  queryClient,
+} from '../../lib/data/client.js';
 import { addDays, dayMonth, formatIdr, weekday } from '../../lib/format.js';
 import { useTitle } from '../../lib/hooks.js';
+import { cameFromHere } from '../../ui/back.js';
 import { Button, IconButton } from '../../ui/button.js';
 import { EmptyState, LoadFailed, Notice, Skeleton } from '../../ui/feedback.js';
 import { ChoiceCard, Field, Textarea } from '../../ui/fields.js';
@@ -63,7 +70,7 @@ export default function StoryPage() {
       <div className="page pt-6">
         <LoadFailed
           what="This trip"
-          message={errorText(query.error)}
+          message={errorSentence(query.error)}
           onRetry={() => void query.refetch()}
         />
       </div>
@@ -98,7 +105,7 @@ function StoryView({ story, isOwner }: { story: PublicStorySnapshot; isOwner: bo
           variant="quiet"
           className="-ml-3"
           icon={<ArrowLeftIcon weight="bold" />}
-          onClick={() => (history.state?.idx > 0 ? navigate(-1) : navigate('/explore'))}
+          onClick={() => (cameFromHere() ? navigate(-1) : navigate('/explore'))}
         >
           Back
         </Button>
@@ -360,7 +367,7 @@ function ReportDialog({
       </Field>
       {send.isError && (
         <Notice tone="stop" role="alert" className="mt-3">
-          {errorText(send.error)}
+          {errorSentence(send.error)}
         </Notice>
       )}
     </Dialog>
@@ -381,7 +388,7 @@ export function TakeDownDialog({
   onDone?: () => void;
 }) {
   const run = useMutation({
-    mutationFn: () => data().stories[kind]({ slug }),
+    mutationFn: () => persistRemoval(() => data().stories[kind]({ slug }), 'GONE'),
     onSuccess: async () => {
       onClose();
       toast(kind === 'hide' ? 'Trip hidden' : 'Unpublished. The link no longer works');
@@ -392,13 +399,17 @@ export function TakeDownDialog({
   return (
     <Dialog
       open={open}
-      onOpenChange={(next) => !next && onClose()}
+      onOpenChange={(next) => {
+        if (next || run.isPending) return;
+        onClose();
+        run.reset();
+      }}
       size="sm"
       title={kind === 'hide' ? 'Hide this trip from everyone?' : 'Take this trip offline?'}
       description="The link stops working right away and its public photos are deleted. This cannot be undone."
       footer={
         <>
-          <Button variant="quiet" onClick={onClose}>
+          <Button variant="quiet" disabled={run.isPending} onClick={onClose}>
             Keep it public
           </Button>
           <Button variant="danger" busy={run.isPending} onClick={() => run.mutate()}>
@@ -412,7 +423,7 @@ export function TakeDownDialog({
       )}
       {run.isError && (
         <Notice tone="stop" role="alert" className="mt-3">
-          {errorText(run.error)}
+          {errorSentence(run.error)}
         </Notice>
       )}
     </Dialog>

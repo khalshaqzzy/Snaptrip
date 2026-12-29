@@ -2,6 +2,7 @@ import {
   forkStory,
   remixDiff,
   restoreStopOps,
+  stopTimes,
   zoneForCity,
   type MutationResult,
   type RemixDiff,
@@ -70,7 +71,7 @@ export class Remixes {
       });
       const originals = Object.fromEntries(Object.values(doc.items).map((i) => [i.id, i.label]));
       const source = { slug, title: story.title, costs: story.costSummary };
-      return { doc, remix: { originals, checked: [], reasons: {}, source } };
+      return { doc, remix: { originals, times: stopTimes(doc), checked: [], reasons: {}, source } };
     });
   }
 
@@ -94,7 +95,7 @@ export class Remixes {
       const applied = await this.store.apply(
         tx,
         trip,
-        restoreStopOps(trip.doc, input.itemId, original),
+        restoreStopOps(trip.doc, input.itemId, original, trip.remix?.times?.[input.itemId]),
         { actor: 'user', mutationId: input.clientMutationId, baseVersion: trip.doc.version },
       );
       return toMutationResult(trip, applied);

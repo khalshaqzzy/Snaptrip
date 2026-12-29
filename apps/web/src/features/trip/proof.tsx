@@ -2,8 +2,11 @@ import {
   airportZone,
   bookingOf,
   computeLedger,
+  coveredBooking,
+  flightsElsewhere,
   formatIdr,
   isBooked,
+  matchProofItems,
   proofConfirmOps,
   proofItems,
   SnaptripError,
@@ -23,8 +26,16 @@ import {
 } from '@phosphor-icons/react';
 import { useMutation } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { data, errorText, newId, queryClient } from '../../lib/data/client.js';
-import { dayMonth, plural, weekday } from '../../lib/format.js';
+import {
+  data,
+  errorSentence,
+  errorText,
+  newId,
+  persist,
+  persistRemoval,
+  queryClient,
+} from '../../lib/data/client.js';
+import { dateSpan, dayMonth, plural, weekday } from '../../lib/format.js';
 import { Button, IconButton } from '../../ui/button.js';
 import { cx } from '../../ui/cx.js';
 import { LoadFailed, Notice, Skeleton } from '../../ui/feedback.js';
@@ -36,9 +47,10 @@ import { Tag } from '../../ui/tag.js';
 import { toast } from '../../ui/toast.js';
 import { BookedForm } from './book.js';
 import { closeDialog, openDialog, useDesk, useTrip } from './context.js';
-import { acceptTrip, rememberEdit, savedVersion, undo } from './edits.js';
+import { acceptTrip, rememberEdit, savedVersion, undoLast } from './edits.js';
 import {
   checkFile,
+  isBeingRead,
   keepProof,
   MAX_FILES,
   PROOF_FAILURE,
@@ -90,7 +102,9 @@ const titleOf = (proof: Proof) =>
     ? 'Booking file'
     : proof.status === 'failed'
       ? 'This file could not be read'
-      : 'Check before it goes in your plan';
+      : isBeingRead(proof)
+        ? 'Reading your file'
+        : 'Check before it goes in your plan';
 
 // --- adding files ----------------------------------------------------------------------------------
 
@@ -243,8 +257,8 @@ function Files({ itemId }: { itemId: string | null }) {
         <ProofList />
       )}
       <p className="text-sm text-slate">
-        Google Vertex AI reads the file for you. Passport, ID and card numbers are never kept. Only
-        you can open the file, and you can delete it at any time.
+        DeepSeek reads the file for you. Passport, ID and card numbers are never kept. Only you can
+        open the file, and you can delete it at any time.
       </p>
       {itemId && (
         <Button
@@ -261,7 +275,11 @@ function Files({ itemId }: { itemId: string | null }) {
 
 type Standing = { text: string; tone: 'warn' | 'ok' | 'stop' | 'neutral' };
 const REPLACED: Standing = { text: 'Replaced', tone: 'neutral' };
+const READING: Standing = { text: 'Reading', tone: 'neutral' };
 const STANDING: Record<string, Standing> = {
+  uploaded: READING,
+  validating: READING,
+  extracting: READING,
   pending_confirmation: { text: 'Check it', tone: 'warn' },
   confirmed: { text: 'In your plan', tone: 'ok' },
   failed: { text: 'Not read', tone: 'stop' },
@@ -350,7 +368,12 @@ function Review({ proof, itemId }: { proof: Proof; itemId: string | null }) {
           side === 'file' && 'max-md:hidden',
         )}
       >
-        {proof.status === 'failed' ? (
+        {isBeingRead(proof) ? (
+          <div role="status" className="flex items-center gap-3 rounded-lg bg-signal-wash p-3.5">
+            <Koper mood="busy" className="size-11 shrink-0" />
+            <p>This can take up to half a minute. You can close this and come back.</p>
+          </div>
+        ) : proof.status === 'failed' ? (
           <ByHand proof={proof} itemId={itemId} />
         ) : proof.status === 'confirmed' ? (
           <div className="flex flex-col gap-3">
@@ -384,9 +407,10 @@ function Review({ proof, itemId }: { proof: Proof; itemId: string | null }) {
 function DeleteFile({ proof }: { proof: Proof }) {
   const [sure, setSure] = useState(false);
   const remove = useMutation({
-    mutationFn: () => data().proofs.remove({ proofId: proof.id }),
-    onSuccess: ({ trip }) => {
-      acceptTrip(trip);
+    mutationFn: () =>
+      persistRemoval(() => data().proofs.remove({ proofId: proof.id }), 'NOT_FOUND'),
+    onSuccess: (answer) => {
+      if (answer) acceptTrip(answer.trip);
       queryClient.removeQueries({ queryKey: proofFileQuery(proof.id).queryKey });
       closeDialog();
       toast('File deleted');
@@ -422,7 +446,12 @@ function DeleteFile({ proof }: { proof: Proof }) {
           >
             Delete file
           </Button>
-          <Button size="sm" variant="secondary" onClick={() => setSure(false)}>
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={remove.isPending}
+            onClick={() => setSure(false)}
+          >
             Keep it
           </Button>
         </span>
@@ -503,7 +532,8 @@ function rowsOf(
     plan: string | null | undefined,
     field?: string,
   ) => add(label, page, [value(file, plan)], field);
-  const first = booking.segments[0]?.sourcePage ?? booking.stay?.sourcePage ?? 1;
+  const first =
+    booking.segments[0]?.sourcePage ?? booking.stay?.sourcePage ?? booking.ride?.sourcePage ?? 1;
   const ref = items?.map((i) => bookingOf(doc, i)?.offerRef).find(Boolean);
   const offer = ref ? doc.offers[ref] : undefined;
   const old = items?.map((i) => bookingOf(doc, i)).find(Boolean) ?? null;
@@ -535,7 +565,28 @@ function rowsOf(
     const item = items?.[0];
     row('Name', sourcePage, booking.provider, item?.label, 'provider');
     row('Check-in', sourcePage, day(checkIn), item?.startDate && day(item.startDate), 'stay');
+    if (booking.stay.checkInTime)
+      row('Room ready', sourcePage, `From ${booking.stay.checkInTime}`, null);
     row('Check-out', sourcePage, day(checkOut), item?.endDate && day(item.endDate), 'stay');
+  }
+  if (booking.ride) {
+    const { from, to, departDate, departTime, arriveTime, sourcePage } = booking.ride;
+    const item = items?.[0];
+    add(
+      `${from} to ${to}`,
+      sourcePage,
+      [
+        value(day(departDate), item?.startDate && day(item.startDate)),
+        value(
+          arriveTime ? `${departTime} – ${arriveTime}` : departTime,
+          item?.startTime && arriveTime && item.endTime
+            ? `${item.startTime} – ${item.endTime}`
+            : item?.startTime,
+        ),
+        value(booking.provider, null),
+      ],
+      'segments',
+    );
   }
   if (booking.passengers !== null) {
     const people = computeLedger(doc).travelers;
@@ -559,7 +610,7 @@ const UNSURE: Record<string, string> = {
   total: 'the price',
   passengers: 'the number of travelers',
   provider: 'the name',
-  segments: 'the flights',
+  segments: 'the times',
   stay: 'the dates',
 };
 const list = new Intl.ListFormat('en-GB');
@@ -579,12 +630,19 @@ function CheckBooking({
   const bookings = proof.extraction!.bookings;
   const booking = bookings[index]!;
   const slots = booking.segments.length || 1;
-  const type = booking.segments.length ? 'flight' : booking.stay ? 'stay' : null;
+  const type = booking.segments.length
+    ? 'flight'
+    : booking.stay
+      ? 'stay'
+      : booking.ride
+        ? 'transfer'
+        : null;
   const candidates = Object.values(doc.items).filter((i) =>
     type ? i.type === type : i.type !== 'note' && i.type !== 'flight' && i.type !== 'stay',
   );
   const [itemIds, setItemIds] = useState<string[] | null>(() => {
-    const matches = proof.matches[index] ?? [];
+    // Looked up now: the plan can have other dates than when the file was read.
+    const matches = matchProofItems(doc, booking);
     // The stop this file was added from comes first.
     const from = itemId && candidates.some((i) => i.id === itemId) ? [itemId] : [];
     return proofItems(doc, booking, [...from, ...matches.filter((m) => m !== itemId)]);
@@ -603,12 +661,31 @@ function CheckBooking({
 
   const items = itemIds?.map((i) => doc.items[i]!).filter(Boolean) ?? null;
   const old = items?.map((i) => bookingOf(doc, i)).find(Boolean) ?? null;
-  const rows = rowsOf(doc, booking, items, { read, plan: old?.amountIdr ?? null });
+  const { left, bookingId: replaced } = coveredBooking(doc, itemIds ?? []);
+  // Booked together with stops that are not in this file, so that booking stays.
+  const shared = old && !replaced ? old : null;
+  const together = Object.values(doc.items).filter(
+    (i) => shared && i.bookingId === shared.id && !itemIds?.includes(i.id),
+  );
+  const elsewhere = flightsElsewhere(doc, booking);
+  const rows = rowsOf(doc, booking, items, {
+    read,
+    plan: shared ? null : (old?.amountIdr ?? null),
+  });
   const differs = (r: Row) => r.values.some((v) => v.plan !== null);
   const differing = rows.filter(differs).length;
   const look = rows.filter((r) => differs(r) || r.unsure);
   const same = rows.filter((r) => !differs(r) && !r.unsure);
   const unsure = booking.lowConfidenceFields.map((f) => UNSURE[f] ?? f);
+  const [from, to] = [
+    booking.segments[0]?.departDate ?? booking.stay?.checkIn ?? booking.ride?.departDate,
+    booking.segments.at(-1)?.departDate ?? booking.stay?.checkOut ?? booking.ride?.departDate,
+  ];
+  const [start, end] = [doc.days[0]?.date, doc.days.at(-1)?.date];
+  const outside =
+    from && to && start && end && (from < start || to > end)
+      ? { startDate: from, endDate: to }
+      : null;
   const unknown = booking.segments
     .flatMap((s) => [s.from, s.to])
     .find((code) => airportZone(code) === null);
@@ -630,32 +707,42 @@ function CheckBooking({
     }
   }, [doc, booking, proof.id, status, itemIds, input.amountIdr]);
 
+  // Pressed again after a lost answer it is the same confirmation, and not a second one.
+  const attempt = useRef({ key: '', id: '' });
   const confirm = useMutation({
     mutationFn: async () => {
-      const mutation = newId('proof');
+      const key = JSON.stringify([proof.id, index, input]);
+      if (attempt.current.key !== key) attempt.current = { key, id: newId('proof') };
+      const mutation = attempt.current.id;
       const baseVersion = await savedVersion(id);
-      const result = await data().proofs.confirm({
-        proofId: proof.id,
-        bookingIndex: index,
-        ...input,
-        clientMutationId: mutation,
-        baseVersion,
-      });
+      const result = await persist(() =>
+        data().proofs.confirm({
+          proofId: proof.id,
+          bookingIndex: index,
+          ...input,
+          clientMutationId: mutation,
+          baseVersion,
+        }),
+      );
       if (result.status === 'error')
         throw new SnaptripError(result.error.code, result.error.message);
       acceptTrip(result.trip);
       if (result.status === 'conflict') {
-        throw new SnaptripError('CONFLICT', 'Your plan changed in another tab. Check this again');
+        throw new SnaptripError(
+          'CONFLICT',
+          'Your plan changed in another window. Check this again',
+        );
       }
       return mutation;
     },
     onSuccess: async (mutation) => {
       rememberEdit(id, mutation, `Booking of ${booking.provider}`);
+      const takeBack = undoLast(id);
       const more = index + 1 < bookings.length;
       toast({
         key: 'trip',
         message: `${booking.provider} is in your plan and locked`,
-        action: { label: 'Undo', run: () => void undo(id) },
+        action: { label: 'Undo', run: () => void takeBack() },
       });
       // The next booking of the file takes this one's place by itself.
       if (!more) closeDialog();
@@ -663,11 +750,17 @@ function CheckBooking({
     },
   });
   const discard = useMutation({
-    mutationFn: () => data().proofs.discard({ proofId: proof.id }),
+    mutationFn: () => persist(() => data().proofs.discard({ proofId: proof.id })),
     onSuccess: (gone) => {
       keepProof(gone);
       closeDialog();
-      toast(index ? 'The rest of this file was left out' : 'File not used');
+      toast(
+        gone.status === 'discarded'
+          ? 'File not used'
+          : index
+            ? 'The rest of this file was left out'
+            : 'This file is in your plan already',
+      );
     },
     onError: (error) => toast({ tone: 'problem', message: errorText(error) }),
   });
@@ -696,12 +789,49 @@ function CheckBooking({
         </Notice>
       )}
 
-      {old && isBooked(old) && old.documentId !== proof.id && (
+      {elsewhere && (
+        <Notice tone="warn" title={`These flights go to ${elsewhere}`}>
+          {`Your trip is to ${list.format(doc.brief.destinations.value)}. Check that this is the right file, or leave it out.`}
+        </Notice>
+      )}
+      {outside && !elsewhere && (
+        <Notice
+          tone="warn"
+          title={`This booking is for ${dateSpan(outside.startDate, outside.endDate)}`}
+          {...(outside.startDate < outside.endDate && {
+            action: (
+              <Button size="sm" onClick={() => openDialog({ kind: 'brief', dates: outside })}>
+                Use these dates
+              </Button>
+            ),
+          })}
+        >
+          {`Your trip is ${dateSpan(doc.days[0]!.date, doc.days.at(-1)!.date)}. The file stays here until you come back to it.`}
+        </Notice>
+      )}
+      {left.length > 0 && (
+        <Notice title={`${list.format(left.map((i) => i.label))} stays to book`}>
+          It is not in this file, so it needs a price of its own.
+        </Notice>
+      )}
+      {shared && (
+        <Notice tone="warn" title={`${shared.title} is already booked`}>
+          {`It also pays for ${list.format(together.map((i) => i.label))}, so it stays and this file becomes a booking of its own. If its price is part of ${formatIdr(shared.amountIdr ?? 0)}, enter 0.`}
+        </Notice>
+      )}
+      {old && !shared && isBooked(old) && old.documentId !== proof.id && (
         <Notice
           tone="warn"
           title={`${old.title} is already booked`}
           action={
-            <Button size="sm" variant="secondary" onClick={() => setItemIds(null)}>
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => {
+                setItemIds(null);
+                confirm.reset();
+              }}
+            >
               Add as another booking
             </Button>
           }
@@ -749,7 +879,11 @@ function CheckBooking({
         slots={slots}
         candidates={candidates}
         value={itemIds}
-        onChange={setItemIds}
+        onChange={(ids) => {
+          setItemIds(ids);
+          // What was wrong with the last choice says nothing about this one.
+          confirm.reset();
+        }}
       />
 
       <div>
@@ -824,12 +958,13 @@ function CheckBooking({
       ) : (
         ops && <Impact ops={ops} />
       )}
-      {confirm.isError && (
-        <Notice tone="stop" role="alert">
-          {errorText(confirm.error)}
-        </Notice>
-      )}
-      <div className="sticky -bottom-5 -mx-4 -mb-5 flex gap-2 foot bg-paper px-4 pt-3 pb-4 md:bottom-0 md:mx-0 md:mt-auto md:mb-0 md:px-0">
+      <div className="sticky -bottom-5 -mx-4 -mb-5 flex flex-wrap gap-2 foot bg-paper px-4 pt-3 pb-4 md:bottom-0 md:mx-0 md:mt-auto md:mb-0 md:px-0">
+        {/* With the button that was pressed, which on a phone is far below the rest. */}
+        {confirm.isError && (
+          <p role="alert" className="basis-full text-sm font-medium text-stop">
+            {errorSentence(confirm.error)}
+          </p>
+        )}
         <Button
           variant={proof.duplicateOf ? 'primary' : 'soft'}
           busy={discard.isPending}

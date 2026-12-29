@@ -102,10 +102,26 @@ function travelMinutes(doc: TripDocument, live: EphemeralLiveContext): number | 
   return total;
 }
 
-/** The stop itself is as it was; only what it costs is new. */
+/** The stop itself is as it was, apart from its pin on the map. Only what it costs is new. */
 const onlyMoney = (was: Entity, is: Entity) =>
+  groupsOf('item').every(([group, all]) => {
+    if (group === 'money') return !deepEqual(pick(was, all), pick(is, all));
+    const fields = all.filter((f) => f !== 'placeId');
+    return deepEqual(pick(was, fields), pick(is, fields));
+  });
+
+/** Found on the map, and otherwise as it was. Nobody has to read that. */
+const onlyPin = (was: Entity, is: Entity) =>
+  groupsOf('item').every(([, all]) => {
+    const fields = all.filter((f) => f !== 'placeId');
+    return deepEqual(pick(was, fields), pick(is, fields));
+  });
+
+/** Another hour of the same day. */
+const onlyTime = (was: Entity, is: Entity) =>
+  (was as { startTime?: unknown }).startTime !== (is as { startTime?: unknown }).startTime &&
   groupsOf('item').every(
-    ([group, fields]) => group === 'money' || deepEqual(pick(was, fields), pick(is, fields)),
+    ([group, fields]) => group === 'time' || deepEqual(pick(was, fields), pick(is, fields)),
   );
 
 type Fact = z.infer<typeof FactSchema>;
@@ -141,6 +157,7 @@ export function buildReceipt(
     // Several edits read as one: only what differs between the two documents counts.
     const [was, is] = [getEntity(before, entity, id), getEntity(after, entity, id)];
     if (!was && !is) continue;
+    if (entity === 'item' && was && is && !deepEqual(was, is) && onlyPin(was, is)) continue;
     let action: StoredReceipt['changes'][number]['action'];
     if (!was) action = 'added';
     else if (!is) action = 'removed';
@@ -148,7 +165,10 @@ export function buildReceipt(
     else if (entity === 'item' && change.group === 'position') {
       action = change.after.dayId === null && change.before.dayId !== null ? 'parked' : 'moved';
     } else action = 'changed';
-    if (action === 'changed' && entity === 'item' && onlyMoney(was!, is!)) action = 'priced';
+    if (action === 'changed' && entity === 'item') {
+      if (onlyMoney(was!, is!)) action = 'priced';
+      else if (onlyTime(was!, is!) && before.items[id]!.type !== 'stay') action = 'moved';
+    }
     const key = `${entity}:${id}`;
     const row = rows.get(key);
     if (row && (!['changed', 'priced'].includes(row.action) || action === 'changed')) continue;

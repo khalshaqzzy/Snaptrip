@@ -11,7 +11,7 @@ import {
   type TripDocument,
 } from '@snaptrip/shared';
 import type { Selectable } from 'kysely';
-import type { Gemini } from '../ai/gemini.js';
+import type { Reader } from '../ai/reader.js';
 import { sha256 } from '../core/crypto.js';
 import { json, type Db } from '../core/db.js';
 import { notFound } from '../core/errors.js';
@@ -19,6 +19,7 @@ import type { Log } from '../core/log.js';
 import { DAY_MS, MINUTE_MS, type Runtime } from '../core/runtime.js';
 import type { Database } from '../core/schema.js';
 import type { Units } from '../core/unit.js';
+import type { Places } from '../maps/places.js';
 import type { PrivateFiles } from '../media/files.js';
 import { problemOf, typeOf } from '../media/inspect.js';
 import { toMutationResult, type TripStore } from '../trips/trip-store.js';
@@ -40,7 +41,8 @@ export class Proofs implements OnApplicationBootstrap {
     private readonly log: Log,
     private readonly store: TripStore,
     private readonly files: PrivateFiles,
-    private readonly gemini: Gemini,
+    private readonly reader: Reader,
+    private readonly places: Places,
   ) {}
 
   /** A restart ends every reading under way. The file is still there to look at. */
@@ -68,7 +70,7 @@ export class Proofs implements OnApplicationBootstrap {
     await this.store.owned(userId, tripId);
     const type = typeOf(bytes);
     const failure = type ? await problemOf(bytes, type) : 'UNSUPPORTED';
-    if (!failure && !this.gemini.ready) throw cannotRead();
+    if (!failure && !this.reader.ready) throw cannotRead();
     const id = this.runtime.id('proof');
     // What is not a picture or a PDF is not kept at all.
     if (type) await this.files.write('proofs', tripId, id, bytes);
@@ -87,7 +89,9 @@ export class Proofs implements OnApplicationBootstrap {
     if (failure || !type) return toProof(row);
 
     try {
-      const extraction = await readBookings(this.gemini, bytes, type, userId);
+      const extraction = await readBookings(this.reader, bytes, type, userId, (fields) =>
+        this.log.warn('answer about a file does not fit', { fields }),
+      );
       const { doc } = await this.store.owned(userId, tripId);
       const found = extraction.bookings.length > 0;
       return toProof(
@@ -168,8 +172,24 @@ export class Proofs implements OnApplicationBootstrap {
     return rows.map(toProof);
   }
 
+  /** Where the hotel of a file is, so the rides to it are known. Without an answer it has no pin yet. */
+  private async hotelOnMap(userId: string, tripId: string, input: Confirm): Promise<string | null> {
+    const row = await this.db
+      .selectFrom('booking_documents')
+      .select('extraction')
+      .where('id', '=', input.proofId)
+      .executeTakeFirst();
+    const booking = row?.extraction?.bookings[input.bookingIndex];
+    if (!booking?.stay || !booking.provider) return null;
+    const { doc } = await this.store.owned(userId, tripId);
+    const cities = doc.brief.destinations.value;
+    const found = await this.places.byName(booking.provider, await this.places.around(doc), cities);
+    return found.ok ? found.value : null;
+  }
+
   async confirm(userId: string, input: Confirm): Promise<MutationResult> {
     const { trip_id: tripId } = await this.owned(userId, input.proofId);
+    const placeId = await this.hotelOnMap(userId, tripId, input);
     return this.units.run(async ({ tx }) => {
       const trip = await this.store.lock(tx, userId, tripId);
       if (await this.store.wasApplied(tx, tripId, input.clientMutationId)) {
@@ -193,6 +213,7 @@ export class Proofs implements OnApplicationBootstrap {
         amountIdr: input.amountIdr,
         documentId: row.id,
         newId: () => this.runtime.id('item'),
+        placeId,
       });
       const applied = await this.store.apply(tx, trip, ops, {
         actor: 'user',
@@ -212,17 +233,25 @@ export class Proofs implements OnApplicationBootstrap {
     });
   }
 
+  /**
+   * Leaves out what was not confirmed yet. A file that a booking of the plan came from stays with the
+   * trip, so it can still be opened and deleted. Asked twice, the answer is the same.
+   */
   async discard(userId: string, proofId: string): Promise<Proof> {
-    await this.owned(userId, proofId);
+    const known = await this.owned(userId, proofId);
+    const booking = await this.db
+      .selectFrom('bookings')
+      .select('booking_id')
+      .where('document_id', '=', proofId)
+      .executeTakeFirst();
     const row = await this.db
       .updateTable('booking_documents')
-      .set({ status: 'discarded' })
+      .set({ status: booking ? 'confirmed' : 'discarded' })
       .where('id', '=', proofId)
       .where('status', '!=', 'confirmed')
       .returningAll()
       .executeTakeFirst();
-    if (!row) throw new SnaptripError('CONFLICT', 'This booking file was already confirmed');
-    return toProof(row);
+    return toProof(row ?? { ...known, status: 'confirmed' });
   }
 
   async file(

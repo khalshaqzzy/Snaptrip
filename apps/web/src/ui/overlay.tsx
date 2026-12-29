@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from 'react';
 import { useMediaQuery } from '../lib/hooks.js';
+import { useClosedByBack } from './back.js';
 import { Button, IconButton } from './button.js';
 import { cx } from './cx.js';
 import { passToasts } from './toast.js';
@@ -68,6 +69,7 @@ export function Dialog({
   if (open !== opener.open) {
     setOpener({ ...(open ? openedBy() : opener), open });
   }
+  useClosedByBack(open, () => onOpenChange(false));
   const began = useRef(open);
   useEffect(() => {
     if (began.current !== open) passToasts();
@@ -126,11 +128,18 @@ export function Dialog({
               </IconButton>
             </RDialog.Close>
           </header>
-          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pt-px pb-5 md:px-6 md:pb-6">
+          <div
+            // A second press while it closes would do everything twice.
+            inert={!open}
+            className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pt-px pb-5 md:px-6 md:pb-6"
+          >
             {shown.children}
           </div>
           {shown.footer && (
-            <footer className="pb-safe flex flex-wrap items-center justify-end gap-2 border-t border-rule px-4 pt-3 md:px-6 md:pb-4">
+            <footer
+              inert={!open}
+              className="pb-safe flex flex-wrap items-center justify-end gap-2 border-t border-rule px-4 pt-3 md:px-6 md:pb-4"
+            >
               {shown.footer}
             </footer>
           )}
@@ -158,8 +167,10 @@ export function Menu({
 }) {
   const button = useRef<HTMLButtonElement>(null);
   const pressed = useRef(false);
+  const [open, setOpen] = useState(false);
+  useClosedByBack(open, () => setOpen(false));
   return (
-    <DropdownMenu.Root modal={false}>
+    <DropdownMenu.Root modal={false} open={open} onOpenChange={setOpen}>
       <DropdownMenu.Trigger ref={button} asChild>
         {trigger}
       </DropdownMenu.Trigger>
@@ -320,6 +331,7 @@ export function Popover({
   foot?: boolean;
   className?: string;
 }) {
+  useClosedByBack(open ?? false, () => onOpenChange?.(false));
   return (
     <RPopover.Root {...(open !== undefined && { open })} {...(onOpenChange && { onOpenChange })}>
       <RPopover.Trigger asChild>{trigger}</RPopover.Trigger>

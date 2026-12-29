@@ -13,9 +13,14 @@ export function useProofs(tripId: string) {
   return useQuery({
     queryKey: key(tripId),
     queryFn: () => data().proofs.list({ tripId }),
+    refetchInterval: ({ state }) => (state.data?.some(isBeingRead) ? 2000 : false),
     select: (all) => all.filter((p) => p.status !== 'discarded').reverse(),
   });
 }
+const READING: readonly Proof['status'][] = ['uploaded', 'validating', 'extracting'];
+/** It was closed while a file was read, or another tab added one. */
+export const isBeingRead = (proof: Proof) => READING.includes(proof.status);
+
 export function keepProof(proof: Proof): void {
   queryClient.setQueryData<Proof[]>(key(proof.tripId), (old) =>
     old?.some((p) => p.id === proof.id)

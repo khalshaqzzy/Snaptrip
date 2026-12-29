@@ -13,7 +13,7 @@ import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-
 import {
   bookingOf,
   itemsInDay,
-  lateLanding,
+  travelDay,
   slotInDay,
   type Item,
   type ModePreference,
@@ -45,6 +45,7 @@ import { RideLine } from './ride.js';
 import { MODES } from '../../lib/modes.js';
 import { ridesOfDay, roadTime, unsettled } from './rides.js';
 import { Stop } from './stop.js';
+import { whyFlying } from './when.js';
 
 function DragStop({ item, number }: { item: Item; number: number | undefined }) {
   const { active, setNodeRef, listeners, transform, transition, isDragging } = useSortable({
@@ -116,10 +117,9 @@ export function DayPanel() {
     if (!known.current.has(item.id)) known.current.set(item.id, planning.size ? arriving++ : -1);
   }
   const visits = stops.filter(({ item }) => item.type !== 'note' && item.type !== 'stay').length;
-  // An evening landing leaves time for the bed only, so there is nothing to fill.
-  const landing =
-    number === 1 && visits === 1 ? stops.find((s) => s.item.type === 'flight')?.item : undefined;
-  const landsLate = landing ? lateLanding(landing) : null;
+  // A flight can take the whole day, so there is nothing to fill.
+  const flight = number > 0 && visits === 1 ? travelDay(doc, number - 1) : null;
+  const flying = flight && whyFlying(flight, number === 1);
   const list = useFlip<HTMLOListElement>(
     dayId ?? 'ideas',
     stops.map((s) => s.item.id),
@@ -183,7 +183,11 @@ export function DayPanel() {
   const line = (ride: (typeof rides)[number] | undefined) =>
     ride && (
       <div className={cx('transition-opacity duration-150', dragged && 'opacity-30')}>
-        <RideLine ride={ride} finding={rideFinding(findings, ride.leg.from.id, ride.leg.to.id)} />
+        <RideLine
+          ride={ride}
+          finding={rideFinding(findings, ride.leg.from.id, ride.leg.to.id)}
+          told={rides.find((r) => r.problem === ride.problem) !== ride}
+        />
       </div>
     );
 
@@ -313,10 +317,10 @@ export function DayPanel() {
                 ))}
               </div>
             )}
-            {(landsLate || (visits === 0 && !settling)) && number > 0 && !working && (
+            {(flying || (visits === 0 && !settling)) && number > 0 && !working && (
               <p className="px-1 pt-1 pb-2.5 font-medium text-deep">
-                {landsLate
-                  ? `You land at ${landsLate}, so this day stays free.`
+                {flying
+                  ? `${flying}, so this day stays free.`
                   : 'Nothing planned yet. Add a stop, or ask Koper to fill the day.'}
               </p>
             )}
@@ -333,7 +337,7 @@ export function DayPanel() {
                 Add a stop
               </Button>
             )}
-            {number > 0 && visits < 2 && !landsLate && !settling && !working && (
+            {number > 0 && visits < 2 && !flying && !settling && !working && (
               <Button
                 size="sm"
                 variant="secondary"

@@ -73,7 +73,10 @@ export function rideOf(
     problem:
       updating || mode === 'CUSTOM' || (known !== null && !outdated)
         ? null
-        : (route?.message ?? 'No route found for this ride'),
+        : route && !outdated
+          ? (route.message ?? 'No route found for this ride')
+          : // Nobody has looked, for example because the connection is gone.
+            'Not checked yet',
     leaveAt:
       leave === null || late || landed !== null
         ? null

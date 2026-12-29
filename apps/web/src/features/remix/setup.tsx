@@ -2,8 +2,15 @@ import { MAX_SETUP_DAYS, type ModePreference, type PublicStorySnapshot } from '@
 import { useMutation } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { intentText, useGate } from '../../app/session.js';
-import { data, errorCode, errorText, newId, queryClient } from '../../lib/data/client.js';
+import { askAfterRefusal, intentText, useGate } from '../../app/session.js';
+import {
+  data,
+  errorCode,
+  errorSentence,
+  newId,
+  persist,
+  queryClient,
+} from '../../lib/data/client.js';
 import { plural, shortIdr } from '../../lib/format.js';
 import { useDraft } from '../../lib/hooks.js';
 import { Button } from '../../ui/button.js';
@@ -99,7 +106,8 @@ export function RemixSetup({
     mutationFn: (setup: Parameters<ReturnType<typeof data>['remix']['start']>[0]['setup']) => {
       const key = JSON.stringify(setup);
       if (attempt.current.key !== key) attempt.current = { key, id: newId('copy') };
-      return data().remix.start({ slug: story.slug, setup, clientRequestId: attempt.current.id });
+      const clientRequestId = attempt.current.id;
+      return persist(() => data().remix.start({ slug: story.slug, setup, clientRequestId }));
     },
     onSuccess: ({ trip }) => {
       attempt.current = { key: '', id: '' };
@@ -129,14 +137,12 @@ export function RemixSetup({
       transportPreference: draft.mode,
       note: draft.note.trim(),
     };
-    gate(
-      {
-        ...intentText('remix'),
-        action: { kind: 'remix', slug: story.slug, setup },
-        returnTo: location.pathname,
-      },
-      () => start.mutate(setup),
-    );
+    const wish = {
+      ...intentText('remix'),
+      action: { kind: 'remix' as const, slug: story.slug, setup },
+      returnTo: location.pathname,
+    };
+    gate(wish, () => start.mutate(setup, { onError: (error) => askAfterRefusal(error, wish) }));
   };
   const startFresh = () => {
     keepDraft({
@@ -158,7 +164,8 @@ export function RemixSetup({
   return (
     <Dialog
       open={open}
-      onOpenChange={onOpenChange}
+      // The copy is on its way, and the page goes to it as soon as it is there.
+      onOpenChange={(next) => (next || !start.isPending) && onOpenChange(next)}
       title="Plan a similar trip"
       onOpenAutoFocus={(e) => {
         // A finger gets the whole form first, not a keyboard over half of it.
@@ -171,7 +178,7 @@ export function RemixSetup({
           <p className="mr-auto text-sm text-slate max-md:hidden">
             You can change everything later
           </p>
-          <Button variant="quiet" onClick={() => onOpenChange(false)}>
+          <Button variant="quiet" disabled={start.isPending} onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
           <Button busy={start.isPending} onClick={submit} className="max-md:flex-1">
@@ -247,7 +254,7 @@ export function RemixSetup({
           people={people}
           hint={
             cost
-              ? `${COST_WAS[cost.basis]} ${shortIdr(cost.perPersonIdr * paying)} for ${plural(paying, 'traveler')}${cost.byCategory.transport ? ', rides included' : ''}${draft.infants ? ', infants not included' : ''}`
+              ? `${COST_WAS[cost.basis]} ${shortIdr(cost.perPersonIdr * paying)} for ${plural(paying, 'traveler')}${cost.byCategory.flight ? '' : ', flights not included'}${cost.byCategory.transport ? ', rides included' : ''}${draft.infants ? ', infants not included' : ''}`
               : undefined
           }
           placeholder={`e.g. ${budgetExample((cost?.perPersonIdr ?? 2_500_000) * paying)}`}
@@ -266,6 +273,7 @@ export function RemixSetup({
           )}
         </Field>
         {start.isError &&
+          errorCode(start.error) !== 'UNAUTHORIZED' &&
           (errorCode(start.error) === 'GONE' ? (
             <Notice
               tone="warn"
@@ -281,7 +289,7 @@ export function RemixSetup({
             </Notice>
           ) : (
             <Notice tone="stop" role="alert">
-              {errorText(start.error)}
+              {errorSentence(start.error)}
             </Notice>
           ))}
         <button type="submit" className="sr-only" tabIndex={-1} aria-hidden>

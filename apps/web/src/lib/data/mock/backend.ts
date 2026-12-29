@@ -15,6 +15,7 @@ import {
   proofConfirmOps,
   remixDiff,
   restoreStopOps,
+  stopTimes,
   SnaptripError,
   storyCards,
   tripFromSetup,
@@ -169,7 +170,8 @@ export class MockBackend {
           this.state.session = null;
           this.flags.write({ ...flags, expireSession: false });
           this.save();
-          throw new SnaptripError('UNAUTHORIZED', 'Your session expired. Sign in again.');
+          this.options.onSessionEnded?.();
+          throw new SnaptripError('UNAUTHORIZED', 'Sign in to continue');
         }
         if (name === 'trips.applyOps' && (flags.failSave ?? 0) > 0) {
           this.flags.write({ ...flags, failSave: flags.failSave! - 1 });
@@ -185,6 +187,7 @@ export class MockBackend {
         }
         const { session } = this.state;
         if (endpoint.access !== 'public' && !session) {
+          this.options.onSessionEnded?.();
           throw new SnaptripError('UNAUTHORIZED', 'Sign in to continue');
         }
         if (endpoint.access === 'operator' && !session!.isOperator) {
@@ -419,7 +422,8 @@ export class MockBackend {
     suggestions: string[] = [],
   ): void {
     Object.assign(this.state.runs[runId]!, { status, endedAt: this.now() });
-    this.emit(runId, 'run.finished', { status, receipt, message, suggestions });
+    const { version } = this.state.trips[this.state.runs[runId]!.tripId]!.doc;
+    this.emit(runId, 'run.finished', { status, receipt, message, suggestions, version });
   }
 
   private startRun(
@@ -697,10 +701,12 @@ export class MockBackend {
     runId,
     afterSeq,
     signal,
+    ended,
   }: {
     runId: string;
     afterSeq: number;
     signal?: AbortSignal;
+    ended?: boolean;
   }) {
     const run = this.owned(this.state.runs[runId]);
     const changed = () =>
@@ -722,7 +728,7 @@ export class MockBackend {
           // Drops the first connection midway so reconnecting is exercised.
           dropAfter: run.disconnect && connections++ === 0 ? 3 : null,
         }),
-      { afterSeq, ...(signal && { signal }) },
+      { afterSeq, ...(signal && { signal }), ...(ended && { ended }) },
     );
   }
 
@@ -872,6 +878,7 @@ export class MockBackend {
     const originals = Object.fromEntries(Object.values(doc.items).map((i) => [i.id, i.label]));
     const record = this.addTrip(doc, {
       originals,
+      times: stopTimes(doc),
       checked: [],
       reasons: {},
       source: { slug, title: story.title, costs: story.costSummary },
@@ -928,8 +935,9 @@ export class MockBackend {
         state: 'rejected',
         slug: null,
         reason: rejectedPhoto
-          ? 'A photo caption did not pass the community safety check.'
-          : 'This story title did not pass the community safety check.',
+          ? 'A photo caption did not pass the community safety check'
+          : 'This story title did not pass the community safety check',
+        about: rejectedPhoto ? 'photo' : 'title',
         photoId: rejectedPhoto?.id ?? null,
         dueAt: null,
         pendingInput: null,
@@ -950,6 +958,7 @@ export class MockBackend {
       state: 'published_public',
       slug,
       reason: null,
+      about: null,
       photoId: null,
       dueAt: null,
       pendingInput: null,
@@ -1279,10 +1288,9 @@ export class MockBackend {
       },
       discard: ({ proofId }) => {
         const proof = this.proof(proofId);
-        if (proof.status === 'confirmed') {
-          throw new SnaptripError('CONFLICT', 'This booking file was already confirmed');
-        }
-        proof.status = 'discarded';
+        const { doc } = this.trip(proof.tripId);
+        const used = Object.values(doc.bookings).some((b) => b.documentId === proof.id);
+        if (proof.status !== 'confirmed') proof.status = used ? 'confirmed' : 'discarded';
         return this.publicProof(proof);
       },
       file: ({ proofId }) => {
@@ -1460,6 +1468,7 @@ export class MockBackend {
           state: 'checking',
           slug: null,
           reason: null,
+          about: null,
           photoId: null,
           dueAt: Date.now() + (slowCheck ? SLOW_CHECK_MS : PUBLISH_CHECK_MS),
           pendingInput: {
@@ -1487,6 +1496,7 @@ export class MockBackend {
               state: 'unpublished',
               slug: null,
               reason: null,
+              about: null,
               photoId: null,
               dueAt: null,
               pendingInput: null,
@@ -1509,6 +1519,7 @@ export class MockBackend {
               state: 'hidden_by_operator',
               slug: null,
               reason: 'Removed by a moderator.',
+              about: null,
               photoId: null,
               dueAt: null,
               pendingInput: null,
@@ -1528,7 +1539,7 @@ export class MockBackend {
         const record = this.trip(tripId);
         const original = record.remix?.originals[itemId];
         if (!original) throw new SnaptripError('NOT_FOUND', 'There is no original stop to restore');
-        const ops = restoreStopOps(record.doc, itemId, original);
+        const ops = restoreStopOps(record.doc, itemId, original, record.remix?.times?.[itemId]);
         return this.userMutation(record, ops, clientMutationId, record.doc.version);
       },
     },

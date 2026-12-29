@@ -1,5 +1,6 @@
 import type { LatLng } from './common.js';
 import type { KnownRegion } from './transport.js';
+import type { TripDocument } from './trip.js';
 
 // Public facts about cities and airports, written by hand. Nothing here comes from a provider.
 
@@ -252,6 +253,21 @@ export function isGroundOnlyPair(origin: string | null, destination: string | nu
   const a = origin.trim().toLowerCase();
   const b = destination.trim().toLowerCase();
   return a === b || GROUND_PAIRS.has(a < b ? `${a}|${b}` : `${b}|${a}`);
+}
+
+/**
+ * Whether a trip needs a flight that is not in it, so that what is left of the budget is not all there
+ * is to spend. A train or a drive on the first day is another way there.
+ */
+export function lacksFlight(doc: TripDocument): boolean {
+  const [from, to] = [doc.brief.origin.value, doc.brief.destinations.value[0] ?? null];
+  const airports = [airportForCity(from), airportForCity(to)];
+  if (!airports[0] || !airports[1] || airports[0] === airports[1]) return false;
+  if (isGroundOnlyPair(from, to)) return false;
+  const first = doc.days[0]?.id;
+  return !Object.values(doc.items).some(
+    (i) => i.type === 'flight' || (i.type === 'transfer' && i.dayId === first && first),
+  );
 }
 
 const INDONESIA = /^Asia\/(Jakarta|Pontianak|Makassar|Jayapura)$/;

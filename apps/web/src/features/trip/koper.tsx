@@ -14,7 +14,8 @@ import {
 } from '@phosphor-icons/react';
 import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { data, errorText, queryClient } from '../../lib/data/client.js';
+import { data, errorSentence, errorText, persist, queryClient } from '../../lib/data/client.js';
+import { useSessionEnded } from '../../app/session.js';
 import { useMediaQuery } from '../../lib/hooks.js';
 import { mediaUrl } from '../../lib/data/media.js';
 import { formatIdr, minutes, plural, shortIdr, signedIdr, dateSpan } from '../../lib/format.js';
@@ -41,6 +42,7 @@ import {
   tellingChanges,
   valueText,
 } from './changes.js';
+import { SignedOut } from '../account/gate.js';
 import { usePlacePhoto } from '../explore/queries.js';
 import { openDialog, setDesk, showItem, useDesk, useTrip, type Trip } from './context.js';
 import { DayDot } from './daydot.js';
@@ -58,6 +60,9 @@ import {
   sendMessage,
   stopRun,
   toUndo,
+  asksToUndo,
+  catchUp,
+  changedElsewhere,
   undoTurn,
 } from './runs.js';
 import { LeftBar } from './leftbar.js';
@@ -72,6 +77,7 @@ export function useApprovals() {
   return useQuery({
     queryKey: ['approvals', id, doc.version],
     queryFn: () => data().approvals.list({ tripId: id }),
+    refetchOnWindowFocus: 'always',
     placeholderData: keepPreviousData,
   });
 }
@@ -84,9 +90,10 @@ export const openTurn = (turns: readonly Turn[], approvals: readonly Approval[] 
 
 export function moodOf(koper: KoperState, asks: boolean): KoperMood {
   const last = koper.turns.at(-1);
+  if (koper.lost) return 'worried';
   if (koper.active || koper.sending) return 'busy';
   if (asks) return 'asking';
-  if (last?.end?.status === 'failed' || koper.lost) return 'worried';
+  if (last?.end?.status === 'failed') return 'worried';
   return 'ready';
 }
 
@@ -217,7 +224,11 @@ export function KoperPanel({ koper }: { koper: KoperState }) {
               <Skeleton className="h-24 rounded-xl" />
             </div>
           ) : koper.failed ? (
-            <LoadFailed what="The conversation" onRetry={koper.retryLoad} />
+            <LoadFailed
+              what="The conversation"
+              message={errorSentence(koper.failed)}
+              onRetry={koper.retryLoad}
+            />
           ) : (
             <>
               {koper.earlier > 0 && (
@@ -232,14 +243,8 @@ export function KoperPanel({ koper }: { koper: KoperState }) {
               )}
               {turns.length === 0 && !sending && <Start />}
               <ol ref={lines} className="flex flex-col gap-5">
-                {turns.map((t, i) => (
-                  <TurnView
-                    key={t.run.id}
-                    turn={t}
-                    last={t === last && !sending}
-                    answers={/^use /i.test(sending?.prompt ?? turns[i + 1]?.run.prompt ?? '')}
-                    koper={koper}
-                  />
+                {turns.map((t) => (
+                  <TurnView key={t.run.id} turn={t} last={t === last && !sending} koper={koper} />
                 ))}
                 {sending && (
                   <li className="flex flex-col gap-3">
@@ -307,12 +312,15 @@ function StillOpen({ approval, runId }: { approval: Approval; runId: string }) {
 
 /** Reads progress out once per step instead of word by word. */
 function Announcer({ turn, asks }: { turn: Turn | undefined; asks: boolean }) {
+  const pick = turn?.question?.choices.find((c) => c.id === turn.question!.suggestedId);
   const text = !turn
     ? ''
     : isWorking(turn)
-      ? `Koper: ${activity(turn)}`
+      ? turn.retry
+        ? retryText(turn.retry)
+        : `Koper: ${activity(turn)}`
       : asks
-        ? `Koper is waiting for you. ${turn.question?.question ?? turn.end?.message ?? ''}`
+        ? `Koper is waiting for you. ${turn.question?.question ?? turn.end?.message ?? ''}${pick ? ` Koper’s pick is ${pick.label}.` : ''}`
         : (turn.end?.message ?? '');
   return (
     <p role="status" className="sr-only">
@@ -486,13 +494,11 @@ function scopeName({ doc }: Trip, scope: RunScope | null): string | null {
 function TurnView({
   turn,
   last,
-  answers,
   koper,
 }: {
   turn: Turn;
   last: boolean;
   /** The next message picked one of the choices of this one. */
-  answers: boolean;
   koper: KoperState;
 }) {
   const trip = useTrip();
@@ -568,13 +574,18 @@ function TurnView({
             onShown={() => setTold(true)}
           />
         )}
-        {turn.question && last && <Choices turn={turn} />}
-        {turn.question && !last && !answers && (
-          <p className="text-sm text-slate">You went on without an answer.</p>
+        {turn.text !== '' && !spoken && (
+          <details className="group text-sm text-slate">
+            <summary className="hit w-fit cursor-pointer rounded-sm font-medium hover:text-ink">
+              What Koper said about it
+            </summary>
+            <p className="mt-1.5 whitespace-pre-line">{turn.text}</p>
+          </details>
         )}
+        {turn.question && last && <Choices turn={turn} />}
         {koper.lost && working && (
           <EndNote
-            text="The connection was lost. Koper keeps working."
+            text="The connection was lost. Koper may be done by now."
             action="Connect again"
             onAction={() => reconnect(trip.id)}
           />
@@ -615,26 +626,33 @@ function TurnView({
                 )}
               </div>
             )}
-            {last && !pending && end && end.suggestions.length + open.length > 0 && (
-              <div className="flex flex-wrap gap-1.5">
-                {open.length > 0 && <PlanRest days={open} />}
-                {end.suggestions
-                  .filter((s) => !(open.length && /^fill /i.test(s)))
-                  .slice(0, open.length ? 1 : 2)
-                  .filter((s) => possible(trip, s) && !(turn.offers && /^compare flights/i.test(s)))
-                  .map((s) => (
-                    <Button
-                      key={s}
-                      size="sm"
-                      variant="soft"
-                      className="h-auto min-h-8 py-1 text-left whitespace-normal!"
-                      onClick={() => followUp(trip, s)}
-                    >
-                      {s}
-                    </Button>
-                  ))}
-              </div>
-            )}
+            {last &&
+              !pending &&
+              !turn.undone &&
+              answered?.status !== 'rejected' &&
+              end &&
+              end.suggestions.length + open.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {open.length > 0 && <PlanRest days={open} />}
+                  {end.suggestions
+                    .filter((s) => !(open.length && /^(fill|isi) /i.test(s)))
+                    .slice(0, open.length ? 1 : 2)
+                    .filter(
+                      (s) => possible(trip, s) && !(turn.offers && /^compare flights/i.test(s)),
+                    )
+                    .map((s) => (
+                      <Button
+                        key={s}
+                        size="sm"
+                        variant="soft"
+                        className="h-auto min-h-8 py-1 text-left whitespace-normal!"
+                        onClick={() => followUp(trip, s)}
+                      >
+                        {s}
+                      </Button>
+                    ))}
+                </div>
+              )}
           </div>
         )}
       </div>
@@ -724,22 +742,38 @@ function LooseEnds({ findings }: { findings: Diagnostic[] }) {
   );
 }
 
+const STAYS = /^((compare (the )?|find a cheaper )stays?|bandingkan (penginapan|hotel))$/i;
+/** Another look at the fares for this trip. With more words, such as other hours, it is for Koper. */
+const FARES =
+  /^(compare (the )?(flights|fares)|bandingkan (penerbangan|tiket)|(search|find|check|look for) (the )?(flights|fares)( again| now)?|(cek|cari) (tiket|penerbangan|pesawat|tiket pesawat)( lagi)?)$/i;
+const BOOK = /^(book the (stay|flights)|pesan (penginapan|hotel|penerbangan|tiket pesawat))$/i;
 /** Whether a suggestion still has something to work on. */
-const possible = ({ doc }: Trip, text: string) =>
-  !/^(compare|find a cheaper) stay/i.test(text) || openStay(doc) !== undefined;
+const possible = ({ doc }: Trip, text: string) => !STAYS.test(text) || openStay(doc) !== undefined;
 
 /** A suggestion the page can do itself opens that place; anything else is the next message. */
 function followUp(trip: Trip, text: string, scope: RunScope | null = null): void {
-  const stay = openStay(trip.doc);
-  if (/^compare flights/i.test(text)) openDialog({ kind: 'flights' });
-  else if (stay && /^(compare|find a cheaper) stay/i.test(text)) {
-    openDialog({ kind: 'stays', itemId: stay.id });
-  } else if (/^book the (stay|flights)/i.test(text)) {
-    const type = /stay/i.test(text) ? 'stay' : 'flight';
-    const item = Object.values(trip.doc.items).find((i) => i.type === type);
-    if (item) openDialog({ kind: 'book', itemId: item.id });
-  } else if (/^review changes/i.test(text)) openDialog({ kind: 'remix' });
+  const place = placeOf(trip.doc, text);
+  if (place) openDialog(place);
+  else if (/^(review changes|lihat perubahan)/i.test(text)) openDialog({ kind: 'remix' });
   else void sendMessage(trip.id, text, scope);
+}
+/** The window that does what these words ask for. */
+function placeOf(doc: TripDocument, said: string): Parameters<typeof openDialog>[0] | null {
+  // “Compare stays in Bali” says nothing new on a trip to Bali. Any other word is a wish.
+  const text = doc.brief.destinations.value
+    .reduce(
+      (rest, city) =>
+        rest.toLowerCase().endsWith(` ${city.toLowerCase()}`) ? rest.slice(0, -city.length) : rest,
+      said.trim().replace(/[.!?]+$/, ''),
+    )
+    .replace(/\s+(?:in|to|for|di|ke|untuk)\s*$/i, '');
+  if (FARES.test(text)) return { kind: 'flights' };
+  const stay = openStay(doc);
+  if (stay && STAYS.test(text)) return { kind: 'stays', itemId: stay.id };
+  if (!BOOK.test(text)) return null;
+  const type = /stay|penginapan|hotel/i.test(text) ? 'stay' : 'flight';
+  const item = Object.values(doc.items).find((i) => i.type === type);
+  return item ? { kind: 'book', itemId: item.id } : null;
 }
 
 function EndNote({
@@ -769,11 +803,17 @@ const CHECKED: Record<string, string> = {
   get_place_details: 'opening hours',
 };
 
+/** Koper reads the plan before every answer. That is no check of anything. */
+const READING = 'read_trip';
+
 /** How long a run took, unless that says nothing: it waited for a computer that was asleep. */
 function secondsOf(from: string, to: string | null): number | null {
   const seconds = to ? Math.round((Date.parse(to) - Date.parse(from)) / 1000) : 0;
   return seconds > 0 && seconds < 3600 ? seconds : null;
 }
+
+export const retryText = ({ attempt, of }: NonNullable<Turn['retry']>) =>
+  `Koper is busy right now. Trying again, ${attempt} of ${of}.`;
 
 /** What is being done while it happens; one line about it afterwards. */
 function Work({ turn, working, last }: { turn: Turn; working: boolean; last: boolean }) {
@@ -800,9 +840,11 @@ function Work({ turn, working, last }: { turn: Turn; working: boolean; last: boo
     setSeen(new Date().toISOString());
     if (!early) setOpen(false);
   }, [busy, early]);
-  const waiting = quiet && (
+  const waiting = working && (turn.retry !== null || quiet) && (
     <p className="mt-2 animate-fade text-sm text-slate">
-      Still working. You can leave this page, and the plan will be here.
+      {turn.retry
+        ? retryText(turn.retry)
+        : 'Still working. You can leave this page, and the plan will be here.'}
     </p>
   );
   // One thing at a time is already in the headline.
@@ -813,7 +855,10 @@ function Work({ turn, working, last }: { turn: Turn; working: boolean; last: boo
   // What did not answer was not checked. The answer says so itself.
   const answered = tools.filter((t) => t.state === 'ok');
   if (end?.status === 'completed' && !answered.length && !steps.length) return waiting || null;
-  const all = [...new Set(answered.map((t) => CHECKED[t.tool] ?? 'details'))];
+  if (!steps.length && tools.every((t) => t.tool === READING)) return waiting || null;
+  const all = [
+    ...new Set(answered.filter((t) => t.tool !== READING).map((t) => CHECKED[t.tool] ?? 'details')),
+  ];
   // Four things do not fit on one line, and the advice is the least of them.
   const names = all.length > 3 ? all.filter((n) => n !== CHECKED.web_research) : all;
   const checked = names.length
@@ -935,7 +980,10 @@ function Choices({ turn, onPage = false }: { turn: Turn; onPage?: boolean }) {
             place={/^(?:where|which area)\b/i.test(turn.question!.question)}
           />
           <span className="min-w-0 flex-1">
-            <span className="block font-semibold">{c.label}</span>
+            <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-semibold">
+              {c.label}
+              {c.id === turn.question!.suggestedId && <Tag>Koper’s pick</Tag>}
+            </span>
             {c.detail && <span className="block text-sm text-slate">{c.detail}</span>}
           </span>
           <CaretRightIcon weight="bold" className="size-3.5 shrink-0 text-slate" aria-hidden />
@@ -982,16 +1030,17 @@ function OffersCard({ offers: { offers, source } }: { offers: NonNullable<Turn['
         <p className="font-semibold">
           {best
             ? `${plural(offers.length, 'flight')} from ${shortIdr(best.amountIdr)}`
-            : booked
-              ? 'Your booked fare stays as it is'
-              : flights.length
-                ? 'Your plan keeps its estimate'
-                : 'Your plan is unchanged'}
+            : 'No live fare this time'}
         </p>
         {best && (
           <p className="text-sm text-slate">
             For {plural(best.travelers, 'traveler')}
             {source === 'cached' && ', from an earlier check'}
+          </p>
+        )}
+        {!best && flights.length > 0 && (
+          <p className="text-sm text-slate">
+            {booked ? 'Your booked flight stays as it is' : 'Your plan keeps its estimate'}
           </p>
         )}
       </div>
@@ -1002,33 +1051,42 @@ function OffersCard({ offers: { offers, source } }: { offers: NonNullable<Turn['
   );
 }
 
+const SOURCES_SHOWN = 3;
+
+/** Page titles are written for search engines, so each gets one line and its site stays readable. */
 function Research({ research }: { research: NonNullable<Turn['research']> }) {
+  const [all, setAll] = useState(false);
+  const { citations } = research;
+  const more = citations.length - SOURCES_SHOWN;
   return (
     <div className="rounded-lg bg-mist px-3 py-2.5 text-sm">
       <p className="font-medium">Sources</p>
       <ul className="mt-1 flex flex-col gap-1">
-        {research.citations.map((c) => (
+        {(all || more <= 1 ? citations : citations.slice(0, SOURCES_SHOWN)).map((c) => (
           <li key={c.url}>
             <a
               href={c.url}
               target="_blank"
               rel="noreferrer"
-              className="text-signal hover:underline"
+              title={c.title}
+              className="group flex min-w-0 gap-1.5"
             >
-              {c.title}
-            </a>{' '}
-            <span className="text-slate">{new URL(c.url).hostname.replace(/^www\./, '')}</span>
+              <span className="min-w-0 truncate text-signal group-hover:underline">{c.title}</span>
+              <span className="max-w-[45%] shrink-0 truncate text-slate">
+                {new URL(c.url).hostname.replace(/^www\./, '')}
+              </span>
+            </a>
           </li>
         ))}
       </ul>
-      {research.searchSuggestionsHtml && (
-        // Google asks for this markup unchanged. The sandbox keeps it from touching the page.
-        <iframe
-          title="Google Search suggestions"
-          sandbox="allow-popups allow-popups-to-escape-sandbox"
-          srcDoc={research.searchSuggestionsHtml}
-          className="mt-2 h-14 w-full rounded-sm bg-paper ring-1 ring-rule"
-        />
+      {!all && more > 1 && (
+        <button
+          type="button"
+          onClick={() => setAll(true)}
+          className="hit mt-1 font-medium text-slate transition-colors hover:text-ink"
+        >
+          Show {more} more
+        </button>
       )}
     </div>
   );
@@ -1207,6 +1265,7 @@ type ChangeRowData = ReturnType<typeof tellingChanges>[number];
 function Receipt({ turn }: { turn: Turn }) {
   const { id, doc } = useTrip();
   const [all, setAll] = useState(false);
+  const [sure, setSure] = useState(false);
   const stopsPerDay =
     turn.receipt!.stopsPerDay ??
     doc.days.map((d) => itemsInDay(doc, d.id).filter((s) => s.type !== 'note').length);
@@ -1215,12 +1274,14 @@ function Receipt({ turn }: { turn: Turn }) {
   const rows = tellingChanges(receipt);
   const kept = receipt.protectedIds.length;
   const common = rows[0]?.action;
-  const added = rows.filter((r) => r.entity === 'item' && r.action === 'added').length;
+  // Notes are no stops, in the days below neither.
+  const isStop = (r: ChangeRowData) => r.entity === 'item' && r.stop?.type !== 'note';
+  const added = rows.filter((r) => isStop(r) && r.action === 'added').length;
   // A whole new plan reads as its days. Its stops are on the page already.
   const draft =
     added > SHORT &&
     (daysIn(turn) || receipt.changes.some((c) => c.entity === 'brief')) &&
-    added === rows.filter((r) => r.entity === 'item').length;
+    added === rows.filter(isStop).length;
   const about = rows.find((r) => r.entity === 'brief');
   // More people or nights change prices too, but the traveler asked for one thing.
   const details =
@@ -1275,8 +1336,29 @@ function Receipt({ turn }: { turn: Turn }) {
       </section>
     );
   }
-  const undo = (
-    <Button size="sm" variant="secondary" busy={undoing.isPending} onClick={() => undoing.mutate()}>
+  // Under a whole plan that was worked on since, one press would leave stops without a trip around them.
+  const much = draft && doc.version > (turn.end?.version ?? Infinity);
+  const undo = sure ? (
+    <span className="flex gap-1.5">
+      <Button
+        size="sm"
+        variant="secondary"
+        disabled={undoing.isPending}
+        onClick={() => setSure(false)}
+      >
+        Keep it
+      </Button>
+      <Button size="sm" variant="danger" busy={undoing.isPending} onClick={() => undoing.mutate()}>
+        Take back the plan
+      </Button>
+    </span>
+  ) : (
+    <Button
+      size="sm"
+      variant="secondary"
+      busy={undoing.isPending}
+      onClick={() => (much ? setSure(true) : undoing.mutate())}
+    >
       Undo
     </Button>
   );
@@ -1327,7 +1409,7 @@ function Receipt({ turn }: { turn: Turn }) {
               row={row}
               version={turn.version}
               // Most rows say the same, so only the odd one out says what happened to it.
-              action={row.action === common ? null : ACTION[row.action]}
+              action={row.action === common && row.action !== 'removed' ? null : ACTION[row.action]}
             />
           ))}
         </ul>
@@ -1384,7 +1466,7 @@ function keptText(doc: TripDocument, approval: Approval): string {
 /** Answers a proposal, by its button or in words. */
 async function decideOn(tripId: string, turn: Turn, approvalId: string, how: 'approve' | 'reject') {
   await savedVersion(tripId);
-  const { approval, trip } = await data().approvals[how]({ approvalId });
+  const { approval, trip } = await persist(() => data().approvals[how]({ approvalId }));
   const asked = turn.approvals.find((a) => a.id === approvalId);
   // The answer and the changed plan arrive together, or the card would show the plan of afterwards as
   // a proposal without any change.
@@ -1403,6 +1485,20 @@ async function decideOn(tripId: string, turn: Turn, approvalId: string, how: 'ap
     rememberEdit(tripId, turn.run.turnId, outcomeText(trip, approval, asked?.receipt), () =>
       undoTurn(tripId, turn),
     );
+  }
+  // Answered the other way in another window, which counts.
+  if (how === 'reject' && approval.status === 'approved') {
+    toast({
+      message: 'You approved this in another window already. Undo takes it back',
+      tone: 'info',
+      key: 'trip',
+    });
+  } else if (how === 'approve' && approval.status === 'rejected') {
+    toast({
+      message: 'You kept your plan in another window already. Ask again to change it',
+      tone: 'info',
+      key: 'trip',
+    });
   }
   void queryClient.invalidateQueries({ queryKey: ['approvals', tripId] });
 }
@@ -1432,8 +1528,13 @@ function ApprovalCard({
       false);
   const decide = useMutation({
     mutationFn: (how: 'approve' | 'reject') => decideOn(id, turn, asked.id, how),
-    onError: (error) => toast({ message: errorText(error), tone: 'problem' }),
   });
+  // Next to the buttons, which a message over the page would cover on a phone.
+  const failed = decide.isError && (
+    <p role="alert" className="mt-2 text-sm font-medium text-stop">
+      {errorSentence(decide.error)}
+    </p>
+  );
   const undoing = useMutation({ mutationFn: () => undoTurn(id, turn, true) });
   if (!approval) return <Skeleton className="h-28 rounded-lg" />;
   if (approval.status !== 'pending') {
@@ -1614,6 +1715,7 @@ function ApprovalCard({
             </ul>
           </>
         )}
+        {failed}
         <div className="mt-3 flex flex-wrap gap-1.5">
           {risky ? keep : approve}
           {risky ? approve : keep}
@@ -1668,6 +1770,7 @@ function ApprovalCard({
           Your ticket stays the same. Change the flight with the airline first.
         </p>
       )}
+      {failed}
       {/* The best way out takes a row of its own when three do not fit in one. */}
       <div
         className={cx(
@@ -1683,6 +1786,9 @@ function ApprovalCard({
   );
 }
 
+/** With more words there is a wish in them, and that is for Koper. */
+const FEW_WORDS = 4;
+
 // --- writing ---------------------------------------------------------------------------------------
 
 function Composer({ koper }: { koper: KoperState }) {
@@ -1693,12 +1799,27 @@ function Composer({ koper }: { koper: KoperState }) {
   const approvals = useApprovals().data;
   const { active, sending, problem } = koper;
   const [stopping, setStopping] = useState<string | null>(null);
+  const ended = useSessionEnded();
+  // On wide screens the page beside it says so, but it can be scrolled away from there.
+  const [refused, setRefused] = useState(false);
   const about = scopeName(trip, scope);
 
   const submit = async () => {
     const message = text.trim();
     if (!message || sending) return;
+    // What came before decides what a short answer is about, so it waits for that.
+    if (koper.loading) return useCompose.setState({ send: true });
     useCompose.setState({ text: '', scope: null, send: false });
+    // In a window that was left open, the last change on screen may not be the last one.
+    if (asksToUndo(message) && (await catchUp(trip.id))) {
+      useCompose.setState({ text: message, scope });
+      toast({
+        message: 'There is a newer answer from another window. Send again to undo that one',
+        tone: 'info',
+        key: 'trip',
+      });
+      return;
+    }
     const last = koper.turns.at(-1);
     // "Yes" answers a proposal, also after a question in between. A bare "ok" only right below it.
     const open = openTurn(koper.turns, approvals);
@@ -1707,6 +1828,18 @@ function Composer({ koper }: { koper: KoperState }) {
     // "Undo that" is the Undo button of the last change, said in words. Right below a proposal,
     // "cancel that" is about the proposal.
     const back = reply === 'reject' && open === last ? null : toUndo(trip.id, message, approvals);
+    if (back && (await changedElsewhere(trip.id))) {
+      useCompose.setState({ text: message, scope });
+      toast({
+        message:
+          'The last change was made by hand, and not from this page. Change it back in the plan',
+        tone: 'info',
+        key: 'trip',
+      });
+      return;
+    }
+    const place = message.split(/\s+/).length <= FEW_WORDS && placeOf(trip.doc, message);
+    if (place) return openDialog(place);
     if (back === 'by hand') return undo(trip.id);
     if (back?.whole) {
       // Every stop would go, and two words are too few to be sure of that.
@@ -1738,9 +1871,9 @@ function Composer({ koper }: { koper: KoperState }) {
       return;
     }
     // Whatever goes wrong, the words come back.
-    if (!(await sendMessage(trip.id, message, scope)) && !useCompose.getState().text) {
-      useCompose.setState({ text: message, scope });
-    }
+    const sent = await sendMessage(trip.id, message, scope);
+    setRefused(!sent);
+    if (!sent && !useCompose.getState().text) useCompose.setState({ text: message, scope });
   };
   // A button elsewhere already said everything. During a run it waits for the traveler's word.
   useEffect(() => {
@@ -1773,13 +1906,20 @@ function Composer({ koper }: { koper: KoperState }) {
       onSubmit={(e) => {
         e.preventDefault();
         if (active && !text.trim()) {
-          setStopping(active.run.id);
-          void stopRun(active.run.id);
+          const { id } = active.run;
+          setStopping(id);
+          // When the request is lost, the button has to be there for another try.
+          void stopRun(id).then((sent) => !sent && setStopping((now) => (now === id ? null : now)));
           keepFocus();
         } else void submit();
       }}
     >
-      {problem && (
+      {ended && (
+        <SignedOut className={cx('mb-2', !refused && 'lg:hidden')}>
+          Sign in to talk to Koper. Your message is kept.
+        </SignedOut>
+      )}
+      {problem && !ended && (
         <div
           role="alert"
           className="mb-2 flex items-start gap-2 rounded-md bg-stop-wash py-2 pr-1.5 pl-3 text-sm"
@@ -1837,7 +1977,11 @@ function Composer({ koper }: { koper: KoperState }) {
           />
           <SendButton
             mode={!active ? 'send' : text.trim() ? 'both' : 'stop'}
-            busy={sending !== null || (active !== null && stopping === active.run.id)}
+            busy={
+              sending !== null ||
+              (send && koper.loading) ||
+              (active !== null && stopping === active.run.id)
+            }
             disabled={!active && !text.trim()}
           />
         </div>

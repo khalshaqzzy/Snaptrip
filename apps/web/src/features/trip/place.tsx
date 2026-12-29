@@ -64,7 +64,7 @@ export function PlaceSearch({ item }: { item: Item }) {
   return (
     <div className="flex flex-col gap-2 rounded-lg bg-mist p-2.5">
       <label className="flex flex-col gap-1.5 text-sm">
-        Add its place to see it on the map, with rides and opening hours.
+        {`Add its place to see it on the map, with ${item.type === 'stay' ? 'the rides to it' : 'rides and opening hours'}.`}
         <span className="relative">
           <MagnifyingGlassIcon
             aria-hidden

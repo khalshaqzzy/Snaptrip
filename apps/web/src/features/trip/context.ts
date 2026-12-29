@@ -15,9 +15,9 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { createContext, use, useMemo, useRef } from 'react';
 import { create } from 'zustand';
 import { dayOfMonth, weekday } from '../../lib/format.js';
-import { useDebounced, useNow } from '../../lib/hooks.js';
+import { useDebounced, useNow, useOnline } from '../../lib/hooks.js';
 import type { StripDay } from '../../ui/day.js';
-import { edit, liveQuery } from './edits.js';
+import { edit, liveQuery, useEdits } from './edits.js';
 import { dayNumber } from './when.js';
 
 export type View = 'plan' | 'map' | 'budget';
@@ -37,10 +37,11 @@ interface Desk {
   dialog: Dialogs | null;
 }
 export type Dialogs =
-  | { kind: 'brief' }
+  /** With `dates`, the form starts with those instead of the ones of the trip. */
+  | { kind: 'brief'; dates?: { startDate: string; endDate: string } }
   | { kind: 'add'; dayId: string | null; type?: ItemType }
   | { kind: 'ride'; legId: string }
-  | { kind: 'flights' }
+  | { kind: 'flights'; again?: boolean }
   | { kind: 'remix' }
   /** Booking sites for a flight or stay; `fresh` right after it was chosen. */
   | { kind: 'book'; itemId: string; fresh?: true }
@@ -100,6 +101,9 @@ export function useTripModel(
     ...liveQuery(id, version),
     placeholderData: keepPreviousData,
   });
+  const online = useOnline();
+  const { failure, clash } = useEdits(id);
+  const stuck = !online || failure !== null || clash !== null;
   const now = useNow();
   const fetched = query.data;
   // A ride that was known a moment ago still is after an undo. In memory only, and checked again.
@@ -114,7 +118,9 @@ export function useTripModel(
       id,
       doc,
       live,
-      checking: query.isFetching || version !== savedVersion || doc.version !== savedVersion,
+      // Without a connection, or with edits that could not be saved, nothing is on its way.
+      checking:
+        !stuck && (query.isFetching || version !== savedVersion || doc.version !== savedVersion),
       liveFailed: query.isError,
       // A trip without a stop has nothing that could go wrong yet.
       findings: settling || !Object.keys(doc.items).length ? [] : diagnoseTrip(doc, live),
@@ -123,7 +129,18 @@ export function useTripModel(
       settling,
       edit: (ops, label) => edit(id, ops, label),
     }),
-    [id, doc, live, query.isFetching, query.isError, version, savedVersion, planning, settling],
+    [
+      id,
+      doc,
+      live,
+      stuck,
+      query.isFetching,
+      query.isError,
+      version,
+      savedVersion,
+      planning,
+      settling,
+    ],
   );
 }
 

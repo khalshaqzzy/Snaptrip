@@ -1,7 +1,14 @@
-import type { Booking, CostSummary, EndpointOutput, EndpointRegistry } from '@snaptrip/shared';
+import {
+  itemsInDay,
+  type Booking,
+  type CostSummary,
+  type EndpointOutput,
+  type EndpointRegistry,
+  type Item,
+} from '@snaptrip/shared';
 import { ArrowCounterClockwiseIcon } from '@phosphor-icons/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { data, errorText, newId, queryClient } from '../../lib/data/client.js';
+import { data, errorText, newId, persist, queryClient } from '../../lib/data/client.js';
 import { formatIdr, plural, signedIdr } from '../../lib/format.js';
 import { Button } from '../../ui/button.js';
 import { LoadFailed, Skeleton } from '../../ui/feedback.js';
@@ -62,7 +69,7 @@ export function RemixDialog({ working }: { working: boolean }) {
 }
 
 function Diff({ working }: { working: boolean }) {
-  const { id } = useTrip();
+  const { id, doc } = useTrip();
   const diff = useDiff(id, working);
   if (diff.isPending) {
     return (
@@ -88,7 +95,12 @@ function Diff({ working }: { working: boolean }) {
             : `Koper has ${plural(open, 'stop')} left to check`}
         </p>
       )}
-      {diff.data.original?.costs && <CostThen costs={diff.data.original.costs} />}
+      {diff.data.original?.costs && (
+        <CostThen
+          costs={diff.data.original.costs}
+          parked={working ? 0 : entries.filter((e) => !doc.items[e.itemId]?.dayId).length}
+        />
+      )}
       {GROUPS.map(({ state, title, text }) => {
         // While Koper works, a stop that was not reached yet is not a problem.
         const own = entries.filter(
@@ -112,23 +124,28 @@ function Diff({ working }: { working: boolean }) {
 }
 
 /** The two totals, and where the difference comes from. */
-function CostThen({ costs }: { costs: CostSummary }) {
-  const { doc, ledger } = useTrip();
+function CostThen({
+  costs,
+  parked,
+}: {
+  costs: CostSummary;
+  /** Stops of the original that are in Ideas or gone. */
+  parked: number;
+}) {
+  const { ledger } = useTrip();
   const mine = ledger.projectedIdr;
   if (!mine) return null;
-  const totals = new Map<Booking['category'], number>();
-  for (const b of Object.values(doc.bookings)) {
-    totals.set(b.category, (totals.get(b.category) ?? 0) + (b.amountIdr ?? 0));
-  }
+  // What waits in Ideas is not in the total, and so not in its parts.
+  const totals = ledger.byCategory;
   // Rides are paid on the way and not in a plan's total, so they come off the original as well.
-  const rides = totals.get('transport') ? 0 : (costs.byCategory.transport ?? 0) * ledger.travelers;
+  const rides = totals.transport ? 0 : (costs.byCategory.transport ?? 0) * ledger.travelers;
   const then = costs.perPersonIdr * ledger.travelers - rides;
   const parts = (Object.keys(CATEGORIES) as Booking['category'][])
     .map((key) => ({
       key,
-      delta: (totals.get(key) ?? 0) - (costs.byCategory[key] ?? 0) * ledger.travelers,
+      delta: (totals[key] ?? 0) - (costs.byCategory[key] ?? 0) * ledger.travelers,
       added: !costs.byCategory[key],
-      missing: !totals.get(key),
+      missing: !totals[key],
     }))
     .filter((p) => Math.abs(p.delta) >= 50_000 && !(rides && p.key === 'transport'))
     .sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta))
@@ -164,6 +181,15 @@ function CostThen({ costs }: { costs: CostSummary }) {
           {rest !== 0 && <li className="text-slate">Other prices, {signedIdr(rest)}</li>}
         </ul>
       )}
+      <p className="mt-2 text-sm text-slate">
+        Koper estimated every price again for your dates and group.
+      </p>
+      {parked > 0 && (
+        <p className="mt-2 text-sm text-slate">
+          {plural(parked, 'stop')} of the original {parked === 1 ? 'is' : 'are'} not in your plan,
+          which takes off part of it.
+        </p>
+      )}
       {rides > 0 && (
         <p className="mt-2 text-sm text-slate">
           Rides are paid on the way. In the original they were {formatIdr(rides)}.
@@ -173,18 +199,41 @@ function CostThen({ costs }: { costs: CostSummary }) {
   );
 }
 
+/** “Day 4, 09:00, now 08:15”: the day only when it is another one. */
+function Retimed({ was, item }: { was: NonNullable<Entry['was']>; item: Item | undefined }) {
+  const { doc } = useTrip();
+  const day = doc.days.findIndex((d) => d.id === item?.dayId) + 1;
+  const [then, now] = [
+    [was.day !== day && `Day ${was.day}`, was.time],
+    [was.day !== day && `Day ${day}`, item?.startTime],
+  ].map((parts) => parts.filter(Boolean).join(', '));
+  if (!then) return <>Now at {now}</>;
+  return (
+    <>
+      <span className="line-through decoration-ink/40">{then}</span>
+      {now && ` ${now}`}
+    </>
+  );
+}
+
 function EntryRow({ entry }: { entry: Entry }) {
   const { id, doc } = useTrip();
   const item = doc.items[entry.itemId];
+  const renamed = entry.originalLabel !== null && entry.originalLabel !== entry.label;
+  // A flight has its new name and hours from a real fare, and another fare is what changes them.
+  // The hour of a check-in comes from the landing of that day, and an earlier one would be before it.
+  const waits =
+    item?.type === 'stay' &&
+    itemsInDay(doc, item.dayId).some((i) => i.type === 'flight' && i.endDate === item.startDate);
+  const canPutBack =
+    item?.type !== 'flight' && (renamed || !item || (Boolean(entry.was?.time) && !waits));
   const restore = useMutation({
     mutationFn: async () => {
       await savedVersion(id);
       const mutation = newId('restore');
-      const result = await data().remix.restore({
-        tripId: id,
-        itemId: entry.itemId,
-        clientMutationId: mutation,
-      });
+      const result = await persist(() =>
+        data().remix.restore({ tripId: id, itemId: entry.itemId, clientMutationId: mutation }),
+      );
       if (result.status === 'error') throw new Error(result.error.message);
       acceptTrip(result.trip);
       rememberEdit(id, mutation, `${entry.originalLabel ?? entry.label} put back`);
@@ -213,12 +262,20 @@ function EntryRow({ entry }: { entry: Entry }) {
           {entry.label}
         </button>
         <p className="text-sm text-slate">
-          {entry.originalLabel && entry.originalLabel !== entry.label && (
-            <span className="line-through decoration-ink/40">{entry.originalLabel}</span>
-          )}
-          {entry.originalLabel && entry.originalLabel !== entry.label && entry.reason ? '. ' : ''}
-          {(entry.state === 'kept' ? null : entry.reason) ??
-            (entry.state === 'needs_attention' ? 'Not checked for your dates' : '')}
+          {[
+            renamed && (
+              <span key="name" className="line-through decoration-ink/40">
+                {entry.originalLabel}
+              </span>
+            ),
+            entry.was && <Retimed key="time" was={entry.was} item={item} />,
+            entry.state === 'kept'
+              ? null
+              : (entry.reason ??
+                (entry.state === 'needs_attention' ? 'Not checked for your dates' : null)),
+          ]
+            .filter(Boolean)
+            .flatMap((part, i) => (i ? ['. ', part] : [part]))}
         </p>
       </div>
       {item && (
@@ -228,7 +285,7 @@ function EntryRow({ entry }: { entry: Entry }) {
       )}
       {/* On a phone the action gets its own line, so the names keep theirs. */}
       <span className="empty:hidden max-sm:basis-full max-sm:pl-11.5">
-        {entry.originalLabel ? (
+        {canPutBack ? (
           <Button
             size="sm"
             variant="soft"

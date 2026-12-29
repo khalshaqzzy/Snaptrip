@@ -1,7 +1,7 @@
 import { afterAll, beforeAll } from 'vitest';
 import { describeProviderContract } from '../../../web/test/contract/providerContract.js';
 import { createTestDatabase, type TestDatabase } from '../support/database.js';
-import { fakeDeepSeek } from '../support/deepseek.js';
+import { fakeChatModel } from '../support/chat-model.js';
 import { fakeGoogleMaps } from '../support/google-maps.js';
 import { itinerary, kiwiFares } from '../support/kiwi.js';
 import { contractAgent } from '../support/scripts.js';
@@ -21,7 +21,7 @@ beforeAll(async () => {
     'place-2': { lat: -8.45, lng: 115.3 },
   });
   server.web.on('kiwi', () => kiwiFares(itinerary(2_400_000), itinerary(2_900_000, 'GA408')));
-  fakeDeepSeek(server.web, {
+  fakeChatModel(server.web, {
     text: JSON.stringify({
       stays: [
         { name: 'Inn', area: 'Ubud', nightly_min_idr: 300_000, nightly_max_idr: 400_000 },
@@ -29,7 +29,7 @@ beforeAll(async () => {
       ],
     }),
   });
-  server.gemini.reply = async ({ parts }) => {
+  server.reader.reply = async ({ parts }) => {
     if (parts.some((part) => 'mimeType' in part && part.mimeType === 'application/pdf')) {
       return { text: JSON.stringify({ bookings: [ROUND_TRIP] }) };
     }

@@ -13,6 +13,8 @@ export const AskUserSchema = z.strictObject({
     )
     .min(2)
     .max(4),
+  /** The choice the assistant would make. Nothing is chosen for the traveler. */
+  suggestedId: IdSchema.optional(),
 });
 
 /** Payloads are stored for replay, so none of them may carry Google Places or Routes content. */
@@ -51,8 +53,13 @@ export const RUN_EVENT_PAYLOADS = {
   }),
   research_citations: z.strictObject({
     citations: z.array(z.strictObject({ title: z.string(), url: z.url({ protocol: /^https?$/ }) })),
-    /** Google's Search Suggestions markup, shown unmodified in a sandbox. */
-    searchSuggestionsHtml: z.string().nullable(),
+  }),
+  /** The model did not answer and is asked again. `over` says that it did, or that it was given up. */
+  retrying: z.strictObject({
+    state: z.enum(['waiting', 'over']),
+    /** Which try comes next, counted from 1. */
+    attempt: z.int().min(1),
+    of: z.int().min(1),
   }),
   'text.delta': z.strictObject({ text: z.string() }),
   heartbeat: z.strictObject({ at: IsoInstantSchema }),
@@ -61,6 +68,8 @@ export const RUN_EVENT_PAYLOADS = {
     receipt: StoredReceiptSchema.nullable(),
     message: z.string().nullable(),
     suggestions: z.array(z.string()).max(2),
+    /** The version of the trip that the message is about. Runs from before this field have none. */
+    version: z.int().min(0).optional(),
   }),
   'run.error': z.strictObject({ error: ApiErrorSchema, retryable: z.boolean() }),
 } as const;
@@ -81,6 +90,10 @@ const EnvelopeSchema = z.strictObject({
   type: z.string(),
   data: z.unknown(),
 });
+
+const isKnown = (value: unknown): boolean =>
+  !(typeof value === 'object' && value !== null && 'type' in value) ||
+  Object.hasOwn(RUN_EVENT_PAYLOADS, String(value.type));
 
 export function parseRunEvent(value: unknown): RunEvent {
   const envelope = EnvelopeSchema.parse(value);
@@ -116,7 +129,9 @@ export class SseDecoder {
       const line = this.buffer.slice(0, match.index);
       this.buffer = this.buffer.slice(match.index + match[0].length);
       if (line === '') {
-        if (this.data.length) events.push(parseRunEvent(JSON.parse(this.data.join('\n'))));
+        const value: unknown = this.data.length ? JSON.parse(this.data.join('\n')) : null;
+        // A page that was open during a release does not know the newest events. The rest still counts.
+        if (value !== null && isKnown(value)) events.push(parseRunEvent(value));
         this.data = [];
       } else if (line.startsWith('data:')) {
         this.data.push(line.slice(line[5] === ' ' ? 6 : 5));

@@ -10,16 +10,18 @@ import {
   itemStart,
   leaveBy,
   leaveFrom,
+  lacksFlight,
   resolveMode,
   rippleDay,
   supportsMode,
+  type BriefValues,
   type EphemeralLiveContext,
   type LiveLeg,
   type LivePlace,
   type TripDocument,
   type TripOp,
 } from '../src/index.js';
-import { applied, booking, NOW, stop, trip } from './helpers.js';
+import { agent, applied, booking, NOW, stop, trip } from './helpers.js';
 
 const leg = (durationMin: number | null, status: LiveLeg['status'] = 'ok'): LiveLeg => ({
   mode: 'DRIVE',
@@ -214,11 +216,41 @@ describe('schedule rules', () => {
     ]);
   });
 
+  it('keeps the time at the airport when nobody knows the road there', () => {
+    const doc = plan((d) => stop('dinner', d, '17:00'), flight('f', '18:30', '19:20'));
+    const [found] = diagnoseTrip(doc, live()).filter((d) => d.severity === 'error');
+    expect(found).toMatchObject({
+      code: 'FLIGHT_BUFFER_MISSED',
+      onStop: 'You would be at the airport at least 1 h 30 min late',
+    });
+    const early = plan((d) => stop('lunch', d, '12:00'), flight('f', '18:30', '19:20'));
+    expect(codes(early, live())).not.toContain('FLIGHT_BUFFER_MISSED');
+  });
+
   it('names the stop, not the flight, when a landing comes later than planned', () => {
     const doc = plan((d) => stop('walk', d, '15:30'), flight('f', '15:00', '18:00'));
     const [found] = diagnoseTrip(doc, live()).filter((d) => d.severity === 'error');
     expect(found!.itemIds.at(-1)).toBe('walk');
     expect(found!.message).toContain('lands');
+  });
+
+  it('warns about stops hours before the flight there and after the flight home', () => {
+    const doc = trip();
+    const [first, last] = [doc.days[0]!.id, doc.days.at(-1)!.id];
+    const late = applied(doc, [
+      stop('lunch', first, '13:15'),
+      flight('there', '15:55', '17:05')(first),
+      flight('home', '10:20', '11:30')(last),
+      stop('temple', last, '10:45'),
+      stop('dinner', last, '18:00'),
+    ]).doc;
+    const found = diagnoseTrip(late, live()).filter((d) => d.code === 'TIME_OVERLAP');
+    // The worst first.
+    expect(found.map((d) => [d.itemIds.at(-1), d.severity, d.onStop])).toEqual([
+      ['temple', 'error', 'Starts after your flight leaves at 10:20'],
+      ['lunch', 'warning', 'Starts before your flight lands at 17:05'],
+      ['dinner', 'warning', 'Starts after your flight leaves at 10:20'],
+    ]);
   });
 
   it('applies airport buffers on both sides', () => {
@@ -228,11 +260,11 @@ describe('schedule rules', () => {
     ]);
     const leaving = plan((d) => stop('a', d, '10:00'), flight('f', '14:00', '17:00'));
     const ctx = live({ legs: { 'a--f': leg(45) } });
-    expect(codes(leaving, ctx)).toEqual([]);
+    expect(codes(leaving, ctx)).not.toContain('FLIGHT_BUFFER_MISSED');
     const [l] = deriveLegs(leaving, leaving.days[0]!);
     expect(fromInstant(leaveBy(l!, ctx)!, 'Asia/Makassar').time).toBe('11:15');
     const abroad = plan((d) => stop('a', d, '10:00'), flight('f', '14:00', '17:00', true));
-    expect(codes(abroad, ctx)).toEqual(['FLIGHT_BUFFER_MISSED']);
+    expect(codes(abroad, ctx)).toContain('FLIGHT_BUFFER_MISSED');
   });
 
   it('checks opening hours and stays honest without them', () => {
@@ -468,6 +500,13 @@ describe('transport', () => {
     );
     const mode = () => resolveMode(doc, deriveLegs(doc, doc.days[0]!)[0]!);
     expect(mode()).toEqual({ mode: 'DRIVE', source: 'auto' });
+    // What Koper assumed is a suggestion, which may give way to a mode that has routes.
+    doc = applied(
+      doc,
+      [{ type: 'set_meta', patch: { transportPreference: { value: 'WALK' } } }],
+      agent(),
+    ).doc;
+    expect(mode()).toEqual({ mode: 'WALK', source: 'auto' });
     doc = applied(doc, [
       { type: 'set_meta', patch: { transportPreference: { value: 'WALK' } } },
     ]).doc;
@@ -483,6 +522,72 @@ describe('transport', () => {
       },
     ]).doc;
     expect(mode()).toEqual({ mode: 'BICYCLE', source: 'leg' });
+  });
+
+  it('says that the days in the air cannot happen, and which nights are paid for nothing', () => {
+    const doc = trip({ origin: 'Jakarta', destinations: ['Tokyo'] });
+    const [first, second, third] = doc.days;
+    const planned = applied(doc, [
+      {
+        type: 'add_item',
+        itemId: 'out',
+        dayId: first!.id,
+        item: {
+          type: 'flight',
+          label: 'Long way',
+          startDate: '2027-02-12',
+          startTime: '19:30',
+          endDate: '2027-02-14',
+          endTime: '01:00',
+          flight: { from: 'CGK', to: 'HND', number: null, international: true },
+        },
+      },
+      stop('stay', first!.id, '23:30', 30, { type: 'stay', endDate: '2027-02-15' }),
+      ...['09:00', '12:00', '15:00'].map((at, i) => stop(`s${i}`, second!.id, at)),
+      stop('late', third!.id, '09:00'),
+    ]).doc;
+    const found = (d: TripDocument) => diagnoseTrip(d, emptyLiveContext(NOW));
+    expect(found(planned).find((d) => d.code === 'STILL_FLYING')).toMatchObject({
+      severity: 'error',
+      dayId: second!.id,
+      message: 'You are still on the way on Day 2, so its 3 stops cannot happen',
+      onStop: 'You land on 14 Feb at 01:00, so its 3 stops cannot happen',
+    });
+    expect(found(planned).flatMap((d) => d.itemIds)).not.toContain('late');
+    const night = found(planned).find((d) => d.code === 'NIGHT_BEFORE_LANDING')!;
+    expect(night).toMatchObject({ onStop: 'Starts 1 night before you can be there' });
+    // It lands before dawn, so the bed of the night before is needed.
+    const moved = applied(planned, night.quickFix!.ops).doc;
+    expect(moved.items.stay).toMatchObject({
+      dayId: second!.id,
+      startDate: '2027-02-13',
+      endDate: '2027-02-15',
+      startTime: '23:30',
+    });
+    expect(found(moved).some((d) => d.code === 'NIGHT_BEFORE_LANDING')).toBe(false);
+    const few = applied(planned, [
+      { type: 'remove_item', itemId: 's1' },
+      { type: 'remove_item', itemId: 's2' },
+    ]).doc;
+    expect(found(few).find((d) => d.itemIds.at(-1) === 's0')).toMatchObject({
+      severity: 'error',
+      onStop: 'Starts before you land on 14 Feb at 01:00',
+    });
+  });
+
+  it('knows when the flights of a trip are missing', () => {
+    const between = (from: string, to: string) =>
+      trip({ origin: from, destinations: [to] } as Partial<BriefValues>);
+    expect(lacksFlight(between('Jakarta', 'Bali'))).toBe(true);
+    expect(lacksFlight(between('Jakarta', 'Bandung'))).toBe(false);
+    const doc = between('Jakarta', 'Bali');
+    const first = doc.days[0]!.id;
+    const by = (type: 'flight' | 'transfer', dayId: string) =>
+      lacksFlight(applied(doc, [stop('x', dayId, '08:00', 60, { type })]).doc);
+    expect(by('flight', first)).toBe(false);
+    // Somebody who comes by train or car has the way there on the first day.
+    expect(by('transfer', first)).toBe(false);
+    expect(by('transfer', doc.days[1]!.id)).toBe(true);
   });
 
   it('counts vehicles for the whole group and knows regional gaps', () => {

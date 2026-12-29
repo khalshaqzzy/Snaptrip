@@ -34,7 +34,7 @@ model works in it. This record settles the loop itself. Three agents that people
 
 | Idea | From | Here |
 | --- | --- | --- |
-| Run until there are no more tool calls | all | The end of the loop. At most 12 rounds and 3.5 minutes; the last round has no tools |
+| Run until there are no more tool calls | all | The end of the loop. At most 12 rounds and 3.5 minutes, or 5 for a first plan; the last round has no tools |
 | Each call says what it is for | Oh My Pi | The field `doing` becomes the line on the page: “Checking Jakarta to Bali flights for 2” |
 | Reading in parallel, changing in order | Claude Agent SDK | Up to four lookups at once. Edits wait for each other |
 | A refusal is a result, not an exception | Claude Agent SDK, Oh My Pi | `NOT done`, with the reason. A proposal that waits ends the turn |
@@ -107,8 +107,14 @@ the plan is an outcome of the same kind.
 ### Text of others
 
 Labels, notes, stories and web pages are quoted, cut in length and named as data in the instructions. The real protection is that the tools
-can do nothing outside this trip and nothing that needs a yes. Web research is a call of its own to Gemini that has no other tools; its text
-goes to DeepSeek as information, its sources to the page.
+can do nothing outside this trip and nothing that needs a yes. Web research is a question of its own that has no other tools; its
+answer comes back as information, and the pages it names go to the page as sources ([ADR 0011](0011-one-model-provider.md)).
+
+### Money in an answer
+
+The page works out every total itself. Before an answer is sent, each amount in rupiah has to follow from the plan now, the plan before the
+turn, or something the model has read; totals that are out of date do not count. An amount that does not is sent back once with the right
+figures. If it is still there, its clause or sentence is left out (`agent/amounts.ts`).
 
 ## Consequences
 
@@ -124,9 +130,6 @@ goes to DeepSeek as information, its sources to the page.
 
 ## Risks
 
-- The instructions were written without the model at hand. Expect to change them after the first live runs.
-- What web research found passes from Google Search to DeepSeek as a summary. Check this against the terms for grounded answers before
-  the product is used beyond the competition.
 - The check of names against Google's answer is by words. A place with a common name can be missed; then its hours are unknown.
 
 ## Follow-up work

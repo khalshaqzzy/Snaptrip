@@ -7,6 +7,7 @@ import { Photos } from '../../src/media/photos.js';
 import { Proofs } from '../../src/proofs/proofs.js';
 import type { TestBrowser } from '../support/browser.js';
 import { createTestDatabase, type TestDatabase } from '../support/database.js';
+import { fakeGoogleMaps } from '../support/google-maps.js';
 import { startServer, type TestServer } from '../support/server.js';
 import { apply, newId, plannedTrip, stop } from '../support/trips.js';
 
@@ -27,7 +28,7 @@ beforeAll(async () => {
 afterAll(() => database.drop());
 beforeEach(async () => {
   await database.empty();
-  server = await startServer(database);
+  server = await startServer(database, { env: { GOOGLE_MAPS_SERVER_API_KEY: 'a-test-key' } });
   ana = server.browser();
   await ana.signIn('ana');
   provider = ana.provider;
@@ -72,7 +73,7 @@ const flight = {
   unsure: [],
 };
 const reads = (...bookings: unknown[]) => {
-  server.gemini.reply = () => ({ text: JSON.stringify({ bookings }) });
+  server.reader.reply = () => ({ text: JSON.stringify({ bookings }) });
 };
 const upload = (bytes: Uint8Array<ArrayBuffer> = PDF, fileName = 'ticket.pdf') =>
   provider.proofs.upload({ tripId: trip.id, fileName, bytes });
@@ -94,8 +95,7 @@ describe('booking files', () => {
         ],
       },
     });
-    const [asked] = server.gemini.asked;
-    expect(asked!.search).toBeUndefined();
+    const [asked] = server.reader.asked;
     expect(asked!.schema).toBeDefined();
     expect((await provider.trips.get({ tripId: trip.id })).version).toBe(trip.version);
 
@@ -130,6 +130,25 @@ describe('booking files', () => {
     expect(server.logs.join()).not.toContain('K7X9Q2');
   });
 
+  it('are read once more when the first answer does not fit, and allow what is left out', async () => {
+    const { arrive_time: _, ...ride } = flight.segments[0]!;
+    const bus = {
+      ...flight,
+      category: 'transport',
+      passengers: undefined,
+      segments: [{ ...ride, from: 'Jakarta', to: 'Bandung', carrier: null, number: null }],
+    };
+    const answers = ['{"bookings": [{"category": "bus"}]}', JSON.stringify({ bookings: [bus] })];
+    server.reader.asked = [];
+    server.reader.reply = () => ({ text: answers.shift()! });
+    expect(await upload()).toMatchObject({
+      status: 'pending_confirmation',
+      extraction: { bookings: [{ ride: { from: 'Jakarta', arriveTime: null } }] },
+    });
+    expect(server.reader.asked).toHaveLength(2);
+    expect(server.logs.join()).toContain('bookings.0.category');
+  });
+
   it('keep numbers of people and cards out, and never guess a price', async () => {
     reads(
       {
@@ -151,6 +170,92 @@ describe('booking files', () => {
       paymentStatus: 'unknown',
       lowConfidenceFields: ['total', 'the other bookings (2 in all)'],
     });
+  });
+
+  it('can be a train ticket, which finds its place in the plan', async () => {
+    const { segments: _, ...rest } = flight;
+    const leg = {
+      from: 'Surabaya Gubeng',
+      to: 'Malang',
+      depart_date: '2027-02-12',
+      depart_time: '07.10',
+      arrive_date: '2027-02-12',
+      arrive_time: '09:25',
+      carrier: 'Contoh Rail',
+      number: '301',
+      page: 1,
+    };
+    const train = { ...rest, category: 'transport', provider: 'Contoh Rail', total: 96_000 };
+    reads(
+      { ...train, segments: [leg] },
+      { ...train, segments: [{ ...leg, arrive_date: '', arrive_time: '' }] },
+      { ...train, segments: [leg, { ...leg, depart_date: '2027-02-14' }] },
+      { ...train, segments: [{ ...leg, depart_date: 'soon' }] },
+    );
+    const proof = await upload();
+    const { bookings } = proof.extraction!;
+    expect(
+      bookings.map((b) => b.ride && [b.ride.from, b.ride.departTime, b.ride.arriveTime]),
+    ).toEqual([
+      ['Surabaya Gubeng', '07:10', '09:25'],
+      ['Surabaya Gubeng', '07:10', null],
+      ['Surabaya Gubeng', '07:10', '09:25'],
+      undefined,
+    ]);
+    expect(bookings.map((b) => b.lowConfidenceFields)).toEqual([
+      [],
+      [],
+      ['the way back'],
+      ['segments'],
+    ]);
+    const result = await provider.proofs.confirm({
+      proofId: proof.id,
+      bookingIndex: 0,
+      paymentStatus: 'paid',
+      itemIds: null,
+      amountIdr: null,
+      clientMutationId: newId('m'),
+      baseVersion: trip.version,
+    });
+    if (result.status !== 'applied') throw new Error(result.status);
+    expect(Object.values(result.trip.items).find((i) => i.type === 'transfer')).toMatchObject({
+      label: 'Contoh Rail Surabaya Gubeng → Malang',
+      startTime: '07:10',
+      endTime: '09:25',
+      dayId: result.trip.days[0]!.id,
+      locked: true,
+    });
+  });
+
+  it('put a hotel on the map when it is known there, and go on without it otherwise', async () => {
+    const hotel = {
+      ...flight,
+      category: 'stay',
+      provider: 'Sanur Beach Hotel',
+      confirmation_code: null,
+      segments: [],
+      stay: { check_in: '2027-02-12', check_out: '2027-02-15', check_in_time: '14:00', page: 1 },
+    };
+    const other = { ...hotel, provider: 'Quiet Garden Inn' };
+    reads(hotel, other);
+    fakeGoogleMaps(server.web, { 'Sanur Beach Hotel': { lat: -8.69, lng: 115.26 } });
+    const proof = await upload();
+    const placeOf = async (bookingIndex: number, label: string) => {
+      const { version } = await provider.trips.get({ tripId: trip.id });
+      const result = await provider.proofs.confirm({
+        proofId: proof.id,
+        bookingIndex,
+        paymentStatus: 'paid',
+        itemIds: null,
+        amountIdr: null,
+        clientMutationId: newId('m'),
+        baseVersion: version,
+      });
+      if (result.status !== 'applied') throw new Error(result.status);
+      return Object.values(result.trip.items).find((i) => i.label === label)?.placeId;
+    };
+    expect(await placeOf(0, 'Sanur Beach Hotel')).toBe('Sanur Beach Hotel');
+    expect(await placeOf(1, 'Quiet Garden Inn')).toBeNull();
   });
 
   it('lose every long number and code, however it is written', async () => {
@@ -210,6 +315,30 @@ describe('booking files', () => {
     expect(stored('proofs')).toEqual([]);
   });
 
+  it('stay with the trip when only a part of them was used', async () => {
+    reads(flight, { ...flight, confirmation_code: 'Z9Z9Z9' });
+    const [used, unused] = [await upload(), await upload()];
+    await provider.proofs.confirm({
+      proofId: used.id,
+      bookingIndex: 0,
+      paymentStatus: 'paid',
+      itemIds: null,
+      amountIdr: null,
+      clientMutationId: newId('m'),
+      baseVersion: trip.version,
+    });
+    // Twice, as when the first answer was lost.
+    for (const _ of [1, 2]) {
+      expect(await provider.proofs.discard({ proofId: used.id })).toMatchObject({
+        status: 'confirmed',
+      });
+      expect(await provider.proofs.discard({ proofId: unused.id })).toMatchObject({
+        status: 'discarded',
+      });
+    }
+    expect((await upload()).duplicateOf).toBe('ticket.pdf');
+  });
+
   it('are refused with the reason, whatever their name says', async () => {
     const png = await sharp({ create: { width: 4, height: 4, channels: 3, background: 'red' } })
       .png()
@@ -228,21 +357,21 @@ describe('booking files', () => {
     expect(await upload(pdf({ pages: 21 }))).toMatchObject({ failure: 'TOO_MANY_PAGES' });
     expect(await upload(pdf({ locked: true }))).toMatchObject({ failure: 'ENCRYPTED' });
     // No model was asked about any of them, and a program was not even stored.
-    expect(server.gemini.asked).toHaveLength(0);
+    expect(server.reader.asked).toHaveLength(0);
     expect(stored('proofs')).toHaveLength(4);
   });
 
   it('go out as a smaller picture without where it was taken', async () => {
     reads(flight);
     await upload(new Uint8Array(await photo()), 'screenshot.jpg');
-    const [part] = server.gemini.asked[0]!.parts;
+    const [part] = server.reader.asked[0]!.parts;
     if (!('file' in part!)) throw new Error('No file was sent');
     expect(part.mimeType).toBe('image/jpeg');
     expect((await sharp(part.file).metadata()).exif).toBeUndefined();
   });
 
   it('are not kept when they could not be read for a reason of ours', async () => {
-    server.gemini.reply = () => {
+    server.reader.reply = () => {
       throw new Error('quota for project-1234');
     };
     await expect(upload()).rejects.toMatchObject({

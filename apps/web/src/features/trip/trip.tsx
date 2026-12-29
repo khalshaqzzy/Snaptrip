@@ -17,24 +17,28 @@ import {
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams, useViewTransitionState } from 'react-router';
 import { AccountMenu, dockItem, TabDock } from '../../app/shell.js';
-import { useMediaQuery, useTitle } from '../../lib/hooks.js';
-import { GoogleMark, useSignIn } from '../../app/session.js';
+import { useMediaQuery, useOnline, useTitle } from '../../lib/hooks.js';
+import { GoogleMark, useSessionEnded, useSignIn } from '../../app/session.js';
+import { useClosedByBack } from '../../ui/back.js';
 import { Button, IconButton } from '../../ui/button.js';
 import { cx } from '../../ui/cx.js';
-import { EmptyState, Notice } from '../../ui/feedback.js';
+import { EmptyState, Notice, Offline } from '../../ui/feedback.js';
 import { Koper } from '../../ui/koper.js';
 import { MoneyStrip } from '../../ui/money.js';
 import { leaving, Swap } from '../../ui/motion.js';
 import { Menu, MenuItem } from '../../ui/overlay.js';
 import { Segmented } from '../../ui/segmented.js';
+import { errorCode } from '../../lib/data/client.js';
 import { mediaUrl } from '../../lib/data/media.js';
+import { plural } from '../../lib/format.js';
 import { usePlacePhoto } from '../explore/queries.js';
-import { SignedInOnly } from '../account/gate.js';
+import { SignedInOnly, SignedOut } from '../account/gate.js';
 import { AddDialog } from './add.js';
 import { askKoper } from './ask.js';
 import { BriefLine, BriefDialog } from './brief.js';
 import { approvalTitle } from './changes.js';
 import { BudgetView, moneyOf, unpricedStops } from './budget.js';
+import { wrongFare } from './price.js';
 import {
   openDialog,
   setDesk,
@@ -49,7 +53,16 @@ import { useProofs } from './files.js';
 import { FlightsDialog } from './flights.js';
 import { StaysDialog } from './stays.js';
 import { DayPanel } from './day.js';
-import { retrySaving, settleClash, undo, useEdits, useShownTrip, useTripQuery } from './edits.js';
+import { clashView } from './clash.js';
+import {
+  retrySaving,
+  settleClash,
+  undo,
+  useEdits,
+  useShownTrip,
+  useTripQuery,
+  withClash,
+} from './edits.js';
 import {
   FirstQuestion,
   KoperPanel,
@@ -57,6 +70,7 @@ import {
   openTurn,
   ReadingRequest,
   useApprovals,
+  retryText,
   waiting,
 } from './koper.js';
 import { MapSoon, TripMap } from './map.js';
@@ -67,6 +81,7 @@ import { RideDialog } from './ride.js';
 import { pathColor, ToolDot } from './route.js';
 import {
   markSeen,
+  reconnect,
   resumeRun,
   useConversationRead,
   useKoper,
@@ -74,7 +89,7 @@ import {
 } from './runs.js';
 import { activity, daysIn, daysToPlan, isWorking, routeOf, type Turn } from './turns.js';
 import { dayNumber } from './when.js';
-import { TripUnavailable } from './unavailable.js';
+import { TripForGuests, TripUnavailable } from './unavailable.js';
 
 export default function TripPage() {
   const { tripId = '' } = useParams();
@@ -82,13 +97,16 @@ export default function TripPage() {
     <SignedInOnly
       title="Sign in to open this trip"
       text="Trips are private. Only the person who made one can open it."
+      keep
       loading={<TripSkeleton />}
+      guest={TripForGuests}
     >
       <Loaded key={tripId} tripId={tripId} />
     </SignedInOnly>
   );
 }
 
+const MOST_WAIT_MS = 3000;
 function Loaded({ tripId }: { tripId: string }) {
   const query = useTripQuery(tripId);
   const [again] = useState(opened.again);
@@ -96,6 +114,12 @@ function Loaded({ tripId }: { tripId: string }) {
   useEffect(() => void (opened.again = false), []);
   // What Koper says stands above the plan, so after a reload both come at once.
   const talked = useConversationRead(tripId);
+  // The plan is not kept waiting for long when what was said cannot be read.
+  const [waited, setWaited] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setWaited(true), MOST_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, []);
   const doc = useShownTrip(tripId, query.data);
   // A trip opens where a trip starts, not where the last one was left.
   useState(() =>
@@ -112,7 +136,10 @@ function Loaded({ tripId }: { tripId: string }) {
       dialog: null,
     }),
   );
-  if (doc && query.data && (talked || !again))
+  // Deleted in another tab, so what is still in memory is no trip any more.
+  if (errorCode(query.error) === 'NOT_FOUND')
+    return <TripUnavailable error={query.error} onRetry={() => void query.refetch()} />;
+  if (doc && query.data && (talked || waited || !again))
     return (
       <Desk tripId={tripId} doc={doc} version={query.data.version} scroll={was?.scroll ?? 0} />
     );
@@ -175,11 +202,16 @@ function Desk({
   const talking = useDesk((s) => s.koper) && !question && reading === null;
   // Plan, map and Koper need a large screen to stand side by side. On a laptop the map steps back.
   const wide = useMediaQuery(talking ? '(min-width: 90rem)' : '(min-width: 64rem)');
-  const covered = useMediaQuery('(max-width: 47.99rem)') && talking;
+  // Below this width it lies over the page, which cannot be used then.
+  const small = useMediaQuery('(max-width: 63.99rem)');
+  const covered = small && talking;
   useBackAfterReload(doc, talking, scroll);
   const dialog = useDesk((s) => s.dialog);
   // The map stands beside the plan on wide screens, so it has no view of its own there.
   const view: View = wide && chosen === 'map' ? 'plan' : chosen;
+  // On a phone these are pages of their own, so going back leads to the plan first.
+  useClosedByBack(small && view !== 'plan', () => setDesk({ view: 'plan' }));
+  useClosedByBack(covered, () => setDesk({ koper: false }));
   useTitle(doc.brief.title.value);
   useShortcuts(tripId);
   useKeptScroll(view);
@@ -580,15 +612,15 @@ function SaveState({
   titled: boolean;
   quiet: boolean;
 }) {
-  const { queue, failure, undoing } = useEdits(tripId);
+  const { queue, failure, clash, undoing } = useEdits(tripId);
   const waiting = queue.length > 0 || undoing;
   return (
     <span
       role="status"
-      title={failure || waiting ? undefined : 'Every change is saved'}
+      title={failure || clash || waiting ? undefined : 'Every change is saved'}
       className="flex shrink-0 items-center gap-1 text-xs whitespace-nowrap text-slate max-sm:self-center"
     >
-      {failure ? (
+      {failure || clash ? (
         <button
           type="button"
           className="hit flex items-center gap-1 rounded-sm font-medium text-stop"
@@ -749,7 +781,13 @@ function Cost({
   return (
     <button
       type="button"
-      onClick={() => setDesk({ view: 'budget' })}
+      onClick={() => {
+        setDesk({ view: 'budget' });
+        // This card goes, and the total it leads to takes the focus.
+        requestAnimationFrame(() =>
+          document.getElementById('budget')?.focus({ preventScroll: true }),
+        );
+      }}
       className={cx(
         'group block w-full text-left',
         flat
@@ -764,6 +802,7 @@ function Cost({
         <MoneyStrip
           {...moneyOf(trip)}
           unpriced={unpricedStops(trip.doc).length}
+          wrong={wrongFare(trip.doc)}
           pending={trip.planning.size > 0 || trip.settling}
           inside
           ticks={ticks}
@@ -780,14 +819,20 @@ function Cost({
 function Attention({ tripId, koper }: { tripId: string; koper: KoperState }) {
   const { doc, liveFailed } = useTrip();
   const talking = useDesk((s) => s.koper);
+  const ended = useSessionEnded();
   const last = koper.turns.at(-1);
+  // “Nothing is paid yet” is wrong once something is, so an answer from before a change is no news.
+  const [opened] = useState(doc.version);
+  // Runs of before the version was kept say nothing about the plan of now.
+  const about = last?.end ? (last.end.version ?? 0) : Infinity;
   const approvals = useApprovals().data;
   // An open proposal comes before newer news.
   const open = koper.active ? undefined : openTurn(koper.turns, approvals);
   const pending = waiting(open, approvals);
   const back = useReturnCheck();
+  const online = useOnline();
   const unread = useProofs(tripId).data?.find((p) => p.status === 'pending_confirmation');
-  const { clash, failure } = useEdits(tripId);
+  const { clash, failure, queue } = useEdits(tripId);
   const { signIn, busy } = useSignIn({
     title: 'Sign in to save your changes',
     next: 'Your changes are kept in this tab.',
@@ -818,26 +863,15 @@ function Attention({ tripId, koper }: { tripId: string; koper: KoperState }) {
     );
   }
   if (clash) {
-    const name = doc.items[clash.conflicts[0]?.id ?? '']?.label;
+    return <ClashNotice tripId={tripId} clash={clash} later={queue.length} />;
+  }
+  if (!online)
+    return <Offline className="mt-2.5">What you change here is kept and saved then.</Offline>;
+  if (ended) {
     return (
-      <Notice
-        tone="warn"
-        role="alert"
-        className="mt-2.5"
-        title={`${name ?? 'This trip'} was also changed in another tab`}
-        action={
-          <span className="flex gap-1.5">
-            <Button size="sm" onClick={() => settleClash(tripId, 'mine')}>
-              Use this change
-            </Button>
-            <Button size="sm" variant="secondary" onClick={() => settleClash(tripId, 'theirs')}>
-              Keep the other
-            </Button>
-          </span>
-        }
-      >
-        Your change here: {clash.edit.label}.
-      </Notice>
+      <SignedOut className="mt-2.5">
+        Sign in to carry on. What you write here stays in this tab.
+      </SignedOut>
     );
   }
   // The strip has its place from the start, so the plan does not move down when it has news.
@@ -848,13 +882,22 @@ function Attention({ tripId, koper }: { tripId: string; koper: KoperState }) {
   if (!talking && last) {
     const asks = pending !== undefined || (last.question !== null && koper.unseen !== null);
     const cut = last.end?.status === 'interrupted';
-    if (koper.active || asks || cut || (koper.unseen && !back.check)) {
+    // It changed nothing, so it has no version, and is still news.
+    const failed = last.end?.status === 'failed';
+    if (
+      koper.active ||
+      asks ||
+      cut ||
+      (koper.unseen && !back.check && (failed || opened <= about))
+    ) {
       return (
         <KoperNews
           turn={open ?? last}
           first={koper.turns.length === 1}
           pending={pending}
           asks={asks}
+          lost={koper.lost}
+          old={!failed && doc.version > about}
           onDismiss={asks || cut || koper.active ? null : () => markSeen(tripId, last.run.id)}
         />
       );
@@ -886,6 +929,61 @@ function Attention({ tripId, koper }: { tripId: string; koper: KoperState }) {
   return null;
 }
 
+/** The same thing was changed in two windows, and only the traveler knows which one counts. */
+function ClashNotice({
+  tripId,
+  clash,
+  later,
+}: {
+  tripId: string;
+  clash: NonNullable<ReturnType<typeof useEdits>['clash']>;
+  /** Changes made since, which wait for the choice. */
+  later: number;
+}) {
+  const { doc } = useTrip();
+  const { name, removed, values } = clashView(doc, withClash(doc, clash), clash.conflicts);
+  return (
+    <Notice
+      tone="warn"
+      role="alert"
+      className="mt-2.5"
+      title={`${name ?? 'This trip'} was ${removed ? 'removed' : 'also changed'} in another window`}
+      action={
+        removed ? (
+          <Button size="sm" onClick={() => settleClash(tripId, 'theirs')}>
+            OK
+          </Button>
+        ) : (
+          <span className="flex gap-1.5">
+            <Button size="sm" onClick={() => settleClash(tripId, 'mine')}>
+              Use this change
+            </Button>
+            <Button size="sm" variant="secondary" onClick={() => settleClash(tripId, 'theirs')}>
+              Keep the other
+            </Button>
+          </span>
+        )
+      }
+    >
+      {removed ? (
+        `Your change here no longer applies: ${clash.edit.label}.`
+      ) : values ? (
+        <>
+          <span className="block">This change: {values.mine}</span>
+          <span className="block">The other: {values.other}</span>
+        </>
+      ) : (
+        `Your change here: ${clash.edit.label}.`
+      )}
+      {later > 0 && (
+        <span className="block">
+          {plural(later, 'later change')} {later === 1 ? 'waits' : 'wait'} for your choice.
+        </span>
+      )}
+    </Notice>
+  );
+}
+
 /** The strip of a run that has just been asked for. */
 function KoperSoon() {
   return (
@@ -910,6 +1008,8 @@ function KoperNews({
   first,
   pending,
   asks,
+  lost,
+  old,
   onDismiss,
 }: {
   turn: Turn;
@@ -917,6 +1017,10 @@ function KoperNews({
   first: boolean;
   pending: Approval | undefined;
   asks: boolean;
+  /** The connection to it is gone, and it goes on by itself. */
+  lost: boolean;
+  /** The trip was changed after it. */
+  old: boolean;
   onDismiss: (() => void) | null;
 }) {
   const { doc } = useTrip();
@@ -925,13 +1029,17 @@ function KoperNews({
   const looking = turn.tools.findLast((t) => t.step === step?.id);
   const failed = turn.end?.status === 'failed';
   const cut = turn.end?.status === 'interrupted';
-  const text = working
-    ? // The lookup stands below it then.
-      (step?.label ?? activity(turn))
-    : asks
-      ? (turn.question?.question ??
-        (pending ? approvalTitle(doc, pending) : 'Koper has a question'))
-      : (turn.end?.message ?? 'Koper is done');
+  const text = lost
+    ? 'The connection was lost'
+    : working
+      ? // The lookup stands below it then.
+        (step?.label ?? activity(turn))
+      : asks
+        ? (turn.question?.question ??
+          (pending ? approvalTitle(doc, pending) : 'Koper has a question'))
+        : old && /Rp/.test(turn.end?.message ?? '')
+          ? 'Koper answered before your last change'
+          : (turn.end?.message ?? 'Koper is done');
   const changed = turn.receipt !== null && turn.receipt.changes.length > 0;
   // A copied trip is measured against its original, not against an empty page.
   const compare = useIsCopy(doc.id) && first && !working && !asks && !failed && !cut;
@@ -941,27 +1049,51 @@ function KoperNews({
       className={cx(
         // As high while Koper works as after it, so the plan below stays where it is.
         'relative mt-2.5 flex min-h-15.5 items-center gap-x-2.5 overflow-hidden rounded-xl bg-paper pr-2 pl-3 shadow-card',
-        working && turn.steps.length > 0 ? 'pt-1 pb-3' : 'py-1.5',
+        working && turn.steps.length > 0 ? 'pt-1 pb-3' : 'py-1 sm:py-1.5',
       )}
     >
       <Koper
-        mood={working ? 'busy' : asks ? 'asking' : failed || cut ? 'worried' : 'happy'}
+        mood={
+          lost
+            ? 'worried'
+            : working
+              ? 'busy'
+              : asks
+                ? 'asking'
+                : failed || cut
+                  ? 'worried'
+                  : 'happy'
+        }
         className="size-7 shrink-0"
       />
-      <p role="status" className={cx('min-w-0 flex-1 font-medium', !working && 'line-clamp-2')}>
+      <p
+        role="status"
+        className={cx(
+          'min-w-0 flex-1 font-medium',
+          // An answer ends in its amount, which a phone would cut in half.
+          !working && 'line-clamp-2 max-sm:line-clamp-3 max-sm:text-sm max-sm:leading-4.5',
+        )}
+      >
         {working ? (
           <>
             <span className="block truncate leading-5">{text}</span>
-            {step && (
-              <span
-                aria-hidden
-                className="flex items-center gap-1.5 text-xs leading-4.5 text-slate"
-              >
-                {looking && <ToolDot state={looking.state} />}
-                <Swap className="truncate">
-                  {looking?.text ?? (/^day/i.test(step.label) ? 'Choosing stops' : 'Working on it')}
-                </Swap>
+            {lost || turn.retry ? (
+              <span className="block truncate text-xs leading-4.5 text-slate">
+                {turn.retry && !lost ? retryText(turn.retry) : 'Koper may be done by now'}
               </span>
+            ) : (
+              step && (
+                <span
+                  aria-hidden
+                  className="flex items-center gap-1.5 text-xs leading-4.5 text-slate"
+                >
+                  {looking && <ToolDot state={looking.state} />}
+                  <Swap className="truncate">
+                    {looking?.text ??
+                      (/^day/i.test(step.label) ? 'Choosing stops' : 'Working on it')}
+                  </Swap>
+                </span>
+              )
             )}
           </>
         ) : (
@@ -973,12 +1105,15 @@ function KoperNews({
         data-opens-koper
         variant={asks ? 'primary' : 'soft'}
         onClick={() => {
+          if (lost) return reconnect(doc.id);
           if (cut) void resumeRun(doc.id, turn.run);
           if (compare) openDialog({ kind: 'remix' });
           else setDesk({ koper: true });
         }}
       >
-        {asks ? (
+        {lost ? (
+          'Connect again'
+        ) : asks ? (
           'Answer'
         ) : cut ? (
           'Continue'
@@ -1146,7 +1281,12 @@ function Dock({ view, koper }: { view: View; koper: KoperState }) {
           <span className="text-2xs">{v.label}</span>
         </button>
       ))}
-      <button type="button" onClick={() => askKoper('')} className={dockItem(false)}>
+      <button
+        type="button"
+        data-opens-koper
+        onClick={() => askKoper('')}
+        className={dockItem(false)}
+      >
         {/* A little larger than the other icons, on the same line as them. */}
         <span className="-my-0.5 flex">
           <KoperFace koper={koper} />

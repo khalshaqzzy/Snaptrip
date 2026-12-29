@@ -34,6 +34,12 @@ export function dateSpan(startDate: string, endDate: string): string {
 export const shortSpan = (startDate: string, endDate: string): string =>
   dateSpan(startDate, endDate).replace(/ \d{4}$/, '');
 
+/** Messages come without a full stop, as a toast shows them. */
+export const sentence = (text: string) => (/[.!?]$/.test(text) ? text : `${text}.`);
+
+/** What a stop costs. Nothing to pay reads better as a word than as “Rp 0”. */
+export const priceText = (amountIdr: number) => (amountIdr === 0 ? 'Free' : formatIdr(amountIdr));
+
 export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 export function dayCount(startDate: string, endDate: string): number {

@@ -1,7 +1,7 @@
 import { BookmarkSimpleIcon } from '@phosphor-icons/react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router';
-import { data, errorText } from '../../lib/data/client.js';
+import { data, errorSentence, errorText } from '../../lib/data/client.js';
 import { useTitle } from '../../lib/hooks.js';
 import { Button } from '../../ui/button.js';
 import { EmptyState, LoadFailed } from '../../ui/feedback.js';
@@ -79,7 +79,7 @@ function Saved() {
       <div className="mt-4">
         <LoadFailed
           what="Saved trips"
-          message={errorText(saved.error)}
+          message={errorSentence(saved.error)}
           onRetry={() => void saved.refetch()}
         />
       </div>

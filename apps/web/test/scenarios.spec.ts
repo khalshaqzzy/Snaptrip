@@ -287,7 +287,6 @@ describe('run scenarios', () => {
     expect(cited).toMatchObject({
       data: {
         citations: [{ url: 'https://example.com/advice' }],
-        searchSuggestionsHtml: expect.any(String),
       },
     });
   });

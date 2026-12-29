@@ -12,7 +12,8 @@ import {
   type TripDocument,
 } from '@snaptrip/shared';
 import { randomInt } from 'node:crypto';
-import type { Gemini } from '../ai/gemini.js';
+import { ModelRefused } from '../ai/chat-model.js';
+import type { Reader } from '../ai/reader.js';
 import type { Spend } from '../ai/spend.js';
 import type { Config } from '../config.js';
 import { Keyed } from '../core/crypto.js';
@@ -42,7 +43,20 @@ const GIVE_UP_MS = DAY_MS;
 /** Trips of travelers come after the curated ones, the newest first. */
 const rankOf = (publishedAt: Date) => 1e15 - publishedAt.getTime();
 
-const PRIVATE: Publication = { state: 'private', slug: null, reason: null, photoId: null };
+const PRIVATE: Publication = {
+  state: 'private',
+  slug: null,
+  reason: null,
+  about: null,
+  photoId: null,
+};
+const NOBODY =
+  'Trips cannot be checked for publishing right now. Yours stays private. Try again later';
+const UNFINISHED = {
+  reason: 'The check did not come to an end. Publish again to start a new one',
+  about: 'other' as const,
+  photoId: null,
+};
 
 /**
  * The way of a private trip to its public page. What is checked is what the traveler saw when they
@@ -64,7 +78,7 @@ export class Publications implements BeforeApplicationShutdown {
     private readonly live: LiveContexts,
     private readonly drafts: PrivateFiles,
     private readonly files: PublicFiles,
-    private readonly gemini: Gemini,
+    private readonly reader: Reader,
     private readonly spend: Spend,
     config: Config,
   ) {
@@ -88,7 +102,7 @@ export class Publications implements BeforeApplicationShutdown {
     const { updatedAt } = await this.store.owned(userId, tripId);
     const row = await this.db
       .selectFrom('publications')
-      .select(['state', 'slug', 'reason', 'photo_id', 'updated_at'])
+      .select(['state', 'slug', 'reason', 'about', 'photo_id', 'updated_at'])
       .where('trip_id', '=', tripId)
       .executeTakeFirst();
     if (!row) return PRIVATE;
@@ -96,7 +110,8 @@ export class Publications implements BeforeApplicationShutdown {
     const isOld =
       row.state === 'rejected' && !row.photo_id && Date.parse(updatedAt) > +row.updated_at;
     if (isOld) return PRIVATE;
-    return { state: row.state, slug: row.slug, reason: row.reason, photoId: row.photo_id };
+    const { state, slug, reason, about, photo_id: photoId } = row;
+    return { state, slug, reason, about, photoId };
   }
 
   async publish(userId: string, input: Input): Promise<EndpointOutput<Endpoints['publish']>> {
@@ -140,6 +155,7 @@ export class Publications implements BeforeApplicationShutdown {
           state: 'checking' as const,
           slug: null,
           reason: null,
+          about: null,
           photo_id: null,
           pending: json(pending),
           updated_at: this.runtime.now(),
@@ -158,11 +174,8 @@ export class Publications implements BeforeApplicationShutdown {
 
   /** Better to say so at once than to let the traveler wait for a check that cannot happen. */
   private async canCheck(userId: string): Promise<void> {
-    if (!this.gemini.ready) {
-      throw new SnaptripError(
-        'UPSTREAM_DEGRADED',
-        'Trips cannot be checked for publishing right now. Yours stays private. Try again later',
-      );
+    if (!this.reader.ready) {
+      throw new SnaptripError('UPSTREAM_DEGRADED', NOBODY);
     }
     await this.spend.check(this.keyed.hash('model', userId)).catch((error: unknown) => {
       if (!(error instanceof SnaptripError)) throw error;
@@ -231,10 +244,29 @@ export class Publications implements BeforeApplicationShutdown {
         return await this.check(tripId, known);
       } catch (error) {
         if (signal.aborted) return;
+        // Nobody can look at the trip until the owner does something, so it is not kept waiting.
+        if (error instanceof ModelRefused && (await this.giveUp(tripId))) return;
         this.log.error('publishing not finished yet', error, { trip: tripId, attempt });
       }
       const pause = PAUSES_MS[Math.min(attempt, PAUSES_MS.length - 1)]!;
       await this.runtime.pause(pause, signal).catch(() => undefined);
+    }
+  }
+
+  private async giveUp(tripId: string): Promise<boolean> {
+    try {
+      const row = await this.db
+        .selectFrom('publications')
+        .select('pending')
+        .where('trip_id', '=', tripId)
+        .where('state', '=', 'checking')
+        .executeTakeFirst();
+      const verdict = { ok: false, reason: NOBODY, about: 'other', photoId: null } as const;
+      if (row?.pending) await this.refuse(tripId, row.pending.id, verdict);
+      return true;
+    } catch (error) {
+      this.log.error('a trip could not be made private', error, { trip: tripId });
+      return false;
     }
   }
 
@@ -256,7 +288,7 @@ export class Publications implements BeforeApplicationShutdown {
     if (!pictures) return this.refuse(tripId, pending.id, null);
     const verdict =
       known.get(pending.id) ??
-      (await judge(this.gemini, pending.story, pictures, {
+      (await judge(this.reader, pending.story, pictures, {
         userId: row.owner_id,
         signal: this.closing.signal,
       }));
@@ -278,23 +310,21 @@ export class Publications implements BeforeApplicationShutdown {
     return null;
   }
 
-  /** Without a verdict the trip is private as before. */
+  /** The trip is private as before, and the traveler reads why. */
   private async refuse(
     tripId: string,
     checkId: string,
     verdict: Extract<Verdict, { ok: false }> | null,
   ): Promise<void> {
+    const { reason, about, photoId } = verdict ?? UNFINISHED;
     await this.settle(tripId, checkId, async (tx) => {
-      if (!verdict) {
-        await tx.deleteFrom('publications').where('trip_id', '=', tripId).execute();
-        return;
-      }
       await tx
         .updateTable('publications')
         .set({
           state: 'rejected',
-          reason: verdict.reason,
-          photo_id: verdict.photoId,
+          reason,
+          about,
+          photo_id: photoId,
           pending: null,
           updated_at: this.runtime.now(),
         })

@@ -1,15 +1,16 @@
 import { CopyIcon } from '@phosphor-icons/react';
-import type { IntentActionSchema, Session } from '@snaptrip/shared';
+import type { IntentActionSchema, PendingIntent, Session } from '@snaptrip/shared';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { useEffect } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import type { z } from 'zod';
 import { create } from 'zustand';
-import { data, errorCode, errorText, queryClient } from '../lib/data/client.js';
+import { data, errorCode, errorSentence, errorText, queryClient } from '../lib/data/client.js';
 import { Button } from '../ui/button.js';
 import { Notice } from '../ui/feedback.js';
 import { Dialog } from '../ui/overlay.js';
 import { toast } from '../ui/toast.js';
+import { unsavedTrips } from './unsaved.js';
 
 /** Google's own mark, on white as its brand rules ask. */
 export function GoogleMark() {
@@ -56,21 +57,85 @@ const useGateStore = create<{ request: GateRequest | null }>(() => ({ request: n
 export const askToSignIn = (request: GateRequest) => useGateStore.setState({ request });
 const closeGate = () => useGateStore.setState({ request: null });
 
-export const sessionQuery = { queryKey: ['session'], queryFn: () => data().session.get({}) };
+// --- who is here -----------------------------------------------------------------------------------
+
+/**
+ * A session can end while a page is open: after thirty days, or by signing out in another tab. The
+ * page stays as it is then, because it can hold edits and a message that only this tab has. It says
+ * that the traveler was signed out and offers the way back.
+ */
+const useEnded = create<{ ended: boolean }>(() => ({ ended: false }));
+export const useSessionEnded = () => useEnded((s) => s.ended);
+
+const known = () => queryClient.getQueryData<Session | null>(['session']);
+/** After a request was refused. A guest who asks for something private has no session to lose. */
+export function noteSessionEnded(): void {
+  if (known()) useEnded.setState({ ended: true });
+}
+
+const backAgain = new Set<() => void>();
+/** Runs when the traveler signed in again in another tab. */
+export const onSessionBack = (run: () => void) => void backAgain.add(run);
+
+export const sessionQuery = {
+  queryKey: ['session'],
+  queryFn: async () => {
+    const before = known();
+    const now = await data().session.get({});
+    if (!before) return now;
+    if (!now) {
+      noteSessionEnded();
+      return before;
+    }
+    // Nothing on this page belongs to the other account.
+    if (now.userId !== before.userId) location.reload();
+    else if (useEnded.getState().ended) {
+      useEnded.setState({ ended: false });
+      void queryClient.invalidateQueries({ predicate: (q) => q.queryKey[0] !== 'session' });
+      for (const run of backAgain) run();
+    }
+    return now;
+  },
+};
+const lookAgain = () => {
+  if (document.visibilityState === 'visible' && useEnded.getState().ended) {
+    // What was read a moment ago is the session that ended.
+    void queryClient.fetchQuery({ ...sessionQuery, staleTime: 0 }).catch(() => undefined);
+  }
+};
+document.addEventListener('visibilitychange', lookAgain);
+// Two windows side by side are both visible the whole time.
+addEventListener('focus', lookAgain);
+
 export function useSession() {
   return useQuery(sessionQuery);
+}
+
+/** Leaves for Google. Unsaved edits wait in this tab, so the browser needs no warning. */
+function leaveFor(url: string, replace = false): void {
+  unsavedTrips.clear();
+  if (replace) location.replace(url);
+  else location.assign(url);
 }
 
 /** Runs the action for a signed-in traveler, or explains why signing in is needed first. */
 export function useGate(): (request: GateRequest, run: () => void) => void {
   const { data: session, isPending } = useSession();
+  const ended = useSessionEnded();
   return (request, run) => {
-    const decide = (known: Session | null) => (known ? run() : askToSignIn(request));
+    const decide = (known: Session | null) => (known && !ended ? run() : askToSignIn(request));
     // A quick press can come before the page knows who is here.
     if (isPending) {
       queryClient.fetchQuery(sessionQuery).then(decide, () => askToSignIn(request));
     } else decide(session ?? null);
   };
+}
+
+/** Offers to sign in when a request was refused for want of a session. Says whether it was. */
+export function askAfterRefusal(error: unknown, request: GateRequest): boolean {
+  const refused = errorCode(error) === 'UNAUTHORIZED';
+  if (refused) askToSignIn(request);
+  return refused;
 }
 
 /** Google refuses to sign in inside the browsers built into social apps. */
@@ -88,7 +153,7 @@ export function useSignIn(request: GateRequest) {
         returnTo: request.returnTo ?? location.pathname + location.search,
         intentId: null,
       }),
-    onSuccess: ({ redirectUrl }) => location.assign(redirectUrl),
+    onSuccess: ({ redirectUrl }) => leaveFor(redirectUrl),
     onError: (error) => toast({ message: errorText(error), tone: 'problem' }),
   });
   return {
@@ -116,11 +181,11 @@ export function SignInDialog() {
     },
     onSuccess: ({ redirectUrl }, { onLeave, action }) => {
       onLeave?.();
+      const { request } = useGateStore.getState();
+      if (request?.intentId) sessionStorage.setItem(OWN_INTENT, request.intentId);
       if (action?.kind === 'plan_prompt') sessionStorage.setItem(ASKED, '1');
       // The form did its work. Going back to it would look as if the trip was lost.
-      if (action?.kind === 'plan_prompt' && location.pathname === '/new')
-        location.replace(redirectUrl);
-      else location.assign(redirectUrl);
+      leaveFor(redirectUrl, action?.kind === 'plan_prompt' && location.pathname === '/new');
     },
   });
   const copyLink = useMutation({
@@ -179,7 +244,7 @@ export function SignInDialog() {
           </Button>
           {error && (
             <Notice tone="stop" role="alert">
-              {errorText(error)}
+              {errorSentence(error)}
             </Notice>
           )}
         </div>
@@ -201,6 +266,26 @@ const INTENT_TEXT: Record<IntentAction['kind'], { title: string; next: string }>
 };
 export const intentText = (kind: IntentAction['kind']) => INTENT_TEXT[kind];
 
+const OTHER_TEXT: Record<IntentAction['kind'], { title: string; next: string; go: string }> = {
+  plan_prompt: {
+    title: 'Plan this trip here?',
+    next: 'The trip will be added to',
+    go: 'Start planning',
+  },
+  remix: {
+    title: 'Make this copy here?',
+    next: 'The new trip will be added to',
+    go: 'Make a copy',
+  },
+  save: {
+    title: 'Save this trip here?',
+    next: 'It will be added to the saved trips of',
+    go: 'Save',
+  },
+};
+
+/** The request that went to Google from this tab. */
+const OWN_INTENT = 'own-intent';
 const ASKED = 'asked-before-sign-in';
 /** The request became a trip, so the form behind it must not make a second one. */
 function forgetDrafts() {
@@ -211,9 +296,14 @@ function forgetDrafts() {
 export function IntentResume() {
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
+  const go = useCallback(
+    (path: string | null) => path && void navigate(path, { replace: true }),
+    [navigate],
+  );
   const { data: session, isSuccess } = useSession();
   const intentId = params.get('intent');
-  const cancelled = params.get('signin') === 'cancelled';
+  const outcome = params.get('signin');
+  const [other, setOther] = useState<PendingIntent | null>(null);
 
   // Google leads straight to the trip that was made of the request, or back to the form.
   useEffect(() => {
@@ -222,43 +312,78 @@ export function IntentResume() {
   }, []);
 
   useEffect(() => {
-    if (!isSuccess || (!intentId && !cancelled)) return;
+    if (!isSuccess || (!intentId && !outcome)) return;
     const clean = new URLSearchParams(params);
     clean.delete('intent');
     clean.delete('signin');
     setParams(clean, { replace: true });
-    if (cancelled) {
+    if (outcome === 'cancelled') {
       toast({ message: 'Sign-in was cancelled. Nothing you entered is lost', tone: 'info' });
-      return;
+    } else if (outcome) {
+      toast({
+        message: 'Sign-in did not finish. Nothing you entered is lost. Try again',
+        tone: 'problem',
+      });
     }
-    void resumeIntent(intentId!, session ?? null, (path) => void navigate(path, { replace: true }));
-  }, [isSuccess, intentId, cancelled, session, params, setParams, navigate]);
-  return null;
+    if (!intentId) return;
+    const resume = async () => {
+      if (session && sessionStorage.getItem(OWN_INTENT) === intentId) {
+        go(await claimIntent(intentId));
+        return;
+      }
+      const intent = await data().intents.get({ intentId });
+      if (session) setOther(intent);
+      else askToSignIn({ ...INTENT_TEXT[intent.action.kind], action: intent.action, intentId });
+    };
+    resume().catch(refused);
+  }, [isSuccess, intentId, outcome, session, params, setParams, go]);
+
+  const claim = useMutation({
+    mutationFn: (intent: PendingIntent) => claimIntent(intent.intentId),
+    onSuccess: (path) => {
+      setOther(null);
+      go(path);
+    },
+    onError: (error) => {
+      setOther(null);
+      refused(error);
+    },
+  });
+  // Whoever is signed in here already did not ask for it on this device, or not as this account.
+  const text = other && OTHER_TEXT[other.action.kind];
+  return (
+    <Dialog
+      open={other !== null}
+      onOpenChange={(open) => !open && setOther(null)}
+      size="sm"
+      title={text?.title ?? ''}
+      description={other?.action.kind === 'plan_prompt' ? `“${other.action.prompt}”` : ''}
+    >
+      <p className="pt-1 text-slate">
+        This link was made in another browser. {text?.next} the account you use here.
+      </p>
+      <div className="mt-4 flex justify-end gap-2">
+        <Button variant="quiet" onClick={() => setOther(null)}>
+          Not now
+        </Button>
+        <Button busy={claim.isPending} onClick={() => claim.mutate(other!)}>
+          {text?.go}
+        </Button>
+      </div>
+    </Dialog>
+  );
 }
 
-async function resumeIntent(intentId: string, session: Session | null, go: (path: string) => void) {
-  try {
-    if (session) {
-      const { resultTripId, action } = await data().intents.claim({ intentId });
-      if (action.kind === 'plan_prompt') forgetDrafts();
-      if (resultTripId) go(`/trip/${resultTripId}`);
-      else if (action.kind === 'save') go(`/t/${action.slug}`);
-      return;
-    }
-    const { action } = await data().intents.get({ intentId });
-    askToSignIn({ ...INTENT_TEXT[action.kind], action, intentId });
-  } catch (error) {
-    toast({
-      message:
-        errorCode(error) === 'GONE'
-          ? 'This link has expired. Start again from here'
-          : errorText(error),
-      tone: 'problem',
-    });
+const refused = (error: unknown) => toast({ message: errorText(error), tone: 'problem' });
+
+/** Does what was asked before signing in, and says where that leads. */
+async function claimIntent(intentId: string): Promise<string | null> {
+  const { resultTripId, action } = await data().intents.claim({ intentId });
+  if (action.kind === 'plan_prompt') forgetDrafts();
+  if (action.kind === 'save') {
+    void queryClient.invalidateQueries({ queryKey: ['saves'] });
+    void queryClient.invalidateQueries({ queryKey: ['feed'] });
   }
-}
-
-/** Forgets the signed-in traveler after a request was refused. */
-export function noteSessionEnded(): void {
-  queryClient.setQueryData(['session'], null);
+  if (resultTripId) return `/trip/${resultTripId}`;
+  return action.kind === 'save' ? `/t/${action.slug}` : null;
 }

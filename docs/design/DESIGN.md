@@ -331,6 +331,8 @@ scrolls on its own and the buttons stay in view.
 A dialog opens with focus on itself, or on its first field with a keyboard at hand. Closing it returns
 focus to what opened it. A form that is refused moves to the first field to fix. When a row disappears,
 focus goes to its neighbour, never to the top of the page.
+Going back in the browser closes what lies on top first. On a phone that includes Koper, the map and the budget, which lead
+back to the plan.
 
 Fields have a full `edge` border, so they are visible to everyone. One of a few answers is a
 `ChoiceCard`: a round mark on the left and an ink border when chosen, so it never looks like a field or a

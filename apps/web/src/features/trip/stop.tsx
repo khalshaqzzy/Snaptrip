@@ -5,6 +5,7 @@ import {
   itemDurationMin,
   itemStart,
   retimeOps,
+  roomsFor,
   type HoursState,
   type Item,
   type TripOp,
@@ -24,7 +25,7 @@ import {
   TrashIcon,
 } from '@phosphor-icons/react';
 import { useState, type HTMLAttributes, type KeyboardEvent, type ReactNode } from 'react';
-import { dayMonth, formatIdr, minutes, shortIdr, weekday } from '../../lib/format.js';
+import { dayMonth, minutes, priceText, shortIdr, weekday } from '../../lib/format.js';
 import { Button, IconButton } from '../../ui/button.js';
 import { cx } from '../../ui/cx.js';
 import { StopNumber } from '../../ui/day.js';
@@ -39,7 +40,7 @@ import { FindingLine, stopFindings } from './findings.js';
 import { copyStop, removeStop, useMove } from './move.js';
 import { timeText } from './when.js';
 import { PlaceSearch } from './place.js';
-import { PriceButton, sourceText, STATUS_LABELS } from './price.js';
+import { PriceButton, sourceText, STATUS_LABELS, wrongFareOf } from './price.js';
 
 const HOURS: Record<HoursState, string> = {
   open: 'Open when you arrive',
@@ -115,6 +116,8 @@ export function Stop({
     );
   }
   const price = booking?.amountIdr ?? null;
+  const rooms = roomsFor(doc);
+  const wrong = booking && wrongFareOf(doc, booking);
   return (
     <article
       id={`stop-${item.id}`}
@@ -179,7 +182,10 @@ export function Stop({
                   aria-label="Locked"
                 />
               )}
-              {timeText(item, day?.date ?? null) ?? (item.dayId ? 'No time yet' : 'No day yet')}
+              {timeText(item, day?.date ?? null, doc) ??
+                (item.dayId ? 'No time yet' : 'No day yet')}
+              {/* What an estimate is made of. A booking says itself how many rooms it has. */}
+              {item.type === 'stay' && !isBooked(booking) && rooms > 1 && `, ${rooms}\u00a0rooms`}
             </span>
             {hours === 'unverified' && item.type !== 'transfer' && item.type !== 'stay' && (
               <span className="max-sm:hidden">Hours not verified</span>
@@ -190,12 +196,13 @@ export function Stop({
           <span className="shrink-0 text-right text-xs">
             {price !== null && !shared && (
               <span className="block font-semibold text-ink">
-                <span className="max-[24rem]:hidden">{formatIdr(price)}</span>
+                <span className="max-[24rem]:hidden">{priceText(price)}</span>
                 <span aria-hidden className="min-[24rem]:hidden">
-                  {shortIdr(price)}
+                  {price === 0 ? 'Free' : shortIdr(price)}
                 </span>
               </span>
             )}
+            {wrong && !shared && <span className="block font-medium text-warn">{wrong}</span>}
             {/* Only what is settled is worth a word on every row. */}
             <span
               className={cx(
@@ -248,7 +255,7 @@ export function Stop({
               booking={booking}
               className="flex h-9.5 items-center gap-2 rounded-md px-3 ring-1 ring-edge/45 ring-inset"
             >
-              {price === null ? <span className="text-signal">Add price</span> : formatIdr(price)}
+              {price === null ? <span className="text-signal">Add price</span> : priceText(price)}
               <PencilSimpleIcon className="size-4 text-slate" aria-hidden />
             </PriceButton>
           </div>
@@ -445,8 +452,8 @@ function Details({
         )}
       </div>
 
-      {visit && !item.placeId && <PlaceSearch item={item} />}
-      {place && (item.type !== 'stay' || place.displayName !== item.label) && (
+      {(visit || item.type === 'stay') && !item.placeId && <PlaceSearch item={item} />}
+      {place?.displayName && (item.type !== 'stay' || place.displayName !== item.label) && (
         <p className="text-sm">
           <span className="font-semibold">{place.displayName}</span>
           <span className="text-slate">

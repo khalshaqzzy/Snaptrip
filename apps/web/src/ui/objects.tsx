@@ -741,8 +741,8 @@ const WORDS: [RegExp, ObjectName][] = [
     ),
     'tree',
   ],
-  [word('train|mrt|subway|metro|station|line'), 'train'],
-  [word('lake|river|danau|sungai'), 'boat'],
+  [word('train|kereta|krl|lrt|mrt|subway|metro|shinkansen|whoosh|station|stasiun|line'), 'train'],
+  [word('lake|river|danau|sungai|ferry|ferries|boat|speedboat|kapal|feri|cruise'), 'boat'],
   [word('show|concert|tickets?|dance|theme|ghibli|universal'), 'ticket'],
   // Only a hike. Shoes also stand for the way between two stops.
   [word('hikes?|hiking|trek\\w*'), 'shoe'],
@@ -765,7 +765,9 @@ export function objectFor(label: string, type?: string): ObjectName {
     const food = WORDS.find(([p, name]) => MEALS.includes(name) && p.test(label));
     return food?.[1] ?? 'bowl';
   }
-  return WORDS.find(([p]) => p.test(label))?.[1] ?? 'camera';
+  // A viewpoint before the airport is still a viewpoint.
+  const words = type === 'activity' ? WORDS.filter(([, name]) => name !== 'plane') : WORDS;
+  return words.find(([p]) => p.test(label))?.[1] ?? (type === 'transfer' ? 'car' : 'camera');
 }
 
 /** Things that say little about a place, because most days have them. */

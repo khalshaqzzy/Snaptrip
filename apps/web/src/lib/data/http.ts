@@ -5,7 +5,8 @@ import {
   type SnaptripDataProvider,
 } from '@snaptrip/shared';
 import { bindEndpoints } from './bind.js';
-import { readRunEvents } from './run-events.js';
+import { readRunEvents, type ReadOptions } from './run-events.js';
+import { Unreachable } from './unreachable.js';
 
 export interface HttpOptions {
   /** Empty in the browser, where the API has the same origin. */
@@ -13,15 +14,40 @@ export interface HttpOptions {
   fetch?: typeof fetch;
   /** Called when a request was refused because the session ended. */
   onSessionEnded?: () => void;
+  /** See `ReadOptions` of the run events. */
+  onWake?: ReadOptions['onWake'];
 }
+
+/** A phone that changes networks can leave a request open forever. Then it has to be sent again. */
+const LIMIT_MS = 12_000;
+/** These wait for other services, or carry a file. */
+const LONG_LIMIT_MS = 120_000;
+const LONG = new Set([
+  'trips.getLiveContext',
+  'travel.searchFlights',
+  'travel.compareStays',
+  'travel.routeLeg',
+  'travel.lookupPlaces',
+  'proofs.upload',
+  'proofs.confirm',
+  'proofs.file',
+  'photos.upload',
+  'stories.publish',
+]);
+
+const noAnswer = (cause: unknown) => {
+  throw new Unreachable('No answer', { cause });
+};
 
 /** The provider over HTTP. Paths, methods and shapes come from the endpoint registry (ADR 0004). */
 export function createHttpProvider(options: HttpOptions = {}): SnaptripDataProvider {
-  const { baseUrl = '', onSessionEnded } = options;
+  const { baseUrl = '', onSessionEnded, onWake } = options;
   const send = options.fetch ?? ((...args: Parameters<typeof fetch>) => fetch(...args));
 
   async function request(path: string, init: RequestInit): Promise<Response> {
-    const answer = await send(baseUrl + path, { credentials: 'same-origin', ...init });
+    const answer = await send(baseUrl + path, { credentials: 'same-origin', ...init }).catch(
+      noAnswer,
+    );
     if (answer.ok) return answer;
     const error = await readError(answer);
     if (error instanceof SnaptripError && error.code === 'UNAUTHORIZED') onSessionEnded?.();
@@ -29,20 +55,27 @@ export function createHttpProvider(options: HttpOptions = {}): SnaptripDataProvi
   }
 
   return bindEndpoints(
-    async (_name, endpoint, input) => {
+    async (name, endpoint, input) => {
       const { path, init } = toRequest(endpoint, input as Record<string, unknown>);
-      const answer = await request(path, init);
+      const signal = AbortSignal.timeout(LONG.has(name) ? LONG_LIMIT_MS : LIMIT_MS);
+      const answer = await request(path, { ...init, signal });
       if (answer.headers.get('content-type')?.startsWith('application/json')) {
-        return endpoint.output.parse(await answer.json());
+        return endpoint.output.parse(await answer.json().catch(noAnswer));
       }
       const mimeType = answer.headers.get('content-type') ?? 'application/octet-stream';
-      return endpoint.output.parse({ mimeType, bytes: new Uint8Array(await answer.arrayBuffer()) });
+      // A page where data was expected comes from something in between, such as a hotel's sign-in.
+      if (mimeType.startsWith('text/html')) throw new Error('This answer is not from the API');
+      const bytes = new Uint8Array(await answer.arrayBuffer().catch(noAnswer));
+      return endpoint.output.parse({ mimeType, bytes });
     },
-    ({ runId, afterSeq, signal }) =>
+    ({ runId, afterSeq, signal, ended }) =>
       readRunEvents(
         async function* (lastSeq, abort) {
           const path = `/api/runs/${encodeURIComponent(runId)}/events?afterSeq=${lastSeq}`;
           const answer = await request(path, abort ? { signal: abort } : {});
+          if (!answer.headers.get('content-type')?.startsWith('text/event-stream')) {
+            throw new Error('This answer is not a stream of the API');
+          }
           const reader = answer.body!.getReader();
           try {
             for (;;) {
@@ -54,7 +87,7 @@ export function createHttpProvider(options: HttpOptions = {}): SnaptripDataProvi
             void reader.cancel().catch(() => undefined);
           }
         },
-        { afterSeq, ...(signal && { signal }) },
+        { afterSeq, ...(signal && { signal }), ...(ended && { ended }), ...(onWake && { onWake }) },
       ),
   );
 }

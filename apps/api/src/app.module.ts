@@ -14,8 +14,10 @@ import express, { type Request, type Response } from 'express';
 import { History } from './agent/history.js';
 import { Koper } from './agent/koper.js';
 import { Stays } from './agent/stays.js';
-import { DeepSeek } from './ai/deepseek.js';
-import { Gemini, VertexGemini } from './ai/gemini.js';
+import { ChatModel } from './ai/chat-model.js';
+import { Reader, ModelReader } from './ai/reader.js';
+import { WebSearch } from './ai/web-search.js';
+import { Research } from './agent/research.js';
 import { Spend } from './ai/spend.js';
 import { Approvals } from './approvals/approvals.js';
 import { CallbackController } from './auth/callback.controller.js';
@@ -116,32 +118,35 @@ const services = (settings: Config): FactoryProvider[] => [
   provide(Handoff, db, Units, Runtime, config, TripStore),
   provide(GoogleMaps, Web, config, Usage, Log),
   provide(Places, db, Runtime, GoogleMaps),
-  provide(Routes, Runtime, GoogleMaps),
+  provide(Routes, Runtime, GoogleMaps, Log),
   provide(LiveContexts, Runtime, Limits, Places, Routes),
   provide(RunLog, db, Runtime),
   provide(Spend, db, Runtime, config),
-  provide(DeepSeek, Web, config, Runtime, Log, Spend),
+  provide(ChatModel, Web, config, Runtime, Log, Spend),
+  provide(WebSearch, Web, config, Spend),
+  provide(Research, WebSearch, ChatModel, config),
   {
-    provide: Gemini,
-    inject: [config, Spend, Log],
-    useFactory: (c: Config, spend: Spend, log: Log) => new VertexGemini(c, spend, log),
+    provide: Reader,
+    inject: [ChatModel, Web, config, Spend, Runtime],
+    useFactory: (model: ChatModel, web: Web, c: Config, spend: Spend, runtime: Runtime) =>
+      new ModelReader(model, web, c, spend, runtime),
   },
   provide(History, db),
-  provide(Stays, config, Runtime, TripStore, DeepSeek, Places),
+  provide(Stays, config, Runtime, TripStore, ChatModel, Places),
   {
     provide: Agent,
-    inject: [config, DeepSeek, History, Runtime, Log, Flights, LiveContexts, Places, Gemini],
+    inject: [config, ChatModel, History, Runtime, Log, Flights, LiveContexts, Places, Research],
     useFactory: (
       c: Config,
-      model: DeepSeek,
+      model: ChatModel,
       history: History,
       runtime: Runtime,
       log: Log,
       flights: Flights,
       live: LiveContexts,
       places: Places,
-      gemini: Gemini,
-    ) => new Koper(c, model, history, { runtime, log, flights, live, places, gemini }),
+      research: Research,
+    ) => new Koper(c, model, history, { runtime, log, flights, live, places, research }),
   },
   {
     provide: PublicFiles,
@@ -170,7 +175,7 @@ const services = (settings: Config): FactoryProvider[] => [
     useFactory: (c: Config) => new PrivateFiles(c.privateDir),
   },
   provide(Photos, db, Units, Runtime, TripStore, PrivateFiles),
-  provide(Proofs, db, Units, Runtime, Log, TripStore, PrivateFiles, Gemini),
+  provide(Proofs, db, Units, Runtime, Log, TripStore, PrivateFiles, Reader, Places),
   provide(
     Publications,
     db,
@@ -182,7 +187,7 @@ const services = (settings: Config): FactoryProvider[] => [
     LiveContexts,
     PrivateFiles,
     PublicFiles,
-    Gemini,
+    Reader,
     Spend,
     config,
   ),

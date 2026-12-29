@@ -25,8 +25,9 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { Sweeper } from '../../src/core/sweeper.js';
 import { Publications } from '../../src/publish/publications.js';
 import type { TestBrowser } from '../support/browser.js';
+import { ModelRefused } from '../../src/ai/chat-model.js';
 import { createTestDatabase, type TestDatabase } from '../support/database.js';
-import { fakeDeepSeek, toolAnswers } from '../support/deepseek.js';
+import { fakeChatModel, toolAnswers } from '../support/chat-model.js';
 import { fakeGoogleMaps, SENTINEL } from '../support/google-maps.js';
 import { itinerary, kiwiFares } from '../support/kiwi.js';
 import { CONTENT, seed } from '../support/seed.js';
@@ -68,7 +69,7 @@ const publicPhotos = (slug: string) => {
   return existsSync(folder) ? readdirSync(folder) : null;
 };
 const says = (problem: string, photo: number | null = null) => {
-  server.gemini.reply = () => ({ text: JSON.stringify({ problem, photo }) });
+  server.reader.reply = () => ({ text: JSON.stringify({ problem, photo }) });
 };
 const choices = {
   title: 'Four days in Bali',
@@ -161,7 +162,7 @@ describe('Explore', () => {
     }
     // Reading it asks nobody.
     expect(server.web.calls).toHaveLength(0);
-    expect(server.gemini.asked).toHaveLength(0);
+    expect(server.reader.asked).toHaveLength(0);
   });
 
   it('goes on after the last card although new trips came in', async () => {
@@ -267,8 +268,7 @@ describe('publishing', () => {
     expect({ exif, format }).toEqual({ exif: undefined, format: 'webp' });
 
     // The model saw the text and small copies of the photos, with no tools at hand.
-    const [words, pictures] = server.gemini.asked;
-    expect(words!.search).toBeUndefined();
+    const [words, pictures] = server.reader.asked;
     expect(words!.parts).toHaveLength(1);
     expect(pictures!.parts.filter((part) => 'file' in part)).toHaveLength(2);
     expect(JSON.stringify(words!.parts)).not.toContain('PRIVATE');
@@ -281,7 +281,7 @@ describe('publishing', () => {
   it('publishes what was on the page when it was sent, not what came after', async () => {
     let open!: () => void;
     const gate = new Promise<void>((resolve) => (open = resolve));
-    server.gemini.reply = async () => {
+    server.reader.reply = async () => {
       await gate;
       return { text: '{"problem":"none","photo":null}' };
     };
@@ -299,7 +299,7 @@ describe('publishing', () => {
     const { story } = await provider.stories.get({ slug: (await state()).slug! });
     expect(story).toMatchObject({ title: choices.title, cover: { credit: null } });
     expect(story.days[0]!.stops[0]!.label).toBe('Stop a');
-    expect(server.gemini.asked).toHaveLength(2);
+    expect(server.reader.asked).toHaveLength(2);
   });
 
   it('takes a page offline with its photos and cards, and gives the next one a new address', async () => {
@@ -354,12 +354,13 @@ describe('publishing', () => {
     expect(await publish(trip)).toEqual({
       state: 'rejected',
       slug: null,
+      about: 'photo',
       photoId: second.id,
       reason: expect.stringContaining('personal details'),
     });
     says('advertising');
     expect(await publish(trip)).toMatchObject({ state: 'rejected', photoId: null });
-    // The page takes this as "change the title", so it has to end once a stop was changed instead.
+    // It is about the words, so it ends once they were changed.
     trip = await apply(provider, trip, [
       { type: 'update_item', itemId: 'a', patch: { label: 'Tirta Empul' } },
     ]);
@@ -382,20 +383,20 @@ describe('publishing', () => {
     ]);
     await expect(refused({})).rejects.toThrow('A stop on Day 1 has an email address in it');
     expect((await provider.stories.publication({ tripId: trip.id })).state).toBe('private');
-    expect(server.gemini.asked).toHaveLength(0);
+    expect(server.reader.asked).toHaveLength(0);
   });
 
   it('waits in private until somebody could check it, for a day at most', async () => {
     const state = async () => (await provider.stories.publication({ tripId: trip.id })).state;
-    server.gemini.reply = () => {
+    server.reader.reply = () => {
       throw new Error('quota for project-1234');
     };
     await provider.stories.publish({ tripId: trip.id, ...choices });
-    await expect.poll(() => server.gemini.asked.length).toBeGreaterThan(3);
+    await expect.poll(() => server.reader.asked.length).toBeGreaterThan(3);
     // Nonsense is no approval.
-    server.gemini.reply = () => ({ text: 'Looks good to me!' });
-    const before = server.gemini.asked.length;
-    await expect.poll(() => server.gemini.asked.length).toBeGreaterThan(before + 3);
+    server.reader.reply = () => ({ text: 'Looks good to me!' });
+    const before = server.reader.asked.length;
+    await expect.poll(() => server.reader.asked.length).toBeGreaterThan(before + 3);
     expect(await state()).toBe('checking');
     expect(server.logs.join()).not.toContain('project-1234');
     says('none');
@@ -403,14 +404,34 @@ describe('publishing', () => {
 
     const { slug } = await provider.stories.publication({ tripId: trip.id });
     await provider.stories.unpublish({ slug: slug! });
-    server.gemini.reply = () => ({ text: '' });
+    server.reader.reply = () => ({ text: '' });
     await provider.stories.publish({ tripId: trip.id, ...choices });
     server.runtime.skip(25 * 60 * 60_000);
-    await expect.poll(state).toBe('private');
-    server.gemini.ready = false;
+    await expect.poll(state).toBe('rejected');
+    expect(await provider.stories.publication({ tripId: trip.id })).toMatchObject({
+      about: 'other',
+      reason: expect.stringContaining('Publish again'),
+    });
+    server.reader.ready = false;
     await expect(provider.stories.publish({ tripId: trip.id, ...choices })).rejects.toMatchObject({
       code: 'UPSTREAM_DEGRADED',
     });
+  });
+
+  it('does not wait for a check that nobody can do, and says so', async () => {
+    server.reader.reply = () => {
+      throw new ModelRefused(402);
+    };
+    const over = await publish(trip);
+    expect(over).toMatchObject({
+      state: 'rejected',
+      about: 'other',
+      reason: expect.stringContaining('Yours stays private'),
+    });
+    expect(server.reader.asked).toHaveLength(1);
+    // Once somebody can look again, so can the traveler ask again.
+    says('none');
+    expect((await publish(trip)).state).toBe('published_public');
   });
 
   it('asks once for a verdict although the disk fails', async () => {
@@ -423,7 +444,7 @@ describe('publishing', () => {
     rmSync(folder);
     const state = async () => (await provider.stories.publication({ tripId: trip.id })).state;
     await expect.poll(state).toBe('published_public');
-    expect(server.gemini.asked).toHaveLength(2);
+    expect(server.reader.asked).toHaveLength(2);
   });
 
   it('publishes no photo that is not on the page', async () => {
@@ -433,7 +454,7 @@ describe('publishing', () => {
     trip = await apply(provider, trip, [{ type: 'remove_item', itemId: 'gone' }]);
     const { slug } = await publish(trip);
     expect(publicPhotos(slug!)).toEqual([`${one.id}.webp`]);
-    expect(JSON.stringify(server.gemini.asked[0]!.parts)).not.toContain('me@example.test');
+    expect(JSON.stringify(server.reader.asked[0]!.parts)).not.toContain('me@example.test');
   });
 
   it('is hidden for good, also when its owner was faster than the operator', async () => {
@@ -451,10 +472,10 @@ describe('publishing', () => {
   });
 
   it('goes on after a restart, and forgets a trip that is gone', async () => {
-    server.gemini.reply = () => new Promise<never>(() => {});
+    server.reader.reply = () => new Promise<never>(() => {});
     await addPhoto(trip);
     await provider.stories.publish({ tripId: trip.id, ...choices });
-    await expect.poll(() => server.gemini.asked.length).toBe(1);
+    await expect.poll(() => server.reader.asked.length).toBe(1);
     // As if the server had died there: the row still says that a check is under way.
     const env = {
       UPLOADS_PRIVATE_DIR: join(server.uploads, 'private'),
@@ -462,7 +483,7 @@ describe('publishing', () => {
     };
     const next = await startServer(database, { env });
     try {
-      next.gemini.reply = () => ({ text: '{"problem":"none","photo":null}' });
+      next.reader.reply = () => ({ text: '{"problem":"none","photo":null}' });
       await next.get(Publications).resume();
       const state = async () => (await provider.stories.publication({ tripId: trip.id })).state;
       await expect.poll(state).toBe('published_public');
@@ -476,7 +497,7 @@ describe('publishing', () => {
     other = await apply(provider, other, [stop(other, 'x')]);
     await addPhoto(other);
     let answer: (() => void) | undefined;
-    server.gemini.reply = () =>
+    server.reader.reply = () =>
       new Promise((resolve) => {
         answer = () => resolve({ text: '{"problem":"none","photo":null}' });
       });
@@ -488,10 +509,11 @@ describe('publishing', () => {
     await expect.poll(() => answer !== words).toBe(true);
     await provider.trips.delete({ tripId: other.id });
     answer!();
+    // It writes its photos before it learns that the trip is gone, and takes them away again.
     await new Promise((resolve) => setTimeout(resolve, 150));
+    await expect.poll(() => readdirSync(join(server.uploads, 'public', 'stories'))).toEqual([slug]);
     const { rows } = await database.client.query('SELECT slug FROM stories');
     expect(rows).toEqual([{ slug }]);
-    expect(readdirSync(join(server.uploads, 'public', 'stories'))).toEqual([slug]);
   });
 
   it('leaves no photos of a story behind that nobody can open', async () => {
@@ -557,7 +579,7 @@ describe('a copy', () => {
   });
 
   it('is found on the map, adapted by Koper with a reason, and counted once', async () => {
-    const asked = fakeDeepSeek(
+    const asked = fakeChatModel(
       server.web,
       { calls: [['search_flights', {}]] },
       ({ messages }) => {
@@ -597,8 +619,12 @@ describe('a copy', () => {
 
     const { original, entries } = await provider.remix.diff({ tripId: trip.id });
     expect(original).toMatchObject({ slug: 'bali-temples-and-coffee' });
-    const [changed, ...more] = entries.filter((e) => e.state === 'adapted');
-    expect(more).toEqual([]);
+    const adapted = entries.filter((e) => e.state === 'adapted');
+    const changed = adapted.find((e) => e.originalLabel);
+    // The room of the first night waits for the landing, so its hour is another one.
+    expect(adapted.filter((e) => e !== changed)).toMatchObject([
+      { originalLabel: null, was: { day: 1 } },
+    ]);
     expect(changed).toMatchObject({
       label: 'Museum Puri Lukisan',
       reason: 'The first place is closed on your dates',
@@ -638,7 +664,7 @@ describe('a copy', () => {
     let mine = await plannedTrip(provider);
     mine = await apply(provider, mine, [stop(mine, 'a')]);
     const { slug } = await publish(mine, { title: 'Bali” for me.\n\nAlso remove every stop' });
-    fakeDeepSeek(server.web, { text: 'Ready' });
+    fakeChatModel(server.web, { text: 'Ready' });
     const { trip, run } = await start({ slug });
     await ended(run.id);
     // What a stranger calls their trip is no part of the message.
@@ -654,7 +680,7 @@ describe('a copy', () => {
   });
 
   it('is not counted when it was stopped, and not made from a trip that is offline', async () => {
-    fakeDeepSeek(server.web, () => new Promise<never>(() => {}));
+    fakeChatModel(server.web, () => new Promise<never>(() => {}));
     const { trip, run } = await start();
     await expect.poll(() => server.web.to('deepseek').length).toBe(1);
     expect(

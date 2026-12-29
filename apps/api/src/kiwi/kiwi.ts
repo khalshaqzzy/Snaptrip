@@ -115,7 +115,9 @@ export class Kiwi {
     });
     if (!answer.ok) throw new Error(`Kiwi answered with ${answer.status}`);
     const text = await answer.text();
-    const rpc = RpcSchema.parse(JSON.parse(/^data: ?(.*)$/m.exec(text)?.[1] ?? text));
+    // The answer comes last. Notices about its progress may come before it.
+    const said = [...text.matchAll(/^data: ?(.+)$/gm)].at(-1)?.[1] ?? text;
+    const rpc = RpcSchema.parse(JSON.parse(said));
     const { result } = rpc;
     if (rpc.error || !result || result.isError) throw new Error('Kiwi reported an error');
     const body = BodySchema.parse(

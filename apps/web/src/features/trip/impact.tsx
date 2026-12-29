@@ -1,4 +1,4 @@
-import { computeLedger, previewOps, type TripOp } from '@snaptrip/shared';
+import { computeLedger, deriveLegs, legTiming, previewOps, type TripOp } from '@snaptrip/shared';
 import { CheckCircleIcon, InfoIcon, WarningIcon } from '@phosphor-icons/react';
 import { formatIdr, signedIdr } from '../../lib/format.js';
 import { cx } from '../../ui/cx.js';
@@ -17,7 +17,7 @@ export function Impact({ ops, className }: { ops: TripOp[]; className?: string }
         ...known,
         legs: Object.fromEntries(
           Object.entries(known.legs).filter(
-            ([id]) => !moved.some((item) => id.split('--').includes(item)),
+            ([id]) => !moved.some((item) => id.startsWith(`${item}--`) || id.endsWith(`--${item}`)),
           ),
         ),
       }
@@ -38,6 +38,15 @@ export function Impact({ ops, className }: { ops: TripOp[]; className?: string }
   const uncounted = Object.values(preview.doc.bookings).find(
     (b) => b.amountIdr === null && doc.bookings[b.id]?.amountIdr != null,
   );
+  // Without the rides around a stop only the hours were compared.
+  const touched = new Set(ops.flatMap((op) => ('itemId' in op ? [op.itemId] : [])));
+  const roads = preview.doc.days
+    .flatMap((day) => deriveLegs(preview.doc, day))
+    .some(
+      (leg) =>
+        (touched.has(leg.from.id) || touched.has(leg.to.id)) &&
+        legTiming(leg, live).travelMin === null,
+    );
   return (
     <div aria-live="polite" className={cx('rounded-lg bg-mist px-3 py-2.5 text-sm', className)}>
       {problems.map((d) => (
@@ -77,7 +86,13 @@ export function Impact({ ops, className }: { ops: TripOp[]; className?: string }
           Travel times change with this place. They are checked once it is in your plan.
         </p>
       )}
-      {!moved.length && !problems.length && !solved.length && (
+      {!moved.length && !problems.length && !solved.length && roads && (
+        <p className="mt-1.5 flex items-start gap-1.5">
+          <InfoIcon weight="fill" className="mt-0.5 size-3.5 shrink-0 text-slate" aria-hidden />
+          The hours fit. The rides in between are not known yet.
+        </p>
+      )}
+      {!moved.length && !problems.length && !solved.length && !roads && (
         <p className="mt-1.5 flex items-start gap-1.5">
           <CheckCircleIcon weight="fill" className="mt-0.5 size-3.5 shrink-0 text-ok" aria-hidden />
           The schedule still fits

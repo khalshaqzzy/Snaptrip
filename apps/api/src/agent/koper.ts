@@ -1,15 +1,30 @@
-import { SnaptripError, type RemixOrigin, type TripDocument, type TripOp } from '@snaptrip/shared';
-import { unavailable, type ChatMessage, type DeepSeek, type ToolCall } from '../ai/deepseek.js';
+import {
+  parseTripPrompt,
+  SnaptripError,
+  type RemixOrigin,
+  type TripDocument,
+  type TripOp,
+} from '@snaptrip/shared';
+import { unavailable, type ChatMessage, type ChatModel, type ToolCall } from '../ai/chat-model.js';
 import type { Config } from '../config.js';
 import { Keyed } from '../core/crypto.js';
 import { Agent, type Finished } from '../runs/agent.js';
 import type { Turn } from '../runs/turn.js';
-import { nextSteps, readAnswer } from './answer.js';
+import { unfounded, without } from './amounts.js';
+import { draftHeadline, isIndonesian, nextSteps, readAnswer } from './answer.js';
 import { freeDays, todayOf } from './changes.js';
 import type { History } from './history.js';
-import { dayOfWeek, quote, stopForModel } from './plan-view.js';
+import { dayOfWeek, moneyForModel, quote, stopForModel } from './plan-view.js';
 import { isEmpty } from './progress.js';
-import { CUT_OFF, FINAL_ROUND, repair, REPEATED, SYSTEM_PROMPT } from './prompt.js';
+import {
+  correct,
+  CUT_OFF,
+  FINAL_ROUND,
+  repair,
+  REPEATED,
+  SYSTEM_PROMPT,
+  unplanned,
+} from './prompt.js';
 import { Toolbox, type Services } from './toolbox.js';
 import { isTool, READS, TOOL_SPECS } from './tools.js';
 
@@ -20,8 +35,11 @@ const MOST_REPEATS = 3;
 const AT_ONCE = 4;
 /** After this Koper has to answer with what it has. The run itself ends later, by force. */
 const WORK_MS = 3.5 * 60_000;
-const ROUND_TOKENS = 12_000;
-const ANSWER_TOKENS = 4_000;
+/** A first plan of ten days or more takes longer than any other message. */
+const DRAFT_MS = 5 * 60_000;
+/** What it thinks counts as well. */
+const ROUND_TOKENS = 24_000;
+const ANSWER_TOKENS = 10_000;
 
 /**
  * One loop: the model asks for tools, gets their answers, and goes on until it writes to the
@@ -33,7 +51,7 @@ export class Koper extends Agent {
 
   constructor(
     config: Config,
-    private readonly model: DeepSeek,
+    private readonly model: ChatModel,
     private readonly history: History,
     private readonly services: Services,
   ) {
@@ -47,19 +65,55 @@ export class Koper extends Agent {
     const unfinished = await this.history.leftOpen(turn);
     const tools = new Toolbox(turn, this.services, start, unfinished);
     await tools.progress.begin();
+    const isDraft = isEmpty(start) && tools.progress.announced;
     if (turn.kind === 'remix') await tools.placeCopies();
     const messages: ChatMessage[] = [
       { role: 'system', content: SYSTEM_PROMPT },
       { role: 'user', content: await this.opening(turn, tools, start, remix, unfinished) },
     ];
-    const answer = await this.loop(turn, tools, messages);
-    return this.finish(turn, tools, start, answer);
+    let answer: string;
+    try {
+      answer = await this.loop(turn, tools, messages, isDraft);
+    } catch (error) {
+      if (isDraft && !turn.signal.aborted) await this.keepFacts(turn, tools);
+      throw error;
+    }
+    return this.finish(turn, tools, start, await this.checked(turn, start, messages, answer));
   }
 
-  private async loop(turn: Turn, tools: Toolbox, messages: ChatMessage[]): Promise<string> {
-    const late = performance.now() + WORK_MS;
+  /** Without the model a new trip still gets the facts of its first sentence, to go on with by hand. */
+  private async keepFacts(turn: Turn, tools: Toolbox): Promise<void> {
+    if ((await turn.current()).doc.brief.destinations.value.length) return;
+    const said = parseTripPrompt(turn.prompt, this.services.runtime.now().getTime());
+    if (!said.destination) return;
+    const facts = {
+      destination: said.destination,
+      ...(said.others.length && { and_then: said.others.slice(0, 3) }),
+      ...(said.origin && { origin: said.origin }),
+      ...(said.dates && { start_date: said.dates.startDate }),
+      ...(said.days && { days: said.days }),
+      ...said.party,
+      ...(said.budgetIdr && { budget_idr: said.budgetIdr }),
+    };
+    const change = { do: 'set_trip', ...facts, stated: Object.keys(facts) };
+    await tools
+      .run('edit_trip', JSON.stringify({ changes: [change] }))
+      // What went wrong before is what the traveler has to hear.
+      .catch((error: unknown) =>
+        this.services.log.warn('facts not kept', { run: turn.id, reason: String(error) }),
+      );
+  }
+
+  private async loop(
+    turn: Turn,
+    tools: Toolbox,
+    messages: ChatMessage[],
+    isDraft: boolean,
+  ): Promise<string> {
+    const late = performance.now() + (isDraft ? DRAFT_MS : WORK_MS);
     const seen = new Set<string>();
     let [repairs, cuts, repeats] = [0, 0, 0];
+    let unfilled = Infinity;
     for (let round = 1; ; round++) {
       const forced =
         round >= MOST_ROUNDS ||
@@ -68,20 +122,14 @@ export class Koper extends Agent {
         repeats >= MOST_REPEATS;
       if (forced) messages.push({ role: 'user', content: FINAL_ROUND });
       const last = forced || turn.held;
-      const { message, finish, usage } = await this.model.ask({
-        messages,
-        tools: TOOL_SPECS,
-        mayCall: !last,
-        maxTokens: last ? ANSWER_TOKENS : ROUND_TOKENS,
-        userTag: this.keyed.hash('model', turn.ownerId),
-        signal: turn.signal,
-      });
-      turn.tokens.input += usage.input;
-      turn.tokens.output += usage.output;
+      const { message, finish } = await this.ask(turn, messages, !last);
       if (finish === 'content_filter') {
         throw new SnaptripError('VALIDATION', 'Koper cannot help with this. Try other words');
       }
-      if (last) return message.content;
+      if (last) {
+        messages.push(message);
+        return message.content;
+      }
       if (finish === 'length') {
         // What was cut off is not sent back either: half a call is not a valid message.
         cuts += 1;
@@ -104,8 +152,65 @@ export class Koper extends Agent {
           continue;
         }
       }
+      if (isDraft) {
+        // An empty day in a first plan reads as if the place had nothing to see. As long as every
+        // answer fills some of them, the rest is asked for as well.
+        const empty = freeDays((await turn.current()).doc);
+        if (empty.length && empty.length < unfilled) {
+          unfilled = empty.length;
+          messages.push({ role: 'user', content: unplanned(empty) });
+          continue;
+        }
+      }
       return message.content;
     }
+  }
+
+  private async ask(turn: Turn, messages: ChatMessage[], mayCall: boolean) {
+    const answer = await this.model.ask({
+      messages,
+      tools: TOOL_SPECS,
+      mayCall,
+      maxTokens: mayCall ? ROUND_TOKENS : ANSWER_TOKENS,
+      userTag: this.keyed.hash('model', turn.ownerId),
+      signal: turn.signal,
+      onRetry: (data) => turn.emit({ type: 'retrying', data }),
+    });
+    turn.tokens.input += answer.usage.input;
+    turn.tokens.output += answer.usage.output;
+    return answer;
+  }
+
+  /** Amounts come from the plan. One that does not is put right, or else left out. */
+  private async checked(
+    turn: Turn,
+    before: TripDocument,
+    messages: ChatMessage[],
+    answer: string,
+  ): Promise<string> {
+    const read = messages.flatMap((m) =>
+      m.role === 'user' || m.role === 'tool' ? [m.content] : [],
+    );
+    const wrongIn = async (text: string) =>
+      unfounded(text, { before, now: (await turn.current()).doc, read });
+    const wrong = await wrongIn(answer);
+    if (!wrong.length) return answer;
+    const { doc } = await turn.current();
+    try {
+      const { message } = await this.ask(
+        turn,
+        [...messages, { role: 'user', content: correct(wrong, moneyForModel(doc)) }],
+        false,
+      );
+      if (message.content.trim()) answer = message.content;
+    } catch (error) {
+      if (turn.signal.aborted) throw error;
+    }
+    const still = await wrongIn(answer);
+    if (still.length) {
+      this.services.log.warn('amounts left out', { run: turn.id, count: still.length });
+    }
+    return without(answer, still);
   }
 
   /** Lookups run next to each other, changes one after the other. Every call gets its answer. */
@@ -200,7 +305,7 @@ export class Koper extends Agent {
   /** Reading a plan checks its rides and hours, which can take a moment, so the page hears of it. */
   private async lookedAt(turn: Turn, tools: Toolbox): Promise<string> {
     const callId = this.services.runtime.id('call');
-    const tool = 'compute_routes';
+    const tool = 'read_trip';
     await turn.emit({
       type: 'tool.started',
       data: { callId, tool, label: 'Looking at your plan' },
@@ -221,18 +326,32 @@ export class Koper extends Agent {
     if (turn.kind === 'remix' && remix) await turn.noteRemix(Object.keys(remix.originals));
     if (tools.asked) return { headline: 'One question first', suggestions: [] };
     await tools.progress.finish(doc);
-    const { headline, text, suggestions } = readAnswer(written);
+    const answer = readAnswer(written);
+    const { suggestions } = answer;
+    let { headline, text } = answer;
+    const draft = isEmpty(start) && !isEmpty(doc);
+    const indonesian = isIndonesian(turn.prompt);
+    if (draft && !text && !turn.held) {
+      // One sentence about a whole plan is a remark, not a headline.
+      text = headline ?? '';
+      headline = draftHeadline(doc, indonesian);
+    }
+    // The start of a sentence that follows in full right below says nothing by itself.
+    if (answer.cut && tools.edited && !draft) headline = null;
     if (text) await turn.emit({ type: 'text.delta', data: { text } });
     const empty = tools.edited
-      ? 'Your plan is updated'
+      ? indonesian
+        ? 'Rencanamu sudah diperbarui'
+        : 'Your plan is updated'
       : 'I have no answer to this. Try other words';
     return {
       headline: headline ?? empty,
-      // What waits for a yes comes first.
+      // Shown once the traveler has said yes: what is left to do then.
       suggestions: turn.held
-        ? []
+        ? suggestions.slice(0, 1)
         : nextSteps(doc, suggestions, {
-            draft: isEmpty(start) && !isEmpty(doc),
+            draft,
+            indonesian,
             copy: turn.kind === 'remix',
             edited: tools.edited,
             fares: tools.searchedFlights,
@@ -248,7 +367,7 @@ function copied({ source }: RemixOrigin): string {
     .join(', ');
   return [
     `This plan was just copied from the published trip ${quote(source.title)}. Its facts are the ones the traveler gave for their own trip. Make it theirs in this turn:`,
-    '- search flights and use a fare, unless none is needed; plan the way over land otherwise',
+    '- search flights and use a fare, unless none is needed; plan the way over land otherwise. Take the fare whose hours keep the stops of the first and the last day, also when it costs somewhat more, as long as the budget allows it. If every fare costs stops, say so',
     '- set the price of each stay with set_stay for these dates and this group',
     '- give every activity and meal a cost with change_stop, several in one call',
     '- keep the stops: people copy a trip for them. Change one only when it is closed, cannot be reached, or does not fit the dates, the budget or the message, and give the reason in "why"',

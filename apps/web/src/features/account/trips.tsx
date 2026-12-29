@@ -10,7 +10,7 @@ import {
 import { useMutation } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link, useNavigate, useViewTransitionState } from 'react-router';
-import { data, errorText, queryClient } from '../../lib/data/client.js';
+import { data, errorSentence, persistRemoval, queryClient } from '../../lib/data/client.js';
 import { mediaUrl } from '../../lib/data/media.js';
 import { dateSpan, dayOfMonth, formatIdr, month, plural } from '../../lib/format.js';
 import { daysBetween } from '@snaptrip/shared';
@@ -79,7 +79,7 @@ function Trips() {
       <div className="mt-4">
         <LoadFailed
           what="Your trips"
-          message={errorText(trips.error)}
+          message={errorSentence(trips.error)}
           onRetry={() => void trips.refetch()}
         />
       </div>
@@ -401,7 +401,8 @@ function TripMenu({
 
 function DeleteTrip({ trip, onClose }: { trip: TripSummary | null; onClose: () => void }) {
   const remove = useMutation({
-    mutationFn: (tripId: string) => data().trips.delete({ tripId }),
+    mutationFn: (tripId: string) =>
+      persistRemoval(() => data().trips.delete({ tripId }), 'NOT_FOUND'),
     onSuccess: (_, tripId) => {
       queryClient.setQueryData<TripSummary[]>(['trips'], (old) =>
         old?.filter((t) => t.id !== tripId),
@@ -419,7 +420,8 @@ function DeleteTrip({ trip, onClose }: { trip: TripSummary | null; onClose: () =
     <Dialog
       open={trip !== null}
       onOpenChange={(open) => {
-        if (open) return;
+        // On its way it cannot be called back, so leaving would promise too much.
+        if (open || remove.isPending) return;
         onClose();
         remove.reset();
       }}
@@ -428,7 +430,7 @@ function DeleteTrip({ trip, onClose }: { trip: TripSummary | null; onClose: () =
       description="This cannot be undone."
       footer={
         <>
-          <Button variant="quiet" onClick={onClose}>
+          <Button variant="quiet" disabled={remove.isPending} onClick={onClose}>
             Keep trip
           </Button>
           <Button
@@ -450,7 +452,7 @@ function DeleteTrip({ trip, onClose }: { trip: TripSummary | null; onClose: () =
       </ul>
       {remove.isError && (
         <Notice tone="stop" role="alert" className="mt-3">
-          {errorText(remove.error)}
+          {errorSentence(remove.error)}
         </Notice>
       )}
     </Dialog>

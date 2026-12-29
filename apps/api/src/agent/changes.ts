@@ -1,10 +1,18 @@
 import {
+  REGION_MODES,
+  regionForCity,
+  supportsMode,
   addDays,
+  airportForCity,
+  airportLocation,
   applyOps,
   bookingOf,
+  isBooked,
   BRIEF_DEFAULTS,
+  checkInAfter,
   chooseOfferOps,
   daysBetween,
+  distanceKm,
   fromInstant,
   itemsInDay,
   itemEnd,
@@ -26,12 +34,18 @@ import {
   type OpOf,
   type TripDocument,
   type TripOp,
+  type Offer,
 } from '@snaptrip/shared';
 import { z } from 'zod';
+import { isMeant } from '../maps/meant.js';
 import type { Names } from './names.js';
 
 /** When nobody said when, a trip starts far enough ahead to find fares and rooms. */
 const AHEAD_DAYS = 45;
+/** The fastest way over land there is, a train that stops nowhere. */
+const FASTEST_KMH = 250;
+/** Between two parts of one way, such as a drive to the port and the ferry. */
+const LONGEST_WAIT = 4 * 3_600_000;
 
 const Text = z.string().trim().min(1).max(200);
 const Time = z
@@ -44,7 +58,7 @@ const Stop = z.string().describe('short name such as s3');
 const Money = z.int().min(0).max(10_000_000_000);
 const Mode = z.enum(['DRIVE', 'TRANSIT', 'TWO_WHEELER', 'WALK', 'BICYCLE']);
 const place = Text.optional().describe(
-  'the real place to put it on the map: its name and area, or a short name such as p2. Leave out when no single place is meant',
+  'the real place to put it on the map: its name and area, with the city when the trip has several, or a short name such as p2. Leave out when no single place is meant',
 );
 const cost = {
   cost_idr: Money.optional().describe('your estimate in rupiah; the server does all sums'),
@@ -65,9 +79,16 @@ export const ChangeSchema = z.discriminatedUnion('do', [
   z
     .object({
       do: z.literal('set_trip'),
-      title: Text.optional(),
+      title: Text.optional().describe(
+        'at most 30 characters, such as “Coffee and temples in Bali”; no dates, people or origin, which stand beside it',
+      ),
       origin: Text.optional(),
-      destination: Text.optional().describe('one city or island'),
+      destination: Text.optional().describe('one city or island; of several, the first one'),
+      and_then: z
+        .array(Text)
+        .max(3)
+        .optional()
+        .describe('further cities or islands of the same trip, in the order they are visited'),
       start_date: z.iso.date().optional(),
       days: z.int().min(1).max(60).optional(),
       adults: z.int().min(1).max(9).optional(),
@@ -107,13 +128,17 @@ export const ChangeSchema = z.discriminatedUnion('do', [
       check_in_time: Time.optional(),
       nightly_min_idr: Money.optional().describe('usual price of one room for one night, from'),
       nightly_max_idr: Money.optional().describe('and up to'),
+      price_from_traveler: z
+        .boolean()
+        .default(false)
+        .describe('true only when the traveler named this price themselves'),
       why,
     })
     .describe('where the group sleeps; one price for all nights and rooms is worked out from it'),
   z.object({
     do: z.literal('change_stop'),
     stop: Stop,
-    label: Text.optional().describe('a new label without a place takes the old place away'),
+    label: Text.optional().describe('a new label for another place needs its place too'),
     type: z.enum(['activity', 'food', 'transfer', 'note']).optional(),
     place,
     start_time: Time.optional(),
@@ -152,6 +177,17 @@ export const ChangeSchema = z.discriminatedUnion('do', [
 export type ChangeRequest = z.infer<typeof ChangeSchema>;
 type Request<T extends ChangeRequest['do']> = Extract<ChangeRequest, { do: T }>;
 
+/** The cities of the trip once this change is made, or null when it does not name one. */
+export function citiesAfter(doc: TripDocument, change: Request<'set_trip'>): string[] | null {
+  const [first, ...further] = doc.brief.destinations.value;
+  if (!change.destination && !(change.and_then && first)) return null;
+  // What the plan says already stays as the traveler wrote it.
+  const again = plain(change.destination ?? first!) === plain(first ?? '');
+  // "In Yogyakarta" for a trip that goes on to Solo is no reason to forget Solo.
+  const others = change.and_then ?? (again ? further : []);
+  return [...new Set([again ? first! : change.destination!, ...others])];
+}
+
 const no = (message: string): never => {
   throw new SnaptripError('VALIDATION', message);
 };
@@ -160,7 +196,7 @@ export interface DraftParts {
   names: Names;
   live: EphemeralLiveContext;
   /** Place names that were looked up before, by the words the model used. */
-  places: ReadonlyMap<string, string | null>;
+  places: ReadonlyMap<string, string | null | undefined>;
   findings: Diagnostic[];
   now: string;
   newId: () => string;
@@ -260,6 +296,8 @@ export class Draft {
   private setTrip(change: Request<'set_trip'>): string {
     const { brief } = this.doc;
     const stated = new Set(change.stated);
+    // Koper never makes up a budget, whether or not it says where this one is from.
+    if (change.budget_idr) stated.add('budget_idr');
     const patch: OpOf<'set_meta'>['patch'] = {};
     const set = <K extends BriefKey>(
       key: K,
@@ -270,9 +308,13 @@ export class Draft {
         [key]: { value, provenance: stated.has(as) || stated.has(key) ? 'stated' : 'assumed' },
       });
     if (change.origin) set('origin', change.origin, 'origin');
-    if (change.destination) {
-      set('destinations', [change.destination], 'destination');
-      const zone = zoneForCity(change.destination) ?? validZone(change.time_zone);
+    const cities = citiesAfter(this.doc, change);
+    if (cities) {
+      const news = JSON.stringify(cities) !== JSON.stringify(brief.destinations.value);
+      if (news || brief.destinations.provenance !== 'stated') {
+        set('destinations', cities, 'destination');
+      }
+      const zone = zoneForCity(cities[0]) ?? validZone(change.time_zone);
       if (zone) set('timeZone', zone, 'time_zone');
     }
     if (change.interests) set('interests', change.interests, 'interests');
@@ -280,6 +322,7 @@ export class Draft {
     if (change.getting_around) {
       set('transportPreference', change.getting_around, 'getting_around');
     }
+    const ways = this.waysAround(change);
     if (change.budget_idr !== undefined) set('targetBudgetIdr', change.budget_idr, 'budget_idr');
     const { adults, children, infants } = change;
     if (adults !== undefined || children !== undefined || infants !== undefined) {
@@ -297,7 +340,9 @@ export class Draft {
     const days = patch.dates?.value
       ? daysBetween(patch.dates.value.startDate, patch.dates.value.endDate) + 1
       : this.doc.days.length;
-    const destination = change.destination ?? brief.destinations.value[0];
+    const destination = new Intl.ListFormat('en-GB').format(
+      patch.destinations?.value ?? brief.destinations.value,
+    );
     const own = brief.title.value;
     const isOurs = own === BRIEF_DEFAULTS.title || /^\d+ days? in /.test(own);
     if (change.title) set('title', change.title, 'title');
@@ -310,6 +355,7 @@ export class Draft {
     const recounted = this.recount(before);
     return [
       `trip facts saved${cut}`,
+      ...(ways ? [ways] : []),
       ...(recounted.length
         ? [
             `the estimates of ${recounted.join(', ')} were recounted for the new people or nights; correct the ones that are a price for the whole group`,
@@ -321,6 +367,15 @@ export class Draft {
           ]
         : []),
     ].join('; ');
+  }
+
+  /** In some countries Google has no routes for a car, or none for trains. */
+  private waysAround(change: Request<'set_trip'>): string | null {
+    const mode = change.getting_around;
+    const region = regionForCity(change.destination ?? this.doc.brief.destinations.value[0]);
+    if (!region || !mode || mode === 'AUTO') return null;
+    if (supportsMode(region, mode) !== false) return null;
+    return `there are no routes for ${mode} in that country, only for ${REGION_MODES[region].join(', ')}: use one of those or AUTO`;
   }
 
   private dates(
@@ -382,11 +437,20 @@ export class Draft {
   private addStop(change: Request<'add_stop'>): string {
     const day = this.day(change.day);
     const visit = change.type === 'activity' || change.type === 'food';
+    // It would stand in the plan twice: as a stop, and as the ride to it.
+    if (change.type === 'transfer' && /\b(?:airport|bandara)\b/i.test(change.label)) {
+      if (itemsInDay(this.doc, day?.id ?? null).some((i) => i.type === 'flight')) {
+        no('The app adds the ride to or from the airport itself. Leave it out');
+      }
+    }
+    if (change.type === 'transfer') this.isLongEnough(change.label, change.duration_min);
     if (visit && day && !change.start_time) no('A stop on a day needs a start_time');
     const usual = change.type === 'food' ? 60 : 90;
     if (visit && day && !change.anyway) {
       this.duringStay(day.id, change.start_time!, change.duration_min ?? usual);
     }
+    const late = change.start_time && offHour(change.label, change.start_time);
+    if (late && day && !change.anyway) no(`${late}. Find an hour for it there, or leave it out`);
     const placeId = this.placeId(change.place);
     const twin = Object.values(this.doc.items).find(
       (i) =>
@@ -415,7 +479,27 @@ export class Draft {
     ]);
     this.price(itemId, change);
     if (day) this.placed.set(itemId, { anyway: change.anyway });
+    if (day && change.type === 'transfer') this.settleIn(day.date);
     return `${this.parts.names.stop(itemId)} ${JSON.stringify(change.label)} added${this.unplaced(change.place, placeId)}`;
+  }
+
+  /** The way there is a stop of its own, and its length says when the first day can begin. */
+  private isLongEnough(label: string, durationMin?: number): void {
+    const { origin, destinations } = this.doc.brief;
+    const [from, to] = [origin.value, destinations.value[0]].map((city) =>
+      airportLocation(airportForCity(city ?? undefined) ?? ''),
+    );
+    // A ferry between two islands says nothing about the way from home.
+    const names = (city: string | null | undefined) =>
+      Boolean(city) && label.toLowerCase().includes(city!.toLowerCase());
+    // The way to the port at home is a short one.
+    const whole = names(origin.value) && destinations.value.some(names);
+    const least = Math.max(15, whole && from && to ? (distanceKm(from, to) / FASTEST_KMH) * 60 : 0);
+    if (durationMin === undefined) {
+      no('A transfer needs duration_min: how long the whole way takes, from door to door');
+    } else if (durationMin < least) {
+      no(`${durationMin} minutes is too short for this way. Give duration_min from door to door`);
+    }
   }
 
   /** Nobody is there before the landing or after the flight home, whether or not a ride is known. */
@@ -456,16 +540,28 @@ export class Draft {
     const fields = {
       startDate: from,
       endDate: to,
-      ...(change.check_in_time && { startTime: change.check_in_time }),
+      ...(change.check_in_time && { startTime: this.checkIn(from, change.check_in_time) }),
     };
     if (old) {
       const renamed = change.label !== undefined && change.label !== old.label;
+      const booking = bookingOf(this.doc, old);
       const patch = {
         ...fields,
         ...(change.label && { label: change.label }),
-        ...((change.place || renamed) && { placeId }),
+        ...((change.place || renamed) && { placeId: placeId ?? this.kept(old, change) }),
       };
       this.use([{ type: 'update_item', itemId, patch }]);
+      if (renamed && booking) {
+        const op = { bookingId: booking.id, patch: { title: change.label! } };
+        this.use([{ type: 'upsert_booking', ...op }]);
+      }
+      // The time decides where it stands in the day, so a check-in can go behind the landing.
+      if (change.check_in_time) {
+        const { startTime } = this.doc.items[itemId]!;
+        const op = { type: 'update_item', itemId, patch: { startTime } } as const;
+        const [, move] = retimeOps(this.doc, op, this.parts.now);
+        if (move) this.use([move]);
+      }
     } else {
       const label = change.label ?? no('A new stay needs a label');
       this.use([
@@ -473,13 +569,29 @@ export class Draft {
           type: 'add_item',
           itemId,
           dayId: this.doc.days.find((d) => d.date === from)?.id ?? null,
-          item: { type: 'stay', label, placeId, startTime: '14:00', durationMin: 60, ...fields },
+          item: {
+            type: 'stay',
+            label,
+            placeId,
+            durationMin: 60,
+            ...fields,
+            startTime: fields.startTime ?? this.checkIn(from, '14:00'),
+          },
         },
       ]);
     }
     const item = this.doc.items[itemId]!;
     const { nightly_min_idr: min, nightly_max_idr: max } = change;
-    if (min !== undefined || max !== undefined) {
+    const was = old && bookingOf(this.doc, item);
+    // The same room does not get cheaper because a budget is tight.
+    const same =
+      was?.priceSource === 'ai_estimate' &&
+      Boolean(was.amountIdr) &&
+      plain(old!.label) === plain(item.label) &&
+      old!.placeId === item.placeId &&
+      !change.price_from_traveler;
+    const priced = min !== undefined || max !== undefined;
+    if (priced && !same) {
       const nightly = {
         nightlyMinIdr: Math.min(min ?? max!, max ?? min!),
         nightlyMaxIdr: Math.max(min ?? max!, max ?? min!),
@@ -487,14 +599,60 @@ export class Draft {
       this.amount(item, stayEstimateIdr(nightly, nightsOf(item), roomsFor(this.doc)));
     } else if (!old) no('A new stay needs nightly_min_idr and nightly_max_idr');
     else if (nightsOf(old) !== nightsOf(item)) {
-      const was = bookingOf(this.doc, item);
       if (was?.priceSource === 'ai_estimate' && was.amountIdr) {
         this.amount(item, Math.round((was.amountIdr / nightsOf(old)) * nightsOf(item)));
       }
     }
     if (change.why) this.reasons[itemId] = change.why;
     const done = old ? 'changed' : 'added';
-    return `${this.parts.names.stop(itemId)} ${done}${this.unplaced(change.place, placeId)}`;
+    const kept =
+      priced && same
+        ? '; its price for a night stays what it was, because it is the same place. A cheaper stay is another place with a label of its own'
+        : '';
+    return `${this.parts.names.stop(itemId)} ${done}${kept}${this.unplaced(change.place, item.placeId)}`;
+  }
+
+  /** Rooms are ready from two, but nobody checks in before the landing or before the train is there. */
+  private checkIn(date: string, usual: string): string {
+    const there = this.arrivalOn(date);
+    const end = there && itemEnd(there);
+    const arrives = end ? fromInstant(Math.ceil(end / HALF_HOUR) * HALF_HOUR, there.endZone) : null;
+    const from = arrives?.date === date && arrives.time > usual ? arrives.time : usual;
+    const flight = itemsInDay(this.doc, this.doc.days[0]?.id ?? null).find(
+      (i) => i.type === 'flight',
+    );
+    if (!flight?.endDate || !flight.endTime) return from;
+    const { endDate: arriveDate, endTime: arriveTime } = flight;
+    const international = flight.flight?.international;
+    return checkInAfter({ arriveDate, arriveTime, international }, date, from);
+  }
+
+  /** The last ride of the way there: a drive to the port and the ferry are one way, an evening ride back is not. */
+  private arrivalOn(date: string): Item | undefined {
+    return this.waysOn(date).reduce<Item | undefined>((last, way) => {
+      if (!last) return way;
+      return itemStart(way)! - (itemEnd(last) ?? itemStart(last)!) <= LONGEST_WAIT ? way : last;
+    }, undefined);
+  }
+
+  /** The trains, ferries and drives of a day, the first one first. */
+  private waysOn(date: string): Item[] {
+    const day = this.doc.days.find((d) => d.date === date);
+    return itemsInDay(this.doc, day?.id ?? null)
+      .filter((i) => i.type === 'transfer' && i.startTime)
+      .sort((a, b) => itemStart(a)! - itemStart(b)!);
+  }
+
+  /** The stay is often planned before the way to it, so it waits for that now. */
+  private settleIn(date: string): void {
+    for (const stay of Object.values(this.doc.items)) {
+      if (stay.type !== 'stay' || stay.startDate !== date || !stay.startTime) continue;
+      if (stay.locked || isBooked(bookingOf(this.doc, stay))) continue;
+      const startTime = this.checkIn(date, stay.startTime);
+      if (startTime === stay.startTime) continue;
+      const op = { type: 'update_item', itemId: stay.id, patch: { startTime } } as const;
+      this.use(retimeOps(this.doc, op, this.parts.now));
+    }
   }
 
   private changeStop(change: Request<'change_stop'>): string {
@@ -506,13 +664,22 @@ export class Draft {
     const patch: OpOf<'update_item'>['patch'] = {
       ...(change.label && { label: change.label }),
       ...(change.type && { type: change.type }),
-      ...((change.place || renamed) && { placeId }),
+      ...((change.place || renamed) && { placeId: placeId ?? this.kept(item, change) }),
       ...(change.notes !== undefined && { notes: change.notes }),
       ...(change.duration_min && { durationMin: change.duration_min }),
     };
     if (change.duration_min && item.endTime) {
       // An end that was given would win over the new length.
       Object.assign(patch, { endTime: null, endDate: null });
+    }
+    if (change.cost_idr === undefined && bookingOf(this.doc, item)?.priceSource === 'ai_estimate') {
+      const city = this.doc.brief.destinations.value.join(' ');
+      const isSame =
+        !(renamed || (change.place && item.placeId)) ||
+        (placeId !== null && placeId === item.placeId) ||
+        isMeant(change.label ?? change.place!, item.label, city);
+      if (!isSame)
+        no('This is another place now, so it needs cost_idr: what it usually costs there');
     }
     if (Object.keys(patch).length) this.use([{ type: 'update_item', itemId: item.id, patch }]);
     if (change.start_time) {
@@ -523,13 +690,15 @@ export class Draft {
       } as const;
       this.use(retimeOps(this.doc, op, this.parts.now));
     }
+    const { label, startTime } = this.doc.items[item.id]!;
+    const late = change.start_time && startTime && offHour(label, startTime);
     this.price(item.id, change);
     if (renamed && item.bookingId && this.doc.bookings[item.bookingId]) {
       const { bookingId } = item;
       this.use([{ type: 'upsert_booking', bookingId, patch: { title: change.label! } }]);
     }
     if (change.why) this.reasons[item.id] = change.why;
-    return `${change.stop} changed${this.unplaced(change.place, placeId)}`;
+    return `${change.stop} changed${late ? `; ${late}` : ''}${this.unplaced(change.place, this.doc.items[item.id]!.placeId)}`;
   }
 
   private moveStop(change: Request<'move_stop'>): string {
@@ -556,15 +725,34 @@ export class Draft {
       this.duringStay(day.id, moved.startTime, moved.durationMin ?? 0);
     }
     if (day) this.placed.set(item.id, { anyway: change.anyway });
-    const { startTime } = this.doc.items[item.id]!;
-    return `${change.stop} moved to ${day ? `Day ${change.day}` : 'Ideas'}${startTime ? ` at ${startTime}` : ''}`;
+    const { label, startTime } = this.doc.items[item.id]!;
+    const late = day && startTime && offHour(label, startTime);
+    return `${change.stop} moved to ${day ? `Day ${change.day}` : 'Ideas'}${startTime ? ` at ${startTime}` : ''}${late ? `; ${late}` : ''}`;
   }
 
   private useFare({ fare }: Request<'use_fare'>): string {
     const offer = this.parts.names.offerOf(fare) ?? no(`There is no fare ${fare}. Search first`);
     this.use(chooseOfferOps(this.doc, offer, this.parts.newId));
     const flights = Object.values(this.doc.items).filter((i) => i.type === 'flight');
-    return `flights of ${fare} are in the plan as ${flights.map((i) => this.parts.names.stop(i.id)).join(' and ')}`;
+    const chosen = `flights of ${fare} are in the plan as ${flights.map((i) => this.parts.names.stop(i.id)).join(' and ')}`;
+    return [chosen, ...this.mustSay(offer)].join('; ');
+  }
+
+  /** What the traveler would find out too late if the answer left it out. */
+  private mustSay(offer: Offer): string[] {
+    const same = Object.values(this.doc.offers).filter(
+      (o) => o.capturedAt === offer.capturedAt && !o.outdated,
+    );
+    const more = offer.amountIdr - Math.min(...same.map((o) => o.amountIdr));
+    const home = offer.inbound.at(-1)?.arriveDate;
+    const end = this.doc.brief.dates.value?.endDate;
+    const facts = [
+      ...(more > offer.amountIdr * 0.05
+        ? [`it costs ${more} more than the cheapest fare, so give the reason`]
+        : []),
+      ...(home && end && home > end ? [`it gets home on ${home}, after the last day`] : []),
+    ];
+    return facts.length ? [`say in the answer: ${facts.join('; ')}`] : [];
   }
 
   // --- prices --------------------------------------------------------------------------------------
@@ -619,13 +807,37 @@ export class Draft {
     return this.parts.names.placeOf(words) ?? this.parts.places.get(words) ?? null;
   }
 
-  private unplaced = (words: string | undefined, placeId: string | null) =>
-    words && !placeId ? ', but its place was not found on the map' : '';
+  /** “Morning at Boom beach” is where “Evening at Boom beach” was, also when the map does not know it. */
+  private kept(old: Item, change: { place?: string | undefined; label?: string | undefined }) {
+    const city = this.doc.brief.destinations.value[0];
+    return isMeant(change.place ?? change.label ?? '', old.label, city) ? old.placeId : null;
+  }
+
+  private unplaced(words: string | undefined, placeId: string | null): string {
+    if (!words || placeId) return '';
+    const isAsked = !this.parts.places.has(words) || this.parts.places.get(words) === null;
+    return isAsked
+      ? ', but its place was not found on the map'
+      : ', but the map cannot be searched right now, so it has no place yet';
+  }
 }
 
 /** The date for the traveler. In UTC it is still yesterday until seven in the morning. */
 export const todayOf = (now: string): string => fromInstant(Date.parse(now), 'Asia/Jakarta').date;
 
+const MEALS: [RegExp, name: string, from: string, to: string][] = [
+  [/\b(?:breakfast|sarapan)\b/i, 'Breakfast', '05:00', '11:00'],
+  [/\b(?:lunch|makan siang)\b/i, 'Lunch', '10:30', '15:00'],
+  [/\b(?:dinner|makan malam)\b/i, 'Dinner', '16:30', '23:30'],
+];
+/** A meal that ended up at an hour when nobody has it. */
+function offHour(label: string, time: string): string | null {
+  const meal = MEALS.find(([name]) => name.test(label));
+  if (!meal || (time >= meal[2] && time <= meal[3])) return null;
+  return `${meal[1]} at ${time} is not a usual hour: ${meal[2]} to ${meal[3]}`;
+}
+
+const HALF_HOUR = 30 * 60_000;
 const plain = (label: string) =>
   label
     .toLowerCase()

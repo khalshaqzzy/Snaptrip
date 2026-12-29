@@ -1,4 +1,5 @@
 import {
+  lacksFlight,
   countedBookings,
   isBooked,
   itemsInDay,
@@ -35,6 +36,7 @@ export function moneyOf({ doc, live, ledger }: Pick<Trip, 'doc' | 'live' | 'ledg
     budget: doc.brief.targetBudgetIdr.value,
     people: ledger.travelers,
     rides: ridesCost(doc, live, ledger.travelers),
+    noFlight: lacksFlight(doc),
     kinds: countedBookings(doc).reduce<NonNullable<Money['kinds']>>(
       (all, b) => ({ ...all, [b.category]: (all[b.category] ?? 0) + (b.amountIdr ?? 0) }),
       {},
@@ -70,6 +72,8 @@ function owners(doc: TripDocument): Owner[] {
   }));
 }
 
+const needsBooking = (i: Item) => i.type === 'flight' || i.type === 'stay';
+
 export function BudgetView() {
   const trip = useTrip();
   const { doc, ledger } = trip;
@@ -79,14 +83,18 @@ export function BudgetView() {
   const ideas = owners(doc).filter((o) => !counted.has(o.booking));
   const shown = all.filter((o) => MATCH[filter](o.booking));
   const bare = unpricedStops(doc);
+  // A flight or stay without a price is still something to book.
+  const unpriced = filter === 'open' ? bare.filter(needsBooking) : filter === 'all' ? bare : [];
   const count = (f: Filter) => all.filter((o) => MATCH[f](o.booking)).length;
   const money = moneyOf(trip);
+  const noFlight = money.noFlight && (filter === 'all' || filter === 'open');
   return (
     // Beside Koper a laptop has the width of a tablet, so the page itself decides.
     <div className="@container">
       <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-3 @min-[50rem]:grid-cols-[22rem_minmax(0,1fr)] @min-[50rem]:gap-4">
         <div className="flex flex-col gap-2.5 @min-[50rem]:sticky @min-[50rem]:top-18">
           <MoneyPanel
+            id="budget"
             {...money}
             className="rounded-2xl"
             note={
@@ -96,10 +104,11 @@ export function BudgetView() {
                 {money.rides && (
                   <p>
                     {money.rides.maxIdr
-                      ? `Rides may add ${idrRange(money.rides.minIdr, money.rides.maxIdr)}, paid on the way`
-                      : 'Rides are not included. Their prices are not known here'}
+                      ? `Rides between stops may add ${idrRange(money.rides.minIdr, money.rides.maxIdr)}, paid on the way${money.rides.unknown ? `. ${plural(money.rides.unknown, 'ride')} without a price yet` : ''}`
+                      : 'Rides between stops are not included. Their prices are not known here'}
                   </p>
                 )}
+                {money.noFlight && <p>Flights are not in the plan yet, so they are not counted</p>}
                 {ledger.unpricedBookingIds.length > 0 && (
                   <p>
                     {plural(ledger.unpricedBookingIds.length, 'booking')} without a rupiah price{' '}
@@ -154,7 +163,7 @@ export function BudgetView() {
             >
               Prices appear here as soon as the plan has flights, a stay or stops.
             </EmptyState>
-          ) : shown.length === 0 ? (
+          ) : shown.length + unpriced.length === 0 && !noFlight ? (
             <p className="mt-3 rounded-2xl bg-paper p-6 text-center shadow-card">
               {filter === 'open' ? 'Everything is booked.' : 'Nothing here yet.'}
             </p>
@@ -165,6 +174,21 @@ export function BudgetView() {
                   Flights and the stay need a booking. Most other stops can be paid when you are
                   there.
                 </p>
+              )}
+              {noFlight && (
+                <section
+                  aria-label={CATEGORIES.flight.label}
+                  className="flex min-w-0 flex-wrap items-center gap-2 rounded-2xl bg-paper px-3 py-2.5 shadow-card sm:px-4"
+                >
+                  <Obj name={CATEGORIES.flight.object} className="size-6" />
+                  <span className="min-w-32 flex-1">
+                    <h3 className="font-semibold">{CATEGORIES.flight.label}</h3>
+                    <span className="block text-sm text-slate">Not in your plan yet</span>
+                  </span>
+                  <Button size="sm" onClick={() => openDialog({ kind: 'flights' })}>
+                    Search flights
+                  </Button>
+                </section>
               )}
               {(Object.keys(CATEGORIES) as Booking['category'][]).map((category) => {
                 const rows = shown.filter((o) => o.booking.category === category);
@@ -208,11 +232,11 @@ export function BudgetView() {
               </ul>
             </section>
           )}
-          {filter === 'all' && bare.length > 0 && (
+          {unpriced.length > 0 && (
             <section aria-label="Without a price" className="mt-3 rounded-2xl bg-paper shadow-card">
               <h3 className="px-3 pt-3 pb-1 font-semibold sm:px-4">Without a price</h3>
               <ul className="divide-y divide-rule px-3 sm:px-4">
-                {bare.map((item) => (
+                {unpriced.map((item) => (
                   <li key={item.id} className="flex min-h-11 items-center gap-2.5 py-1">
                     <DayDot doc={doc} dayId={item.dayId} />
                     <button
@@ -222,6 +246,15 @@ export function BudgetView() {
                     >
                       {item.label}
                     </button>
+                    {needsBooking(item) && (
+                      <Button
+                        size="sm"
+                        variant="soft"
+                        onClick={() => openDialog({ kind: 'book', itemId: item.id })}
+                      >
+                        Book<span className="sr-only"> {item.label}</span>
+                      </Button>
+                    )}
                     <PriceButton
                       target={{ kind: 'item', item }}
                       booking={null}
@@ -309,7 +342,9 @@ function CostRow({ owner: { booking, items, leg }, now }: { owner: Owner; now: s
             icon={stale ? <ArrowsClockwiseIcon weight="bold" /> : undefined}
             onClick={() =>
               openDialog(
-                first.type === 'flight' ? { kind: 'flights' } : { kind: 'stays', itemId: first.id },
+                first.type === 'flight'
+                  ? { kind: 'flights', again: stale }
+                  : { kind: 'stays', itemId: first.id },
               )
             }
           >

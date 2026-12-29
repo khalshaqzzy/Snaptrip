@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { ToolSpec } from '../ai/deepseek.js';
+import type { ToolSpec } from '../ai/chat-model.js';
 import { ChangeSchema } from './changes.js';
 
 /** What the traveler sees while a call runs. The first idea is from Oh My Pi (ADR 0009). */
@@ -22,7 +22,7 @@ export const TOOLS = {
   },
   edit_trip: {
     description:
-      'Changes the plan. Send everything that belongs together in one call, for example all stops of a day. Changes are tried in order, places are looked up, times are checked, and stops that would not work are left out with the reason. The answer tells what was done.',
+      'Changes the plan. Send everything that belongs together in one call, for example all stops of a day. Changes are tried in order. Places are looked up, rides and opening hours are checked, and stops that would not work are left out with the reason, so nothing has to be searched or checked before. The answer tells what was done.',
     input: z.object({ doing, changes: z.array(ChangeSchema).min(1).max(20) }),
   },
   diagnose_trip: {
@@ -97,16 +97,26 @@ export const TOOLS = {
     description:
       'Asks the traveler one question with 2 to 4 answers to choose from, and ends your turn. Only when the work cannot go on without the answer.',
     input: z.object({
-      question: z.string().min(3).max(300),
+      question: z.string().min(3).max(300).describe('in the language the traveler writes in'),
       choices: z
         .array(
           z.object({
-            label: z.string().min(1).max(100).describe('works as an answer on its own'),
+            label: z
+              .string()
+              .min(1)
+              .max(100)
+              .describe('works as an answer on its own, in the same language'),
             detail: z.string().max(120).optional(),
           }),
         )
         .min(2)
         .max(4),
+      suggested: z
+        .int()
+        .optional()
+        .describe(
+          'number of the choice you would take, counted from 1, when their message or plan gives a reason. Put the reason in its detail',
+        ),
     }),
   },
 } as const satisfies Record<string, { description: string; input: z.ZodType }>;

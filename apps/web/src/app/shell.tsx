@@ -7,25 +7,29 @@ import {
   SignOutIcon,
 } from '@phosphor-icons/react';
 import { useMutation } from '@tanstack/react-query';
-import { useEffect, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, type ReactNode } from 'react';
 import {
   Link,
   NavLink,
   Outlet,
   ScrollRestoration,
+  useBlocker,
   useLocation,
   useMatch,
   useNavigate,
 } from 'react-router';
 import { data, errorText, queryClient } from '../lib/data/client.js';
+import { useOnline } from '../lib/hooks.js';
+import { closeTop, onOpened, somethingOpen } from '../ui/back.js';
 import { Button } from '../ui/button.js';
 import { cx } from '../ui/cx.js';
 import { Logo } from '../ui/logo.js';
 import { Menu, MenuItem, MenuLabel } from '../ui/overlay.js';
+import { Offline } from '../ui/feedback.js';
 import { ObjectLight } from '../ui/objects.js';
 import { useSlider } from '../ui/slider.js';
 import { Toaster, toast } from '../ui/toast.js';
-import { askToSignIn, IntentResume, SignInDialog, useSession } from './session.js';
+import { askToSignIn, IntentResume, SignInDialog, useSession, useSessionEnded } from './session.js';
 import { unsavedTrips } from './unsaved.js';
 
 export function Root() {
@@ -33,11 +37,12 @@ export function Root() {
     <>
       <a
         href="#main"
-        className="fixed top-2 left-2 z-70 -translate-y-20 rounded-full bg-ink px-4 py-2 font-semibold text-white focus:translate-y-0"
+        className="fixed top-2 left-2 z-70 -translate-y-20 rounded-full bg-ink px-4 py-2 font-semibold text-white focus:translate-y-0 [body:has(#main[inert])_&]:hidden"
       >
         Skip to content
       </a>
       <ObjectLight />
+      <BackCloses />
       <Outlet />
       <IntentResume />
       <SignInDialog />
@@ -45,6 +50,42 @@ export function Root() {
       <ScrollRestoration getKey={(l) => (l.pathname.startsWith('/trip/') ? l.pathname : l.key)} />
     </>
   );
+}
+
+/** Going back closes what lies over the page first, as an app does. */
+function BackCloses() {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const here = useRef(location);
+  useEffect(() => void (here.current = location), [location]);
+  const blocker = useBlocker(
+    useCallback(
+      ({ historyAction }: { historyAction: string }) => historyAction === 'POP' && somethingOpen(),
+      [],
+    ),
+  );
+  useEffect(() => {
+    if (blocker.state !== 'blocked') return;
+    blocker.reset();
+    closeTop();
+    // Going back twice at the same instant moves the address alone. The page follows it then.
+    setTimeout(() => {
+      const { pathname, search } = window.location;
+      if (pathname !== here.current.pathname) void navigate(pathname + search, { replace: true });
+    }, 300);
+  }, [blocker, navigate]);
+  // The first page here, from a link or after signing in, has somebody else's before it. Going back
+  // from it cannot be held, so it gets an entry of its own.
+  useEffect(
+    () =>
+      onOpened(() => {
+        if (history.state?.idx) return;
+        const state = { ...(location.state as object | null), held: true };
+        void navigate(location, { state, preventScrollReset: true });
+      }),
+    [navigate, location],
+  );
+  return null;
 }
 
 const LINKS = [
@@ -62,6 +103,7 @@ export function BrowseLayout() {
   const onNew = useMatch('/new') !== null;
   const { data: session } = useSession();
   const { pathname } = useLocation();
+  const online = useOnline();
   const nav = useSlider<HTMLElement>('[aria-current="page"]', [pathname]);
   useEffect(() => {
     document.documentElement.style.setProperty('--dock', '4.25rem');
@@ -113,6 +155,11 @@ export function BrowseLayout() {
           </div>
         </div>
       </header>
+      {!online && (
+        <div className="page pt-2.5">
+          <Offline />
+        </div>
+      )}
       <main id="main" className="flex-1 overflow-x-clip pb-32 md:pb-16">
         <Outlet />
       </main>
@@ -200,6 +247,7 @@ export function Avatar({ name, className }: { name: string; className?: string }
 
 export function AccountMenu() {
   const { data: session, isPending } = useSession();
+  const ended = useSessionEnded();
   const navigate = useNavigate();
   const signOut = useMutation({
     mutationFn: () => data().session.signOut({}),
@@ -216,7 +264,7 @@ export function AccountMenu() {
   });
 
   if (isPending) return <span className="block size-8.5 rounded-full bg-well" />;
-  if (!session) {
+  if (!session || ended) {
     return (
       <Button
         size="sm"

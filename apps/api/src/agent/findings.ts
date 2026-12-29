@@ -3,14 +3,17 @@ import {
   computeLedger,
   deriveLegs,
   departures,
+  firstNight,
   formatIdr,
   fromInstant,
+  itemsInDay,
   itemStart,
   legTiming,
   MINUTE_MS,
   TIGHT_MIN,
   type Diagnostic,
   type EphemeralLiveContext,
+  type Item,
   type TripDocument,
 } from '@snaptrip/shared';
 import type { Names } from './names.js';
@@ -50,7 +53,16 @@ export function describe(
   const b = second && names.stop(second);
   switch (finding.code) {
     case 'TIME_OVERLAP':
+      if (doc.items[first!]?.type === 'flight' && doc.items[first!]!.dayId !== doc.days[0]?.id) {
+        return `${b} starts after ${a} has left for home`;
+      }
       return `${b} starts before ${a} is over`;
+    case 'STILL_FLYING': {
+      const landing = firstNight(doc)?.landing;
+      return `the traveler is still flying${landing ? ` and lands on ${landing.arriveDate} at ${landing.arriveTime}` : ''}, so the stops before that cannot happen. Move them to other days or drop them; a fare that lands earlier is the other way`;
+    }
+    case 'NIGHT_BEFORE_LANDING':
+      return `${a} starts before the traveler has landed, so nights are paid for nothing. It should start on ${firstNight(doc)?.night}`;
     case 'IMPOSSIBLE_TRANSFER':
     case 'FLIGHT_BUFFER_MISSED': {
       const from = earliest(doc, live, finding);
@@ -98,6 +110,37 @@ export function findingsForModel(
     .sort((a, b) => rank[a.severity] - rank[b.severity])
     .slice(0, 20)
     .map((f) => findingForModel(f, doc, live, names));
+}
+
+/**
+ * What nobody could check. No finding about a ride or a visit can also mean that nothing is known,
+ * and Koper must not call that “fits”.
+ */
+export function uncheckedForModel(
+  doc: TripDocument,
+  live: EphemeralLiveContext,
+  names: Names,
+): string[] {
+  const placed = (item: Item) => item.type === 'flight' || item.placeId !== null;
+  const lost = doc.days
+    .flatMap((day) => itemsInDay(doc, day.id))
+    .filter((i) => (i.type === 'activity' || i.type === 'food' || i.type === 'stay') && !placed(i));
+  const rides = doc.days
+    .flatMap((day) => deriveLegs(doc, day))
+    .filter((leg) => placed(leg.from) && placed(leg.to) && legTiming(leg, live).travelMin === null);
+  const list = (all: string[]) => [...new Set(all)].join(', ');
+  return [
+    ...(lost.length
+      ? [
+          `not on the map, so their rides and opening hours are unknown: ${list(lost.map((i) => names.stop(i.id)))}`,
+        ]
+      : []),
+    ...(rides.length
+      ? [
+          `rides without a travel time: ${list(rides.map((l) => `${names.stop(l.from.id)} to ${names.stop(l.to.id)}`))}`,
+        ]
+      : []),
+  ];
 }
 
 /** When a stop can start at the earliest after the one before it, rounded up. */

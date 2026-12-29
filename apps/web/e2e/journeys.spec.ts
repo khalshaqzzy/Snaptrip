@@ -43,7 +43,10 @@ test('plans a trip, books it from a file and undoes only the assistant', async (
   // The drafted flight can be booked. Another one can take its place.
   await dialog.getByRole('radio', { name: /In your plan/ }).press('Space');
   await expect(button(dialog, 'Book this flight')).toBeVisible();
-  await dialog.getByRole('radio').first().press('Space');
+  await dialog
+    .getByRole('radio', { name: /^(?!.*In your plan)/s })
+    .first()
+    .press('Space');
   await accessible(page);
   await button(dialog, 'Use this flight').click();
   await expect(page.getByRole('link', { name: /Traveloka/ })).toBeVisible();
@@ -171,13 +174,18 @@ test('copies a public trip after signing in and puts a change back', async ({ pa
   await closeKoper(page);
   await button(page, 'Compare with the original').click();
   const dialog = page.getByRole('dialog');
-  await expect(dialog.getByRole('heading', { name: /1 changed for you/ })).toBeVisible({
-    timeout: 20_000,
-  });
+  // One stop became another, and some may start later to fit the flight.
+  const changed = dialog
+    .locator('section')
+    .filter({ has: page.getByRole('heading', { name: /changed for you/ }) });
+  const place = changed
+    .getByRole('listitem')
+    .filter({ hasText: /The first place is closed|Closer/ });
+  await expect(place).toBeVisible({ timeout: 20_000 });
   await noOverflow(page);
   await accessible(page);
-  await button(dialog, /Put back/).click();
-  await expect(dialog.getByRole('heading', { name: /changed for you/ })).toBeHidden();
+  await button(place, /Put back/).click();
+  await expect(place).toBeHidden();
 });
 
 test('publishes a trip with a photo and takes it down again', async ({ page }) => {

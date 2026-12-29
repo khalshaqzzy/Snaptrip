@@ -130,12 +130,18 @@ export function plannedText(doc: TripDocument, after: TripDocument | null, row: 
 
 /** "8 added, 2 moved" */
 export function countText(all: readonly Row[]): string {
-  const stops = all.filter((r) => r.entity === 'item');
+  const items = all.filter((r) => r.entity === 'item');
+  // A note is no stop. It counts only when there is nothing else to tell.
+  const stops = items.filter((r) => r.stop?.type !== 'note');
+  if (!stops.length && items.length) return `${plural(items.length, 'note')} ${items[0]!.action}`;
   const rows = stops.length ? stops : all;
   const count = (action: Row['action']) => rows.filter((r) => r.action === action).length;
   const said = (['added', 'moved', 'changed', 'removed', 'parked', 'priced'] as const)
     .filter((a) => count(a) > 0)
     .map((a) => `${count(a)} ${a === 'parked' ? 'moved to Ideas' : a}`);
+  // More people change a few stops and the price of nearly every other one.
+  const prices = all.filter((r) => r.entity === 'booking').length;
+  if (prices > stops.length && stops.length) said.push(`${plural(prices, 'price')} updated`);
   return said.join(', ') || plural(rows.length, 'change');
 }
 
@@ -173,7 +179,7 @@ export function differences(
   return [
     ...pair(a.label, b.label),
     ...pair(day(before, a.dayId), day(after, b.dayId)),
-    ...pair(timeText(a, null) ?? 'no time', timeText(b, null) ?? 'no time'),
+    ...pair(timeText(a, null, before) ?? 'no time', timeText(b, null, after) ?? 'no time'),
     ...pair(amount(bookingOf(before, a)?.amountIdr), amount(bookingOf(after, b)?.amountIdr)),
   ];
 }

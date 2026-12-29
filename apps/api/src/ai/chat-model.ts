@@ -18,6 +18,8 @@ export interface AssistantMessage {
   reasoning_content?: string;
   tool_calls?: ToolCall[];
 }
+export type ContentPart =
+  { type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } };
 export type ChatMessage =
   | { role: 'system' | 'user'; content: string }
   | { role: 'tool'; tool_call_id: string; content: string }
@@ -29,7 +31,7 @@ export interface ToolSpec {
   parameters: Record<string, unknown>;
 }
 export interface Question {
-  messages: ChatMessage[];
+  messages: (ChatMessage | { role: 'user'; content: ContentPart[] })[];
   tools?: ToolSpec[];
   /** false keeps the list of tools, which is part of the cached beginning, but allows no call. */
   mayCall?: boolean;
@@ -38,6 +40,13 @@ export interface Question {
   /** Not an account id: a hash that only separates one traveler from another. */
   userTag: string;
   signal: AbortSignal;
+  /** Told before another try, and once there are no more, so that waiting has a reason. */
+  onRetry?: (retry: Retry) => Promise<void>;
+}
+export interface Retry {
+  state: 'waiting' | 'over';
+  attempt: number;
+  of: number;
 }
 export interface Answer {
   message: AssistantMessage;
@@ -49,6 +58,7 @@ export interface Answer {
 /** Dollars per million tokens, at the time of day when they cost most. */
 const PRICE = { inputCached: 0.006, input: 0.3, output: 1.2 };
 const PAUSES_MS = [800, 3_000];
+const TRIES = PAUSES_MS.length + 1;
 const LONGEST_PAUSE_MS = 8_000;
 /** Without a byte for this long the connection is lost. Waiting in line, DeepSeek sends comments. */
 const SILENCE_MS = 30_000;
@@ -79,8 +89,8 @@ class TryAgain extends Error {
   }
 }
 
-/** DeepSeek over the Chat Completions format of OpenAI (ADR 0007). */
-export class DeepSeek {
+/** The model Koper thinks with: DeepSeek, over the Chat Completions format of OpenAI (ADR 0007). */
+export class ChatModel {
   readonly ready: boolean;
 
   constructor(
@@ -123,7 +133,9 @@ export class DeepSeek {
     for (let attempt = 0; ; attempt++) {
       await this.spend.check(question.userTag);
       try {
-        return await this.once(question);
+        const answer = await this.once(question);
+        if (attempt) await question.onRetry?.({ state: 'over', attempt: attempt + 1, of: TRIES });
+        return answer;
       } catch (error) {
         question.signal.throwIfAborted();
         const again = error instanceof TryAgain;
@@ -139,6 +151,7 @@ export class DeepSeek {
           );
         }
         const wait = Math.min(LONGEST_PAUSE_MS, Math.max(pause, error.afterMs ?? 0));
+        await question.onRetry?.({ state: 'waiting', attempt: attempt + 2, of: TRIES });
         await this.runtime.pause(wait, question.signal);
       }
     }
@@ -201,7 +214,8 @@ export class DeepSeek {
         }
       }
     } catch (error) {
-      throw translate(error);
+      if (!isRefusal(error)) throw translate(error);
+      finish = 'content_filter';
     } finally {
       clearTimeout(timer);
       clearTimeout(inLine);
@@ -237,19 +251,39 @@ export class DeepSeek {
   }
 }
 
+/** Most of what a picture can cost. Its bytes say nothing about it. */
+const PICTURE_TOKENS = 1_024;
+
 function count(question: Question, message: AssistantMessage, usage: Usage | null) {
-  const guess = (value: unknown) => Math.ceil(JSON.stringify(value).length / 4);
+  const guess = (value: unknown) => {
+    let pictures = 0;
+    const text = JSON.stringify(value, (key, inner: unknown) => {
+      if (key !== 'image_url') return inner;
+      pictures += 1;
+      return undefined;
+    });
+    return Math.ceil(text.length / 4) + pictures * PICTURE_TOKENS;
+  };
   return {
     input: usage?.prompt_tokens ?? guess(question.messages),
     output: usage?.completion_tokens ?? guess(message),
   };
 }
 
-export const unavailable = () =>
-  new SnaptripError(
-    'UPSTREAM_DEGRADED',
-    'Koper is not available right now. You can still edit the plan by hand',
-  );
+/** An empty account, a wrong key or a request it does not accept. Asking again changes nothing. */
+export class ModelRefused extends SnaptripError {
+  constructor(readonly status?: number) {
+    super(
+      'UPSTREAM_DEGRADED',
+      'Koper is not available right now. You can still edit the plan by hand',
+    );
+  }
+}
+export const unavailable = () => new ModelRefused();
+
+/** DeepSeek checks what it is sent, and says so with the status of a mistake. */
+const isRefusal = (error: unknown) =>
+  error instanceof OpenAI.APIError && error.status === 400 && /content.+risk/i.test(error.message);
 
 function translate(error: unknown): unknown {
   // A stop, silence, a lost connection, or a stream that ended in the middle.
@@ -262,5 +296,5 @@ function translate(error: unknown): unknown {
     return new TryAgain(`status ${status}`, Number.isFinite(seconds) ? seconds * 1000 : undefined);
   }
   // 402 is an empty account, 401 a wrong key, 400 and 422 a mistake of ours. None gets better.
-  return Object.assign(unavailable(), { cause: `status ${status}` });
+  return Object.assign(new ModelRefused(status), { cause: `status ${status}` });
 }

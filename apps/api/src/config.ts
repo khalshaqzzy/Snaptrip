@@ -25,9 +25,6 @@ const EnvSchema = z.object({
   DEEPSEEK_MODEL: z.string().optional(),
   DEEPSEEK_REASONING_EFFORT: z.enum(['none', 'low', 'high', 'max']).optional(),
 
-  GOOGLE_CLOUD_PROJECT: z.string().default(''),
-  GOOGLE_CLOUD_LOCATION: z.string().optional(),
-  VERTEX_MODEL_FAST: z.string().optional(),
   GOOGLE_MAPS_SERVER_API_KEY: z.string().default(''),
 
   KIWI_MCP_URL: z.url().optional(),
@@ -86,12 +83,7 @@ export function readConfig(env: NodeJS.ProcessEnv) {
       apiKey: e.DEEPSEEK_API_KEY,
       baseUrl: e.DEEPSEEK_BASE_URL ?? 'https://api.deepseek.com',
       model: e.DEEPSEEK_MODEL ?? 'deepseek-flash',
-      effort: e.DEEPSEEK_REASONING_EFFORT ?? ('low' as const),
-    },
-    vertex: {
-      project: e.GOOGLE_CLOUD_PROJECT,
-      location: e.GOOGLE_CLOUD_LOCATION ?? 'global',
-      model: e.VERTEX_MODEL_FAST ?? 'gemini-3.5-flash-lite',
+      effort: e.DEEPSEEK_REASONING_EFFORT ?? ('high' as const),
     },
     mapsKey: e.GOOGLE_MAPS_SERVER_API_KEY,
     kiwiUrl: e.KIWI_MCP_URL ?? 'https://mcp.kiwi.com',

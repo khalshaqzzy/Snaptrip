@@ -24,7 +24,7 @@
 | **Phase 4** | Backend Core — PostgreSQL 17 Migrations, Google OAuth, Guest Intents, Trips, `applyOps`, Approvals & Undo | Dec 31 | — | `done` | Phase 0 |
 | **Phase 5** | Backend External Adapters & ReAct Harness — Kiwi MCP, Google Maps Platform, DeepSeek SSE Loop & PDF Proof Extraction | Jan 1 – Jan 2 AM | — | `done`, live checks open | Phase 4 |
 | **Phase 6** | Backend Social, 26 Blueprints Importer, Live Remix Orchestration, Publishing/Moderation & TOS/Quota Audit | Jan 2 PM | `G-BE` | `done`, live checks open | Phase 5 |
-| **Phase 7** | Full-Stack Frontend ↔ Backend Integration, Real SSE/OAuth/Maps Wiring & Live Provider Verification | Jan 3 *(P0 Feature Freeze)* | `G-INT` | `not_started` | Phase 3, Phase 6 |
+| **Phase 7** | Full-Stack Frontend ↔ Backend Integration, Real SSE/OAuth/Maps Wiring & Live Provider Verification | Jan 3 *(P0 Feature Freeze)* | `G-INT` | `done` | Phase 3, Phase 6 |
 | **Phase 8** | Containerization (`api`/`edge` Non-Root Dockerfiles), Two-Volume Caddy 2 Edge & Local Production Parity | Jan 4 AM | `G-CONTAINER` | `not_started` | Phase 7 |
 | **Phase 9** | GitHub Actions CI/CD, GCP Provisioning, Live Production Deployment, Smoke Checks & 10× Demo Rehearsal | Jan 4 PM – Jan 5 | `G-DEPLOY` | `not_started` | Phase 8 |
 | **Phase 10** | Selective P1 Polish (`optimize_day`, Full Mode Comparison, Steering, `along_route`, AI Cover, PNR HMAC) & Submission | Jan 5 PM – Jan 6 *(submit ≤18:00 WIB)* | `G-P1` | `not_started` | Phase 9 (10/10 green) |
@@ -253,7 +253,7 @@ Because the entire frontend is built before the backend, these six safeguards pr
 **Status:** `done` 28 Dec 2026, reviewed twice; live checks open
 - **Deliverables:**
   - `uploads_private` storage adapter with magic-byte validation (PNG/JPEG/WebP/PDF, ≤10 MB, ≤20 pages, ≤5 files/batch), encrypted-PDF rejection, SHA-256 deduplication, owner-checked `GET /api/proofs/:id/file`, ref-counted deletion (0 linked bookings/items + 24h Undo window closed, or immediate user/trip delete), and 24h unconfirmed upload sweeper.
-  - Dedicated **zero-tool** Gemini multimodal extraction (`VERTEX_MODEL_FAST`) returning strict-schema `bookings[]` with `segments[]`, excluding passport/NIK/card numbers, candidate item scorer, reconciliation preview (including downstream `diagnoseTrip` impact), and authenticated user confirm endpoint committing via `edit_trip` with masked PNR (`K7••••`).
+  - Dedicated **zero-tool** multimodal extraction (DeepSeek since ADR 0011) returning strict-schema `bookings[]` with `segments[]`, excluding passport/NIK/card numbers, candidate item scorer, reconciliation preview (including downstream `diagnoseTrip` impact), and authenticated user confirm endpoint committing via `edit_trip` with masked PNR (`K7••••`).
 - **Acceptance Checks:** Integration tests verify fake/encrypted PDF rejection, round-trip 2-segment PDF → 1 Booking total, zero passport/ID/unmasked PNR in DB/logs, cross-user download `404`, and ref-counted deletion (`FR-16`, `FR-17`, `NFR-04`).
 
 ---
@@ -266,7 +266,7 @@ Because the entire frontend is built before the backend, these six safeguards pr
 - **Deliverables:**
   - Idempotent seed importer (`pnpm seed:import`) loading curated blueprints from `content/blueprints/` into `stories` + derived `feed_entries` (Trip Blueprint, Day Spotlight, Route Guide) referencing static WebP assets in `uploads_public/seed/<slug>/`.
   - `GET /api/feed` with keyset cursor pagination `(frozenSortKey, publishedAt, id)`, filters (destination, duration, IDR budget tier, vibe, sort), and `POST/DELETE /api/saves/:slug` + `GET /api/saves`.
-- **Acceptance Checks:** Cursor remains duplicate-free under concurrent publishes; `/api/feed` triggers zero Maps/DeepSeek/Vertex calls and responds ≤500 ms p95 (`FR-18`, `NFR-02`, `NFR-05`).
+- **Acceptance Checks:** Cursor remains duplicate-free under concurrent publishes; `/api/feed` triggers zero Maps/DeepSeek calls and responds ≤500 ms p95 (`FR-18`, `NFR-02`, `NFR-05`).
 
 #### 6.2 Option A Live AI Remix Orchestration
 **Status:** `done` 28 Dec 2026, reviewed twice; live checks open
@@ -291,25 +291,25 @@ Because the entire frontend is built before the backend, these six safeguards pr
 ---
 
 ### Phase 7 — Full-Stack Integration & Live End-to-End Verification
-**Status:** `not_started` | **Gate:** `G-INT` | **Target:** Jan 3 *(P0 Feature Freeze)* | **Dependencies:** Phase 3, Phase 6
+**Status:** `done` 29 Dec 2026, reviewed seven times. Open: a sign-in with a real Google account, and a last live run once DeepSeek has a balance | **Gate:** `G-INT` | **Target:** Jan 3 *(P0 Feature Freeze)* | **Dependencies:** Phase 3, Phase 6
 
 #### 7.1 `HttpDataProvider` Switch, Vite Dev Proxy & Real Google OAuth Flow
-**Status:** `not_started`
+**Status:** `done` 29 Dec 2026. A sign-in with a real Google account still needs a person in front of the browser
 - **Deliverables:**
   - Switch `apps/web` to `VITE_DATA_PROVIDER=http` with same-origin Vite `/api` and `/uploads` proxy to NestJS (`127.0.0.1:3000`).
   - Verify real Google OAuth sign-in, guest intent handoff (`plan_prompt`, `remix`, `save`), `/trips`, `/saved`, and trip deletion end-to-end.
 - **Acceptance Checks:** Auth, CRUD, and Playwright core flows pass against live NestJS without mock code in the production bundle (`FR-01`–`FR-05`).
 
 #### 7.2 Live ReAct SSE, Kiwi MCP, Google Maps Platform & Proof/Social E2E
-**Status:** `not_started`
+**Status:** `done` 29 Dec 2026: the journeys ran live, numbers in `docs/integration.md`. The last fixes were checked live only where no model is needed
 - **Deliverables:**
-  - Execute **Journeys 1, 2, 3, and 4 live** against real DeepSeek, Vertex AI, Kiwi MCP, Google Places New, and Google Routes v2 (with real browser Maps JS key).
+  - Execute **Journeys 1, 2, 3, and 4 live** against real DeepSeek, Kiwi MCP, Google Places New, and Google Routes v2 (with real browser Maps JS key).
   - Measure and record actual p95 timings against `NFR-01` (first SSE event ≤2s, 8s heartbeats, Stop ≤2s) and `NFR-02` (edit persist ≤500ms, feed/trip reads ≤500ms).
   - Run post-live-session DB & log inspection verifying zero persisted Google Places/Routes fields and zero Maps/AI calls from `/explore` and `/t/:slug`.
 - **Acceptance Checks (`G-INT`):** All 4 Golden Journeys pass live on desktop (`1440px`) and mobile (`390px`) + keyboard-only; production bundle grep confirms zero mock sentinel; DB TOS scan clean (`FR-01`–`FR-20`, `NFR-01`–`NFR-06`). **P0 Feature Freeze.**
 
 #### 7.3 Two Additions to Koper's Conversation: Suggested Choice & Visible Retry
-**Status:** `not_started`. Work on it after 7.1 and before the live journeys of 7.2, so those run on the final contract. Both ideas come from the agents compared in `docs/adr/0009-agent-loop.md`; the owner chose them for this phase on 28 Dec 2026.
+**Status:** `done` 29 Dec 2026. Both ideas come from the agents compared in `docs/adr/0009-agent-loop.md`; the owner chose them for this phase on 28 Dec 2026.
 - **Suggested choice (when Koper asks something, it marks the answer it would pick):**
   - *Contract:* `AskUserSchema` in `packages/shared/src/sse.ts` gets an optional `suggestedId`, the `id` of one of the choices. Optional, because questions stored before have none.
   - *API:* the `ask_user` tool takes an optional number of the suggested choice; `toolbox.ts` turns it into the id and drops a number that fits no choice. The instructions in `prompt.ts` say to suggest one only when the plan or the message gives a reason, and to put that reason into `detail`.
@@ -378,7 +378,7 @@ Because the entire frontend is built before the backend, these six safeguards pr
 **Status:** `not_started`
 - **Deliverables (strict priority order; stop immediately if Jan 6 buffer is threatened):**
   1. `optimize_day` (lock- and opening-hours-aware local day reordering with before/after diff) (`FR-21`).
-  2. Optional AI cover generation via `VERTEX_MODEL_IMAGE` for photo-less Community Stories + user/trip-scoped duplicate PNR HMAC guard (`FR-22`).
+  2. Optional AI cover generation (needs a provider for images; ADR 0011 leaves none) for photo-less Community Stories + user/trip-scoped duplicate PNR HMAC guard (`FR-22`).
   3. Full multi-mode schedule-impact comparison and `search_places(along_route)` detour discovery (`FR-21`).
 - **Acceptance Checks:** Each merged P1 feature passes full CI + production smoke check + clean Journey 1 rerun without regressions.
 
@@ -395,7 +395,7 @@ Because the entire frontend is built before the backend, these six safeguards pr
 *(Tracked independently of the single active subphase rule in `.agents/rules.md` §7.1. Strictly for Explore feed discovery and Remix — live demo uses real-time planning.)*
 
 - **Format:** `content/blueprints/<slug>.json` + media provenance manifest + `pnpm seed:validate` (validates schema, 16 Indonesia / 10 Global split, independently authored labels, zero forbidden Google fields, and responsive WebP outputs in `uploads_public/seed/<slug>/`).
-- **Asset Strategy:** Real photography for iconic landmarks (compositing original landmark pixels unaltered if extended via `VERTEX_MODEL_IMAGE`); AI-generated imagery via `VERTEX_MODEL_IMAGE` permitted for non-landmark food/venue/atmosphere visuals and labeled as AI illustration.
+- **Asset Strategy:** Real photography for iconic landmarks (compositing original landmark pixels unaltered if extended); AI-generated imagery permitted for non-landmark food/venue/atmosphere visuals and labeled as AI illustration.
 - **Milestones:**
   - `[ ]` **3 pilot blueprints** (2 Indonesia + 1 Global — double as Phase 1 Explore fixtures) — *Target: Dec 28*
   - `[ ]` **10 blueprints** (7 Indonesia + 3 Global) — *Target: Dec 31*

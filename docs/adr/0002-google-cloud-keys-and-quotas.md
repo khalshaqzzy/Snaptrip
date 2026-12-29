@@ -3,6 +3,9 @@
 - **Status:** Accepted for development
 - **Date:** 27 December 2026
 
+> Vertex AI is no longer used, so the service account and its key are not needed any more
+> ([ADR 0011](0011-one-model-provider.md)). What is said about Maps still holds.
+
 ## Context
 
 Snaptrip needs Vertex AI and three Google Maps services. The repository is public, the browser key is
@@ -34,8 +37,12 @@ Billing alerts arrive late and stop nothing, so daily quotas are the real limit.
 
 ## Implementation details
 
-Requests per day: Text Search 300, Place Details 300, Autocomplete 300, Nearby Search 150, Place
-Photos 100, Routes 300, Route Matrix 100, map loads 500. A budget of IDR 400,000 per month alerts at
+Requests per day: Text Search 2,000, Place Details 1,000, Autocomplete 1,000, Nearby Search 150, Place
+Photos 100, Routes 1,000, Route Matrix 100, map loads 2,000. The first limits (300 for most) were used up
+by about a dozen new plans, and the owner accepted paying for more on 29 December 2026. The API also
+counts calls per month (`core/usage.ts`): 10,000 text searches, 3,000 details with opening hours, 15,000
+other details, 15,000 routes and 2,000 routes for two-wheelers. Beyond the free part of each, a month at
+all of these limits costs a few hundred US dollars at most. A budget of IDR 400,000 per month alerts at
 50, 90 and 100 percent.
 
 ## Consequences

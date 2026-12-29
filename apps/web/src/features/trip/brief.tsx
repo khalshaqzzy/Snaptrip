@@ -25,6 +25,7 @@ import { WhenField } from '../../ui/when.js';
 import { WhoField } from '../../ui/who.js';
 import { usePlacePhoto } from '../explore/queries.js';
 import { MODE_LABELS, ORIGINS, today } from '../remix/setup.js';
+import { useReturnCheck } from './book.js';
 import { closeDialog, openDialog, useDesk, useTrip } from './context.js';
 import { useIsCopy } from './remix.js';
 
@@ -61,7 +62,10 @@ export function BriefLine({
   const { doc, settling } = useTrip();
   const { brief } = doc;
   const copy = useIsCopy(doc.id);
-  const { value: dates } = brief.dates;
+  // The question after a booking site takes the place of that message.
+  const returning = useReturnCheck().check !== null;
+  const asked = useDesk((s) => (s.dialog?.kind === 'brief' ? s.dialog.dates : undefined));
+  const dates = asked ?? brief.dates.value;
   const { value: budget } = brief.targetBudgetIdr;
   const { value: origin } = brief.origin;
   const { value: party } = brief.travelers;
@@ -182,7 +186,7 @@ export function BriefLine({
           {origin ? 'Choosing dates' : 'Choosing dates and airport'}
         </span>
       )}
-      {copy && !news && (
+      {copy && (!news || returning) && (
         <button
           type="button"
           onClick={() => openDialog({ kind: 'remix' })}
@@ -240,13 +244,17 @@ function BriefForm() {
   const { doc, live, edit, ledger } = useTrip();
   const { brief } = doc;
   const { value: dates } = brief.dates;
-  const before = dates ? daysBetween(dates.startDate, dates.endDate) + 1 : doc.days.length || 3;
+  const lengthOf = (d: typeof dates) =>
+    d ? daysBetween(d.startDate, d.endDate) + 1 : doc.days.length || 3;
+  const before = lengthOf(dates);
+  // The dates of a booking file, to save with one click.
+  const asked = useDesk((s) => (s.dialog?.kind === 'brief' ? s.dialog.dates : undefined)) ?? dates;
   const [form, setForm] = useState(() => ({
     title: brief.title.value,
     destinations: brief.destinations.value.join(', '),
     origin: brief.origin.value ?? '',
-    startDate: dates?.startDate ?? '',
-    days: before,
+    startDate: asked?.startDate ?? '',
+    days: lengthOf(asked),
     ...brief.travelers.value,
     budget: brief.targetBudgetIdr.value === null ? '' : formatIdr(brief.targetBudgetIdr.value),
     interests: brief.interests.value.join(', '),
@@ -436,8 +444,8 @@ function BriefForm() {
           <ul className="flex flex-col gap-0.5">
             {parked?.kind === 'PARKED' && (
               <li>
-                {plural(parked.itemIds.length, 'stop')} from the days you remove move to Ideas.
-                Nothing is deleted.
+                {plural(parked.itemIds.length, 'stop')} outside the new dates{' '}
+                {parked.itemIds.length === 1 ? 'moves' : 'move'} to Ideas. Nothing is deleted.
               </li>
             )}
             {outdated && <li>Flight fares were for the old details and need a new search.</li>}

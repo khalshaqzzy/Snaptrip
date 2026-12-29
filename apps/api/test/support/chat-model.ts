@@ -1,4 +1,4 @@
-import type { ChatMessage } from '../../src/ai/deepseek.js';
+import type { ChatMessage } from '../../src/ai/chat-model.js';
 import type { FakeWeb } from './web.js';
 
 export interface Round {
@@ -54,12 +54,12 @@ export function streamOf({ text, reasoning, calls = [], finish }: Round): Respon
 }
 
 /** Answers round by round and keeps what it was asked. The last answer repeats. */
-export function fakeDeepSeek(
+export function fakeChatModel(
   web: FakeWeb,
   ...rounds: (Answer | ((asked: Asked) => Answer | Promise<Answer>))[]
 ): Asked[] {
   const asked: Asked[] = [];
-  web.on('api.deepseek.com', async ({ body }) => {
+  web.on('api.deepseek.com/chat/', async ({ body }) => {
     const round = rounds[Math.min(asked.length, rounds.length - 1)]!;
     asked.push(body as Asked);
     const answer = typeof round === 'function' ? await round(body as Asked) : round;

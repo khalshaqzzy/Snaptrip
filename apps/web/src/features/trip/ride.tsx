@@ -31,9 +31,19 @@ import { MODES, MODE_LIST } from '../../lib/modes.js';
 import { mapsLink, placeName, rideCost, rideOf, type Ride } from './rides.js';
 
 /** The ride between two stops. Opens the choice of transport. */
-export function RideLine({ ride, finding }: { ride: Ride; finding?: Diagnostic | undefined }) {
+export function RideLine({
+  ride,
+  finding,
+  told = false,
+}: {
+  ride: Ride;
+  finding?: Diagnostic | undefined;
+  /** Another ride of the day has said already why there is no time. */
+  told?: boolean;
+}) {
   const { doc, ledger } = useTrip();
   const { leg, mode, route, updating, problem, leaveAt, arrivesAt, lateAt } = ride;
+  const isPart = ride.minutes === 0 && mode !== 'CUSTOM';
   // The range is in the choice of transport. A line only needs the size of it.
   const cost = rideCost(doc, mode, route, ledger.travelers, true);
   const time =
@@ -43,8 +53,10 @@ export function RideLine({ ride, finding }: { ride: Ride; finding?: Diagnostic |
         : mode === 'CUSTOM'
           ? 'Add how long it takes'
           : 'Travel time not known'
-      : minutes(ride.minutes);
-  const by = ride.minutes === null ? null : MODES[mode].by;
+      : isPart
+        ? (route?.message ?? 'Same place')
+        : minutes(ride.minutes);
+  const by = !ride.minutes ? null : MODES[mode].by;
   const home = leg.kind === 'to_stay';
   const lead = leg.kind === 'from_stay' ? 'From your stay' : home ? 'Back to your stay' : null;
   return (
@@ -63,7 +75,9 @@ export function RideLine({ ride, finding }: { ride: Ride; finding?: Diagnostic |
         >
           <span
             className={cx(
-              'font-semibold whitespace-nowrap',
+              'font-semibold',
+              // A name of the traveler's own can be long.
+              !isPart && 'whitespace-nowrap',
               // A route that is known within a moment is not announced first.
               updating && (ride.minutes === null ? 'animate-late' : 'animate-breathe'),
             )}
@@ -101,7 +115,9 @@ export function RideLine({ ride, finding }: { ride: Ride; finding?: Diagnostic |
             , from {placeName(leg.from)} to {placeName(leg.to)}. Change transport
           </span>
         </button>
-        {problem && ride.minutes === null && <p className="pr-2 pb-0.5 font-normal">{problem}</p>}
+        {problem && !told && ride.minutes === null && (
+          <p className="pr-2 pb-0.5 font-normal">{problem}</p>
+        )}
         {finding && (
           <div
             className={cx(
@@ -307,8 +323,8 @@ function RideForm({ legId }: { legId: string }) {
         </div>
       ) : (
         <p className="rounded-lg bg-mist p-3">
-          {route?.message ?? 'No route found for this ride.'} Choose Something else to enter your
-          own time.
+          {route?.message ?? 'No route found for this ride.'} Choose “{MODES.CUSTOM.label}” to enter
+          your own time.
         </p>
       )}
       {route && <Steps route={route} />}

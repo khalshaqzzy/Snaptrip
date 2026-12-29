@@ -23,6 +23,8 @@ describe('the object that stands for a stop', () => {
     ['Jodipan painted riverside village', 'house'],
     ['Cat Street walk toward Shibuya', 'camera'],
     ['Ceramic studio visit', 'vase'],
+    ['Shinkansen to Kyoto', 'train'],
+    ['Kapal cepat ke Karimunjawa', 'boat'],
     ['Rancabali tea plantation ridge walk', 'mountain'],
   ])('%s', (label, object) => {
     expect(objectFor(label)).toBe(object);

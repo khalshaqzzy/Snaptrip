@@ -37,13 +37,6 @@ export interface LiveOptions {
   for?: string | undefined;
 }
 
-const NAMES: Record<RoutedMode, string> = {
-  DRIVE: 'car',
-  TRANSIT: 'public transit',
-  TWO_WHEELER: 'motorbike',
-  WALK: 'walking',
-  BICYCLE: 'bicycle',
-};
 const REASONS: Record<Refusal, string> = {
   off: 'Travel times are not available right now.',
   used_up: 'Travel times are used up for now. Check this ride in Google Maps.',
@@ -52,6 +45,7 @@ const REASONS: Record<Refusal, string> = {
 };
 /** Places and requests for routes. A long trip needs about a hundred, and most edits one. */
 const DAILY = { max: 250, perMs: DAY_MS };
+const NOT_HERE = 'No travel time for this here. Check it in Google Maps.';
 const NO_PLACE = 'Location is not known for one of these stops yet.';
 /** Without a time in the plan, a ride is looked up for the morning. */
 const MORNING = '09:00';
@@ -139,13 +133,16 @@ export class LiveContexts {
   ): Promise<[string, LiveLeg][]> {
     const region = regionOf(doc);
     const rides: Ride[] = [];
-    const out = legs.map((leg): [string, LiveLeg] | [string, number] => {
+    const out = legs.map((leg, i): [string, LiveLeg] | [string, number] => {
       const [from, to] = [locate(leg.from, 'from', places), locate(leg.to, 'to', places)];
       const mode = only ?? this.mode(doc, leg, region, from, to);
       if (mode === 'CUSTOM') return [leg.id, missing(mode, null)];
       if (supportsMode(region, mode) === false) {
-        return [leg.id, missing(mode, notHere(mode, region!))];
+        return [leg.id, missing(mode, NOT_HERE)];
       }
+      const part = this.partOf(legs, i, places);
+      if (part)
+        return [leg.id, { ...missing(mode, part), status: 'ok', durationMin: 0, distanceM: 0 }];
       if (!from || !to) {
         // A stop with a place that Google could not be asked about has one all the same.
         const open = [from ? null : leg.from, to ? null : leg.to].some((i) => i && !i.placeId);
@@ -174,6 +171,29 @@ export class LiveContexts {
     });
   }
 
+  /**
+   * A train, ferry or drive has one place on the map: where it starts, or where it ends. The ride to its
+   * end, or from its start, is the transfer itself, and would count the way twice.
+   */
+  private partOf(legs: DerivedLeg[], i: number, places: Map<string, LivePlace>): string | null {
+    const [before, leg, after] = [legs[i - 1], legs[i]!, legs[i + 1]];
+    const km = (l: DerivedLeg | undefined) => {
+      const [from, to] = l ? [locate(l.from, 'from', places), locate(l.to, 'to', places)] : [];
+      return from && to ? distanceKm(from.location, to.location) : null;
+    };
+    const own = km(leg);
+    if (own === null || own < NEARBY_KM) return null;
+    const included = (transfer: Item, other: number | null) =>
+      own > (other ?? FAR_KM) ? `Part of “${transfer.label}”` : null;
+    if (leg.to.type === 'transfer') {
+      return included(leg.to, after?.from.id === leg.to.id ? km(after) : null);
+    }
+    if (leg.from.type === 'transfer') {
+      return included(leg.from, before?.to.id === leg.from.id ? km(before) : null);
+    }
+    return null;
+  }
+
   private mode(
     doc: TripDocument,
     leg: DerivedLeg,
@@ -188,6 +208,11 @@ export class LiveContexts {
     return REGION_MODES[region!][0];
   }
 }
+
+/** Below this a ride to a station is a ride to a station. */
+const NEARBY_KM = 3;
+/** Above this nobody takes a taxi to a train, when the other side of it is not known. */
+const FAR_KM = 50;
 
 interface End {
   point: Point;
@@ -222,9 +247,3 @@ const missing = (mode: TravelMode, message: string | null): LiveLeg => ({
   betaNotice: mode !== 'CUSTOM' && isBeta(mode),
   message,
 });
-
-function notHere(mode: RoutedMode, region: KnownRegion): string {
-  const works = REGION_MODES[region].map((m) => NAMES[m]);
-  const list = works.length > 1 ? `${works.slice(0, -1).join(', ')} and ${works.at(-1)}` : works[0];
-  return `Google Maps has no ${NAMES[mode]} times here. It has ${list}.`;
-}

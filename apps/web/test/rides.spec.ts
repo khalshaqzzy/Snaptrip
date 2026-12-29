@@ -31,7 +31,7 @@ describe('rides of a day', () => {
   it('says which times are missing instead of guessing them', () => {
     const rides = ridesOfDay(doc, live, dayId, false);
     expect(rides.map((r) => r.minutes)).toEqual([25, null]);
-    expect(rides.map((r) => r.problem)).toEqual([null, 'No route found for this ride']);
+    expect(rides.map((r) => r.problem)).toEqual([null, 'Not checked yet']);
     expect(roadTime(rides)).toEqual({ minutes: 25, complete: false });
   });
 
@@ -58,7 +58,7 @@ describe('rides of a day', () => {
       { ...stop('a', '09:00'), dayId: tokyo.days[0]!.id },
       { ...stop('b', '11:00'), dayId: tokyo.days[0]!.id },
     ]).doc;
-    expect(ridesCost(there, live, 2)).toEqual({ minIdr: 0, maxIdr: 0 });
+    expect(ridesCost(there, live, 2)).toEqual({ minIdr: 0, maxIdr: 0, unknown: 1 });
     expect(ridesCost(tokyo, live, 2)).toBeNull();
     expect(ridesCost(doc, live, 2)!.minIdr).toBeGreaterThan(0);
   });

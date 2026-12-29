@@ -377,6 +377,26 @@ export function describeProviderContract(name: string, create: () => Promise<Pro
         expect((await collect(first.id)).at(-1)).toMatchObject({ data: { status: 'stopped' } });
       });
 
+      it('suggests one of the choices and says that it tries again', async () => {
+        const trip = await planned();
+        const ask = async (prompt: string) => {
+          const run = await p.runs.start({
+            clientRequestId: id(),
+            tripId: trip.id,
+            prompt,
+            scope: null,
+          });
+          return collect(run.id);
+        };
+        const question = (await ask('[ask]')).find((e) => e.type === 'ask_user')!.data;
+        expect(question.choices.map((c) => c.id)).toContain(question.suggestedId);
+        const tries = (await ask('[retry]')).filter((e) => e.type === 'retrying');
+        expect(tries.map((e) => e.data)).toEqual([
+          { state: 'waiting', attempt: 2, of: 3 },
+          { state: 'over', attempt: 2, of: 3 },
+        ]);
+      });
+
       it('starts one run for a request that is sent twice', async () => {
         const trip = await planned();
         const request = {
@@ -723,9 +743,11 @@ export function describeProviderContract(name: string, create: () => Promise<Pro
       const { entries, original } = await p.remix.diff({ tripId: trip.id });
       expect(original).toMatchObject({ slug: 'bali-temples-and-coffee' });
       expect(original?.costs?.perPersonIdr).toBeGreaterThan(0);
-      const adapted = entries.filter((e) => e.state === 'adapted');
+      // One stop became another. The others stay, some at an hour that fits the new flights.
+      const adapted = entries.filter((e) => e.originalLabel !== null);
       expect(adapted).toHaveLength(1);
-      expect(entries.filter((e) => e.state === 'kept')).toHaveLength(entries.length - 1);
+      const others = entries.filter((e) => e !== adapted[0]);
+      expect(others.every((e) => e.state === (e.was ? 'adapted' : 'kept'))).toBe(true);
       const restored = await p.remix.restore({
         tripId: trip.id,
         itemId: adapted[0]!.itemId,

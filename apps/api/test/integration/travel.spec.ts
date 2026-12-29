@@ -39,6 +39,21 @@ beforeEach(async () => {
 const search = () => provider.travel.searchFlights({ tripId: trip.id });
 
 describe('flight search', () => {
+  it('searches again when the traveler changed the trip meanwhile', async () => {
+    const dates = { value: { startDate: '2027-03-12', endDate: '2027-03-15' } };
+    server.web.on('kiwi', async () => {
+      if (server.web.to('kiwi').length === 1) {
+        await apply(provider, trip, [{ type: 'set_meta', patch: { dates } }]);
+      }
+      return kiwiFares(itinerary(2_000_000));
+    });
+    const found = await search();
+    expect(found.status).toBe('live');
+    const asked = server.web.to('kiwi').map(({ body }) => body.params.arguments.departureDate);
+    expect(asked).toEqual(['12/02/2027', '12/03/2027']);
+    expect(Object.values(found.trip.offers)).toMatchObject([{ outdated: false }]);
+  });
+
   it('asks in rupiah for the whole party and keeps fares in the trip', async () => {
     server.web.on('kiwi', () => kiwiFares(itinerary(2_150_000.4), itinerary(1_990_000.6, 'JT18')));
     const found = await search();
@@ -233,7 +248,7 @@ describe('live context', () => {
     ]);
     const { legs } = await live();
     expect(legs['a--b']).toMatchObject({ status: 'unavailable', betaNotice: true });
-    expect(legs['a--b']!.message).toContain('no bicycle times here');
+    expect(legs['a--b']!.message).toBe('No travel time for this here. Check it in Google Maps.');
     expect(legs['b--c']).toMatchObject({ status: 'ok' });
     expect(legs['c--d']!.message).toContain('Location is not known');
   });
@@ -322,6 +337,47 @@ describe('live context', () => {
       ['walk', 5, null],
       ['ride', 15, 'DT'],
     ]);
+  });
+
+  it('takes a train that has no price', async () => {
+    trip = await apply(provider, trip, [
+      {
+        type: 'set_meta',
+        patch: { destinations: { value: ['Seoul'] } },
+      },
+    ]);
+    // What Singapore and Seoul answer: a fare without a currency or an amount.
+    server.web.on('computeRoutes', () => ({
+      routes: [
+        {
+          travelAdvisory: { transitFare: {} },
+          legs: [{ duration: '1500s', distanceMeters: 9_000 }],
+        },
+      ],
+    }));
+    const { legs } = await live();
+    expect(legs['a--b']).toMatchObject({
+      mode: 'TRANSIT',
+      status: 'ok',
+      durationMin: 25,
+      fare: null,
+    });
+  });
+
+  it('does not count the way of a transfer a second time as a ride', async () => {
+    const drive = { type: 'transfer', label: 'Drive to the coast', startTime: '12:30' } as const;
+    const { dayId } = trip.items.b!;
+    trip = await apply(provider, trip, [
+      { type: 'add_item', itemId: 'move', dayId, item: { ...drive, durationMin: 60 } },
+      place('move', 'beach'),
+    ]);
+    const part = { status: 'ok', durationMin: 0, message: 'Part of “Drive to the coast”' };
+    const there = await live();
+    expect(there.legs['a--b']).toMatchObject({ durationMin: 10 });
+    expect(there.legs['b--move']).toMatchObject(part);
+    // Pinned where it starts, it is the ride away from it that is the drive.
+    trip = await apply(provider, trip, [place('move', 'cafe')]);
+    expect((await live()).legs['move--c']).toMatchObject(part);
   });
 
   it('previews one ride, and only between neighbours', async () => {

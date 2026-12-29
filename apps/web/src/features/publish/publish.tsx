@@ -1,5 +1,6 @@
 import type {
   DraftPhoto,
+  Publication,
   PublicStorySnapshot,
   SnaptripDataProvider,
   TripDocument,
@@ -13,23 +14,25 @@ import {
 import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router';
-import { data, errorCode, errorText, queryClient } from '../../lib/data/client.js';
-import { dateSpan, dayMonthLong, plural } from '../../lib/format.js';
-import { useDebounced, useDraft, useTitle } from '../../lib/hooks.js';
+import { data, errorCode, errorSentence, persist, queryClient } from '../../lib/data/client.js';
+import { dateSpan, dayMonthLong, plural, sentence } from '../../lib/format.js';
+import { useDebounced, useDraft, useOnline, useTitle } from '../../lib/hooks.js';
 import { Button } from '../../ui/button.js';
 import { cx } from '../../ui/cx.js';
-import { Notice, Skeleton } from '../../ui/feedback.js';
+import { Notice, Offline, Skeleton } from '../../ui/feedback.js';
 import { Field, Input, Switch } from '../../ui/fields.js';
 import { Koper } from '../../ui/koper.js';
 import { CostPanel } from '../../ui/money.js';
 import { Tag } from '../../ui/tag.js';
 import { Segmented } from '../../ui/segmented.js';
 import { toast } from '../../ui/toast.js';
-import { SignedInOnly } from '../account/gate.js';
+import { SignedInOnly, SignedOut } from '../account/gate.js';
+import { useSessionEnded } from '../../app/session.js';
+import { notSaved, retrySaving, useEdits } from '../trip/edits.js';
 import { today } from '../remix/setup.js';
 import { StoryDays, StoryHead } from '../story/parts.js';
 import { TakeDownDialog } from '../story/story.js';
-import { TripUnavailable } from '../trip/unavailable.js';
+import { TripForGuests, TripUnavailable } from '../trip/unavailable.js';
 import { PhotoEditor, photosQuery, photosSaved } from './photos.js';
 
 export default function PublishPage() {
@@ -39,6 +42,8 @@ export default function PublishPage() {
     <SignedInOnly
       title="Sign in to publish this trip"
       text="Only the person who made a trip can publish it."
+      keep
+      guest={TripForGuests}
     >
       <Loaded tripId={tripId} />
     </SignedInOnly>
@@ -103,12 +108,21 @@ function Editor({ doc }: { doc: TripDocument }) {
   const [side, setSide] = useState<'edit' | 'preview'>('edit');
   const [takeDown, setTakeDown] = useState(false);
   const [fixed, setFixed] = useState(false);
+  const [tried, setTried] = useState('');
+  const signedOut = useSessionEnded();
+  const online = useOnline();
+  // What people would see is the saved plan, and something taken out since would still be in it.
+  const { failure, clash } = useEdits(tripId);
+  const unsaved = clash !== null || failure !== null;
+  useEffect(() => retrySaving(tripId), [tripId]);
 
   const publication = useQuery({
     queryKey: ['publication', tripId],
     queryFn: () => data().stories.publication({ tripId }),
     refetchInterval: (q) => (q.state.data?.state === 'checking' ? 1200 : false),
     refetchOnMount: 'always',
+    refetchOnReconnect: 'always',
+    refetchOnWindowFocus: 'always',
   });
   const state = publication.data?.state ?? 'private';
   const slug = publication.data?.slug ?? null;
@@ -136,14 +150,34 @@ function Editor({ doc }: { doc: TripDocument }) {
     document.documentElement.style.setProperty('--dock', '3.5rem');
     return () => void document.documentElement.style.removeProperty('--dock');
   }, []);
+  /** Everything of the plan that people would read. */
+  const words = JSON.stringify([
+    doc.brief.destinations.value,
+    Object.values(doc.items).map((i) => [i.dayId, i.label]),
+    photos.data?.map((p) => p.caption),
+  ]);
   const publish = useMutation({
     mutationFn: async () => {
+      // The button does not wait for an edit on its way, so this does.
+      if (await notSaved(tripId)) throw new Unsaved();
       await photosSaved();
-      return data().stories.publish({ tripId, ...choices, title: choices.title.trim() });
+      const request = { tripId, ...choices, title: choices.title.trim() };
+      return data()
+        .stories.publish(request)
+        .catch(async (error: unknown) => {
+          if (errorCode(error) !== null) throw error;
+          // The answer was lost, and the trip can be public all the same.
+          const now = await persist(() => data().stories.publication({ tripId })).catch(() => null);
+          if (!now) throw new Unconfirmed();
+          if (now.state !== 'checking' && now.state !== 'published_public') throw error;
+        });
     },
+    // Before the answer: a title that is refused at once was sent as well.
+    onMutate: () => set({ sent: choices.title }),
+    // Only now: a caption that was still being saved was sent as well.
+    onError: () => setTried(words),
     onSuccess: () => {
       setFixed(false);
-      set({ sent: choices.title });
       return queryClient.invalidateQueries({ queryKey: ['publication', tripId] });
     },
   });
@@ -165,9 +199,35 @@ function Editor({ doc }: { doc: TripDocument }) {
   const cannot = preview.isError && errorCode(preview.error) === 'VALIDATION';
   const noTitle = !choices.title.trim();
   // A refusal is about one photo or about the words. Once that changed, it says nothing anymore.
-  const badPhoto = state === 'rejected' ? (publication.data?.photoId ?? null) : null;
-  const badTitle = state === 'rejected' && !badPhoto && (sent === null || sent === choices.title);
-  const refused = badTitle || (!fixed && (photos.data?.some((p) => p.id === badPhoto) ?? false));
+  const about = state === 'rejected' ? (publication.data?.about ?? 'other') : null;
+  const badPhoto = about === 'photo' ? (publication.data?.photoId ?? null) : null;
+  // Refused by the server before anyone had to look at it.
+  // A session that ended has its own message, which goes once the traveler is back.
+  const failed =
+    publish.isError &&
+    errorCode(publish.error) !== 'UNAUTHORIZED' &&
+    !(publish.error instanceof Unsaved);
+  const answer = failed ? errorSentence(publish.error) : null;
+  const sameTitle = sent === null || sent === choices.title;
+  const onTitle = answer?.startsWith('The title ') ?? false;
+  // A stop or a caption was refused at once. After it changed, the refusal says nothing anymore.
+  const rewritten =
+    publish.isError && errorCode(publish.error) === 'VALIDATION' && !onTitle && tried !== words;
+  // Read once more since the answer was lost, the trip is known to be public or not.
+  const lost = publish.error instanceof Unconfirmed;
+  const unsure = lost && publication.dataUpdatedAt <= (publish.error as Unconfirmed).at;
+  const complaint =
+    checking || live || (onTitle && !sameTitle) || rewritten
+      ? null
+      : lost && !unsure
+        ? 'The connection was lost before it arrived. Your trip is still private, so you can publish it again.'
+        : answer;
+  const badTitle = (about === 'title' || onTitle) && sameTitle;
+  const refused =
+    badTitle ||
+    about === 'stop' ||
+    about === 'other' ||
+    (!fixed && (photos.data?.some((p) => p.id === badPhoto) ?? false));
   const shown = live
     ? page.data?.story
     : preview.data && withDraftPhotos(preview.data.story, photos.data ?? []);
@@ -183,7 +243,15 @@ function Editor({ doc }: { doc: TripDocument }) {
       <Button
         className={className}
         busy={publish.isPending || checking}
-        disabled={cannot || noTitle || badTitle || state === 'hidden_by_operator' || !preview.data}
+        disabled={
+          cannot ||
+          noTitle ||
+          badTitle ||
+          unsaved ||
+          !online ||
+          state === 'hidden_by_operator' ||
+          !preview.data
+        }
         onClick={() => publish.mutate()}
       >
         {checking ? 'Checking' : 'Publish'}
@@ -232,16 +300,50 @@ function Editor({ doc }: { doc: TripDocument }) {
             !live && side === 'preview' && 'max-lg:hidden',
           )}
         >
+          {signedOut && <SignedOut>Sign in to publish. What you wrote here is kept.</SignedOut>}
+          {!online && <Offline>You can publish once you are connected again.</Offline>}
+          {unsaved && !signedOut && !live && (
+            <Notice
+              tone="stop"
+              role="alert"
+              title={
+                clash ? 'A change waits for your choice' : 'Your last changes are not saved yet'
+              }
+              action={
+                clash ? (
+                  <Button asChild size="sm">
+                    <Link to={`/trip/${tripId}`}>Back to the trip</Link>
+                  </Button>
+                ) : (
+                  <Button size="sm" onClick={() => retrySaving(tripId)}>
+                    Try again
+                  </Button>
+                )
+              }
+            >
+              {clash
+                ? 'It was also changed in another window. Choose which one counts before you publish.'
+                : 'What people will see does not have them. Save them before you publish.'}
+            </Notice>
+          )}
           <Standing
-            state={state === 'rejected' && !refused ? 'private' : state}
+            // What was wrong the last time says nothing once a newer try got another answer.
+            state={state === 'rejected' && (!refused || complaint) ? 'private' : state}
             slug={slug}
             reason={publication.data?.reason ?? null}
-            title={badTitle}
+            about={about}
+            tripId={tripId}
             onTakeDown={() => setTakeDown(true)}
           />
-          {publish.isError && (
-            <Notice tone="stop" role="alert" title="Not published">
-              {errorText(publish.error)}
+          {complaint && !signedOut && (
+            <Notice
+              tone={unsure ? 'warn' : 'stop'}
+              role="alert"
+              title={unsure ? 'Not confirmed yet' : 'Not published'}
+            >
+              {unsure
+                ? 'The connection was lost while this was sent, so your trip may be public. This page shows it as soon as you are connected again.'
+                : complaint}
             </Notice>
           )}
           {cannot && (
@@ -254,7 +356,7 @@ function Editor({ doc }: { doc: TripDocument }) {
                 </Button>
               }
             >
-              {errorText(preview.error)}.
+              {errorSentence(preview.error)}
             </Notice>
           )}
 
@@ -267,7 +369,7 @@ function Editor({ doc }: { doc: TripDocument }) {
                     noTitle
                       ? 'Give the trip a title'
                       : badTitle
-                        ? (publication.data?.reason ?? 'This title cannot be public')
+                        ? (complaint ?? publication.data?.reason ?? 'This title cannot be public')
                         : undefined
                   }
                   hint={
@@ -376,7 +478,7 @@ function Editor({ doc }: { doc: TripDocument }) {
             </>
           ) : (live ? page : preview).isError ? (
             <p className="p-6 text-center text-slate">
-              {errorText((live ? page : preview).error)}.
+              {errorSentence((live ? page : preview).error)}
             </p>
           ) : (
             <Skeleton className="h-96 rounded-2xl" />
@@ -395,8 +497,39 @@ function Editor({ doc }: { doc: TripDocument }) {
           kind="unpublish"
           open={takeDown}
           onClose={() => setTakeDown(false)}
+          // A phone shows one side at a time, and what comes next is written on this one.
+          onDone={() => setSide('edit')}
         />
       )}
+    </div>
+  );
+}
+
+/** Changes of the plan are not saved. The page says so by itself. */
+class Unsaved extends Error {}
+/** Sent, and nobody can say yet what came of it. */
+class Unconfirmed extends Error {
+  readonly at = Date.now();
+}
+
+const LONG_CHECK_MS = 20_000;
+function Checking() {
+  const [long, setLong] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setLong(true), LONG_CHECK_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  return (
+    <div role="status" className="flex items-center gap-3 rounded-2xl bg-signal-wash p-3.5">
+      <Koper mood="busy" className="size-11 shrink-0" />
+      <div>
+        <p className="font-semibold">Checking photos and text</p>
+        <p className="text-sm text-ink/80">
+          {long
+            ? 'This takes longer than usual. You can leave this page, and the check goes on.'
+            : 'Your trip stays private until this is done. You can leave this page.'}
+        </p>
+      </div>
     </div>
   );
 }
@@ -406,29 +539,19 @@ function Standing({
   state,
   slug,
   reason,
-  title,
+  about,
+  tripId,
   onTakeDown,
 }: {
   state: string;
   slug: string | null;
   reason: string | null;
-  /** The refusal is about the title, which says so itself. */
-  title: boolean;
+  /** What a refusal is about. */
+  about: Publication['about'];
+  tripId: string;
   onTakeDown: () => void;
 }) {
-  if (state === 'checking') {
-    return (
-      <div role="status" className="flex items-center gap-3 rounded-2xl bg-signal-wash p-3.5">
-        <Koper mood="busy" className="size-11 shrink-0" />
-        <div>
-          <p className="font-semibold">Checking photos and text</p>
-          <p className="text-sm text-ink/80">
-            Your trip stays private until this is done. You can leave this page.
-          </p>
-        </div>
-      </div>
-    );
-  }
+  if (state === 'checking') return <Checking />;
   if (state === 'published_public' && slug) {
     const url = `${location.origin}/t/${slug}`;
     const copy = async () => {
@@ -477,10 +600,21 @@ function Standing({
   }
   if (state === 'rejected') {
     return (
-      <Notice tone="stop" role="alert" title="Not published yet">
-        {title
+      <Notice
+        tone="stop"
+        role="alert"
+        title="Not published yet"
+        action={
+          about === 'stop' && (
+            <Button asChild size="sm" variant="secondary">
+              <Link to={`/trip/${tripId}`}>Back to the trip</Link>
+            </Button>
+          )
+        }
+      >
+        {about === 'title'
           ? 'The title below needs another wording.'
-          : (reason ?? 'Something in this trip cannot be public.')}{' '}
+          : sentence(reason ?? 'Something in this trip cannot be public')}{' '}
         Everything is still private.
       </Notice>
     );
