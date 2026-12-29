@@ -113,7 +113,12 @@ export function BrowseLayout() {
     <div className="flex min-h-dvh flex-col">
       <header className="z-30 border-b border-ink/6 bg-mist/85 backdrop-blur-lg md:sticky md:top-0">
         <div className="page flex h-13 items-center md:h-15">
-          <Link to="/" className="hit mr-5 flex rounded-full" aria-label="Snaptrip home">
+          <Link
+            to="/"
+            viewTransition
+            className="hit mr-5 flex rounded-full"
+            aria-label="Snaptrip home"
+          >
             <Logo />
           </Link>
           <nav
@@ -130,9 +135,10 @@ export function BrowseLayout() {
               <NavLink
                 key={l.to}
                 to={l.to}
+                viewTransition
                 className={({ isActive }) =>
                   cx(
-                    'hit rounded-full px-3 py-1.5 font-medium transition-colors',
+                    'hit rounded-full px-3 py-1.5 font-medium transition-colors duration-150',
                     isActive ? 'text-ink' : 'text-slate hover:text-ink',
                   )
                 }
@@ -145,7 +151,7 @@ export function BrowseLayout() {
             {/* My trips has this button next to its title. */}
             {session && !onNew && pathname !== '/trips' && (
               <Button asChild size="sm" variant="secondary" className="max-md:hidden">
-                <Link to="/new">
+                <Link to="/new" viewTransition>
                   <PlusIcon weight="bold" />
                   New trip
                 </Link>
@@ -170,6 +176,7 @@ export function BrowseLayout() {
               key={l.to}
               to={l.to}
               end={l.to === '/'}
+              viewTransition
               className={({ isActive }) => dockItem(isActive)}
             >
               {({ isActive }) => (
@@ -221,7 +228,7 @@ export function TabDock({
 }
 export const dockItem = (active: boolean) =>
   cx(
-    'relative flex h-11 flex-1 flex-col items-center justify-center gap-px rounded-full font-medium transition-colors duration-150',
+    'relative flex h-11 flex-1 flex-col items-center justify-center gap-px rounded-full font-medium transition-[color,transform] duration-150 ease-settle active:scale-95',
     active ? 'text-white' : 'text-slate active:bg-well',
   );
 

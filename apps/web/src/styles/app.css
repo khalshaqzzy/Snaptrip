@@ -100,6 +100,7 @@
   --animate-from-start: from-start 280ms var(--ease-settle);
   --animate-stamp: stamp 360ms var(--ease-spring);
   --animate-shimmer: shimmer 2s linear infinite;
+  --animate-view-in: view-in 240ms var(--ease-settle) backwards;
 }
 
 /* How far the edges of a sideways row fade. */
@@ -114,11 +115,21 @@
   initial-value: 0px;
 }
 
-/* Registered so that a panel can glide from one day's colour to the next. */
+/* Registered so that a panel and hero card can glide from one day's colour to the next. */
 @property --day-tint {
   syntax: '<color>';
   inherits: true;
   initial-value: #b3d6ff;
+}
+@property --day-line {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #2672dd;
+}
+@property --day-deep {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #0c2f60;
 }
 
 /* Inline, so each utility reads the day class it sits in instead of the root value. */
@@ -230,6 +241,12 @@
   from {
     opacity: 0;
     transform: translateY(8px);
+  }
+}
+@keyframes view-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
   }
 }
 @keyframes land {
@@ -363,6 +380,29 @@
     var(--day-tint) 68%
   );
   transition: --day-tint 360ms var(--ease-settle);
+}
+/* High-contrast atmospheric surface for trip title cards without a cover photo. */
+@utility trip-hero {
+  background:
+    radial-gradient(
+      125% 115% at 6% 0%,
+      color-mix(in oklab, var(--day-line), transparent 54%),
+      transparent 60%
+    ),
+    radial-gradient(
+      85% 95% at 100% 100%,
+      color-mix(in oklab, var(--day-tint), transparent 82%),
+      transparent 58%
+    ),
+    linear-gradient(
+      148deg,
+      color-mix(in oklab, var(--day-deep), #141b2d 24%) 0%,
+      color-mix(in oklab, var(--day-deep), #0b101b 54%) 100%
+    );
+  transition:
+    --day-deep 380ms var(--ease-settle),
+    --day-line 380ms var(--ease-settle),
+    --day-tint 380ms var(--ease-settle);
 }
 /* A band of light passes over words that stand for work in progress. */
 @utility shimmer {

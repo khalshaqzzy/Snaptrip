@@ -125,7 +125,7 @@ export function Stop({
       onPointerEnter={(e) => e.pointerType === 'mouse' && setDesk({ hint: item.id })}
       onPointerLeave={() => setDesk({ hint: null })}
       className={cx(
-        'group/stop scroll-mt-36 scroll-mb-28 max-md:scroll-mb-38 rounded-lg bg-paper transition-shadow duration-150',
+        'group/stop scroll-mt-36 scroll-mb-28 max-md:scroll-mb-38 rounded-lg bg-paper transition-[box-shadow,transform] duration-180 ease-settle hover:shadow-card',
         'has-[[data-toggle]:focus-visible]:outline-2 has-[[data-toggle]:focus-visible]:outline-offset-2 has-[[data-toggle]:focus-visible]:outline-ink',
         (open || hinted) && !lifted && 'ring-2 ring-deep',
         lifted && 'rotate-1 shadow-lift',

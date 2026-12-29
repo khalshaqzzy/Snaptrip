@@ -92,7 +92,9 @@ function Saved() {
         title="Nothing saved yet"
         action={
           <Button asChild>
-            <Link to="/explore">Explore trips</Link>
+            <Link to="/explore" viewTransition>
+              Explore trips
+            </Link>
           </Button>
         }
       >

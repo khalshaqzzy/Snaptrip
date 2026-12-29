@@ -87,7 +87,9 @@ export function TripSkeleton() {
         <div className={cx('grid gap-3', pair)}>
           <div
             className={cx(
-              'relative isolate h-48 overflow-hidden rounded-xl bg-ink-soft',
+              dayClass(was?.day ?? 1),
+              'relative isolate h-48 overflow-hidden rounded-xl',
+              look?.photo ? 'bg-ink-soft' : 'trip-hero',
               beside ? 'min-[90rem]:h-34' : 'lg:h-34',
             )}
             style={

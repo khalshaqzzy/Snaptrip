@@ -429,7 +429,7 @@ function NextDay({ number, className }: { number: number; className: string }) {
       className={cx(
         dayClass(number + 1),
         className,
-        'flex w-full items-center gap-2.5 rounded-xl py-2 pr-3 pl-3.5 text-left text-deep',
+        'group flex w-full items-center gap-2.5 rounded-xl py-2 pr-3 pl-3.5 text-left text-deep transition-[transform,box-shadow] duration-180 ease-settle hover:-translate-y-0.5 hover:shadow-raised active:scale-[0.99]',
         // A free day is a gap in the plan, so it looks like one.
         stops.length || coming ? 'tinted' : 'border-[1.5px] border-dashed border-line/60 bg-paper',
       )}
@@ -450,7 +450,11 @@ function NextDay({ number, className }: { number: number; className: string }) {
         )}
       </span>
       {object && <Obj name={object} className="size-9 shrink-0" />}
-      <CaretRightIcon weight="bold" className="size-4 shrink-0" aria-hidden />
+      <CaretRightIcon
+        weight="bold"
+        className="size-4 shrink-0 transition-transform duration-180 ease-settle group-hover:translate-x-0.5"
+        aria-hidden
+      />
     </button>
   );
 }

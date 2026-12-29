@@ -36,7 +36,7 @@ export default function TripsPage() {
       <div className="flex items-center justify-between gap-3">
         <h1 className="display text-3xl">My trips</h1>
         <Button asChild className="-my-1">
-          <Link to="/new">
+          <Link to="/new" viewTransition>
             <PlusIcon weight="bold" />
             New trip
           </Link>

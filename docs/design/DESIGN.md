@@ -266,7 +266,7 @@ CSS and a few small helpers in `apps/web/src/ui`.
   0.6 s, so the photo has somewhere to go. The trip's name travels as a layer of its own, so it is never seen twice.
   Other words on the photo (`leaving`) are gone before it moves and come back once it has landed. A name with no
   counterpart on the other page waits until the photo is there.
-- Pages without a shared photo fade through: the old one leaves in 90 ms before the new one comes in.
+- Pages without a shared photo fade through via View Transitions (including main navigation, mobile dock tabs, New trip, and Publish): the old one leaves in 90 ms before the new one comes in. View switches within the trip workspace (such as opening Budget or filtering bookings) settle in with `animate-view-in`.
 - A plan arrives in the order it happens: its object lands and stops follow 80 ms apart. The total turns to its new
   value. While costs are still coming in, the line next to it stays neutral instead of changing between green and amber.
 - Another day comes in from the side it is on. A moved stop glides there; a dragged one is there already.
@@ -379,12 +379,7 @@ button. Anything that can be taken back offers Undo instead of asking first.
 - A moved stop gets a time that fits its new neighbours. The message says the new time and offers Undo.
 - Numbers on stops are the numbers on the map. Flights and stays have none. Pointing at one marks the other and never moves the map.
 - The save state sits next to the trip's name. “Not saved” leads to the way out.
-- The trip opens with a photo of its destination, taken from the curated trips. On wide screens it carries
-  the trip's name in 28 px, which moves into the header once the photo has scrolled away. One line of facts
-  under the name opens the details, where the photographer is credited. Only what is missing or assumed by
-  Koper is a chip. The cost strip next to it is as wide as the map below; on phones the two are one card
-  with 104 px of photo and the name in 22 px. The map view keeps only a thin strip, because it needs the
-  height.
+- The trip opens with a photo of its destination, taken from the curated trips. When no photo exists for the destination, it uses a high-contrast deep surface (`trip-hero`) harmonized with the active day's palette, a subtle topographic ring motif, a day-colour spectrum + pace eyebrow bar, and a destination object accent — never a plain white slab. On wide screens it carries the trip's name in 28 px, which moves smoothly into the header once the cover has scrolled away. One line of facts under the name opens the details, where the photographer is credited. Only what is missing or assumed by Koper is a chip. The cost strip next to it is as wide as the map below; on phones the two are one card with 104 px of photo and the name in 22 px. The map view keeps only a thin strip, because it needs the height.
 - When the rides may use up what is left of the budget, the strip says up to how much they may cost, in amber. On
   a phone that is the line below the bar. The amount left is never cut.
 - From 1280 px on, the kinds of cost stand in two columns, so a long trip is not one long list. The “To book”

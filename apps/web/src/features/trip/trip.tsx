@@ -1,4 +1,4 @@
-import { parseTripPrompt, type Approval, type TripDocument } from '@snaptrip/shared';
+import { itemsInDay, parseTripPrompt, type Approval, type TripDocument } from '@snaptrip/shared';
 import {
   ArrowCounterClockwiseIcon,
   ArrowLeftIcon,
@@ -21,11 +21,12 @@ import { useMediaQuery, useOnline, useTitle } from '../../lib/hooks.js';
 import { GoogleMark, useSessionEnded, useSignIn } from '../../app/session.js';
 import { useClosedByBack } from '../../ui/back.js';
 import { Button, IconButton } from '../../ui/button.js';
-import { cx } from '../../ui/cx.js';
+import { cx, dayClass } from '../../ui/cx.js';
 import { EmptyState, Notice, Offline } from '../../ui/feedback.js';
 import { Koper } from '../../ui/koper.js';
 import { MoneyStrip } from '../../ui/money.js';
 import { leaving, Swap } from '../../ui/motion.js';
+import { Obj, objectsForDays } from '../../ui/objects.js';
 import { Menu, MenuItem } from '../../ui/overlay.js';
 import { Segmented } from '../../ui/segmented.js';
 import { errorCode } from '../../lib/data/client.js';
@@ -35,7 +36,7 @@ import { usePlacePhoto } from '../explore/queries.js';
 import { SignedInOnly, SignedOut } from '../account/gate.js';
 import { AddDialog } from './add.js';
 import { askKoper } from './ask.js';
-import { BriefLine, BriefDialog } from './brief.js';
+import { BriefLine, BriefDialog, PACES } from './brief.js';
 import { approvalTitle } from './changes.js';
 import { BudgetView, moneyOf, unpricedStops } from './budget.js';
 import { wrongFare } from './price.js';
@@ -325,7 +326,7 @@ function Desk({
                 )}
               </div>
               {view === 'budget' && (
-                <div className="mt-2.5 md:mt-3">
+                <div className="mt-2.5 animate-view-in md:mt-3">
                   <BudgetView />
                 </div>
               )}
@@ -516,9 +517,12 @@ function Bar({
             title="Trip details"
             onClick={() => openDialog({ kind: 'brief' })}
             inert={!titled}
+            aria-hidden={!titled}
             className={cx(
-              'display -my-2 min-w-0 truncate rounded-sm py-2 text-lg transition-opacity duration-200 hover:underline hover:decoration-ink/30 hover:underline-offset-4 md:text-xl',
-              !titled && 'hidden',
+              'display -my-2 min-w-0 truncate rounded-sm py-2 text-lg transition-[opacity,transform] duration-220 ease-settle hover:underline hover:decoration-ink/30 hover:underline-offset-4 md:text-xl',
+              titled
+                ? 'translate-y-0 opacity-100'
+                : 'pointer-events-none max-w-0 -translate-y-1 opacity-0',
             )}
           >
             {named ? doc.brief.title.value : 'New trip'}
@@ -554,7 +558,9 @@ function Bar({
               </Button>
             ) : (
               <Button asChild variant="secondary" className="max-md:hidden">
-                <Link to={`/trip/${tripId}/publish`}>Publish</Link>
+                <Link to={`/trip/${tripId}/publish`} viewTransition>
+                  Publish
+                </Link>
               </Button>
             ))}
           <Button
@@ -664,15 +670,24 @@ function TripHead({
   onTitle: (visible: boolean) => void;
 }) {
   const { doc } = useTrip();
+  const chosenDay = useDesk((s) => s.day);
+  const activeDay = Math.min(Math.max(chosenDay, 1), Math.max(1, doc.days.length));
   const roomy = useMediaQuery('(min-width: 40rem)');
   // The photo of the card or the form that led here grows into this one, and back.
   const moving = useViewTransitionState(`/trip/${doc.id}`);
   const photo = usePlacePhoto(doc.brief.destinations.value[0]);
-  // Dark from the start, so the words do not change colour when the photo is here.
-  const dark = photo !== null;
   // The large opening belongs to the plan. The map needs the height, the budget opens with its total.
   const opening = cost && (wide || !slim);
   const title = useRef<HTMLParagraphElement>(null);
+  const accent = useMemo(
+    () =>
+      doc.days.length > 0
+        ? (objectsForDays(
+            doc.days.slice(0, activeDay).map((d) => ({ stops: itemsInDay(doc, d.id) })),
+          ).at(-1) ?? 'map')
+        : 'map',
+    [doc, activeDay],
+  );
   useEffect(() => {
     if (!opening || !title.current) return;
     const observer = new IntersectionObserver(([e]) => onTitle(e!.isIntersecting), {
@@ -689,19 +704,18 @@ function TripHead({
     >
       <div
         className={cx(
-          'relative isolate flex min-w-0 px-3.5',
-          dark
-            ? cx('text-white [--color-focus:white]', !(moving && photo) && 'bg-ink')
-            : 'bg-paper',
+          dayClass(activeDay),
+          'relative isolate flex min-w-0 px-4 text-white [--color-focus:white]',
+          photo ? !(moving && photo) && 'bg-ink' : 'trip-hero ring-1 ring-white/12 ring-inset',
           opening
             ? cx(
-                'flex-col justify-end overflow-hidden pb-1.5',
-                wide ? 'min-h-34 rounded-xl pt-6' : dark ? 'min-h-26 pt-8 sm:min-h-30' : 'pt-2.5',
+                'flex-col justify-between gap-2.5 overflow-hidden pt-3.5 pb-2.5',
+                wide ? 'min-h-34 rounded-xl shadow-card' : 'min-h-28 sm:min-h-32',
               )
             : 'items-center overflow-hidden py-2.5 md:min-h-18',
         )}
       >
-        {photo && (
+        {photo ? (
           <div
             style={moving ? { viewTransitionName: 'cover' } : undefined}
             data-cover={moving ? (wide ? 'wide' : 'head') : undefined}
@@ -723,33 +737,84 @@ function TripHead({
                 'absolute inset-0',
                 opening
                   ? cx(
-                      'bg-linear-to-t from-ink/88',
+                      'bg-linear-to-t from-ink/90',
                       // On a phone the words take most of the height.
-                      wide ? 'via-ink/55 via-50% to-ink/10' : 'via-ink/58 via-62% to-ink/10',
+                      wide ? 'via-ink/55 via-52% to-ink/15' : 'via-ink/60 via-62% to-ink/15',
                     )
-                  : 'bg-ink/50',
+                  : 'bg-ink/55',
               )}
             />
           </div>
+        ) : (
+          <svg
+            aria-hidden
+            viewBox="0 0 320 140"
+            fill="none"
+            className="pointer-events-none absolute -top-6 -right-8 -z-10 h-44 w-80 opacity-[0.1]"
+          >
+            <circle cx="245" cy="64" r="36" stroke="currentColor" strokeWidth="1" />
+            <circle cx="245" cy="64" r="64" stroke="currentColor" strokeWidth="1" />
+            <circle cx="245" cy="64" r="94" stroke="currentColor" strokeWidth="1" />
+            <circle cx="245" cy="64" r="126" stroke="currentColor" strokeWidth="1" />
+          </svg>
         )}
         {opening && (
-          <p
-            ref={title}
-            aria-hidden
-            style={moving ? { viewTransitionName: 'cover-title' } : undefined}
-            className={cx(
-              'display w-fit max-w-full truncate text-shadow-photo',
-              wide ? 'text-3xl leading-9' : 'text-2xl leading-7',
-            )}
+          <div
+            style={moving ? leaving('words-trip-meta') : undefined}
+            className="flex items-start justify-between gap-3"
           >
-            {doc.brief.title.value}
-          </p>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {doc.days.length > 0 && (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-white/12 px-2.5 py-1 text-xs font-medium text-white/95 ring-1 ring-white/15 backdrop-blur-xs">
+                  <span aria-hidden className="flex items-center gap-0.5">
+                    {doc.days.slice(0, 7).map((d, i) => (
+                      <span
+                        key={d.id}
+                        className={cx(
+                          dayClass(i + 1),
+                          'h-1.5 rounded-full bg-tint transition-[width,opacity] duration-220 ease-settle',
+                          i + 1 === activeDay ? 'w-3.5 opacity-100' : 'w-1.5 opacity-65',
+                        )}
+                      />
+                    ))}
+                  </span>
+                  <span>{plural(doc.days.length, 'day')}</span>
+                </span>
+              )}
+              <span className="inline-flex items-center rounded-full bg-white/10 px-2.5 py-1 text-xs font-medium text-white/85 ring-1 ring-white/12 backdrop-blur-xs">
+                {PACES[doc.brief.pace.value]}
+              </span>
+            </div>
+            {!photo && (
+              <span
+                aria-hidden
+                className="grid size-10 shrink-0 place-items-center rounded-xl bg-white/10 ring-1 ring-white/15 backdrop-blur-xs max-sm:hidden"
+              >
+                <Obj key={accent} name={accent} className="size-7 animate-land" />
+              </span>
+            )}
+          </div>
         )}
-        <div
-          style={moving ? leaving('words-trip') : undefined}
-          className={cx('min-w-0', opening ? 'text-sm' : 'flex-1')}
-        >
-          <BriefLine onPhoto={dark} news={news} />
+        <div className="min-w-0">
+          {opening && (
+            <p
+              ref={title}
+              aria-hidden
+              style={moving ? { viewTransitionName: 'cover-title' } : undefined}
+              className={cx(
+                'display w-fit max-w-full truncate text-shadow-photo',
+                wide ? 'text-3xl leading-9' : 'text-2xl leading-7',
+              )}
+            >
+              {doc.brief.title.value}
+            </p>
+          )}
+          <div
+            style={moving ? leaving('words-trip') : undefined}
+            className={cx('min-w-0', opening ? 'mt-0.5 text-sm' : 'flex-1')}
+          >
+            <BriefLine onPhoto news={news} />
+          </div>
         </div>
       </div>
       {cost && (
@@ -793,7 +858,7 @@ function Cost({
         flat
           ? // Its ground comes with the page, so there is no hole under the photo on its way here.
             '-mt-px bg-ink focus-visible:-outline-offset-2 focus-visible:outline-white!'
-          : 'rounded-xl transition-transform duration-150 ease-settle active:scale-[0.99]',
+          : 'rounded-xl transition-[transform,box-shadow] duration-180 ease-settle hover:-translate-y-0.5 hover:shadow-raised active:scale-[0.99]',
         className,
       )}
     >
