@@ -52,14 +52,29 @@ describe('rides of a day', () => {
     expect(rideCost(tokyo, 'DRIVE', route(), 2)).toBeNull();
   });
 
+  it('counts the cars of a day for those who are there', () => {
+    const party = (partly?: { people: number; fromDay: number; toDay: null }[]) =>
+      applied(doc, [
+        {
+          type: 'set_meta',
+          patch: {
+            travelers: { value: { adults: 5, children: 0, infants: 0, ...(partly && { partly }) } },
+          },
+        },
+      ]).doc;
+    const cost = (d: typeof doc) => ridesCost(d, live)!.minIdr;
+    const late = [{ people: 1, fromDay: 60, toDay: null }];
+    expect(cost(party())).toBeGreaterThan(cost(party(late)));
+  });
+
   it('knows that rides cost something, even where the fares are not known', () => {
     const tokyo = trip({ destinations: ['Tokyo'], timeZone: 'Asia/Tokyo' });
     const there = applied(tokyo, [
       { ...stop('a', '09:00'), dayId: tokyo.days[0]!.id },
       { ...stop('b', '11:00'), dayId: tokyo.days[0]!.id },
     ]).doc;
-    expect(ridesCost(there, live, 2)).toEqual({ minIdr: 0, maxIdr: 0, unknown: 1 });
-    expect(ridesCost(tokyo, live, 2)).toBeNull();
-    expect(ridesCost(doc, live, 2)!.minIdr).toBeGreaterThan(0);
+    expect(ridesCost(there, live)).toEqual({ minIdr: 0, maxIdr: 0, unknown: 1 });
+    expect(ridesCost(tokyo, live)).toBeNull();
+    expect(ridesCost(doc, live)!.minIdr).toBeGreaterThan(0);
   });
 });

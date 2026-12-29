@@ -1,6 +1,6 @@
 import {
   computeLedger,
-  countTravelers,
+  countFlyers,
   isOfferStale,
   parseIdr,
   type Booking,
@@ -66,7 +66,7 @@ const outdatedOffer = (doc: TripDocument, booking: Booking) => {
 export function wrongFareOf(doc: TripDocument, booking: Booking): string | null {
   const asked = outdatedOffer(doc, booking);
   if (!asked) return null;
-  return asked.travelers !== countTravelers(doc)
+  return asked.travelers !== countFlyers(doc)
     ? `Fare for ${plural(asked.travelers, 'traveler')}`
     : 'Fare for other dates';
 }
@@ -76,7 +76,7 @@ export function wrongFare(doc: TripDocument): string | null {
     .map((b) => outdatedOffer(doc, b))
     .find(Boolean);
   if (!offer) return null;
-  return offer.travelers !== countTravelers(doc)
+  return offer.travelers !== countFlyers(doc)
     ? `Flights priced for ${offer.travelers}`
     : 'Flights priced for other dates';
 }

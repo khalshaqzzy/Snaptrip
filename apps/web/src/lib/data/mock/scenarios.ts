@@ -33,7 +33,9 @@ import {
   ridesCost,
   rippleDay,
   slotInDay,
+  payersOn,
   roomsFor,
+  roomsOf,
   span,
   stayEstimateIdr,
   SnaptripError,
@@ -122,6 +124,9 @@ export interface ScenarioApi {
   /** Cost per person of the copied trip, by kind. */
   remixCosts(): CostSummary['byCategory'] | null;
   newId(): string;
+  /** The next message that is written into this run. */
+  nextMessage(): Promise<string>;
+  keepInMind(text: string): void;
 }
 
 type Outcome = { message: string; suggestions: string[] };
@@ -604,8 +609,8 @@ function budgetWords(
   doc: TripDocument,
   live?: EphemeralLiveContext,
 ): { over: number; text: string } {
-  const { projectedIdr, remainingIdr, travelers } = computeLedger(doc);
-  const rides = live && ridesCost(doc, live, travelers);
+  const { projectedIdr, remainingIdr } = computeLedger(doc);
+  const rides = live && ridesCost(doc, live);
   const over = Math.max(0, -(remainingIdr ?? 0));
   return {
     over,
@@ -1621,7 +1626,7 @@ async function otherStay(api: ScenarioApi): Promise<Outcome> {
   await tool(api, 'search_places', 'Comparing places to stay', 700, 'Compared stays');
   const booking = bookingOf(doc, stay);
   const nights = Math.max(1, nightsOf(stay));
-  const price = (o: StayOption) => stayEstimateIdr(o, nights, roomsFor(doc));
+  const price = (o: StayOption) => stayEstimateIdr(o, nights, roomsOf(doc, stay));
   const best = compareMockStays(doc.brief.destinations.value[0] ?? null)
     .filter((o) => o.label !== stay.label)
     .sort((a, b) => price(a) - price(b))[0];
@@ -1911,7 +1916,7 @@ async function stayIn(api: ScenarioApi, area: string): Promise<Outcome> {
     return done('Your stay is as it was', ['Compare stays']);
   }
   const booking = bookingOf(doc, stay);
-  const amountIdr = stayEstimateIdr(place, nights, roomsFor(doc));
+  const amountIdr = stayEstimateIdr(place, nights, roomsOf(doc, stay));
   api.edit([
     { type: 'update_item', itemId: stay.id, patch: { label: place.label, placeId: place.placeId } },
     ...(booking && booking.priceSource !== 'user_edited'
@@ -2607,13 +2612,7 @@ async function changeDetails(
         patch: {
           amountIdr: roundTenK(
             b.category === 'stay'
-              ? (b.amountIdr! / roomsFor(doc)) *
-                  roomsFor({
-                    brief: {
-                      ...doc.brief,
-                      travelers: { ...travelers, value: { adults, children, infants } },
-                    },
-                  })
+              ? (b.amountIdr! / roomsFor(payersOn(doc, null))) * roomsFor(adults + children)
               : (b.amountIdr! / was) * now,
           ),
         },
@@ -3519,6 +3518,90 @@ const askUser: Scenario = async (api) => {
   return done('Waiting for your choice');
 };
 
+/** Works until something is written into it. */
+const listen: Scenario = async (api) => {
+  api.emit('tool.started', {
+    callId: api.newId(),
+    tool: 'check_rides',
+    label: 'Checking the rides',
+  });
+  const said = await api.nextMessage();
+  return done(`Heard: ${said}`);
+};
+
+/** What longer work looks like: words in between, an answer with links and times, several questions. */
+const longWork: Scenario = async (api) => {
+  const doc = api.read();
+  const day = doc.days.find((d) => deriveLegs(doc, d).length > 0);
+  const ride = day && deriveLegs(doc, day)[0]!;
+  api.emit('commentary', {
+    text: 'I take this as a slower trip with less time in the car. First I look at the rides.',
+  });
+  await tool(api, 'check_rides', 'Checking every ride', 900, 'Checked the rides');
+  api.emit('commentary', { text: '**Day 1** is the hard one, so I try two ways out of it.' });
+  await tool(api, 'edit_trip', 'Trying a lighter day', 700, 'Tried: 2 stops, same cost');
+  await tool(api, 'edit_trip', 'Trying another stay', 700, 'Tried: 1 stop, Rp 600.000 less');
+  api.keepInMind('Less time in the car');
+  if (ride) {
+    api.emit('references', {
+      stops: [
+        { id: 's1', itemId: ride.from.id },
+        { id: 's2', itemId: ride.to.id },
+      ],
+      times: [
+        {
+          id: 'r1',
+          rides: { of: 'ride', fromItemId: ride.from.id, toItemId: ride.to.id },
+          mode: null,
+          beforeRunId: null,
+        },
+      ],
+    });
+  }
+  api.emit('text.delta', {
+    text: ride
+      ? `The ride from [[s1|${ride.from.label}]] to [[s2|${ride.to.label}]] takes [[r1|]]. That is not much, but the day has too many of them:\n\n- **A lighter day** keeps the stay and moves two stops.\n- **Another stay** saves the morning ride on every day.`
+      : 'There are no rides in this plan yet.',
+  });
+  api.emit('questions', {
+    questionId: api.newId(),
+    intro: null,
+    questions: [
+      {
+        id: 'q1',
+        question: 'Which way should I go?',
+        multiple: false,
+        choices: [
+          {
+            id: 'lighter',
+            label: 'A lighter day',
+            detail: 'Two stops move to a calmer day',
+            effect: { deltaIdr: 0, changes: 2, needsYes: false },
+          },
+          {
+            id: 'stay',
+            label: 'Another stay',
+            detail: 'Closer to most stops, but without a pool',
+            effect: { deltaIdr: -600_000, changes: 1, needsYes: true },
+          },
+        ],
+        suggestedId: 'lighter',
+      },
+      {
+        id: 'q2',
+        question: 'What may go if there is no room?',
+        multiple: true,
+        choices: [
+          { id: 'coffee', label: 'Coffee stops', detail: null, effect: null },
+          { id: 'markets', label: 'Markets', detail: null, effect: null },
+          { id: 'views', label: 'Viewpoints', detail: null, effect: null },
+        ],
+      },
+    ],
+  });
+  return done('Two ways to a calmer trip');
+};
+
 const research: Scenario = async (api) => {
   api.emit('thought.delta', {
     fresh: true,
@@ -3749,6 +3832,8 @@ const TAG_MAP: [string, ScenarioKey][] = [
   ['[retry]', 'retry'],
   ['[kiwi-down]', 'kiwi_down'],
   ['[ask]', 'ask'],
+  ['[listen]', 'listen'],
+  ['[long]', 'long'],
   ['[research]', 'research'],
   ['[remix]', 'remix'],
   ['[adapt]', 'adapt'],
@@ -3764,6 +3849,8 @@ const SCENARIOS: Record<ScenarioKey, Scenario> = {
   retry,
   kiwi_down: kiwiDown,
   ask: askUser,
+  listen,
+  long: longWork,
   research,
   remix,
   adapt,

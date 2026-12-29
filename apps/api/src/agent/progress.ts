@@ -34,6 +34,14 @@ export class Progress {
     return this.shown;
   }
 
+  /** Steps that were shown and are not finished. */
+  get open(): string[] {
+    const steps = JSON.parse(this.last || '[]') as { label: string; status: Status }[];
+    return steps
+      .filter((step) => step.status === 'active' || step.status === 'pending')
+      .map((step) => step.label);
+  }
+
   constructor(
     private readonly turn: Turn,
     private readonly runtime: Runtime,

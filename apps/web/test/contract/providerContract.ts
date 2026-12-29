@@ -377,6 +377,63 @@ export function describeProviderContract(name: string, create: () => Promise<Pro
         expect((await collect(first.id)).at(-1)).toMatchObject({ data: { status: 'stopped' } });
       });
 
+      it('takes a message into a run once, and starts the next one after its end', async () => {
+        const trip = await planned();
+        const run = await p.runs.start({
+          clientRequestId: id(),
+          tripId: trip.id,
+          prompt: '[listen]',
+          scope: null,
+        });
+        const message = {
+          runId: run.id,
+          clientRequestId: id(),
+          prompt: 'no seafood',
+          scope: null,
+        };
+        expect((await p.runs.steer(message)).id).toBe(run.id);
+        const events = await collect(run.id);
+        expect((await p.runs.steer(message)).id).toBe(run.id);
+        expect(events.filter((e) => e.type === 'steering').map((e) => e.data)).toEqual(
+          ['queued', 'read'].map((state) => ({
+            id: message.clientRequestId,
+            prompt: 'no seafood',
+            state,
+          })),
+        );
+        expect(events.at(-1)).toMatchObject({ data: { message: 'Heard: no seafood' } });
+        const late = { ...message, clientRequestId: id(), prompt: '[ask]' };
+        const next = await p.runs.steer(late);
+        expect(next.id).not.toBe(run.id);
+        expect((await p.runs.steer(late)).id).toBe(next.id);
+      });
+
+      it('speaks while it works, points to stops and times, and keeps wishes', async () => {
+        const trip = await planned();
+        const added = await edit(trip, [stop(trip, 'a'), stop(trip, 'b')]);
+        if (added.status !== 'applied') throw new Error('not applied');
+        const run = await p.runs.start({
+          clientRequestId: id(),
+          tripId: trip.id,
+          prompt: '[long]',
+          scope: null,
+        });
+        const events = await collect(run.id);
+        const types = events.map((e) => e.type);
+        expect(types).toContain('commentary');
+        expect(types.indexOf('references')).toBe(types.indexOf('text.delta') - 1);
+        const asked = events.find((e) => e.type === 'questions')!.data;
+        expect(asked.questions).toHaveLength(2);
+        const time = await p.runs.rideTime({ runId: run.id, refId: 'r1' });
+        expect(time).toMatchObject({ beforeMinutes: null });
+        await expect(p.runs.rideTime({ runId: run.id, refId: 'r7' })).rejects.toMatchObject({
+          code: 'NOT_FOUND',
+        });
+        const [wish] = await p.trips.wishes({ tripId: trip.id });
+        expect(wish!.text).toBe('Less time in the car');
+        expect(await p.trips.forgetWish({ tripId: trip.id, wishId: wish!.id })).toEqual([]);
+      });
+
       it('suggests one of the choices and says that it tries again', async () => {
         const trip = await planned();
         const ask = async (prompt: string) => {

@@ -14,6 +14,7 @@ import type { Handoff } from '../handoff/handoff.js';
 import type { LiveContexts } from '../maps/live-contexts.js';
 import type { Places } from '../maps/places.js';
 import type { TripStore } from '../trips/trip-store.js';
+import type { RideTimes } from '../runs/ride-times.js';
 import type { Runs } from '../runs/runs.js';
 import type { Stories } from '../stories/stories.js';
 import type { Trips } from '../trips/trips.js';
@@ -24,6 +25,7 @@ export interface Services {
   intents: Intents;
   trips: Trips;
   runs: Runs;
+  rideTimes: RideTimes;
   approvals: Approvals;
   stories: Stories;
   publications: Publications;
@@ -66,6 +68,8 @@ export function createHandlers(s: Services): Omit<Handlers, 'session'> {
         s.trips.undo(userId, tripId, { kind: 'turn', turnId }, clientMutationId),
       undoMutation: ({ tripId, mutationId, clientMutationId }, { userId }) =>
         s.trips.undo(userId, tripId, { kind: 'mutation', mutationId }, clientMutationId),
+      wishes: ({ tripId }, { userId }) => s.trips.wishes(userId, tripId),
+      forgetWish: ({ tripId, wishId }, { userId }) => s.trips.forgetWish(userId, tripId, wishId),
       getLiveContext: async ({ tripId }, { userId }) => {
         const { doc } = await s.store.owned(userId, tripId);
         // Dragging stops for a minute is fine. A script is not.
@@ -81,7 +85,13 @@ export function createHandlers(s: Services): Omit<Handlers, 'session'> {
       stop: ({ runId }, { userId }) => s.runs.stop(userId, runId),
       stopAndSend: ({ runId, clientRequestId, prompt, scope }, { userId }) =>
         s.runs.stopAndSend(userId, runId, { requestId: clientRequestId, prompt, scope }),
+      steer: ({ runId, clientRequestId, prompt, scope }, { userId }) =>
+        s.runs.steer(userId, runId, { requestId: clientRequestId, prompt, scope }),
       resume: ({ runId }, { userId }) => s.runs.resume(userId, runId),
+      rideTime: ({ runId, refId }, { userId }) => {
+        s.limits.take(`live:${userId}`, { max: 600, perMs: HOUR_MS });
+        return s.rideTimes.fill(userId, runId, refId);
+      },
     },
     approvals: {
       list: ({ tripId }, { userId }) => s.approvals.list(userId, tripId),

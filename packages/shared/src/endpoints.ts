@@ -60,6 +60,21 @@ export const RunSchema = z.strictObject({
 });
 export type Run = z.infer<typeof RunSchema>;
 
+/** Something Koper keeps in mind for every message of a trip. */
+export const WishSchema = z.strictObject({ id: IdSchema, text: z.string().min(1).max(200) });
+export type Wish = z.infer<typeof WishSchema>;
+
+/** Minutes of rides for this session only; callers must not persist them. */
+export const RideTimeSchema = z.strictObject({
+  /** Null when Google has no time for one of the rides, or the plan is not kept any more. */
+  minutes: z.int().min(0).nullable(),
+  /** The same rides in the plan it is compared with. */
+  beforeMinutes: z.int().min(0).nullable(),
+  /** Google asks for a notice beside these. */
+  betaNotice: z.boolean(),
+});
+export type RideTime = z.infer<typeof RideTimeSchema>;
+
 export const TripSummarySchema = z.strictObject({
   id: IdSchema,
   title: z.string(),
@@ -283,6 +298,16 @@ export const EndpointRegistry = {
       TripId.extend({ mutationId: IdSchema, clientMutationId: IdSchema }),
       UndoResultSchema,
     ),
+    /** What Koper keeps in mind, oldest first. */
+    wishes: endpoint('user', 'GET', '/api/trips/:tripId/wishes', TripId, z.array(WishSchema)),
+    /** Returns what is left. */
+    forgetWish: endpoint(
+      'user',
+      'DELETE',
+      '/api/trips/:tripId/wishes/:wishId',
+      TripId.extend({ wishId: IdSchema }),
+      z.array(WishSchema),
+    ),
     /** Google-derived data for this session only; callers must not persist it. */
     getLiveContext: endpoint(
       'user',
@@ -327,6 +352,30 @@ export const EndpointRegistry = {
         scope: RunScopeSchema.nullable(),
       }),
       RunSchema,
+    ),
+    /**
+     * Gives a message to the active run, which reads it at its next step, and returns that run. When
+     * the run takes nothing more, it waits for its end and returns a new run for the message.
+     */
+    steer: endpoint(
+      'user',
+      'POST',
+      '/api/runs/:runId/steer',
+      z.strictObject({
+        runId: IdSchema,
+        clientRequestId: IdSchema,
+        prompt: z.string().min(1).max(4000),
+        scope: RunScopeSchema.nullable(),
+      }),
+      RunSchema,
+    ),
+    /** Fills in a time that an answer of this run points to. */
+    rideTime: endpoint(
+      'user',
+      'GET',
+      '/api/runs/:runId/times/:refId',
+      z.strictObject({ runId: IdSchema, refId: IdSchema }),
+      RideTimeSchema,
     ),
     resume: endpoint(
       'user',

@@ -180,6 +180,31 @@ describe('ChatModel on Vertex AI', () => {
     ).rejects.toBeInstanceOf(ModelRefused);
   });
 
+  it('hands out the words of an answer as they come, and says when a try is void', async () => {
+    // The first stream ends in the middle, without a reason to stop.
+    const half =
+      'data: {"candidates":[{"content":{"role":"model","parts":[{"text":"Half"}]}}]}\n\n';
+    fakeChatModel(
+      web,
+      () => new Response(half, { headers: { 'content-type': 'text/event-stream' } }),
+      { text: 'A whole answer, in more than one piece' },
+    );
+    let words = '';
+    const resets: string[] = [];
+    await model.ask({
+      messages: [{ role: 'user', content: 'Hi' }],
+      maxTokens: 1_000,
+      userTag: 'u1',
+      signal: AbortSignal.timeout(5_000),
+      onText: async (delta, reset) => {
+        if (reset) resets.push(words);
+        words = reset ? '' : words + delta;
+      },
+    });
+    expect(resets).toEqual(['Half']);
+    expect(words).toBe('A whole answer, in more than one piece');
+  });
+
   it('retries transient auth failures and refuses permanent credential errors', async () => {
     let tries = 0;
     const transientAuth: CloudAuth = {
@@ -355,7 +380,7 @@ describe('ChatModel on Vertex AI', () => {
       },
     });
     edgeRelay.nextRound();
-    await edgeRelay.push(`${'a'.repeat(3_999)}🌴${'x'.repeat(7_998)}`);
+    await edgeRelay.push(`${'a'.repeat(3_999)}🌴${'x'.repeat(55_998)}`);
     await edgeRelay.flush();
     edgeRelay.nextRound();
     await edgeRelay.push('y');

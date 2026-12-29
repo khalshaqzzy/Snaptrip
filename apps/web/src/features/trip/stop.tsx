@@ -5,7 +5,7 @@ import {
   itemDurationMin,
   itemStart,
   retimeOps,
-  roomsFor,
+  roomsOf,
   type HoursState,
   type Item,
   type TripOp,
@@ -118,7 +118,7 @@ export function Stop({
     );
   }
   const price = booking?.amountIdr ?? null;
-  const rooms = roomsFor(doc);
+  const rooms = roomsOf(doc, item);
   const wrong = booking && wrongFareOf(doc, booking);
   return (
     <article

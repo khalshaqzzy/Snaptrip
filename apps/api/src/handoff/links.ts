@@ -1,6 +1,7 @@
 import {
   airportForCity,
-  roomsFor,
+  flyersOf,
+  roomsOf,
   type EndpointOutput,
   type EndpointRegistry,
   type Item,
@@ -44,12 +45,13 @@ export function bookingLinks(doc: TripDocument, item: Item, prefill: boolean): L
   return [stayLink(doc, item, prefill), plain('traveloka'), plain('tiket')];
 }
 
-function flightLinks({ brief }: TripDocument): Links | null {
+function flightLinks(doc: TripDocument): Links | null {
+  const { brief } = doc;
   const dates = brief.dates.value;
   const from = airportForCity(brief.origin.value);
   const to = airportForCity(brief.destinations.value[0]);
   if (!dates || !from || !to) return null;
-  const { adults, children, infants } = brief.travelers.value;
+  const { adults, children, infants } = flyersOf(doc);
   const traveloka = new URL('https://www.traveloka.com/en-id/flight/fulltwosearch');
   traveloka.search = new URLSearchParams({
     ap: `${from}.${to}`,
@@ -93,7 +95,7 @@ function stayLink(doc: TripDocument, item: Item, prefill: boolean): Link {
     ...(checkIn && checkOut && { checkin: checkIn, checkout: checkOut }),
     group_adults: String(adults),
     ...(children && { group_children: String(children) }),
-    no_rooms: String(roomsFor(doc)),
+    no_rooms: String(roomsOf(doc, item)),
     selected_currency: 'IDR',
   }).toString();
   return { ota: 'booking', url: url.toString(), prefilled: true };

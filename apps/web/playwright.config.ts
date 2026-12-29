@@ -8,7 +8,7 @@ const API_PORT = '3183';
 const laptop = { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } };
 const phone = { ...devices['Pixel 7'], viewport: { width: 390, height: 844 } };
 const onMock = { testIgnore: 'api.spec.ts', use: { baseURL: MOCK } };
-const onApi = { testIgnore: 'recovery.spec.ts', use: { baseURL: REAL } };
+const onApi = { testIgnore: ['recovery.spec.ts', 'turns.spec.ts'], use: { baseURL: REAL } };
 
 /**
  * The user journeys at a laptop and a phone size, twice: on the mock, and as the production build

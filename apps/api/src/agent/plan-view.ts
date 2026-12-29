@@ -13,6 +13,7 @@ import {
   type Item,
   type Offer,
   type TripDocument,
+  type TripOp,
 } from '@snaptrip/shared';
 import { stateOf } from './findings.js';
 import type { Names } from './names.js';
@@ -25,11 +26,15 @@ export function planForModel(doc: TripDocument, names: Names, now: string): stri
   const { brief } = doc;
   const how = (key: BriefKey) => (brief[key].provenance === 'stated' ? 'stated' : 'assumed');
   const dates = brief.dates.value;
-  const { adults, children, infants } = brief.travelers.value;
+  const { adults, children, infants, partly } = brief.travelers.value;
   const party = [
     `${adults} adults`,
     ...(children ? [`${children} children`] : []),
     ...(infants ? [`${infants} infants`] : []),
+    ...(partly ?? []).map(
+      (p) =>
+        `${p.people} of them only from Day ${p.fromDay}${p.toDay ? ` to Day ${p.toDay}` : ' on'}`,
+    ),
   ].join(', ');
   const facts = [
     `title: ${quote(brief.title.value)}`,
@@ -92,8 +97,8 @@ export function moneyForModel(doc: TripDocument): string {
 
 /** Whether the rides still fit in what is left. Their prices follow from Google's distances, so they stay here. */
 export function ridesForModel(doc: TripDocument, live: EphemeralLiveContext): string {
-  const { remainingIdr, travelers } = computeLedger(doc);
-  const rides = ridesCost(doc, live, travelers);
+  const { remainingIdr } = computeLedger(doc);
+  const rides = ridesCost(doc, live);
   if (!rides) return 'none that cost anything';
   const open = rides.unknown ? `; ${rides.unknown} of them have no price yet` : '';
   if (!rides.maxIdr) return 'paid on the way, not in the sums, prices not known';
@@ -116,6 +121,7 @@ export function stopForModel(doc: TripDocument, item: Item, names: Names): strin
           ...(item.startDate && item.endDate
             ? [`${daysBetween(item.startDate, item.endDate)} nights`]
             : []),
+          ...(booking?.rooms ? [booking.rooms === 1 ? '1 room' : `${booking.rooms} rooms`] : []),
         ]
       : [
           item.startTime
@@ -139,7 +145,7 @@ export function stopForModel(doc: TripDocument, item: Item, names: Names): strin
     ? 'no price'
     : booking.amountIdr === null
       ? 'price open'
-      : `${formatIdr(booking.amountIdr)} ${source[booking.priceSource]}${shared.length ? `, one price with ${shared.map((i) => names.stop(i.id)).join(', ')}` : ''}`;
+      : `${formatIdr(booking.amountIdr)} ${source[booking.priceSource]}${booking.per === 'group' && booking.priceSource === 'ai_estimate' ? ' for the group' : ''}${shared.length ? `, one price with ${shared.map((i) => names.stop(i.id)).join(', ')}` : ''}`;
   const flight = item.flight
     ? [
         `${item.flight.from} to ${item.flight.to}`,
@@ -173,3 +179,20 @@ export function offerForModel(offer: Offer, names: Names): string {
 
 /** Text of the traveler or of a published trip. Quotes and line breaks could fake our own lines. */
 export const quote = (text: string) => JSON.stringify(text.replace(/\s+/g, ' ').trim());
+
+/** Operations in a few words, for a proposal that was declined or an edit made by hand. */
+export function opsInWords(doc: TripDocument, ops: TripOp[], names: Names): string {
+  const words = ops.map((op) => {
+    const what = op.type.replace('_', ' ');
+    if ('itemId' in op && doc.items[op.itemId]) {
+      return `${what} (${stopForModel(doc, doc.items[op.itemId]!, names)})`;
+    }
+    if (op.type === 'set_meta') return `new ${Object.keys(op.patch).join(', ')}`;
+    if (op.type === 'upsert_booking') {
+      const item = Object.values(doc.items).find((i) => i.bookingId === op.bookingId);
+      return `new price${item ? ` of ${names.stop(item.id)}` : ''}`;
+    }
+    return what;
+  });
+  return [...new Set(words)].join('; ');
+}

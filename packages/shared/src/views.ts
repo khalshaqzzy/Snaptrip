@@ -1,5 +1,6 @@
 import type { EndpointOutput, EndpointRegistry, TripSummary } from './endpoints.js';
-import { computeLedger, countTravelers } from './money.js';
+import { computeLedger } from './money.js';
+import { countTravelers } from './party.js';
 import type { Approval, TripOp } from './ops.js';
 import { itemsInDay } from './schedule.js';
 import type { CostSummary, FeedEntry, FeedFilters } from './social.js';

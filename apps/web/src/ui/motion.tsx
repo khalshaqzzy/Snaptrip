@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { textParts } from '@snaptrip/shared';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { cx } from './cx.js';
 
 /**
@@ -138,31 +139,60 @@ function cleanBold(text: string): string {
 }
 
 interface StreamWord {
+  /** Words, or what stands behind a mark such as [[s4|Tirta Empul]]. */
   word: string;
+  mark?: { id: string; label: string };
   bold: boolean;
   index: number;
 }
 
-/** Splits an answer into paragraphs and bold-aware words so streaming keeps paragraph rhythm. */
-function parseStream(text: string): { paragraphs: StreamWord[][]; total: number } {
-  const raw = cleanBold(text.trimStart());
+interface StreamBlock {
+  kind: 'p' | 'ul' | 'ol';
+  /** The lines of a list, or the one text of a paragraph. */
+  lines: StreamWord[][];
+}
+
+const ITEM = /^\s*(?:([-•])|\d+[.)])\s+/;
+
+/** Splits an answer into paragraphs and lists, and those into words that can fade in one by one. */
+export function parseStream(text: string): { blocks: StreamBlock[]; total: number } {
   let index = 0;
-  const paragraphs = raw
-    .split(/\n{2,}/)
-    .map((para) => {
-      const words: StreamWord[] = [];
-      for (const part of para.split(/(\*\*[^*\n]+\*\*)/g)) {
-        if (!part) continue;
-        const bold = part.startsWith('**') && part.endsWith('**') && part.length > 4;
-        const content = bold ? part.slice(2, -2) : part;
-        for (const word of content.match(/\S+\s*/g) ?? []) {
+  const wordsOf = (line: string) => {
+    const words: StreamWord[] = [];
+    for (const part of line.split(/(\*\*[^*\n]+\*\*)/g)) {
+      const bold = part.startsWith('**') && part.endsWith('**') && part.length > 4;
+      for (const piece of textParts(bold ? part.slice(2, -2) : part)) {
+        if ('id' in piece) {
+          words.push({ word: piece.label, mark: piece, bold, index: index++ });
+          continue;
+        }
+        // Spaces belong to the word before them, or to the mark that they follow.
+        for (const word of piece.text.match(/\s*\S+\s*|\s+/g) ?? []) {
           words.push({ word, bold, index: index++ });
         }
       }
-      return words;
-    })
-    .filter((p) => p.length > 0);
-  return { paragraphs, total: index };
+    }
+    return words;
+  };
+  const blocks: StreamBlock[] = [];
+  // A mark that has come only halfway waits for its end.
+  const whole = text
+    .trim()
+    .replace(/\[\[?[^\]\n]*\]?$/, (cut) => (cut.startsWith('[[') ? '' : cut));
+  for (const chunk of cleanBold(whole).split(/\n{2,}/)) {
+    const groups: { kind: StreamBlock['kind']; lines: string[] }[] = [];
+    for (const line of chunk.split('\n')) {
+      const item = ITEM.exec(line);
+      const kind = item ? (item[1] ? 'ul' : 'ol') : 'p';
+      const said = item ? line.slice(item[0].length) : line;
+      const group = groups.at(-1);
+      if (group?.kind !== kind) groups.push({ kind, lines: [said] });
+      else if (kind === 'p') group.lines[0] += `\n${said}`;
+      else group.lines.push(said);
+    }
+    blocks.push(...groups.map(({ kind, lines }) => ({ kind, lines: lines.map(wordsOf) })));
+  }
+  return { blocks: blocks.filter((b) => b.lines.some((l) => l.length)), total: index };
 }
 
 /**
@@ -174,6 +204,7 @@ export function Stream({
   live,
   wait = 0,
   onShown,
+  mark = ({ label }) => label,
   className,
 }: {
   text: string;
@@ -183,9 +214,11 @@ export function Stream({
   wait?: number;
   /** Every word that came so far can be read. */
   onShown?: () => void;
+  /** What stands for a mark in the text. */
+  mark?: (mark: { id: string; label: string }) => ReactNode;
   className?: string;
 }) {
-  const { paragraphs, total } = parseStream(text);
+  const { blocks, total } = useMemo(() => parseStream(text), [text]);
   const [start] = useState(
     live && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : total,
   );
@@ -204,22 +237,36 @@ export function Stream({
   if (!shown) return null;
   return (
     <div className={cx('space-y-2 leading-[1.45] text-ink/88', className)}>
-      {paragraphs.map((para, pIdx) => {
-        const visible = para.filter((w) => w.index < shown);
-        if (!visible.length) return null;
+      {blocks.map(({ kind, lines }, b) => {
+        const said = lines.map((line) => line.filter((w) => w.index < shown));
+        if (!said.some((line) => line.length)) return null;
+        const words = (line: StreamWord[]) =>
+          line.map((w) => (
+            <span
+              key={w.index}
+              className={cx(w.index >= start && 'animate-fade', w.bold && 'font-semibold text-ink')}
+            >
+              {w.mark ? mark(w.mark) : w.word}
+            </span>
+          ));
+        if (kind === 'p') {
+          return (
+            <p key={b} className="whitespace-pre-line">
+              {words(said[0]!)}
+            </p>
+          );
+        }
+        const List = kind;
         return (
-          <p key={pIdx} className="whitespace-pre-line">
-            {visible.map(({ word, bold, index }) => {
-              const cls = cx(index >= start && 'animate-fade', bold && 'font-semibold text-ink');
-              return cls ? (
-                <span key={index} className={cls}>
-                  {word}
-                </span>
-              ) : (
-                word
-              );
-            })}
-          </p>
+          <List
+            key={b}
+            className={cx(
+              'space-y-1 pl-4.5 marker:text-slate',
+              kind === 'ul' ? 'list-disc' : 'list-decimal',
+            )}
+          >
+            {said.map((line, l) => line.length > 0 && <li key={l}>{words(line)}</li>)}
+          </List>
         );
       })}
     </div>

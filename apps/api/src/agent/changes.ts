@@ -22,7 +22,10 @@ import {
   moveOps,
   nightsOf,
   retimeOps,
-  roomsFor,
+  type CountedPer,
+  payersOn,
+  roomsOf,
+  unitsOf,
   SnaptripError,
   stayEstimateIdr,
   titleForDays,
@@ -38,7 +41,16 @@ import {
 } from '@snaptrip/shared';
 import { z } from 'zod';
 import { isMeant } from '../maps/meant.js';
+import { movesChosen } from './findings.js';
 import type { Names } from './names.js';
+import { quote } from './plan-view.js';
+
+/** A stop as it is, for the moment when it goes. */
+export function stopInWords(doc: TripDocument, item: Item): string {
+  const day = doc.days.findIndex((d) => d.id === item.dayId) + 1;
+  const time = item.startTime ? ` at ${item.startTime}` : '';
+  return `${item.type} ${quote(item.label)} ${day ? `on Day ${day}${time}` : 'in Ideas'}`;
+}
 
 /** When nobody said when, a trip starts far enough ahead to find fares and rooms. */
 const AHEAD_DAYS = 45;
@@ -94,6 +106,19 @@ export const ChangeSchema = z.discriminatedUnion('do', [
       adults: z.int().min(1).max(9).optional(),
       children: z.int().min(0).max(8).optional(),
       infants: z.int().min(0).max(4).optional(),
+      partly: z
+        .array(
+          z.object({
+            people: z.int().min(1).max(8),
+            from_day: z.int().min(1).max(60).optional(),
+            to_day: z.int().min(1).max(60).optional(),
+          }),
+        )
+        .max(4)
+        .optional()
+        .describe(
+          'people of this group who are not there on every day: somebody who joins on Day 4 counts in adults and is { people: 1, from_day: 4 } here. Rooms, prices and cars then follow the days. [] when everybody is there all the time',
+        ),
       budget_idr: Money.nullable().optional().describe('for the whole group; null removes it'),
       interests: z.array(Text).max(20).optional(),
       pace: z.enum(['relaxed', 'balanced', 'packed']).optional(),
@@ -105,18 +130,26 @@ export const ChangeSchema = z.discriminatedUnion('do', [
         .describe('the names of these fields that the traveler said themselves'),
     })
     .describe('facts about the whole trip'),
-  z.object({
-    do: z.literal('add_stop'),
-    day: Day,
-    type: z.enum(['activity', 'food', 'transfer', 'note']),
-    label: Text.describe('your own words, such as "Coffee and breakfast in Seminyak"'),
-    place,
-    start_time: Time.optional(),
-    duration_min: z.int().min(5).max(1440).optional(),
-    notes: z.string().max(500).optional(),
-    ...cost,
-    anyway,
-  }),
+  z
+    .object({
+      do: z.literal('add_stop'),
+      day: Day,
+      type: z
+        .enum(['activity', 'food', 'transfer', 'note'])
+        .describe(
+          'transfer: only a train, ferry or drive between two towns, with duration_min from door to door. The app adds every other ride itself, also to and from the airport',
+        ),
+      label: Text.describe('your own words, such as "Coffee and breakfast in Seminyak"'),
+      place,
+      start_time: Time.optional().describe(
+        'HH:MM, needed on a day. Not before the landing or after the flight home. Breakfast 05:00 to 11:00, lunch 10:30 to 15:00, dinner from 16:30',
+      ),
+      duration_min: z.int().min(5).max(1440).optional(),
+      notes: z.string().max(500).optional(),
+      ...cost,
+      anyway,
+    })
+    .describe('a new stop; one that is in the plan already is refused, so move or change that one'),
   z
     .object({
       do: z.literal('set_stay'),
@@ -126,8 +159,18 @@ export const ChangeSchema = z.discriminatedUnion('do', [
       check_in_day: z.int().min(1).max(60).optional(),
       check_out_day: z.int().min(1).max(60).optional(),
       check_in_time: Time.optional(),
-      nightly_min_idr: Money.optional().describe('usual price of one room for one night, from'),
+      nightly_min_idr: Money.optional().describe(
+        'usual price of one room for one night, from; a new stay needs both. The same place keeps its price: a cheaper stay is another place with its own label',
+      ),
       nightly_max_idr: Money.optional().describe('and up to'),
+      rooms: z
+        .int()
+        .min(1)
+        .max(20)
+        .optional()
+        .describe(
+          'only when this stay needs other rooms than one for every two people who are there; its price follows',
+        ),
       price_from_traveler: z
         .boolean()
         .default(false)
@@ -135,18 +178,22 @@ export const ChangeSchema = z.discriminatedUnion('do', [
       why,
     })
     .describe('where the group sleeps; one price for all nights and rooms is worked out from it'),
-  z.object({
-    do: z.literal('change_stop'),
-    stop: Stop,
-    label: Text.optional().describe('a new label for another place needs its place too'),
-    type: z.enum(['activity', 'food', 'transfer', 'note']).optional(),
-    place,
-    start_time: Time.optional(),
-    duration_min: z.int().min(5).max(1440).optional(),
-    notes: z.string().max(500).optional(),
-    ...cost,
-    why,
-  }),
+  z
+    .object({
+      do: z.literal('change_stop'),
+      stop: Stop,
+      label: Text.optional().describe('a new label for another place needs its place too'),
+      type: z.enum(['activity', 'food', 'transfer', 'note']).optional(),
+      place,
+      start_time: Time.optional(),
+      duration_min: z.int().min(5).max(1440).optional(),
+      notes: z.string().max(500).optional(),
+      ...cost,
+      why,
+    })
+    .describe(
+      'another place needs its cost_idr too. Not for flights (use_fare) or stays (set_stay)',
+    ),
   z
     .object({
       do: z.literal('move_stop'),
@@ -243,8 +290,14 @@ export class Draft {
     });
     if (result.status === 'error') throw new SnaptripError(result.error.code, result.error.message);
     if (result.status !== 'applied') return no('This change could not be tried');
+    const known = new Set(this.doc.days.map((day) => day.id));
     this.doc = result.doc;
-    this.ops.push(...ops);
+    const made = this.doc.days.filter((day) => !known.has(day.id));
+    const dayIds = Object.fromEntries(made.map((day) => [day.date, day.id]));
+    // The same days once it is saved, so that stops can be put on them in one edit.
+    this.ops.push(
+      ...ops.map((op) => (op.type === 'set_meta' && op.patch.dates ? { ...op, dayIds } : op)),
+    );
   }
 
   private translate(change: ChangeRequest): string {
@@ -261,8 +314,9 @@ export class Draft {
         return this.moveStop(change);
       case 'remove_stop': {
         const item = this.item(change.stop);
+        const was = stopInWords(this.doc, item);
         this.use([{ type: 'remove_item', itemId: item.id }]);
-        return `${change.stop} removed`;
+        return `${change.stop} removed, which was ${was}`;
       }
       case 'use_fare':
         return this.useFare(change);
@@ -285,8 +339,16 @@ export class Draft {
         const known = this.parts.names.findingOf(change.finding);
         const finding = this.parts.findings.find((f) => f.id === known?.id);
         const ops = finding?.quickFix?.ops ?? no('There is no fix for this one any more');
+        const theirs = movesChosen(this.doc, ops);
+        if (theirs) {
+          no(
+            `The fix would move ${this.parts.names.stop(theirs.id)}, whose time the traveler chose. Solve it with other stops, or say what does not fit`,
+          );
+        }
         this.use(ops);
-        return `${change.finding} fixed`;
+        const moved = ops.flatMap((op) => ('itemId' in op ? [op.itemId] : []));
+        const names = [...new Set(moved)].map((id) => this.parts.names.stop(id));
+        return `${change.finding} fixed${names.length ? `, which changed ${names.join(', ')}` : ''}`;
       }
     }
   }
@@ -324,15 +386,23 @@ export class Draft {
     }
     const ways = this.waysAround(change);
     if (change.budget_idr !== undefined) set('targetBudgetIdr', change.budget_idr, 'budget_idr');
-    const { adults, children, infants } = change;
-    if (adults !== undefined || children !== undefined || infants !== undefined) {
+    const { adults, children, infants, partly } = change;
+    if ([adults, children, infants, partly].some((said) => said !== undefined)) {
       const was = brief.travelers.value;
+      const some = partly
+        ? partly.map((p) => ({
+            people: p.people,
+            fromDay: p.from_day ?? 1,
+            toDay: p.to_day ?? null,
+          }))
+        : was.partly;
       const party = {
         adults: adults ?? was.adults,
         children: children ?? was.children,
         infants: infants ?? was.infants,
+        ...(some?.length && { partly: some }),
       };
-      const said = ['adults', 'children', 'infants'].some((name) => stated.has(name));
+      const said = ['adults', 'children', 'infants', 'partly'].some((name) => stated.has(name));
       set('travelers', party, said ? 'adults' : 'travelers');
       if (said) patch.travelers!.provenance = 'stated';
     }
@@ -352,18 +422,39 @@ export class Draft {
     }
     const before = this.doc;
     this.use([{ type: 'set_meta', patch }]);
-    const recounted = this.recount(before);
+    const { recounted, guessed, open } = this.recount(before);
+    const joins = this.doc.brief.travelers.value.partly?.length;
     return [
       `trip facts saved${cut}`,
       ...(ways ? [ways] : []),
       ...(recounted.length
         ? [
-            `the estimates of ${recounted.join(', ')} were recounted for the new people or nights; correct the ones that are a price for the whole group`,
+            `the estimates of ${recounted.join(', ')} were recounted for the people and nights there`,
+          ]
+        : []),
+      ...(guessed.length
+        ? [
+            `of these, nobody had said what the prices of ${guessed.join(', ')} are for, so they were taken as a price for each person: correct those for the group with change_stop, cost_idr and cost_per`,
+          ]
+        : []),
+      ...(open.length
+        ? [
+            `the prices of ${open.join(', ')} were NOT recounted, because nobody had said whether they are for a car or a ticket for each person: correct them with change_stop where it is a ticket`,
+          ]
+        : []),
+      ...(this.doc.days.length && payersOn(this.doc, null) !== payersOn(before, null)
+        ? [
+            'only numbers changed so far. What the days themselves need now is still open: what these people like, where and when they come, who meets them and what waits for them',
           ]
         : []),
       ...(this.fareIsOld(before)
         ? [
             'the fare in the plan is for the old facts: search flights and use the same flight again',
+          ]
+        : []),
+      ...(joins && partly
+        ? [
+            'fares are for those who are there from the first to the last day. How the others come and go is not in the plan, so say that',
           ]
         : []),
     ].join('; ');
@@ -402,27 +493,36 @@ export class Draft {
       : '';
   }
 
-  /** More people or nights change the agent's own estimates. Known prices stay what they are. */
-  private recount(before: TripDocument): string[] {
-    const people = (doc: TripDocument) => payers(doc);
-    const names: string[] = [];
+  /**
+   * Other people, days or nights change the agent's own estimates. Known prices stay what they are.
+   * `guessed` was counted for each person and `open` was left alone, because nobody had said which.
+   */
+  private recount(before: TripDocument): {
+    recounted: string[];
+    guessed: string[];
+    open: string[];
+  } {
+    const all = { recounted: [] as string[], guessed: [] as string[], open: [] as string[] };
     for (const booking of Object.values(this.doc.bookings)) {
       if (booking.priceSource !== 'ai_estimate' || !booking.amountIdr) continue;
-      // A car costs the same with one person more.
-      if (booking.category === 'transport') continue;
       const item = Object.values(this.doc.items).find((i) => i.bookingId === booking.id);
       const old = item && before.items[item.id];
       if (!item || !old) continue;
-      const factor =
-        item.type === 'stay'
-          ? (nightsOf(item) * roomsFor(this.doc)) / (nightsOf(old) * roomsFor(before))
-          : people(this.doc) / people(before);
-      if (factor === 1 || !Number.isFinite(factor) || factor <= 0) continue;
+      const unit = booking.per ?? 'person';
+      const factor = unitsOf(this.doc, item, unit) / unitsOf(before, old, unit);
+      if (factor === 1) continue;
+      const name = this.parts.names.stop(item.id);
+      const known = item.type === 'stay' || booking.per !== undefined;
+      if (!known && booking.category === 'transport') {
+        all.open.push(name);
+        continue;
+      }
       const amountIdr = Math.round((booking.amountIdr * factor) / 1000) * 1000;
       this.use([{ type: 'upsert_booking', bookingId: booking.id, patch: { amountIdr } }]);
-      names.push(this.parts.names.stop(item.id));
+      all.recounted.push(name);
+      if (!known) all.guessed.push(name);
     }
-    return names;
+    return all;
   }
 
   private fareIsOld(before: TripDocument): boolean {
@@ -527,6 +627,7 @@ export class Draft {
   }
 
   private setStay(change: Request<'set_stay'>): string {
+    const before = this.doc;
     const old = change.stop ? this.item(change.stop) : null;
     if (old && old.type !== 'stay') no(`${change.stop} is not a stay`);
     if (!this.doc.days.length) no('Set the dates of the trip first');
@@ -583,6 +684,8 @@ export class Draft {
     const item = this.doc.items[itemId]!;
     const { nightly_min_idr: min, nightly_max_idr: max } = change;
     const was = old && bookingOf(this.doc, item);
+    const roomsBefore = old ? roomsOf(before, old) : 0;
+    const rooms = change.rooms ?? roomsOf(this.doc, item);
     // The same room does not get cheaper because a budget is tight.
     const same =
       was?.priceSource === 'ai_estimate' &&
@@ -596,12 +699,17 @@ export class Draft {
         nightlyMinIdr: Math.min(min ?? max!, max ?? min!),
         nightlyMaxIdr: Math.max(min ?? max!, max ?? min!),
       };
-      this.amount(item, stayEstimateIdr(nightly, nightsOf(item), roomsFor(this.doc)));
+      this.amount(item, stayEstimateIdr(nightly, nightsOf(item), rooms));
     } else if (!old) no('A new stay needs nightly_min_idr and nightly_max_idr');
-    else if (nightsOf(old) !== nightsOf(item)) {
+    else if (nightsOf(old) !== nightsOf(item) || rooms !== roomsBefore) {
       if (was?.priceSource === 'ai_estimate' && was.amountIdr) {
-        this.amount(item, Math.round((was.amountIdr / nightsOf(old)) * nightsOf(item)));
+        const one = was.amountIdr / nightsOf(old) / roomsBefore;
+        this.amount(item, Math.round(one * nightsOf(item) * rooms));
       }
+    }
+    const { bookingId } = this.doc.items[itemId]!;
+    if (change.rooms !== undefined && bookingId) {
+      this.use([{ type: 'upsert_booking', bookingId, patch: { rooms: change.rooms } }]);
     }
     if (change.why) this.reasons[itemId] = change.why;
     const done = old ? 'changed' : 'added';
@@ -705,6 +813,7 @@ export class Draft {
     const item = this.item(change.stop);
     if (item.type === 'flight') no('A flight changes only by choosing another fare with use_fare');
     if (item.type === 'stay') no('Use set_stay with check_in_day and check_out_day');
+    const before = this.doc;
     const day = this.day(change.day);
     const after = change.after ? this.item(change.after).id : undefined;
     const move = {
@@ -725,6 +834,8 @@ export class Draft {
       this.duringStay(day.id, moved.startTime, moved.durationMin ?? 0);
     }
     if (day) this.placed.set(item.id, { anyway: change.anyway });
+    // On another day there can be more or fewer people.
+    if (this.doc.brief.travelers.value.partly) this.recount(before);
     const { label, startTime } = this.doc.items[item.id]!;
     const late = day && startTime && offHour(label, startTime);
     return `${change.stop} moved to ${day ? `Day ${change.day}` : 'Ideas'}${startTime ? ` at ${startTime}` : ''}${late ? `; ${late}` : ''}`;
@@ -757,25 +868,30 @@ export class Draft {
 
   // --- prices --------------------------------------------------------------------------------------
 
-  private price(itemId: string, change: { cost_idr?: number | undefined; cost_per: string }): void {
+  private price(
+    itemId: string,
+    change: { cost_idr?: number | undefined; cost_per: CountedPer },
+  ): void {
     if (change.cost_idr === undefined) return;
-    const people = change.cost_per === 'group' ? 1 : payers(this.doc);
-    this.amount(this.doc.items[itemId]!, change.cost_idr * people);
+    const item = this.doc.items[itemId]!;
+    const { cost_per: per } = change;
+    this.amount(item, change.cost_idr * unitsOf(this.doc, item, per), per);
   }
 
-  private amount(item: Item, amountIdr: number): void {
+  private amount(item: Item, amountIdr: number, per?: CountedPer): void {
+    const price = { amountIdr, ...(per && { per }) };
     const booking = bookingOf(this.doc, item);
     if (booking?.priceSource === 'kiwi_quote' || booking?.priceSource === 'proof_extracted') {
       no('This price is a real one. An estimate cannot take its place');
     }
     if (booking) {
-      return this.use([{ type: 'upsert_booking', bookingId: booking.id, patch: { amountIdr } }]);
+      return this.use([{ type: 'upsert_booking', bookingId: booking.id, patch: price }]);
     }
     const bookingId = this.parts.newId();
     const category =
       item.type === 'transfer' ? 'transport' : item.type === 'note' ? 'other' : item.type;
     this.use([
-      { type: 'upsert_booking', bookingId, patch: { title: item.label, category, amountIdr } },
+      { type: 'upsert_booking', bookingId, patch: { title: item.label, category, ...price } },
       { type: 'link_booking', target: { kind: 'item', itemId: item.id }, bookingId },
     ]);
   }
@@ -844,12 +960,6 @@ const plain = (label: string) =>
     .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim();
 
-/** Infants share a bed and a plate. */
-const payers = (doc: TripDocument): number => {
-  const { adults, children } = doc.brief.travelers.value;
-  return adults + children;
-};
-
 function validZone(zone: string | undefined): string | null {
   if (!zone) return null;
   try {
@@ -858,11 +968,6 @@ function validZone(zone: string | undefined): string | null {
     return null;
   }
 }
-
-/** Dates that make new days cannot share an edit with stops on them: their ids are not known yet. */
-export const makesDays = (doc: TripDocument, change: ChangeRequest): boolean =>
-  change.do === 'set_trip' &&
-  (change.start_date !== undefined || change.days !== undefined || !doc.days.length);
 
 /** Days with nothing but a bed. A day that only has a flight may stay as it is. */
 export const freeDays = (doc: TripDocument): number[] =>

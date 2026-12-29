@@ -1,8 +1,10 @@
 import type { Diagnostic, Offer } from '@snaptrip/shared';
+import type { ShortNames } from '../runs/transcript.js';
 
 /**
- * Short names for the things of one run. Models copy "s12" without mistakes and a random id with
- * some, and a name that was never handed out cannot reach another trip.
+ * Short names for the things of a trip. Models copy "s12" without mistakes and a random id with
+ * some, and a name that was never handed out cannot reach another trip. A stop keeps its name for as
+ * long as the trip exists, and no name is ever given to a second thing.
  */
 export class Names {
   private readonly ids = new Map<string, string>();
@@ -11,12 +13,33 @@ export class Names {
   private readonly offers = new Map<string, Offer>();
   private readonly found = new Map<string, Diagnostic>();
 
+  constructor(known: ShortNames | null = null) {
+    for (const [name, id] of Object.entries(known?.ids ?? {})) {
+      this.ids.set(name, id);
+      this.names.set(name[0]! + id, name);
+    }
+    for (const [kind, count] of Object.entries(known?.counts ?? {})) this.counts.set(kind, count);
+  }
+
+  /** What the next message of this trip has to know. */
+  stored(): ShortNames {
+    return {
+      ids: Object.fromEntries([...this.ids].filter(([name]) => /^[sopw]\d+$/.test(name))),
+      counts: Object.fromEntries(this.counts),
+    };
+  }
+
+  /** A name for something that is not an entity, such as a trial. */
+  next(kind: string): string {
+    const count = (this.counts.get(kind) ?? 0) + 1;
+    this.counts.set(kind, count);
+    return `${kind}${count}`;
+  }
+
   private name(kind: string, id: string): string {
     const known = this.names.get(kind + id);
     if (known) return known;
-    const count = (this.counts.get(kind) ?? 0) + 1;
-    const name = `${kind}${count}`;
-    this.counts.set(kind, count);
+    const name = this.next(kind);
     this.names.set(kind + id, name);
     this.ids.set(name, id);
     return name;
@@ -31,6 +54,9 @@ export class Names {
   offer(offer: Offer): string {
     this.offers.set(offer.offerRef, offer);
     return this.name('o', offer.offerRef);
+  }
+  wish(id: string): string {
+    return this.name('w', id);
   }
   finding(finding: Diagnostic): string {
     this.found.set(finding.id, finding);

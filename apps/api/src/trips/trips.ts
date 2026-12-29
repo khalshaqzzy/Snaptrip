@@ -12,6 +12,7 @@ import {
   type TripSetup,
   type TripSummary,
   type UndoScope,
+  type Wish,
 } from '@snaptrip/shared';
 import type { Approvals } from '../approvals/approvals.js';
 import type { Db, Tx } from '../core/db.js';
@@ -23,10 +24,12 @@ import type { UndoOutcome } from '../core/schema.js';
 import type { Units } from '../core/unit.js';
 import type { PrivateFiles } from '../media/files.js';
 import type { Runs } from '../runs/runs.js';
+import type { StoredWish } from '../runs/transcript.js';
 import type { Stories } from '../stories/stories.js';
 import { toMutationResult, type StoredTrip, type TripStore } from './trip-store.js';
 
 const ACTIVE = ['queued', 'running'] as const;
+const toWish = ({ id, text }: StoredWish): Wish => ({ id, text });
 
 /** What a traveler does to their trips by hand. */
 export class Trips {
@@ -155,6 +158,7 @@ export class Trips {
     if (!entries.length) {
       // A turn that changed nothing is known all the same.
       if (scope.kind === 'turn' && (await this.hasTurn(tx, trip.id, scope.turnId))) {
+        await this.dropWishes(tx, trip.id, (wish) => wish.turnId === scope.turnId);
         return this.nothing(trip.doc);
       }
       throw notFound('This change');
@@ -182,6 +186,7 @@ export class Trips {
       outcome,
     });
     if (scope.kind === 'turn') {
+      await this.dropWishes(tx, trip.id, (wish) => wish.turnId === scope.turnId);
       // Pressed again, the answer keeps what the first time did.
       await tx
         .updateTable('agent_runs')
@@ -192,6 +197,45 @@ export class Trips {
         .execute();
     }
     return outcome;
+  }
+
+  async wishes(userId: string, tripId: string): Promise<Wish[]> {
+    await this.store.owned(userId, tripId);
+    const row = await this.db
+      .selectFrom('trips')
+      .select('wishes')
+      .where('id', '=', tripId)
+      .executeTakeFirst();
+    return (row?.wishes ?? []).map(toWish);
+  }
+
+  async forgetWish(userId: string, tripId: string, wishId: string): Promise<Wish[]> {
+    return this.units.run(async ({ tx }) => {
+      await this.store.lock(tx, userId, tripId);
+      return (await this.dropWishes(tx, tripId, (wish) => wish.id === wishId)).map(toWish);
+    });
+  }
+
+  /** The trip is locked. */
+  private async dropWishes(
+    tx: Tx,
+    tripId: string,
+    gone: (wish: StoredWish) => boolean,
+  ): Promise<StoredWish[]> {
+    const { wishes } = await tx
+      .selectFrom('trips')
+      .select('wishes')
+      .where('id', '=', tripId)
+      .executeTakeFirstOrThrow();
+    const left = wishes.filter((wish) => !gone(wish));
+    if (left.length < wishes.length) {
+      await tx
+        .updateTable('trips')
+        .set({ wishes: json(left) })
+        .where('id', '=', tripId)
+        .execute();
+    }
+    return left;
   }
 
   private async hasTurn(tx: Tx, tripId: string, turnId: string): Promise<boolean> {

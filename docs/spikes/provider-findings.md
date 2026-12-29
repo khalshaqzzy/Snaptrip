@@ -21,6 +21,12 @@ Checked live on 29 December 2026 via `scripts/spikes/vertex.mjs` over Vertex AI 
 - **Schema guardrail:** Earlier live runs rejected `maxItems: 50` on an array of objects with HTTP 400; `ChatModel` strips `maxItems > 40` and `$schema` before sending while Zod enforces exact bounds server-side.
 - **Supported thinking levels:** `LOW`, `MEDIUM` (default), `HIGH`. `MINIMAL` is rejected by `gemini-3.8-flash`.
 
+- **Earlier turns** (`scripts/spikes/turns.mjs`): calls of earlier turns may go back without a `thoughtSignature`. Real calls and plain lines both gave the right
+  next step in 6 of 6 tries, in 10.1 s and 9.7 s. A question about an earlier turn was answered from real calls in 6 of 6.
+- **A message between tool results and the next step** was taken into the work in 6 of 6 tries, as a `user` turn of its own.
+- **Words beside calls:** asked for in the instructions, they came in 3 of 6 long tasks, and in none of 17 long turns of the evals. A field of the call is the better place for them.
+- **`HIGH` thinking** took 129 s where `MEDIUM` took 30 s, with no better result.
+
 Earlier comparison results from 27 December 2026 stay below for reference.
 
 ## DeepSeek (`https://api.deepseek.com`, no longer used)

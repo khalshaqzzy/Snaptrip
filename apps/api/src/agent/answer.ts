@@ -11,6 +11,8 @@ import { freeDays } from './changes.js';
 
 const HEADLINE = 140;
 const SUGGESTION = 60;
+/** One star on each side of some words, where bold words have two. */
+const ITALIC = /(?<![*\w])\*(?![\s*])([^*\n]+?)(?<!\s)\*(?![*\w])/g;
 
 export interface Written {
   headline: string | null;
@@ -27,9 +29,12 @@ export function readAnswer(written: string): Written {
     .split('\n')
     .map((line) =>
       line
-        // The page shows plain text.
-        .replace(/^\s*#+\s*/, '')
-        .replace(/\*\*|__|`/g, '')
+        // The page knows bold words and bullets, and nothing else.
+        .replace(/^\s*#+\s*(.*)$/, '**$1**')
+        .replace(/^(\s*)[*•]\s+/, '$1- ')
+        .replace(/^\s*(?:---+|\*\*\*+)\s*$/, '')
+        .replace(/__|`/g, '')
+        .replace(ITALIC, '$1')
         // One way of writing rupiah on the whole page: “Rp 2.965.915”, in English answers too.
         .replace(
           /\b(?:Rp|IDR)\.?\s?(\d{1,3}(?:,\d{3})+)(?![.,]?\d)/g,
@@ -42,11 +47,20 @@ export function readAnswer(written: string): Written {
     );
   const suggestions = lines
     .filter((line) => /^\s*> ?\S/.test(line))
-    .map((line) => line.replace(/^\s*>\s*/, '').replace(/[.]$/, ''))
+    .map((line) =>
+      line
+        .replace(/^\s*>\s*/, '')
+        .replace(/\*\*/g, '')
+        .replace(/[.]$/, ''),
+    )
     .filter((line) => line.length <= SUGGESTION);
   const rest = lines.filter((line) => !/^\s*>/.test(line));
   while (rest.length && !rest[0]!.trim()) rest.shift();
-  const first = rest[0]?.trim() ?? '';
+  const first =
+    rest[0]
+      ?.replace(/\*\*/g, '')
+      .replace(/^\s*- /, '')
+      .trim() ?? '';
   // Without a headline of its own the first sentence is one.
   const sentence = /^.*?[.!?](?=\s|$)/.exec(first)?.[0] ?? first;
   const isHeadline = first.length <= HEADLINE;
@@ -65,6 +79,22 @@ export function readAnswer(written: string): Written {
     cut: !isHeadline && !isShort,
   };
 }
+
+/** Words that Koper says while it works. */
+export const tidyWords = (written: string): string =>
+  written
+    .replace(/\r/g, '')
+    .split('\n')
+    .filter((line) => !/^\s*>/.test(line))
+    .map((line) =>
+      line
+        .replace(/^\s*#+\s*/, '')
+        .replace(/__|`/g, '')
+        .replace(ITALIC, '$1'),
+    )
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
 
 /** A headline has two short lines on a phone. The exact amount is in the answer and on the page. */
 const short = (headline: string) =>

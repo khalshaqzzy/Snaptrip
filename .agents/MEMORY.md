@@ -1,6 +1,6 @@
 # Project Memory — Snaptrip
 
-**Updated:** 29 December 2026
+**Updated:** 30 December 2026
 
 Lasting context for any session: decisions, facts and pitfalls that are slow to rediscover. Current
 progress and next steps are in `sessionHandoff.md`; requirements are in `PRD.md`; constraints are in
@@ -55,7 +55,10 @@ Do not reopen these without a reason from the user.
 | ES modules only, no CommonJS build | Node 22, NestJS 12 and Vite all load them |
 | `locked` is its own field, apart from `flexibility` | Unlocking keeps the traveler's timing choice |
 | `NEEDS_APPROVAL` is an `applyOps` result, not an error | The run ends normally and waits for the user |
-| The composer offers Stop and Stop and send | PRD FR-06 |
+| The composer sends into the work under way, with Stop and Stop and send beside it | PRD FR-06, ADR 0014 |
+| Koper stays one ReAct loop: no sorting of messages, no fixed steps, no second model that rewrites answers | The user asked for long, capable turns that are no more deterministic than before (ADR 0014) |
+| What several parts of a trip need, such as how many people are there, is worked out in one place, and the others are derived from it | The user asked for abstractions instead of one tool for one case (`party.ts`, ADR 0015) |
+| Limits of a turn are a safety net (60 rounds, 12 min), and quality of the conversation comes before cost | Decided with the user for the work on long turns |
 | Vertex AI `gemini-3.8-flash` (`medium`) does everything a model does: agent loop with streamed thought summaries, Google Search grounding, native PDF/image reading, and publish safety | The user asked to migrate from DeepSeek and display polished reasoning summaries (ADR 0012). DeepSeek & `openai` SDK are gone |
 | Files and classes are named after their role, never after a vendor | The user asked for it: `chat-model.ts`, `cloud-auth.ts`, `reader.ts` |
 | Reviews and final checks run on the real providers with the real keys | The user asked for it; replaced services hide what the real ones refuse |
@@ -74,6 +77,7 @@ Do not reopen these without a reason from the user.
 | `packages/shared/src/apply.ts`, `changes.ts`, `undo.ts` | `applyOps`, approval checks, change log, undo |
 | `packages/shared/src/document.ts`, `schedule.ts`, `time.ts` | Trip creation, day layout, derived legs, time zones |
 | `packages/shared/src/transport.ts`, `diagnose.ts`, `live.ts` | Travel modes, fares, diagnostics, live Google data |
+| `packages/shared/src/party.ts` | Who is there on which day; rooms, tickets, cars and flyers derived from it |
 | `packages/shared/src/money.ts`, `receipt.ts` | Budget totals, IDR input, `previewOps` and receipts |
 | `packages/shared/src/endpoints.ts`, `sse.ts`, `social.ts` | `EndpointRegistry`, provider type, stream codec, feed and stories |
 | `packages/shared/src/flows.ts` | Proof confirmation, Remix fork, public story snapshot |
@@ -83,7 +87,7 @@ Do not reopen these without a reason from the user.
 | `packages/shared/src/geography.ts` | Airports, their zones and places, the airport of a city, pairs nobody flies between, regions |
 | `packages/shared/src/views.ts` | Trip summaries, the list of a copy, feed filters and order |
 | `apps/web/src/ui`, `src/styles` | Design system; the kit page is `/kit.html` |
-| `apps/web/src/features` | One folder per page. In `trip/`: `turns.ts` is Koper's conversation as pure functions (including `thought.delta` & `parseThoughts`), `thought.tsx` is Koper's collapsible reasoning panel, `runs.ts` its state, `reply.ts` answers to a proposal in words, `edits.ts` the save queue, `route.tsx` Koper's steps while it plans, `left.ts` the list “Left for you”, `opening.tsx` the page while it loads and after a reload. `new/` is the page for a new trip |
+| `apps/web/src/features` | One folder per page. In `trip/`: `turns.ts` is Koper's conversation as pure functions (including `thought.delta` & `parseThoughts`), `thought.tsx` is Koper's collapsible reasoning panel, `answer.tsx` an answer with links to stops and live travel times, `questions.tsx` the card with questions, `runs.ts` its state, `reply.ts` answers to a proposal in words, `edits.ts` the save queue, `route.tsx` Koper's steps while it plans, `left.ts` the list “Left for you”, `opening.tsx` the page while it loads and after a reload. `new/` is the page for a new trip |
 | `apps/web/src/lib/data` | Provider loader, `bindEndpoints`, run events; the mock is in `mock/` |
 | `apps/web/test` | Provider contract suite and the 15 scenarios |
 | `apps/web/e2e`, `apps/api/test/e2e` | The journeys (with axe) and recovery from failures in Playwright, on the mock and as a production build on the real API with replaced providers; `pnpm test:e2e`, not part of `pnpm verify`, needs PostgreSQL |
@@ -96,9 +100,10 @@ Do not reopen these without a reason from the user.
 | `apps/api/src/feed`, `publish`, `stories`, `remix` | Explore and the importer of curated trips; the check before publishing; public pages; copies |
 | `apps/api/src/core`, `app.module.ts` | Database, transactions with work after the commit (`Units`), clock and ids, limits, log; the wiring of all classes |
 | `apps/api/test/support` | A database per test file, a browser with cookies, replaced Google and a scripted agent |
+| `evals` | Eight long conversations with the real model in an invented world, grader, judge, report. Guide: `docs/evals/README.md`; results: `docs/evals/2026-12-29-old-and-new.md`, `docs/evals/2026-12-30-closing-the-gaps.md` |
 | `scripts` | `verify.mjs`, database helpers, bundle and secret checks, `spikes/` for live providers |
 | `AGENTS.md`, `CLAUDE.md` | Entry points for coding agents; they point to `.agents/` |
-| `docs/adr`, `docs/spikes` | Decisions and provider findings. 0002 (Google Cloud keys, generation commands, restrictions & quotas), 0004 (HTTP boundary), 0005 (runs), 0006 (live Google content), 0008 (structure of the API), 0009 (agent loop), 0010 (public trips), 0012 (Vertex AI `gemini-3.8-flash` `medium` + reasoning summaries), and 0013 (production containers, Caddy edge isolation & CI/CD) are built |
+| `docs/adr`, `docs/spikes` | Decisions and provider findings. 0002 (Google Cloud keys, generation commands, restrictions & quotas), 0004 (HTTP boundary), 0005 (runs), 0006 (live Google content), 0008 (structure of the API), 0009 (agent loop), 0010 (public trips), 0014 (long turns, memory, trials, questions), 0015 (what the server tells Koper, `party.ts`, streamed answers), 0012 (Vertex AI `gemini-3.8-flash` `medium` + reasoning summaries), and 0013 (production containers, Caddy edge isolation & CI/CD) are built |
 | `deploy`, `.github/workflows` | Non-root `api` & `edge` Dockerfiles, Caddy 2 config, remote Compose stack, VM bootstrap/deploy/rollback/smoke/env-validation scripts, `verify-local-stack.sh`, and GitHub Actions `ci.yml` + `deploy.yml` (auto-deploy on green CI for `main`) |
 | `docs/api-and-agent-notes.md`, `docs/web-and-api.md` | What the API and the real agent must do so the web app keeps working; the second goes screen by screen |
 | `docs/integration.md` | How the web app was connected to the API, what was measured live, and what the reviews changed or declined |
@@ -134,7 +139,7 @@ Do not reopen these without a reason from the user.
 - The mock's first draft must have no error findings; `scenarios.spec.ts` checks five cities.
 - Questions to Koper never edit the plan. Budget, people and dates are facts of the trip, not stops
   (`mock/requests.ts` reads the message, `mock/scenarios.ts` acts on it).
-- `ask_user.choices` takes 2 to 4 entries and `run.finished.suggestions` at most 2. Anything else fails the
+- A question has 2 to 4 choices (`questions` holds 1 to 3 of them; `ask_user` is only for old runs) and `run.finished.suggestions` at most 2 entries. Anything else fails the
   event schema and leaves the conversation hanging.
 - In the mock, `requestsIn` splits a message, `plainRequest` strips what makes it polite and `unwantedIn` reads what should
   go. A message with something unwanted never reaches the code that adds stops.
@@ -158,6 +163,17 @@ Do not reopen these without a reason from the user.
 - Writes from the browser go through `persist` (`lib/data/client.ts`), which repeats them with the same id. A new write needs an id the API knows, or it can happen twice.
 - Whatever lies over a page registers with `useClosedByBack` (`ui/back.ts`). React Router allows one blocker, and `BackCloses` in the shell is it.
 - Every amount in an answer of Koper must follow from the plan or from what it read (`agent/amounts.ts`). The page shows its own totals beside it.
+- A tool of Koper returns `text` for the model and `did` for later turns. What follows from opening hours or travel times belongs in `text` only, because
+  `did` is stored (`runs/transcript.ts`).
+- Never count people or rooms anywhere but in `party.ts`. `travelers.partly` is who is there on some days only, `booking.per` is what an estimate is for. Both are optional.
+- `answer.started` voids the text of the answer so far. Whoever adds up `text.delta` has to handle it (`turns.ts`, `history.ts`, `evals/run.ts`).
+- When the server takes work from Koper, its result has to say what is still open. After the automatic count of people Koper stopped looking at the days themselves.
+- Word limits in `prompt.ts` must explicitly apply to the written answer and not the tool exploration before it; tightening prose limits alone cut tool calls by a third and weakened ideas.
+- Koper never writes minutes of a ride. It copies marks such as `[[r1]]` from `check_rides`, and the page asks for the time (`runs.rideTime`).
+- Short names (`s3`) mean the same stop for the life of a trip. A stop that is gone is still named from the earlier plans (`goneStop`).
+- Trials (`t1`) are kept as requests and run again when they are used, never as results.
+- What Koper says on the way comes from the field `say` of its calls. Text beside calls almost never comes from Gemini.
+- A new kind of event is safe for open pages; a new field in a known event breaks them.
 - Koper hears outcomes only. Anything new it is told about a place or ride goes through `findings.ts`, never as Google's own figures.
 - `LiveContexts.of(doc)` without `for` asks nobody and uses what is in memory. With it, calls count against that person.
 - `publications.pending` holds what was agreed to. Never build a public page from the trip as it is later.
@@ -205,7 +221,7 @@ Full results: `docs/spikes/provider-findings.md`.
   in `README.md`. PostgreSQL listens on `127.0.0.1:54329`, the web dev server on port 5173.
 - `pnpm db:down` keeps the data volume. Do not add `-v`.
 - `.env` holds the development values. `gcloud` cannot create the Google OAuth web client: that needs Cloud Console.
-- Maps has daily quotas. Vertex AI has no hard daily cap here; our own limit is `AI_DAILY_LIMIT_USD`.
+- Maps has daily quotas. Vertex AI has no hard daily cap here; our own limit is `AI_DAILY_LIMIT_USD`. Long turns need about 25 a day in production; the default of 3 ends after a few conversations.
 
 ## 8. Pitfalls
 
@@ -229,6 +245,10 @@ Full results: `docs/spikes/provider-findings.md`.
 - The contract suite runs on the mock and, in `apps/api/test/integration/contract.spec.ts`, over HTTP. Its messages in brackets choose scripts
   (`test/support/scripts.ts`). A change of the contract has to pass both.
 - Fixtures must be written by hand. Never save real Google responses.
+- Evals run the built `dist` of the API: run `pnpm build:api` first, and do not build while they run. More than about 8 conversations at once use up the
+  connections of PostgreSQL. A laptop that sleeps ruins the runs under way: use `caffeinate -i` and a charger.
+- Eval scenarios 4 and 7 were held out until 29 December and have been read since. A new claim about Koper in general needs new scenarios that nobody has read.
+- Two eval results say something about each other only when they were graded with the same checks: grade all versions again after a check changes.
 - The secret scan and `git diff` cannot tell whether an email or project ID is private. Check for them
   before pushing.
 - In Docker `api`, always set `HOST=0.0.0.0` (default in `config.ts` is `127.0.0.1`), and use 3-stage `pnpm install --frozen-lockfile --prod --filter @snaptrip/api...` rather than `pnpm prune --prod` (which strips workspace `apps/api/node_modules` in pnpm 11). Symlink `/app/apps/api/node_modules/pg` → `/app/node_modules/pg` so ESM `scripts/db.mjs` resolves `pg` cleanly during one-shot `migrate`.

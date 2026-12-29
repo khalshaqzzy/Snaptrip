@@ -30,6 +30,8 @@ export type ScenarioKey =
   | 'retry'
   | 'kiwi_down'
   | 'ask'
+  | 'listen'
+  | 'long'
   | 'research'
   | 'remix'
   | 'adapt';
@@ -68,6 +70,8 @@ export interface TripRecord {
   doc: TripDocument;
   log: { mutationId: string; turnId: string | null; changes: Change[] }[];
   updatedAt: string;
+  /** What Koper keeps in mind. Missing in states from before it could. */
+  wishes?: { id: string; text: string }[];
   publishedSlug: string | null;
   publication: PublicationRecord;
   /** Labels of forked stops at fork time, and which of them the Remix pass has verified. */

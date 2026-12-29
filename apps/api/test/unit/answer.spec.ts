@@ -15,6 +15,12 @@ describe('what Koper wrote', () => {
     expect(plain(readAnswer('Drafted, Rp 86.364 left').headline)).toBe('Drafted, Rp 86.364 left');
   });
 
+  it('keeps bold words and lists, and drops other signs', () => {
+    expect(
+      readAnswer('Done\n\n* **Pagi:** minta *ground floor*, 2 * 3 kamar\n• `Sore` bebas').text,
+    ).toBe('- **Pagi:** minta ground floor, 2 * 3 kamar\n- Sore bebas');
+  });
+
   it('leaves out the names it uses for itself', () => {
     expect(readAnswer('Done\n\nThe cheapest fare I found (o1) leaves at 21:50.').text).toBe(
       'The cheapest fare I found leaves at 21:50.',

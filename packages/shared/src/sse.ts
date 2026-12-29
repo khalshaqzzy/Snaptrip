@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ApiErrorSchema, IdSchema, IsoInstantSchema } from './common.js';
+import { ApiErrorSchema, IdSchema, IsoInstantSchema, TravelModeSchema } from './common.js';
 import { ApprovalReasonSchema } from './ops.js';
 import { StoredReceiptSchema } from './receipt.js';
 import { OfferSchema } from './trip.js';
@@ -16,6 +16,64 @@ export const AskUserSchema = z.strictObject({
   /** The choice the assistant would make. Nothing is chosen for the traveler. */
   suggestedId: IdSchema.optional(),
 });
+
+/** Several questions at once, each with what an answer would mean. Newer than `ask_user`. */
+export const QuestionsSchema = z.strictObject({
+  questionId: IdSchema,
+  /** What was found out before asking. */
+  intro: z.string().nullable(),
+  questions: z
+    .array(
+      z.strictObject({
+        id: IdSchema,
+        question: z.string().max(500),
+        /** Several choices can be true at once. */
+        multiple: z.boolean(),
+        choices: z
+          .array(
+            z.strictObject({
+              id: IdSchema,
+              label: z.string().max(200),
+              detail: z.string().nullable(),
+              /** Worked out by trying the choice on the plan, never by the model. */
+              effect: z
+                .strictObject({ deltaIdr: z.int(), changes: z.int().min(0), needsYes: z.boolean() })
+                .nullable(),
+            }),
+          )
+          .min(2)
+          .max(4),
+        suggestedId: IdSchema.optional(),
+      }),
+    )
+    .min(1)
+    .max(3),
+});
+export type Questions = z.infer<typeof QuestionsSchema>;
+
+/**
+ * What `[[id|label]]` in an answer points to. A time names rides and plans only: the minutes are
+ * Google's, so the page asks for them and nothing stores them.
+ */
+export const ReferencesSchema = z.strictObject({
+  stops: z.array(z.strictObject({ id: IdSchema, itemId: IdSchema })),
+  times: z.array(
+    z.strictObject({
+      id: IdSchema,
+      /** One ride, all rides of a day, or of the whole trip. */
+      rides: z.discriminatedUnion('of', [
+        z.strictObject({ of: z.literal('ride'), fromItemId: IdSchema, toItemId: IdSchema }),
+        z.strictObject({ of: z.literal('day'), day: z.int().min(1) }),
+        z.strictObject({ of: z.literal('trip') }),
+      ]),
+      /** Another way to travel than the planned one. */
+      mode: TravelModeSchema.exclude(['CUSTOM']).nullable(),
+      /** The run whose plan at its start is compared with; null when nothing is compared. */
+      beforeRunId: IdSchema.nullable(),
+    }),
+  ),
+});
+export type References = z.infer<typeof ReferencesSchema>;
 
 /** Payloads are stored for replay, so none of them may carry Google Places or Routes content. */
 export const RUN_EVENT_PAYLOADS = {
@@ -47,6 +105,17 @@ export const RUN_EVENT_PAYLOADS = {
     receipt: StoredReceiptSchema,
   }),
   ask_user: AskUserSchema,
+  questions: QuestionsSchema,
+  /** What the assistant says while it works, before its answer. */
+  commentary: z.strictObject({ text: z.string().min(1).max(4_000) }),
+  /** A message that the traveler sent into this run. `id` is the request id of the browser. */
+  steering: z.strictObject({
+    id: IdSchema,
+    prompt: z.string(),
+    state: z.enum(['queued', 'read']),
+  }),
+  /** Comes right before the text whose `[[…]]` it explains. */
+  references: ReferencesSchema,
   flight_offers: z.strictObject({
     offers: z.array(OfferSchema).max(5),
     source: z.enum(['live', 'cached', 'unavailable']),
@@ -71,6 +140,8 @@ export const RUN_EVENT_PAYLOADS = {
     attempt: z.int().min(1),
     of: z.int().min(1),
   }),
+  /** An answer begins, with its headline. What was written before it in this run is void. */
+  'answer.started': z.strictObject({ headline: z.string().nullable() }),
   'text.delta': z.strictObject({ text: z.string() }),
   heartbeat: z.strictObject({ at: IsoInstantSchema }),
   'run.finished': z.strictObject({
@@ -161,3 +232,25 @@ export class RunCursor {
     return true;
   }
 }
+
+/** `[[r1|the ride]]` in a text: a stop, or a time that the page fills in. */
+const REFERENCE = /\[\[([A-Za-z0-9_:.-]{1,40})(?:\|([^\]|]*))?\]\]/g;
+export type TextPart = { text: string } | { id: string; label: string };
+
+/** A text cut into plain words and references. */
+export function textParts(text: string): TextPart[] {
+  const parts: TextPart[] = [];
+  let at = 0;
+  for (const match of text.matchAll(REFERENCE)) {
+    if (match.index > at) parts.push({ text: text.slice(at, match.index) });
+    parts.push({ id: match[1]!, label: match[2] ?? '' });
+    at = match.index + match[0].length;
+  }
+  if (at < text.length) parts.push({ text: text.slice(at) });
+  return parts;
+}
+/** The words alone, for places that cannot show a link. */
+export const plainText = (text: string): string =>
+  textParts(text)
+    .map((part) => ('text' in part ? part.text : part.label))
+    .join('');

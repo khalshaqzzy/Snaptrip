@@ -24,6 +24,9 @@ const LIMIT_MS = 12_000;
 const LONG_LIMIT_MS = 120_000;
 const LONG = new Set([
   'trips.getLiveContext',
+  // Both can wait for the end of the run before it.
+  'runs.steer',
+  'runs.rideTime',
   'travel.searchFlights',
   'travel.compareStays',
   'travel.routeLeg',

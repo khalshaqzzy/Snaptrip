@@ -78,7 +78,7 @@ function amountsOf(doc: TripDocument): number[] {
 }
 
 /** Lines about the whole plan. They were true when they were written, and maybe not any more. */
-const TOTALS = /^\s*money: .*$|^.*the plan costs .*$/gm;
+const TOTALS = /^\s*money: .*$|^The plan now: .*$|^.*the plan costs .*$/gm;
 
 /**
  * The amounts of an answer that neither the plan, nor the plan before the turn, nor anything Koper
@@ -114,10 +114,11 @@ export function unfounded(
 }
 
 /** The last resort: the answer without the clauses and sentences that hold these amounts. */
-export function without(answer: string, amounts: string[]): string {
+export function without(answer: string, amounts: string[], { headline = true } = {}): string {
+  if (!amounts.length) return answer;
   const clean = (text: string) => !amounts.some((amount) => text.includes(amount));
   const lines = answer.split('\n');
-  const first = lines.findIndex((line) => line.trim());
+  const first = headline ? lines.findIndex((line) => line.trim()) : -1;
   return lines
     .map((line, i) => {
       if (clean(line)) return line;

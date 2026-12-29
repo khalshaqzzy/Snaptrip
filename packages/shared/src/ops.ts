@@ -1,5 +1,11 @@
 import { z } from 'zod';
-import { FieldGroupSchema, IdSchema, IsoInstantSchema, StampSchema } from './common.js';
+import {
+  FieldGroupSchema,
+  IdSchema,
+  IsoDateSchema,
+  IsoInstantSchema,
+  StampSchema,
+} from './common.js';
 import {
   BookingSchema,
   BriefValueSchemas,
@@ -71,6 +77,8 @@ export const TripOpSchema = z.discriminatedUnion('type', [
         originalAmount: B.originalAmount,
         originalCurrency: B.originalCurrency,
         paymentStatus: B.paymentStatus,
+        rooms: B.rooms,
+        per: B.per,
       })
       .partial(),
     /** The amount is an estimate the traveler picked, not a price they know. */
@@ -122,6 +130,11 @@ export const TripOpSchema = z.discriminatedUnion('type', [
       transportPreference: briefPatch(BriefValueSchemas.transportPreference),
       timeZone: briefPatch(BriefValueSchemas.timeZone),
     }),
+    /**
+     * Ids for the days that new dates make, by date, so that later operations of the same edit can
+     * put stops on them. Days without one get a new id.
+     */
+    dayIds: z.record(IsoDateSchema, IdSchema).optional(),
   }),
   /** Server-only: stores results of a flight search. */
   z.strictObject({ type: z.literal('put_offers'), offers: z.array(OfferSchema).max(5) }),

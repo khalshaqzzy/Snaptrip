@@ -7,6 +7,7 @@ import {
   type LiveLeg,
   type TravelMode,
   type TripOp,
+  peopleOn,
 } from '@snaptrip/shared';
 import {
   ArrowSquareOutIcon,
@@ -41,11 +42,12 @@ export function RideLine({
   /** Another ride of the day has said already why there is no time. */
   told?: boolean;
 }) {
-  const { doc, ledger } = useTrip();
+  const { doc } = useTrip();
   const { leg, mode, route, updating, problem, leaveAt, arrivesAt, lateAt } = ride;
+  const people = peopleOn(doc, leg.dayId);
   const isPart = ride.minutes === 0 && mode !== 'CUSTOM';
   // The range is in the choice of transport. A line only needs the size of it.
-  const cost = rideCost(doc, mode, route, ledger.travelers, true);
+  const cost = rideCost(doc, mode, route, people, true);
   const time =
     ride.minutes === null
       ? updating
@@ -188,8 +190,9 @@ export function RideDialog({ legId }: { legId: string | null }) {
 
 function RideForm({ legId }: { legId: string }) {
   const trip = useTrip();
-  const { doc, live, checking, ledger, edit } = trip;
+  const { doc, live, checking, edit } = trip;
   const leg = doc.days.flatMap((d) => deriveLegs(doc, d)).find((l) => l.id === legId)!;
+  const people = peopleOn(doc, leg.dayId);
   const ride = rideOf(doc, live, leg, checking);
   const [mode, setMode] = useState<TravelMode>(ride.mode);
   const [buffer, setBuffer] = useState(leg.override?.bufferMin ?? 0);
@@ -308,9 +311,9 @@ function RideForm({ legId }: { legId: string }) {
           <p className="flex flex-wrap items-baseline gap-x-2.5">
             <span className="display text-2xl">{minutes(route.durationMin ?? 0)}</span>
             {route.distanceM !== null && <span>{distance(route.distanceM)}</span>}
-            {rideCost(doc, mode, route, ledger.travelers) && (
+            {rideCost(doc, mode, route, people) && (
               <span className="text-slate">
-                about {rideCost(doc, mode, route, ledger.travelers)}
+                about {rideCost(doc, mode, route, people)}
                 {route.fare ? '' : ' for everyone, not in your budget'}
               </span>
             )}

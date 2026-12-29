@@ -17,6 +17,7 @@ import type {
 } from '@snaptrip/shared';
 import type { ColumnType, Generated } from 'kysely';
 import type { z } from 'zod';
+import type { ShortNames, StoredMessage, StoredWish, Trials } from '../runs/transcript.js';
 
 /** Written as text, so key order survives; read as an object. */
 type Json<T> = ColumnType<T, string, string>;
@@ -59,6 +60,8 @@ export interface Database {
     doc: Json<TripDocument>;
     version: number;
     remix: JsonOrNull<RemixOrigin>;
+    short_names: JsonOrNull<ShortNames>;
+    wishes: ColumnType<StoredWish[], string | undefined, string>;
     created_at: Date;
     updated_at: Date;
   };
@@ -97,6 +100,9 @@ export interface Database {
     declined: JsonOrNull<TripOp[]>;
     resumes: Nullable<string>;
     turn_start: JsonOrNull<TripDocument>;
+    turn_end: JsonOrNull<TripDocument>;
+    transcript: JsonOrNull<StoredMessage[]>;
+    trials: JsonOrNull<Trials>;
     last_seq: Generated<number>;
     undone: JsonOrNull<NonNullable<Run['undone']>>;
     input_tokens: Generated<number>;

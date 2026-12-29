@@ -15,3 +15,6 @@ uploads_public/
 playwright-report/
 test-results/
 .DS_Store
+
+# Conversations and results of the evals
+.data/

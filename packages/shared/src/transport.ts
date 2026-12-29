@@ -1,5 +1,6 @@
 import type { LatLng, ModePreference, TravelMode } from './common.js';
 import { isIndonesianZone } from './geography.js';
+import { peopleOn } from './party.js';
 import type { EphemeralLiveContext, LiveLeg } from './live.js';
 import { deriveLegs, itemsInDay, leaveFrom, type DerivedLeg } from './schedule.js';
 import { fromInstant, itemEnd, itemStart, MINUTE_MS } from './time.js';
@@ -248,18 +249,19 @@ export function rideFare(
 export function ridesCost(
   doc: TripDocument,
   live: EphemeralLiveContext,
-  travelers: number,
 ): { minIdr: number; maxIdr: number; unknown: number } | null {
   const sum = { minIdr: 0, maxIdr: 0, unknown: 0 };
   let paid = false;
-  for (const leg of doc.days.flatMap((day) => deriveLegs(doc, day))) {
+  for (const leg of doc.days.flatMap((day) =>
+    deriveLegs(doc, day).map((l) => ({ ...l, people: peopleOn(doc, day.id) })),
+  )) {
     const route = live.legs[leg.id];
     const wanted = resolveMode(doc, leg);
     const mode = wanted.source === 'auto' ? (route?.mode ?? wanted.mode) : wanted.mode;
     if (mode !== 'DRIVE' && mode !== 'TWO_WHEELER' && mode !== 'TRANSIT') continue;
     if (route?.status === 'ok' && route.distanceM === 0) continue;
     paid = true;
-    const fare = rideFare(doc, mode, route, travelers);
+    const fare = rideFare(doc, mode, route, leg.people);
     if (!fare) sum.unknown += 1;
     sum.minIdr += fare?.minIdr ?? 0;
     sum.maxIdr += fare?.maxIdr ?? 0;

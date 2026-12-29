@@ -14,6 +14,7 @@ import type { Runtime } from '../core/runtime.js';
 import type { Unit, Units } from '../core/unit.js';
 import type { StoredTrip, TripStore } from '../trips/trip-store.js';
 import type { EventBody, RunLog, RunRow } from './run-log.js';
+import type { ShortNames, StoredMessage, StoredWish, Trials } from './transcript.js';
 
 /** The run was stopped, or the trip is gone. Work ends here without a word. */
 export class TurnClosed extends Error {
@@ -26,6 +27,19 @@ export type EditOutcome =
   | { status: 'applied'; trip: TripDocument; receipt: StoredReceipt }
   | { status: 'held'; approval: Approval }
   | Exclude<ApplyResult, { status: 'applied' | 'needs_approval' }>;
+
+/** Something the traveler wrote while the run was working. */
+export interface Joined {
+  requestId: string;
+  prompt: string;
+  scope: RunRow['scope'];
+}
+/** What the traveler changed by hand while the run was working. */
+export interface ByHand {
+  ops: TripOp[];
+  /** They took back an earlier change. */
+  undid: boolean;
+}
 
 export interface TurnParts {
   units: Units;
@@ -55,6 +69,9 @@ export class Turn {
   /** How often each tool was used, for the log. */
   readonly tools = new Map<string, number>();
 
+  private readonly joined: Joined[] = [];
+  /** Until the answer is written, the traveler can add something. */
+  private listening = true;
   /** The version this turn has seen. A newer edit of the traveler wins over what it sends. */
   private seen = 0;
   private closed = false;
@@ -94,8 +111,113 @@ export class Turn {
     return this.inOrder((unit) => this.parts.log.append(unit, this.id, events));
   }
 
+  /** Whether the message was taken in. It was not when the answer is under way already. */
+  async join(message: Joined): Promise<boolean> {
+    try {
+      return await this.inOrder(async (unit) => {
+        await this.lock(unit);
+        if (!this.listening || this.held) return false;
+        const { requestId: id, prompt } = message;
+        await this.parts.log.append(unit, this.id, [
+          { type: 'steering', data: { id, prompt, state: 'queued' } },
+        ]);
+        unit.onCommit(() => this.joined.push(message));
+        return true;
+      });
+    } catch (error) {
+      if (error instanceof TurnClosed) return false;
+      throw error;
+    }
+  }
+
+  /**
+   * What was written since the last time. With `last`, nothing more is taken in unless there was
+   * something: the answer comes next, and a message after it needs a run of its own.
+   */
+  takeJoined({ last = false } = {}): Promise<Joined[]> {
+    return this.inOrder(async (unit) => {
+      const news = this.joined.splice(0);
+      if (last && !news.length) this.listening = false;
+      await this.parts.log.append(
+        unit,
+        this.id,
+        news.map(({ requestId: id, prompt }) => ({
+          type: 'steering',
+          data: { id, prompt, state: 'read' },
+        })),
+      );
+      return news;
+    });
+  }
+
+  /** What the traveler changed by hand since this turn last looked. From now on it knows. */
+  byHand(): Promise<ByHand[]> {
+    return this.inOrder(async ({ tx }) => {
+      const rows = await tx
+        .selectFrom('trip_ops')
+        .select(['version', 'ops', 'kind'])
+        .where('trip_id', '=', this.tripId)
+        .where('actor', '=', 'user')
+        .where('version', '>', this.seen)
+        .orderBy('seq')
+        .execute();
+      this.seen = Math.max(this.seen, ...rows.map((row) => row.version));
+      return rows.map(({ ops, kind }) => ({ ops, undid: kind === 'undo' }));
+    });
+  }
+
+  /** Whether these operations would be saved, or need a yes. Nothing is stored. */
+  async judge(ops: TripOp[]): Promise<ApplyResult> {
+    const { doc } = await this.current();
+    return applyOps(doc, ops, {
+      actor: 'agent',
+      turnId: this.turnId,
+      mutationId: 'judge',
+      baseVersion: this.seen,
+      turnStart: this.turnStart,
+      initialRemix: this.kind === 'remix',
+      now: this.parts.runtime.iso(),
+      newId: () => this.parts.runtime.id('day'),
+    });
+  }
+
+  /** Stores what the messages after this one will know about it. */
+  keep(what: { transcript: StoredMessage[]; trials: Trials; names: ShortNames }): Promise<void> {
+    return this.inOrder(async ({ tx }) => {
+      await tx
+        .updateTable('agent_runs')
+        .set({ transcript: json(what.transcript), trials: json(what.trials) })
+        .where('id', '=', this.id)
+        .execute();
+      await tx
+        .updateTable('trips')
+        .set({ short_names: json(what.names) })
+        .where('id', '=', this.tripId)
+        .execute();
+    });
+  }
+
+  /** Changes what is kept in mind for this trip, and returns it. */
+  wishes(change: (now: StoredWish[]) => StoredWish[]): Promise<StoredWish[]> {
+    return this.inOrder(async (unit) => {
+      await this.lock(unit);
+      const { wishes } = await unit.tx
+        .selectFrom('trips')
+        .select('wishes')
+        .where('id', '=', this.tripId)
+        .executeTakeFirstOrThrow();
+      const next = change(wishes);
+      await unit.tx
+        .updateTable('trips')
+        .set({ wishes: json(next) })
+        .where('id', '=', this.tripId)
+        .execute();
+      return next;
+    });
+  }
+
   /** Sends operations as the agent. What needs a yes is kept as a proposal instead. */
-  edit(ops: TripOp[]): Promise<EditOutcome> {
+  edit(ops: TripOp[], { more = false } = {}): Promise<EditOutcome> {
     // What was known when this was asked for. A read that overtakes it must not make it look newer.
     const baseVersion = this.seen;
     return this.inOrder(async (unit): Promise<EditOutcome> => {
@@ -128,6 +250,7 @@ export class Turn {
         { id: this.id, turnId: this.turnId },
         ops,
         result,
+        more,
       );
       const data = {
         approvalId: approval.id,

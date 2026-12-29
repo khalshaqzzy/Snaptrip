@@ -17,7 +17,7 @@ import { json, type Db, type Tx } from '../core/db.js';
 import { notFound, toApiError } from '../core/errors.js';
 import type { Limit, Limits } from '../core/limits.js';
 import type { Log } from '../core/log.js';
-import { HOUR_MS, MINUTE_MS, type Runtime } from '../core/runtime.js';
+import { DAY_MS, HOUR_MS, MINUTE_MS, type Runtime } from '../core/runtime.js';
 import type { Unit, Units } from '../core/unit.js';
 import type { StoredTrip, TripStore } from '../trips/trip-store.js';
 import type { Agent, Finished } from './agent.js';
@@ -27,8 +27,11 @@ import { Turn, TurnClosed } from './turn.js';
 
 const ACTIVE: Run['status'][] = ['queued', 'running'];
 /** The agent plans its own time and stays well below this. It is the net under it. */
-const HARD_LIMIT_MS = 6 * MINUTE_MS;
+const HARD_LIMIT_MS = 15 * MINUTE_MS;
 const RECOVER_AGAIN_MS = 3_000;
+/** Older ones lose their transcript and the plans before and after them. Their words stay. */
+const KEPT_RUNS = 30;
+const KEPT_MS = 30 * DAY_MS;
 
 export interface Message {
   requestId: string;
@@ -41,6 +44,7 @@ export interface Message {
 
 interface AtWork {
   stop: AbortController;
+  turn: Turn;
   done: Promise<void>;
 }
 
@@ -233,8 +237,39 @@ export class Runs implements OnModuleInit, BeforeApplicationShutdown {
       })
       .returningAll()
       .executeTakeFirstOrThrow();
+    await this.forget(tx, trip.id);
     unit.onCommit(() => this.launch(row, trip.ownerId));
     return toRun(row);
+  }
+
+  /**
+   * Gives the message to the run at work. Once that takes nothing more, because it writes its answer
+   * or waits for the traveler, the message starts a run of its own after it.
+   */
+  async steer(userId: string, runId: string, message: Message): Promise<Run> {
+    const row = await this.owned(userId, runId);
+    if (await this.hasJoined(runId, message.requestId)) return toRun(row);
+    const sent = await this.byRequest(this.db, row.trip_id, message.requestId);
+    if (sent) return toRun(sent);
+    this.limits.check(`runs:${userId}`, this.hourly);
+    const work = this.atWork.get(runId);
+    const { requestId, prompt, scope = null } = message;
+    if (await work?.turn.join({ requestId, prompt, scope })) {
+      this.limits.take(`runs:${userId}`, this.hourly);
+      return toRun(await this.owned(userId, runId));
+    }
+    await work?.done;
+    return this.start(userId, row.trip_id, message);
+  }
+
+  private async hasJoined(runId: string, requestId: string): Promise<boolean> {
+    const events = await this.db
+      .selectFrom('run_events')
+      .select('data')
+      .where('run_id', '=', runId)
+      .where('type', '=', 'steering')
+      .execute();
+    return events.some(({ data }) => (data as { id: string }).id === requestId);
   }
 
   async stopAndSend(userId: string, runId: string, message: Message): Promise<Run> {
@@ -245,6 +280,36 @@ export class Runs implements OnModuleInit, BeforeApplicationShutdown {
     this.limits.check(`runs:${userId}`, this.hourly);
     await this.stop(userId, runId);
     return this.start(userId, tripId, message);
+  }
+
+  /** Keeps only what the messages to come can still need. */
+  private async forget(tx: Tx, tripId: string): Promise<void> {
+    const oldest = await tx
+      .selectFrom('agent_runs')
+      .select('seq')
+      .where('trip_id', '=', tripId)
+      .orderBy('seq', 'desc')
+      .offset(KEPT_RUNS)
+      .limit(1)
+      .executeTakeFirst();
+    if (!oldest) return;
+    await tx
+      .updateTable('agent_runs')
+      .set(FORGOTTEN)
+      .where('trip_id', '=', tripId)
+      .where('seq', '<=', oldest.seq)
+      .where('turn_start', 'is not', null)
+      .execute();
+  }
+
+  /** The same for trips that nobody has written to for a while. */
+  async sweep(): Promise<void> {
+    await this.db
+      .updateTable('agent_runs')
+      .set(FORGOTTEN)
+      .where('ended_at', '<', this.runtime.after(-KEPT_MS))
+      .where('turn_start', 'is not', null)
+      .execute();
   }
 
   /** Goes on with a run that a restart cut off. Pressed twice, it is still one run. */
@@ -307,16 +372,8 @@ export class Runs implements OnModuleInit, BeforeApplicationShutdown {
 
   private launch(row: RunRow, ownerId: string): void {
     const stop = new AbortController();
-    const done = this.work(row, ownerId, stop.signal);
-    this.atWork.set(row.id, { stop, done });
-    void done.finally(() => this.atWork.delete(row.id));
-    if (this.closing) stop.abort();
-  }
-
-  private async work(row: RunRow, ownerId: string, stopped: AbortSignal): Promise<void> {
-    const started = performance.now();
     const limit = AbortSignal.timeout(HARD_LIMIT_MS);
-    const signal = AbortSignal.any([stopped, limit]);
+    const signal = AbortSignal.any([stop.signal, limit]);
     const turn = new Turn(row, ownerId, row.turn_start!, signal, {
       units: this.units,
       runtime: this.runtime,
@@ -324,6 +381,20 @@ export class Runs implements OnModuleInit, BeforeApplicationShutdown {
       approvals: this.approvals,
       log: this.events,
     });
+    const done = this.work(row, turn, stop.signal, limit);
+    this.atWork.set(row.id, { stop, turn, done });
+    void done.finally(() => this.atWork.delete(row.id));
+    if (this.closing) stop.abort();
+  }
+
+  private async work(
+    row: RunRow,
+    turn: Turn,
+    stopped: AbortSignal,
+    limit: AbortSignal,
+  ): Promise<void> {
+    const started = performance.now();
+    const { signal } = turn;
     // A provider that does not listen must not keep the traveler waiting for a stop.
     const aborted = new Promise<never>((_resolve, reject) => {
       const leave = () => reject(new TurnClosed());
@@ -399,7 +470,7 @@ export class Runs implements OnModuleInit, BeforeApplicationShutdown {
         .set({
           status: ending.status,
           ended_at: this.runtime.now(),
-          turn_start: null,
+          turn_end: json(trip.doc),
           ...usage,
         })
         .where('id', '=', runId)
@@ -467,6 +538,8 @@ export class Runs implements OnModuleInit, BeforeApplicationShutdown {
     };
   }
 }
+
+const FORGOTTEN = { turn_start: null, turn_end: null, transcript: null, trials: null };
 
 function cutShort(status: 'stopped' | 'interrupted', receipt: StoredReceipt): string {
   const start = status === 'stopped' ? 'Stopped' : 'Koper was interrupted';

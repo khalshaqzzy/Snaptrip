@@ -3,7 +3,7 @@ import {
   formatIdr,
   itemsInDay,
   nightsOf,
-  roomsFor,
+  roomsOf,
   SnaptripError,
   type Item,
   type StayOption,
@@ -95,7 +95,7 @@ export class Stays {
     const own = bookingOf(doc, item)?.amountIdr;
     const lines = [
       `Destination: ${brief.destinations.value.map(quote).join(', ')}`,
-      `Nights: ${nightsOf(item)}${item.startDate ? ` from ${item.startDate}` : ''}, rooms: ${roomsFor(doc)}`,
+      `Nights: ${nightsOf(item)}${item.startDate ? ` from ${item.startDate}` : ''}, rooms: ${roomsOf(doc, item)}`,
       `Budget of the whole trip for everyone: ${brief.targetBudgetIdr.value ? formatIdr(brief.targetBudgetIdr.value) : 'not said'}`,
       `Now in the plan, do not repeat it: ${quote(item.label)}${own ? `, ${formatIdr(own)} for all nights` : ''}`,
       `Stops: ${stops.map((s) => quote(s.label)).join(', ') || 'none yet'}`,
@@ -149,7 +149,7 @@ function withOwn(doc: TripDocument, item: Item, others: StayOption[]): StayOptio
   if (others.some((option) => option.label === item.label)) return others;
   const total = bookingOf(doc, item)?.amountIdr;
   if (!total) return others;
-  const nightly = total / nightsOf(item) / roomsFor(doc);
+  const nightly = total / nightsOf(item) / roomsOf(doc, item);
   return [
     {
       id: item.id,

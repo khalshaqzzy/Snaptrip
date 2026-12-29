@@ -65,6 +65,8 @@ export interface Question {
   signal: AbortSignal;
   /** Streamed thought summary chunks when enabled. `reset` clears a retried attempt's text. */
   onThought?: (delta: string, reset?: boolean) => Promise<void>;
+  /** The words of the answer as they come. `reset`: what came so far is void, another try follows. */
+  onText?: (delta: string, reset?: boolean) => Promise<void>;
   /** Told before another try, and once there are no more, so that waiting has a reason. */
   onRetry?: (retry: Retry) => Promise<void>;
 }
@@ -165,7 +167,7 @@ export class ChatModel {
     this.ready = config.vertex.project !== '';
   }
 
-  /** One complete answer. Its text is handed out whole, so a second try never shows. */
+  /** One complete answer. Its words can be followed with `onText`, which says when a try is void. */
   async ask(question: Question): Promise<Answer> {
     if (!this.ready) throw unavailable();
     for (let attempt = 0; ; attempt++) {
@@ -189,6 +191,7 @@ export class ChatModel {
         this.log.warn('model failed', { attempt, final: !again, reason });
         if (!again) throw error;
         if (emittedThought && question.onThought) await question.onThought('', true);
+        await question.onText?.('', true);
         const pause = PAUSES_MS[attempt];
         if (pause === undefined) {
           throw new SnaptripError(
@@ -292,6 +295,7 @@ export class ChatModel {
           });
         } else if (typeof part.text === 'string') {
           message.content += part.text;
+          if (part.text) await question.onText?.(part.text);
           const prev = rawParts.at(-1);
           if (
             !part.thoughtSignature &&

@@ -1,7 +1,31 @@
 # Session Handoff — Snaptrip
 
-**Updated:** 29 December 2026 · **Branch:** `feat/koper-ux-polish` ·
-**Scope of session:** Completed comprehensive DESIGN.md-aligned UI/UX polish across all Koper surfaces (P0–P2): elevated non-date `ApprovalCard` diff rows with white cards, `<Obj>`, `<DayDot>`, protection cues, and `→` arrows; fixed `Composer` multi-line auto-grow fallback for Safari/Firefox, dynamic scoped placeholder, elevated focus shadow, 360 px `"Stop and send"` room, and >3500-char counter; fixed `ChangeRow` 360 px wrapping, removed-stop strikethrough/dimming, and clickable card elevation; fixed `KoperFace` unread ring on dark buttons (`onInk`) and persistent `asking` mood for open approvals; hardened live `ThoughtPanel` toggle guard, border/shadow collapse smoothness, and adaptive dual-box height; synchronized desktop workspace `padding-right` transition and tablet blurred backdrop; tightened turn hierarchy (aligned `Work` status icon, turn hairlines, paragraph & bold-safe `Stream`); upgraded mobile `KoperNews` live follow-up line, approval tint, and compact 360 px button room; made completed `Route` days clickable with `+N` overflow count; polished `Research` sources card (safe URL parsing, count, `Show fewer`, touch targets, 72 px widget iframe); preserved scroll position on `Earlier messages`, added clickable status header & `Latest` live dot; and refined `LeftBar` surface separation, day-coloured fill tiles, keyboard scrollability, and `All set` dismiss.
+**Updated:** 30 December 2026 · **Branch:** `t3/polish-agent-turns-evals` ·
+**Scope of session:** Long turns for Koper (ADR 0014) and server-side honesty, party/cost abstraction (`party.ts`), and streamed answers (ADR 0015). Measured against baseline `c7ff6e6` across 8 long conversations (3 trials each) with the real Vertex AI model in a synthetic world, plus two gap-closing passes.
+
+## Result of the comparison
+
+- First comparison (`docs/evals/2026-12-29-old-and-new.md`): 86% vs 68% on the initial check set (87% vs 69% after correcting 6 checks on both versions), blind judge 24/24 for `new` over `old`, quick check 24/24 on both.
+- After ADR 0015 (`docs/evals/2026-12-30-closing-the-gaps.md`, `final`): **236 of 264 checks (89%)** vs **183 of 264 (69%, +20 points)** on `old` and **230 of 264 (87%)** on `new`.
+  - Median first words dropped from **34.2 s** (`old`) / **30.8 s** (`new`) to **11.0 s** (meeting the ≤12 s target), with commentary on **69 of 69** multi-step turns.
+  - Median answer time improved to **32.0 s** (from 35.0 s / 35.6 s) and median length settled at **785 characters** (down 36% from `new`).
+  - `party.ts` (`travelers.partly`, `booking.per`, `stay.rooms`), named removals, `look_back` diffs, and hand-placed stop protection fixed the structural failures in Scenarios 2, 3, 5, and 7.
+  - Separating prose length bounds from tool exploration restored searches (108 → 157) and trials (116 → 187) while cutting redundant `diagnose_trip` calls by 75% (80 → 20).
+  - Remaining weaknesses: overclaiming certainty/halal in Scenarios 5 & 8 (0/3), incomplete pregnancy propagation across 14 days in Scenario 8 (0/3), and occasional estimate lowering in Scenario 4 (1/3).
+  - Blind judge `new` vs `final` did not run because the local Claude CLI hit its 5-hour quota; `.data/evals/final/` is preserved locally so `pnpm eval:judge --a new --b final` can be run later.
+
+## Next
+
+1. Optional human calibration: rate ten pairs in `.data/evals/pairs.html`, then run `pnpm eval:pairs --answers …` and (once quota resets) `pnpm eval:judge --a new --b final`.
+2. Before production launch: raise `AI_DAILY_LIMIT_USD` to ~25 USD, verify against live Google Maps and Kiwi MCP, and confirm migration `0004_long_turns.sql` applies cleanly on deployment.
+3. Author fresh held-out eval scenarios (Scenarios 4 and 7 were inspected during gap analysis) before any future harness-tuning claims.
+
+## Verification (30 December 2026, this branch)
+
+- `pnpm verify`: all 10 checks pass (whitespace, compose config, secret scan, lint, format, build, web bundle, api import, typecheck, unit tests).
+- `NODE_ENV=test pnpm test:integration`: 205 of 205 tests pass across 10 files on PostgreSQL 17 (including `0004_long_turns.sql` and `long-turns.spec.ts`).
+- `pnpm test:e2e`: 108 passed, 2 skipped (keyboard-only tests at mobile viewport).
+- Live with Vertex AI: 54 conversations (`old` + `new`), 24 (`gaps`), and 24 (`final`) in the synthetic world (`docs/evals/2026-12-30-closing-the-gaps.md`). Not checked live against real Maps/Kiwi in this pass.
 
 ## State
 
@@ -29,7 +53,7 @@
 
 Deployment pipeline is ready; awaiting DNS A records (`snaptrip.site` & `www`) and Google OAuth Console update before live HTTPS smoke check.
 
-## Verification (29 December 2026, `feat/migrate-gemini-3-8-flash`)
+## Earlier verification (`feat/migrate-gemini-3-8-flash`)
 
 - Completed 2 full independent review & browser/live verification rounds (Round 1: backend/live Vertex AI + UI/UX/Playwright; Round 2: backend/live Vertex AI re-check + UI/UX/axe/Playwright re-check) and applied all P1 & P2 fixes across both rounds.
 - `pnpm verify`: all 10 checks pass (whitespace, compose config, secret scan, lint, format, build, web bundle, api import, typecheck, and all unit tests including `chat-model.spec.ts`, `ThoughtRelay`, `isPermanentAuthError`, `reader.spec.ts`, `config.spec.ts`, and `thought.delta`/`parseThoughts` tests).

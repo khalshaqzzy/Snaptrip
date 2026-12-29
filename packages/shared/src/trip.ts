@@ -111,6 +111,10 @@ export const BookingSchema = z.strictObject({
   paymentStatus: PaymentStatusSchema,
   offerRef: IdSchema.nullable(),
   capturedAt: IsoInstantSchema.nullable(),
+  /** Rooms of a stay, when they are not what the whole group needs. */
+  rooms: z.int().min(1).max(20).optional(),
+  /** Of an estimate: whether it grows with the people. Unknown when nobody said it. */
+  per: z.enum(['person', 'group']).optional(),
   stamps: z.strictObject({ money: StampSchema, text: StampSchema }),
 });
 export type Booking = z.infer<typeof BookingSchema>;
@@ -170,6 +174,17 @@ export const TravelersSchema = z.strictObject({
   adults: z.int().min(1).max(9),
   children: z.int().min(0).max(8),
   infants: z.int().min(0).max(4),
+  /** People of this group who are not there on every day. Days are counted from 1. */
+  partly: z
+    .array(
+      z.strictObject({
+        people: z.int().min(1).max(8),
+        fromDay: z.int().min(1).max(60),
+        toDay: z.int().min(1).max(60).nullable(),
+      }),
+    )
+    .max(4)
+    .optional(),
 });
 export const DateRangeSchema = z
   .strictObject({ startDate: IsoDateSchema, endDate: IsoDateSchema })

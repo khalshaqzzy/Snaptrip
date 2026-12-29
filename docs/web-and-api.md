@@ -135,7 +135,7 @@ that in the dialog.
 
 **What happens after a message**
 
-1. The page waits for the edit on its way, so Koper sees the plan on screen. Then `runs.start`, or `runs.stopAndSend` while one is active.
+1. The page waits for the edit on its way, so Koper sees the plan on screen. Then `runs.start`; while one is active `runs.steer`, or `runs.stopAndSend` from its own button.
 2. The run is shown and its stream opened. The panel shows “Thinking” until the first event.
 3. `plan` draws the route. Steps named exactly `Day 1`, `Day 2` colour the days that are still to come. `tool.*` stand under the active step.
 4. `ops.applied` makes the page fetch the trip. The event must come after the commit.
@@ -145,12 +145,13 @@ that in the dialog.
 - **8 seconds without news** and the page adds “Still working”. Send a step or tool before every slow call. The main model needs
   up to 14 seconds for its first piece, so the first event has to come from the server.
 - `CONFLICT` on start means that another tab was faster. The page asks `runs.active` and shows that run, so the two must agree.
-- The names of tools are part of the contract: `search_flights`, `search_places`, `web_research`, `compute_routes` and `get_place_details` become
+- The names of tools are part of the contract: `search_flights`, `search_places`, `web_research`, `check_rides` and `get_place_details` become
   “Checked flights, places…”. Others read as “details”.
 - A result `degraded` or `failed` is left out of that line. Do not report `ok` for a search that found an outage.
 - After a reload the last ten runs are read at once, and one that fails takes the whole conversation down. See ADR 0005.
   The plan waits three seconds for it at most, then opens without it.
-- `message` is the headline, `text.delta` the answer. A stopped or interrupted run keeps its steps, so send no `plan` that marks them done.
+- `message` is the headline, `text.delta` the answer. `answer.started` empties the text and sets the headline while the run is active, so an answer can begin, be taken back and begin
+  again. A stopped or interrupted run keeps its steps, so send no `plan` that marks them done.
 - `interrupted` offers Continue (`runs.resume`), `stopped` in a first draft offers the days that are left, `failed` offers “Try again” unless
   `retryable` is false.
 
@@ -158,7 +159,9 @@ that in the dialog.
 
 | Message | From |
 | --- | --- |
-| `Use <label>` | A choice of `ask_user`. It has to be read together with the question before it |
+| `Use <label>` | A choice of a single question. It has to be read together with the question before it |
+| `<question> <answers>`, one line each | Several questions, sent together. An open one says `You decide` |
+| `You decide` | The button below every question |
 | `Fill Day 3`, `Fill Day 3, Day 4 and Day 5`, `Fill Day 3 with stops that fit the trip` | Empty days |
 | `Check times and budget` | A draft stopped after its last day |
 | `Find a time that works for <stop>`, `Fix the timing on Day 2`, `Cut the travel on Day 2` | A clash |

@@ -1,6 +1,8 @@
 import {
   type ApprovalReason,
   type Offer,
+  type Questions,
+  type References,
   type Run,
   type RunEvent,
   type StoredReceipt,
@@ -17,6 +19,11 @@ export interface ToolUse {
   /** The step it was started for. */
   step: string | null;
 }
+/** Something Koper said while it worked, and how many lookups came before it. */
+export interface Note {
+  text: string;
+  after: number;
+}
 
 export interface Turn {
   run: Run;
@@ -25,10 +32,17 @@ export interface Turn {
   tools: ToolUse[];
   /** Streamed Gemini thought summary rounds. Empty when the model sent none. */
   thoughts: string[];
+  notes: Note[];
+  /** What the traveler wrote into this run. */
+  joined: { id: string; prompt: string; read: boolean }[];
+  /** What the marks in its texts point to. */
+  refs: References;
+  /** Of the answer that is being written. The end of the run has the last word on it. */
+  headline: string | null;
   text: string;
   /** The model did not answer, and this try comes next. */
   retry: { attempt: number; of: number } | null;
-  question: EventData<'ask_user'> | null;
+  question: Questions | null;
   offers: { offers: Offer[]; source: EventData<'flight_offers'>['source'] } | null;
   research: {
     citations: { title: string; url: string }[];
@@ -56,6 +70,10 @@ export const newTurn = (run: Run): Turn => ({
   steps: [],
   tools: [],
   thoughts: [],
+  notes: [],
+  joined: [],
+  refs: { stops: [], times: [] },
+  headline: null,
   text: '',
   retry: null,
   question: null,
@@ -134,8 +152,47 @@ export function advance(turn: Turn, event: RunEvent): Turn {
       const { approvalId: id, reasons, receipt } = event.data;
       return { ...next, approvals: [...turn.approvals, { id, reasons, receipt }] };
     }
-    case 'ask_user':
+    case 'questions':
       return { ...next, question: event.data };
+    case 'ask_user': {
+      // Older answers asked one thing at a time.
+      const { questionId, question, choices, suggestedId } = event.data;
+      const one = {
+        id: questionId,
+        question,
+        multiple: false,
+        choices: choices.map((c) => ({ ...c, effect: null })),
+        ...(suggestedId !== undefined && { suggestedId }),
+      };
+      return { ...next, question: { questionId, intro: null, questions: [one] } };
+    }
+    case 'commentary':
+      return {
+        ...next,
+        notes: [...turn.notes, { text: event.data.text, after: turn.tools.length }],
+      };
+    case 'steering': {
+      const { id, prompt, state } = event.data;
+      const message = { id, prompt, read: state === 'read' };
+      const known = turn.joined.some((j) => j.id === id);
+      return {
+        ...next,
+        joined: known
+          ? turn.joined.map((j) => (j.id === id ? message : j))
+          : [...turn.joined, message],
+      };
+    }
+    case 'references': {
+      const { stops, times } = event.data;
+      const fresh = <T extends { id: string }>(old: T[], now: T[]) => [
+        ...old.filter((o) => !now.some((n) => n.id === o.id)),
+        ...now,
+      ];
+      return {
+        ...next,
+        refs: { stops: fresh(turn.refs.stops, stops), times: fresh(turn.refs.times, times) },
+      };
+    }
     case 'flight_offers':
       return { ...next, offers: event.data };
     case 'research_citations': {
@@ -172,6 +229,8 @@ export function advance(turn: Turn, event: RunEvent): Turn {
       const { state, attempt, of } = event.data;
       return { ...next, retry: state === 'waiting' ? { attempt, of } : null };
     }
+    case 'answer.started':
+      return { ...next, headline: event.data.headline, text: '' };
     case 'text.delta':
       return { ...next, text: turn.text + event.data.text };
     case 'heartbeat':
@@ -194,6 +253,11 @@ export function advance(turn: Turn, event: RunEvent): Turn {
       };
   }
 }
+
+/** What a turn asks, in a few words. */
+export const askedOf = ({ question }: Pick<Turn, 'question'>): string | null =>
+  question &&
+  (question.questions.length > 1 ? 'A few questions first' : question.questions[0]!.question);
 
 export const isWorking = (turn: Turn | undefined) => turn !== undefined && turn.end === null;
 

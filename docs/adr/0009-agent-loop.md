@@ -1,6 +1,7 @@
 # ADR 0009: The loop of the agent, its tools and what it is told
 
-- **Status:** Accepted and built; not yet checked against the live model
+- **Status:** Accepted and built. Limits, memory, steering, the length of answers and some tools were changed by [ADR 0014](0014-long-turns.md); what results say, how people are counted and
+  how an answer is shown by [ADR 0015](0015-what-the-server-tells-koper.md)
 - **Date:** 28 December 2026
 
 ## Context
@@ -93,7 +94,8 @@ The first five need a change of the page as well.
 - Nothing is planned before the landing or after the flight home, also when no ride is known.
 - Prices of fares come from the stored offer. A cost the model gives is multiplied by the server and stays an estimate.
 - A fare search that ends after dates, people or cities changed records nothing.
-- More people or nights recount the estimates of stays, meals and entries. Those of transport stay, and the model is told which changed.
+- More people or nights recount the estimates of stays, meals and entries. Those of transport stay, and the model is told which changed. ADR 0015
+  replaced this with prices that know what they are for.
 - A first draft that was stopped is finished in the next turn, after what the new message asks.
 - An answer is a headline, a text and up to two next steps, read out of plain lines.
 
