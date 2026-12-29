@@ -21,7 +21,7 @@ export async function serve(port: number, origin: string): Promise<() => Promise
     port,
     env: {
       APP_ORIGIN: origin,
-      DEEPSEEK_API_KEY: 'a-test-key',
+      GOOGLE_CLOUD_PROJECT: 'test-project',
       GOOGLE_MAPS_SERVER_API_KEY: 'another-test-key',
       RUNS_PER_HOUR: '1000',
       AI_DAILY_LIMIT_USD: '1000',

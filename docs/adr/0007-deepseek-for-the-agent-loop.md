@@ -1,6 +1,6 @@
 # ADR 0007: DeepSeek for the agent loop
 
-- **Status:** Accepted and in use. What it says about Vertex AI and about the effort is replaced by [ADR 0011](0011-one-model-provider.md)
+- **Status:** Superseded by [ADR 0012](0012-vertex-gemini-3-8-flash.md) (previously updated by [ADR 0011](0011-one-model-provider.md))
 - **Date:** 28 December 2026
 
 ## Context

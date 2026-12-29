@@ -4,7 +4,7 @@ Throwaway, opt-in checks against live providers. The app never imports these fil
 They print capabilities, counts and timings only: never keys, and never Google Maps content.
 
 ```sh
-node --env-file=.env scripts/spikes/deepseek.mjs
+node --env-file=.env scripts/spikes/vertex.mjs
 node scripts/spikes/kiwi.mjs
 node --env-file=.env scripts/spikes/maps.mjs
 node scripts/spikes/ota.mjs

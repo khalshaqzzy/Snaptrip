@@ -56,8 +56,8 @@ Do not reopen these without a reason from the user.
 | `locked` is its own field, apart from `flexibility` | Unlocking keeps the traveler's timing choice |
 | `NEEDS_APPROVAL` is an `applyOps` result, not an error | The run ends normally and waits for the user |
 | The composer offers Stop and Stop and send | PRD FR-06 |
-| DeepSeek does everything a model does: `deepseek-flash` with effort `high`, its search and its OCR | The user asked for it, first for the agent (ADR 0007), then for the rest (ADR 0011). Vertex AI is gone |
-| Files and classes are named after their role, never after a vendor | The user asked for it: `chat-model.ts`, `reader.ts`, `web-search.ts` |
+| Vertex AI `gemini-3.8-flash` (`medium`) does everything a model does: agent loop with streamed thought summaries, Google Search grounding, native PDF/image reading, and publish safety | The user asked to migrate from DeepSeek and display polished reasoning summaries (ADR 0012). DeepSeek & `openai` SDK are gone |
+| Files and classes are named after their role, never after a vendor | The user asked for it: `chat-model.ts`, `cloud-auth.ts`, `reader.ts` |
 | Reviews and final checks run on the real providers with the real keys | The user asked for it; replaced services hide what the real ones refuse |
 | Separate Google Cloud project for Snaptrip | The existing default project runs unrelated production systems (ADR 0002) |
 | New trips start on `/new`, not on Home | Home looked almost the same as Explore, so creating a trip felt odd |
@@ -83,7 +83,7 @@ Do not reopen these without a reason from the user.
 | `packages/shared/src/geography.ts` | Airports, their zones and places, the airport of a city, pairs nobody flies between, regions |
 | `packages/shared/src/views.ts` | Trip summaries, the list of a copy, feed filters and order |
 | `apps/web/src/ui`, `src/styles` | Design system; the kit page is `/kit.html` |
-| `apps/web/src/features` | One folder per page. In `trip/`: `turns.ts` is Koper's conversation as pure functions, `runs.ts` its state, `reply.ts` answers to a proposal in words, `edits.ts` the save queue, `route.tsx` Koper's steps while it plans, `left.ts` the list “Left for you”, `opening.tsx` the page while it loads and after a reload. `new/` is the page for a new trip |
+| `apps/web/src/features` | One folder per page. In `trip/`: `turns.ts` is Koper's conversation as pure functions (including `thought.delta` & `parseThoughts`), `thought.tsx` is Koper's collapsible reasoning panel, `runs.ts` its state, `reply.ts` answers to a proposal in words, `edits.ts` the save queue, `route.tsx` Koper's steps while it plans, `left.ts` the list “Left for you”, `opening.tsx` the page while it loads and after a reload. `new/` is the page for a new trip |
 | `apps/web/src/lib/data` | Provider loader, `bindEndpoints`, run events; the mock is in `mock/` |
 | `apps/web/test` | Provider contract suite and the 15 scenarios |
 | `apps/web/e2e`, `apps/api/test/e2e` | The journeys (with axe) and recovery from failures in Playwright, on the mock and as a production build on the real API with replaced providers; `pnpm test:e2e`, not part of `pnpm verify`, needs PostgreSQL |
@@ -91,14 +91,14 @@ Do not reopen these without a reason from the user.
 | `apps/api/src/http` | Routes made from the registry (`router.ts`), and `handlers.ts`: one function per endpoint |
 | `apps/api/src/trips`, `approvals`, `runs` | `TripStore` is the only place that writes a trip; `Turn` is all the agent may do; `RunLog` stores and streams events |
 | `apps/api/src/agent` | Koper: the loop (`koper.ts`), instructions (`prompt.ts`), tools (`toolbox.ts`), edits tried on a copy (`changes.ts`) |
-| `apps/api/src/ai`, `kiwi`, `maps`, `handoff` | The model, the reader of files, web search and spending; fares; Google places, routes and live context; booking sites |
+| `apps/api/src/ai`, `kiwi`, `maps`, `handoff` | Vertex AI REST model (`chat-model.ts`), Google Cloud auth (`cloud-auth.ts`), native file reader (`reader.ts`), spending (`spend.ts`); fares; Google places, routes and live context; booking sites |
 | `apps/api/src/media`, `proofs` | Private files, photos and the PDF worker; booking files |
 | `apps/api/src/feed`, `publish`, `stories`, `remix` | Explore and the importer of curated trips; the check before publishing; public pages; copies |
 | `apps/api/src/core`, `app.module.ts` | Database, transactions with work after the commit (`Units`), clock and ids, limits, log; the wiring of all classes |
 | `apps/api/test/support` | A database per test file, a browser with cookies, replaced Google and a scripted agent |
 | `scripts` | `verify.mjs`, database helpers, bundle and secret checks, `spikes/` for live providers |
 | `AGENTS.md`, `CLAUDE.md` | Entry points for coding agents; they point to `.agents/` |
-| `docs/adr`, `docs/spikes` | Decisions and provider findings. 0004 (HTTP boundary), 0005 (runs), 0006 (live Google content), 0008 (structure of the API), 0009 (agent loop), 0010 (public trips) and 0011 (one model provider) are built |
+| `docs/adr`, `docs/spikes` | Decisions and provider findings. 0004 (HTTP boundary), 0005 (runs), 0006 (live Google content), 0008 (structure of the API), 0009 (agent loop), 0010 (public trips) and 0012 (Vertex AI `gemini-3.8-flash` `medium` + reasoning summaries) are built |
 | `docs/api-and-agent-notes.md`, `docs/web-and-api.md` | What the API and the real agent must do so the web app keeps working; the second goes screen by screen |
 | `docs/integration.md` | How the web app was connected to the API, what was measured live, and what the reviews changed or declined |
 | `docs/backend-reviews.md` | What two reviewers per part of the backend changed, and what was declined |
@@ -173,10 +173,7 @@ Do not reopen these without a reason from the user.
 
 Full results: `docs/spikes/provider-findings.md`.
 
-- **DeepSeek**: send `reasoning_content` back with every assistant message that came before, or it answers 400. `tool_choice` cannot be
-  forced while it thinks. 402 is an empty balance: do not retry. Thoughts count towards `max_tokens`. JSON mode promises JSON, not its
-  shape. PDF files go through OCR (3 at once at most; a page can come back empty, so it is asked again), pictures
-  straight to the model.
+- **Vertex AI (`gemini-3.8-flash`, `medium`)**: echo non-thought model `parts` verbatim (`functionCall` + opaque `thoughtSignature`) on subsequent turns, or Vertex answers 400. Keep `functionCall.id` / `functionResponse.id` symmetric (only send `functionResponse.id` when the model sent `functionCall.id`). Never mix `functionResponse` and plain `text` in the same `role: 'user'` turn (Vertex answers 400; keep consecutive tool answers in their own `user` turn and any following prompt in a separate `user` turn). Never persist, log, or send `thoughtSignature` to the browser. Structured thought summaries (`includeThoughts: true` on Koper runs only) stream as coalesced `thought.delta` SSE events (sliced without splitting UTF-16 surrogate pairs so Postgres `jsonb` never rejects them). `thinkingLevel` supports `low`, `medium`, `high` (`minimal` is rejected). Arm the 30 s silence timer only after the first response byte arrives, because non-thought multimodal PDF calls routinely think >30 s before streaming. `googleSearch` grounding cannot mix with custom function declarations, often returns `webSearchQueries` + `searchEntryPoint.renderedContent` with `groundingChunks: []`, returns `vertexaisearch.cloud.google.com` redirect URLs (hide that proxy host in UI), and requires rendering `searchEntryPoint.renderedContent` (`searchSuggestionsHtml`) verbatim in a sandboxed iframe. PDFs and images go natively as `inlineData` with `responseJsonSchema`. Strip `maxItems > 40` from JSON schemas. `thoughtsTokenCount` is billed at output rate.
 - **Kiwi MCP** reports failures inside HTTP 200 with `isError: false`. Check `error`, not the result
   count. Most calls failed, so cache, back off and fall back to OTA links. Prices are decimals for the
   whole party.
@@ -196,7 +193,7 @@ Full results: `docs/spikes/provider-findings.md`.
   in `README.md`. PostgreSQL listens on `127.0.0.1:54329`, the web dev server on port 5173.
 - `pnpm db:down` keeps the data volume. Do not add `-v`.
 - `.env` holds the development values. `gcloud` cannot create the Google OAuth web client: that needs Cloud Console.
-- Maps has daily quotas. DeepSeek has none; our own limit is `AI_DAILY_LIMIT_USD`.
+- Maps has daily quotas. Vertex AI has no hard daily cap here; our own limit is `AI_DAILY_LIMIT_USD`.
 
 ## 8. Pitfalls
 
@@ -208,7 +205,7 @@ Full results: `docs/spikes/provider-findings.md`.
   `pnpm db:test:migrate`, or they use the old tables.
 - A unit test measures speed (`diagnose.spec.ts`, 300 ms). It fails when the browser tests run beside it, so run those apart.
 - Never run `tsc` without `--noEmit` in `apps/api`: it puts `.js` files next to the sources, and tests then use those.
-- DeepSeek, Kiwi and Google Maps are reached through `core/web.ts`, which tests replace (`test/support/web.ts`). The reader of files (`test/support/reader.ts`) and the sign-in have doubles of their own.
+- Vertex AI, Kiwi and Google Maps are reached through `core/web.ts`, which tests replace (`test/support/web.ts`). Vertex auth (`ai/cloud-auth.ts`), the reader of files (`test/support/reader.ts`) and the sign-in have doubles of their own.
 - Build `packages/shared` before starting an app, because apps import its compiled output.
 - The lint rule against mock imports does not see dynamic `import()`. The bundle check covers that case.
 - A figure in `Rolling` is read from its hidden copy; tests find that text, not the digits on screen.

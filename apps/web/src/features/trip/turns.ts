@@ -23,12 +23,17 @@ export interface Turn {
   seq: number;
   steps: Step[];
   tools: ToolUse[];
+  /** Streamed Gemini thought summary rounds. Empty when the model sent none. */
+  thoughts: string[];
   text: string;
   /** The model did not answer, and this try comes next. */
   retry: { attempt: number; of: number } | null;
   question: EventData<'ask_user'> | null;
   offers: { offers: Offer[]; source: EventData<'flight_offers'>['source'] } | null;
-  research: EventData<'research_citations'> | null;
+  research: {
+    citations: { title: string; url: string }[];
+    searchSuggestions: string[];
+  } | null;
   approvals: { id: string; reasons: ApprovalReason[]; receipt: StoredReceipt }[];
   receipt: StoredReceipt | null;
   /** The version of the trip that has its last change. */
@@ -50,6 +55,7 @@ export const newTurn = (run: Run): Turn => ({
   seq: 0,
   steps: [],
   tools: [],
+  thoughts: [],
   text: '',
   retry: null,
   question: null,
@@ -132,8 +138,36 @@ export function advance(turn: Turn, event: RunEvent): Turn {
       return { ...next, question: event.data };
     case 'flight_offers':
       return { ...next, offers: event.data };
-    case 'research_citations':
-      return { ...next, research: event.data };
+    case 'research_citations': {
+      const prev = turn.research;
+      const seenUrls = new Set(prev?.citations.map((c) => c.url) ?? []);
+      const citations = [
+        ...(prev?.citations ?? []),
+        ...event.data.citations.filter((c) => !seenUrls.has(c.url) && seenUrls.add(c.url)),
+      ];
+      const searchSuggestions = [...(prev?.searchSuggestions ?? [])];
+      const html = event.data.searchSuggestionsHtml?.trim();
+      if (html && !searchSuggestions.includes(html)) searchSuggestions.push(html);
+      return { ...next, research: { citations, searchSuggestions } };
+    }
+    case 'thought.delta': {
+      const { text, fresh, reset } = event.data;
+      const thoughts = [...turn.thoughts];
+      if (reset) {
+        if (!text) {
+          if (thoughts.length) thoughts.pop();
+        } else if (thoughts.length) {
+          thoughts[thoughts.length - 1] = text;
+        } else {
+          thoughts.push(text);
+        }
+      } else if (fresh || !thoughts.length) {
+        if (text) thoughts.push(text);
+      } else {
+        thoughts[thoughts.length - 1] = `${thoughts.at(-1)!}${text}`;
+      }
+      return { ...next, thoughts };
+    }
     case 'retrying': {
       const { state, attempt, of } = event.data;
       return { ...next, retry: state === 'waiting' ? { attempt, of } : null };
@@ -169,7 +203,8 @@ export function activity(turn: Turn): string {
   if (tool) return tool.text;
   const step = turn.steps.find((s) => s.status === 'active');
   if (step) return /^day \d/i.test(step.label) ? `Planning ${step.label}` : step.label;
-  return turn.text || turn.steps.length ? 'Writing the summary' : 'Thinking';
+  if (turn.text || turn.steps.length) return 'Writing the summary';
+  return latestThoughtHeading(turn) ?? 'Thinking';
 }
 
 const DAY_STEP = /^Day (\d+)$/;
@@ -232,4 +267,95 @@ export const daysIn = (turn: Turn) => turn.steps.some((s) => DAY_STEP.test(s.lab
 export function daysToPlan(turn: Turn | null): ReadonlySet<number> {
   const open = turn?.steps.filter((s) => s.status === 'pending' || s.status === 'active') ?? [];
   return new Set(open.flatMap((s) => /^Day (\d+)$/.exec(s.label)?.slice(1).map(Number) ?? []));
+}
+
+export type ThoughtBlock =
+  { kind: 'p'; text: string } | { kind: 'ul'; items: string[] } | { kind: 'ol'; items: string[] };
+
+export interface ThoughtSection {
+  id: string;
+  title: string | null;
+  blocks: ThoughtBlock[];
+}
+
+const BOLD_HEADING = /^\*\*([^*\n]{2,100})\*\*[:.\s]*(?:\n+([\s\S]*))?$/;
+const UNCLOSED_HEADING = /^\*\*([^*\n]{2,100})$/;
+const BULLET_LINE = /^[-*•]\s+(.+)$/;
+const NUMBERED_LINE = /^\d+[.)]\s+(.+)$/;
+
+function parseBlocks(body: string): ThoughtBlock[] {
+  const blocks: ThoughtBlock[] = [];
+  for (const chunk of body.split(/\n{2,}/)) {
+    const lines = chunk
+      .split('\n')
+      .map((l) => l.trim())
+      .filter(Boolean);
+    if (!lines.length) continue;
+    let i = 0;
+    while (i < lines.length) {
+      if (BULLET_LINE.test(lines[i]!)) {
+        const items: string[] = [];
+        while (i < lines.length && BULLET_LINE.test(lines[i]!)) {
+          items.push(BULLET_LINE.exec(lines[i]!)![1]!.trim());
+          i += 1;
+        }
+        blocks.push({ kind: 'ul', items });
+      } else if (NUMBERED_LINE.test(lines[i]!)) {
+        const items: string[] = [];
+        while (i < lines.length && NUMBERED_LINE.test(lines[i]!)) {
+          items.push(NUMBERED_LINE.exec(lines[i]!)![1]!.trim());
+          i += 1;
+        }
+        blocks.push({ kind: 'ol', items });
+      } else {
+        const para: string[] = [];
+        while (i < lines.length && !BULLET_LINE.test(lines[i]!) && !NUMBERED_LINE.test(lines[i]!)) {
+          para.push(lines[i]!);
+          i += 1;
+        }
+        blocks.push({ kind: 'p', text: para.join('\n') });
+      }
+    }
+  }
+  return blocks;
+}
+
+/** Splits streamed Gemini thought summary rounds into clean titled sections and blocks. */
+export function parseThoughts(rounds: readonly string[]): ThoughtSection[] {
+  const sections: ThoughtSection[] = [];
+  rounds.forEach((raw, r) => {
+    const trimmed = raw.trim();
+    if (!trimmed) return;
+    // Gemini thought summaries typically separate subsections with bold lines (`**Title**`).
+    const parts = trimmed.split(/\n(?=\*\*[^*\n]{2,100}\*\*[:.\s]*(?:\s*$|\s*\n))/);
+    parts.forEach((part, p) => {
+      const block = part.trim();
+      if (!block) return;
+      const match = BOLD_HEADING.exec(block);
+      if (match) {
+        const title = match[1]!.trim().replace(/[:.]+$/, '');
+        const body = (match[2] ?? '').trim();
+        sections.push({ id: `${r}-${p}`, title, blocks: body ? parseBlocks(body) : [] });
+        return;
+      }
+      // Mid-stream partial heading (`**Planning Day 1` before closing `**` arrives).
+      const partial = UNCLOSED_HEADING.exec(block);
+      if (partial) {
+        const title = partial[1]!.trim().replace(/[:.]+$/, '');
+        sections.push({ id: `${r}-${p}`, title, blocks: [] });
+        return;
+      }
+      sections.push({ id: `${r}-${p}`, title: null, blocks: parseBlocks(block) });
+    });
+  });
+  return sections;
+}
+
+/** The latest thought summary heading while Koper is reasoning, if any. */
+export function latestThoughtHeading(turn: Pick<Turn, 'thoughts'>): string | null {
+  const sections = parseThoughts(turn.thoughts);
+  for (let i = sections.length - 1; i >= 0; i--) {
+    if (sections[i]!.title) return sections[i]!.title;
+  }
+  return null;
 }

@@ -1,6 +1,6 @@
 # ADR 0011: One provider for conversation, web research and files
 
-- **Status:** Accepted, checked against the live service
+- **Status:** Superseded by [ADR 0012](0012-vertex-gemini-3-8-flash.md)
 - **Date:** 29 December 2026
 
 ## Context

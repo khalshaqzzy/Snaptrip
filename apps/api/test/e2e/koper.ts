@@ -1,5 +1,11 @@
 import { parseTripPrompt } from '@snaptrip/shared';
-import { fakeChatModel, toolAnswers, type Asked, type Round } from '../support/chat-model.js';
+import {
+  fakeChatModel,
+  textOf,
+  toolAnswers,
+  type Asked,
+  type Round,
+} from '../support/chat-model.js';
 import type { FakeWeb } from '../support/web.js';
 
 type Call = [name: string, input: unknown];
@@ -22,13 +28,13 @@ export function playKoper(web: FakeWeb): void {
   fakeChatModel(web, async (asked) => {
     // Long enough for the page to show that work is going on.
     await wait(500);
-    const { messages } = asked;
-    const opening = messages.findLastIndex(
-      (m) => m.role === 'user' && m.content.includes('Message of the traveler:'),
+    const { contents } = asked;
+    const opening = contents.findLastIndex(
+      (c) => c.role === 'user' && textOf(c).includes('Message of the traveler:'),
     );
-    const said = messages[opening]!.content;
+    const said = textOf(contents[opening]);
     const message = said.split('Message of the traveler:\n').at(-1)!;
-    const round = messages.slice(opening).filter((m) => m.role === 'assistant').length;
+    const round = contents.slice(opening).filter((c) => c.role === 'model').length;
     if (/check my stops/i.test(message)) {
       await wait(1_500);
       return { text: 'Checked your stops' };

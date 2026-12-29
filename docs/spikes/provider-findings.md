@@ -5,13 +5,25 @@ what works, not service levels. No Google Maps content was stored.
 
 | Provider | Decision | Main risk |
 | --- | --- | --- |
-| DeepSeek | Go, for the agent, web research, booking files and the check before publishing | One provider for everything a model does |
-| Vertex AI | No longer used (ADR 0011) | — |
+| Vertex AI (`gemini-3.8-flash`, `medium`) | Go, for the agent, web research, booking files and the check before publishing (ADR 0012) | One provider for everything a model does; no hard daily GCP cap (enforced by `AI_DAILY_LIMIT_USD`) |
+| DeepSeek | No longer used (superseded by ADR 0012) | — |
 | Kiwi MCP | Go, only with cache and fallback | Most calls failed |
 | Google Maps | Go | Regional gaps, listed below |
 | OTA links | Fallback until checked by hand | Scripts are blocked, so no template is verified |
 
-## DeepSeek (`https://api.deepseek.com`)
+## Vertex AI (`global` endpoint, active — ADR 0012)
+
+Checked live on 29 December 2026 via `scripts/spikes/vertex.mjs` over Vertex AI `v1` REST (`streamGenerateContent?alt=sse`, `model=gemini-3.8-flash`, `location=global`, `thinkingLevel=MEDIUM`):
+
+- **Parallel tool calls + thought summaries + `thoughtSignature`:** 2 parallel calls (`edit_trip` with `z.discriminatedUnion` via `parametersJsonSchema` + `search_places`) passed; first streamed thought summary chunk arrived in **2.9 s** (`**Heading**\n\nExplanation`), first tool call at **3.8 s**, total round 1 **4.2 s** (`in=244, out=53, think=193`). Echoing non-thought `parts` verbatim with opaque `thoughtSignature` succeeded on round 2 (`toolConfig.functionCallingConfig.mode = 'NONE'`) in **2.5 s**.
+- **Google Search Grounding (`tools: [{ googleSearch: {} }]`):** Streaming grounding returned 3 grounded chunks, 2 search queries, and `searchEntryPoint.renderedContent` (`widget=true`) in **6.7 s** (first chunk 6.3 s).
+- **Native PDF extraction (`inlineData` + `responseJsonSchema`):** `content/samples/sample-two-bookings.pdf` extracted both bookings (flight + hotel) validly in **9.4 s** (`in=1559, out=304, think=852`) without intermediate OCR.
+- **Schema guardrail:** Earlier live runs rejected `maxItems: 50` on an array of objects with HTTP 400; `ChatModel` strips `maxItems > 40` and `$schema` before sending while Zod enforces exact bounds server-side.
+- **Supported thinking levels:** `LOW`, `MEDIUM` (default), `HIGH`. `MINIMAL` is rejected by `gemini-3.8-flash`.
+
+Earlier comparison results from 27 December 2026 stay below for reference.
+
+## DeepSeek (`https://api.deepseek.com`, no longer used)
 
 Checked live on 28 and 29 December 2026 through the app itself. The numbers are in ADR 0011.
 

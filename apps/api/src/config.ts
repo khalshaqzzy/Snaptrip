@@ -20,10 +20,10 @@ const EnvSchema = z.object({
   GOOGLE_OAUTH_CLIENT_SECRET: z.string().default(''),
   GOOGLE_OAUTH_REDIRECT_URI: z.url().optional(),
 
-  DEEPSEEK_API_KEY: z.string().default(''),
-  DEEPSEEK_BASE_URL: z.url().optional(),
-  DEEPSEEK_MODEL: z.string().optional(),
-  DEEPSEEK_REASONING_EFFORT: z.enum(['none', 'low', 'high', 'max']).optional(),
+  GOOGLE_CLOUD_PROJECT: z.string().default(''),
+  GOOGLE_CLOUD_LOCATION: z.string().optional(),
+  VERTEX_MODEL: z.string().optional(),
+  VERTEX_THINKING_LEVEL: z.enum(['low', 'medium', 'high']).optional(),
 
   GOOGLE_MAPS_SERVER_API_KEY: z.string().default(''),
 
@@ -79,11 +79,11 @@ export function readConfig(env: NodeJS.ProcessEnv) {
       clientSecret: e.GOOGLE_OAUTH_CLIENT_SECRET,
       redirectUri: e.GOOGLE_OAUTH_REDIRECT_URI ?? `${origin}/api/auth/google/callback`,
     },
-    deepseek: {
-      apiKey: e.DEEPSEEK_API_KEY,
-      baseUrl: e.DEEPSEEK_BASE_URL ?? 'https://api.deepseek.com',
-      model: e.DEEPSEEK_MODEL ?? 'deepseek-flash',
-      effort: e.DEEPSEEK_REASONING_EFFORT ?? ('high' as const),
+    vertex: {
+      project: e.GOOGLE_CLOUD_PROJECT,
+      location: e.GOOGLE_CLOUD_LOCATION ?? 'global',
+      model: e.VERTEX_MODEL ?? 'gemini-3.8-flash',
+      thinkingLevel: e.VERTEX_THINKING_LEVEL ?? ('medium' as const),
     },
     mapsKey: e.GOOGLE_MAPS_SERVER_API_KEY,
     kiwiUrl: e.KIWI_MCP_URL ?? 'https://mcp.kiwi.com',

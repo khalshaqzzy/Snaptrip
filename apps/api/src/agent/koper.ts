@@ -40,6 +40,12 @@ const DRAFT_MS = 5 * 60_000;
 /** What it thinks counts as well. */
 const ROUND_TOKENS = 24_000;
 const ANSWER_TOKENS = 10_000;
+/** Coalesce thought summary deltas so PostgreSQL run_events stays lean during long runs. */
+const THOUGHT_FLUSH_MS = 400;
+const THOUGHT_FLUSH_CHARS = 180;
+const THOUGHT_MIN_BREAK_CHARS = 60;
+const THOUGHT_CHUNK_MAX = 4_000;
+const THOUGHT_RUN_CAP = 12_000;
 
 /**
  * One loop: the model asks for tools, gets their answers, and goes on until it writes to the
@@ -112,6 +118,7 @@ export class Koper extends Agent {
   ): Promise<string> {
     const late = performance.now() + (isDraft ? DRAFT_MS : WORK_MS);
     const seen = new Set<string>();
+    const thoughts = new ThoughtRelay(turn);
     let [repairs, cuts, repeats] = [0, 0, 0];
     let unfilled = Infinity;
     for (let round = 1; ; round++) {
@@ -122,7 +129,7 @@ export class Koper extends Agent {
         repeats >= MOST_REPEATS;
       if (forced) messages.push({ role: 'user', content: FINAL_ROUND });
       const last = forced || turn.held;
-      const { message, finish } = await this.ask(turn, messages, !last);
+      const { message, finish } = await this.ask(turn, messages, !last, thoughts);
       if (finish === 'content_filter') {
         throw new SnaptripError('VALIDATION', 'Koper cannot help with this. Try other words');
       }
@@ -166,19 +173,31 @@ export class Koper extends Agent {
     }
   }
 
-  private async ask(turn: Turn, messages: ChatMessage[], mayCall: boolean) {
-    const answer = await this.model.ask({
-      messages,
-      tools: TOOL_SPECS,
-      mayCall,
-      maxTokens: mayCall ? ROUND_TOKENS : ANSWER_TOKENS,
-      userTag: this.keyed.hash('model', turn.ownerId),
-      signal: turn.signal,
-      onRetry: (data) => turn.emit({ type: 'retrying', data }),
-    });
-    turn.tokens.input += answer.usage.input;
-    turn.tokens.output += answer.usage.output;
-    return answer;
+  private async ask(
+    turn: Turn,
+    messages: ChatMessage[],
+    mayCall: boolean,
+    thoughts?: ThoughtRelay,
+  ) {
+    thoughts?.nextRound();
+    try {
+      const answer = await this.model.ask({
+        messages,
+        tools: TOOL_SPECS,
+        mayCall,
+        maxTokens: mayCall ? ROUND_TOKENS : ANSWER_TOKENS,
+        userTag: this.keyed.hash('model', turn.ownerId),
+        signal: turn.signal,
+        ...(thoughts && { onThought: (delta, reset) => thoughts.push(delta, reset) }),
+        onRetry: (data) => turn.emit({ type: 'retrying', data }),
+      });
+      await thoughts?.flush();
+      turn.tokens.input += answer.usage.input;
+      turn.tokens.output += answer.usage.output;
+      return answer;
+    } finally {
+      thoughts?.clearPending();
+    }
   }
 
   /** Amounts come from the plan. One that does not is put right, or else left out. */
@@ -255,6 +274,8 @@ export class Koper extends Agent {
       messages: calls.map((call) => ({
         role: 'tool',
         tool_call_id: call.id,
+        ...(call.modelId !== undefined && { modelId: call.modelId }),
+        name: call.function.name,
         content: answers.get(call)!,
       })),
     };
@@ -389,4 +410,115 @@ function declined(doc: TripDocument, ops: TripOp[], tools: Toolbox): string {
     return what;
   });
   return [...new Set(words)].join('; ');
+}
+
+/**
+ * Coalesces streamed Gemini thought summary chunks into compact `thought.delta` events so
+ * `run_events` does not incur a PostgreSQL write per token. Never touches opaque signatures.
+ */
+export class ThoughtRelay {
+  private buffer = '';
+  private emitted = 0;
+  private fresh = true;
+  private resetNext = false;
+  private lastFlush = 0;
+  private roundEmitted = 0;
+
+  constructor(private readonly turn: Pick<Turn, 'emit'>) {}
+
+  nextRound(): void {
+    this.buffer = '';
+    this.fresh = true;
+    this.resetNext = false;
+    this.roundEmitted = 0;
+    this.lastFlush = performance.now();
+  }
+
+  clearPending(): void {
+    this.buffer = '';
+  }
+
+  async push(delta: string, reset = false): Promise<void> {
+    if (reset) {
+      this.buffer = '';
+      if (this.roundEmitted > 0) {
+        this.emitted = Math.max(0, this.emitted - this.roundEmitted);
+        this.roundEmitted = 0;
+        this.resetNext = true;
+      }
+      if (!delta) return;
+    }
+    if (!delta || this.emitted >= THOUGHT_RUN_CAP) return;
+    this.buffer += delta;
+    const now = performance.now();
+    const shouldFlush =
+      this.buffer.length >= THOUGHT_FLUSH_CHARS ||
+      (this.buffer.length >= THOUGHT_MIN_BREAK_CHARS && this.buffer.includes('\n\n')) ||
+      now - this.lastFlush >= THOUGHT_FLUSH_MS;
+    if (shouldFlush) await this.flush();
+  }
+
+  async flush(): Promise<void> {
+    if (!this.buffer) {
+      // A retry that produced zero thought chunks still has to clear the failed attempt's text.
+      if (this.resetNext) {
+        this.resetNext = false;
+        this.fresh = true;
+        await this.turn.emit({ type: 'thought.delta', data: { text: '', reset: true } });
+      }
+      return;
+    }
+    const remaining = THOUGHT_RUN_CAP - this.emitted;
+    if (remaining <= 0) {
+      this.buffer = '';
+      if (this.resetNext) {
+        this.resetNext = false;
+        this.fresh = true;
+        await this.turn.emit({ type: 'thought.delta', data: { text: '', reset: true } });
+      }
+      return;
+    }
+    let text = safeSlice(this.buffer, remaining, this.buffer.length > remaining);
+    this.buffer = '';
+    if (!text) {
+      if (this.resetNext) {
+        this.resetNext = false;
+        this.fresh = true;
+        await this.turn.emit({ type: 'thought.delta', data: { text: '', reset: true } });
+      }
+      return;
+    }
+    while (text.length > 0) {
+      const piece = safeSlice(text, THOUGHT_CHUNK_MAX, false);
+      if (!piece) break;
+      text = text.slice(piece.length);
+      const data: { text: string; fresh?: boolean; reset?: boolean } = { text: piece };
+      if (this.resetNext) {
+        data.reset = true;
+        this.resetNext = false;
+        this.fresh = false;
+      } else if (this.fresh) {
+        data.fresh = true;
+        this.fresh = false;
+      }
+      await this.turn.emit({ type: 'thought.delta', data });
+      this.emitted += piece.length;
+      this.roundEmitted += piece.length;
+      this.lastFlush = performance.now();
+    }
+  }
+}
+
+/** Slices without splitting a UTF-16 surrogate pair (which PostgreSQL jsonb rejects with 22P05). */
+function safeSlice(text: string, max: number, trimBoundary: boolean): string {
+  if (text.length <= max) return text;
+  let end = max;
+  // High surrogate at the cut point would leave an unpaired code unit.
+  const code = text.charCodeAt(end - 1);
+  if (code >= 0xd800 && code <= 0xdbff) end -= 1;
+  if (trimBoundary && end > 40) {
+    const breakAt = Math.max(text.lastIndexOf('\n\n', end), text.lastIndexOf(' ', end));
+    if (breakAt > end * 0.7) end = breakAt;
+  }
+  return text.slice(0, Math.max(0, end));
 }
