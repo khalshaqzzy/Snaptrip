@@ -154,12 +154,12 @@ The suitcase (Indonesian: *koper*) is the brand mark and the face of the assista
 
 ### The conversation
 
-- Koper opens beside the plan from 1024 px. Plan, map and Koper stand side by side from 1440 px; below
-  that the map becomes a view of its own while Koper is open. On tablets Koper lies over a dimmed page. Closed, its latest word waits in the
-  attention slot, and a dot on its face says there is news.
+- Koper opens beside the plan from 1024 px, with the workspace padding gliding in sync with its 260 ms slide. Plan, map and Koper stand side by side from 1440 px; below
+  that the map becomes a view of its own while Koper is open. On tablets Koper lies over a dimmed, subtly blurred page. Closed, its latest word waits in the
+  attention slot, and a dot on its face (matched to the ink or paper ring behind it) says there is news while keeping its asking expression whenever an approval waits.
 - While it plans, its steps are a route. The line is grey for the preparations and takes the colour of each day
   after that, and a knob marks where it is. A step is an empty circle, then a ring that turns around its object, then
-  the object itself with what came out of it: a day shows its date, its stops as objects and its cost. A day is done once
+  the object itself with what came out of it: a day shows its date, its stops as objects (with `+N` when more than five) and its cost, and clicking a completed day jumps straight to it in the plan. A day is done once
   its stops are on the page, never half of them first. What is done turns grey while the work goes on. The step under way
   says what limits it (“Back in time for the 18:10 flight”). What it looks up stands under the step, up to three at a
   time. Trips longer than a week group the days that are far from the one under way.
@@ -200,7 +200,7 @@ The suitcase (Indonesian: *koper*) is the brand mark and the face of the assista
   does not say.
 - What still does not fit after a turn stands under it, each with its fix. Koper only smiles when the
   days it touched work, and an older answer keeps that look for as long as it is true. The plan moves to the changed day and marks the new stops for a moment.
-- An approval asks one question as its title (“Move your booked flight?”), then shows old and new. When
+- An approval asks one question as its title (“Move your booked flight?”), then shows each affected stop on its own crisp white card row with its object, day badge, protection cue (locked, booked, or your price), and old → new values. When
   the change breaks something, “Work around it” is the main button and approving is second.
 - An open approval is never buried: a line above the message box names it once its card is out of view, and
   the attention slot shows it before anything newer. Many stops with one cause are named in one warning.
@@ -212,8 +212,8 @@ The suitcase (Indonesian: *koper*) is the brand mark and the face of the assista
 - Stop is always in reach. It is the send button, which turns into Stop during a run and widens to “Stop and send” when
   there are words to send. Beside the composer input sits a quick attach button for booking files, and a scoped stop/day pill shows its day badge and object accent.
 - Before there is a plan, Koper's question is the page, with a photo for each place, and the panel stays away.
-- On a phone the strip under the trip has one height from the first frame to the answer: the step, and under it what is
-  being looked up. The plan below never moves because of it.
+- On a phone the strip under the trip has one height from the first frame to the answer: the step (or active tool / live reasoning heading on follow-up turns), and under it what is
+  being looked up, tinted in `warn-wash` when an approval waits. The plan below never moves because of it.
 
 ### Choosing and booking
 

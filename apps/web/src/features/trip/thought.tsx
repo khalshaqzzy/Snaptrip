@@ -59,10 +59,10 @@ function InlineText({ text }: { text: string }): ReactNode {
 
 function edgeMask(top: boolean, bottom: boolean): string | undefined {
   if (top && bottom) {
-    return 'linear-gradient(to bottom, transparent, black 18px, black calc(100% - 18px), transparent)';
+    return 'linear-gradient(to bottom, transparent, black 14px, black calc(100% - 14px), transparent)';
   }
-  if (top) return 'linear-gradient(to bottom, transparent, black 18px, black 100%)';
-  if (bottom) return 'linear-gradient(to bottom, black 0%, black calc(100% - 18px), transparent)';
+  if (top) return 'linear-gradient(to bottom, transparent, black 14px, black 100%)';
+  if (bottom) return 'linear-gradient(to bottom, black 0%, black calc(100% - 14px), transparent)';
   return undefined;
 }
 
@@ -77,10 +77,13 @@ export function ThoughtPanel({
   turn,
   working,
   headline,
+  compact = false,
 }: {
   turn: Turn;
   working: boolean;
   headline?: string | null;
+  /** Shares vertical room with the live `Route` timeline during multi-day planning. */
+  compact?: boolean;
 }) {
   const triggerId = useId();
   const panelId = useId();
@@ -169,6 +172,7 @@ export function ThoughtPanel({
   );
 
   const toggle = () => {
+    if (!hasVisibleBody) return;
     userToggled.current = true;
     setOpen((prev) => !prev);
   };
@@ -185,10 +189,10 @@ export function ThoughtPanel({
   return (
     <div
       className={cx(
-        'transition-[background-color,border-color,padding] duration-220 ease-settle',
+        'rounded-xl border transition-[background-color,border-color,box-shadow,padding] duration-220 ease-settle',
         live
-          ? 'rounded-xl border border-rule bg-paper px-3 py-2 shadow-card'
-          : 'border-transparent',
+          ? 'border-rule bg-paper px-3 py-2 shadow-card'
+          : 'border-transparent px-0 py-0 shadow-none',
       )}
     >
       <button
@@ -198,7 +202,7 @@ export function ThoughtPanel({
         aria-controls={panelId}
         onClick={toggle}
         className={cx(
-          'hit flex items-center gap-1.5 rounded-sm text-left text-sm transition-colors',
+          'group hit flex items-center gap-1.5 rounded-sm text-left text-sm transition-colors',
           live ? 'w-full font-medium text-ink' : 'animate-swap text-slate hover:text-ink',
         )}
       >
@@ -206,8 +210,10 @@ export function ThoughtPanel({
           weight="fill"
           aria-hidden
           className={cx(
-            'size-3.5 shrink-0',
-            live ? 'animate-breathe text-koper motion-reduce:animate-none' : 'text-edge',
+            'size-3.5 shrink-0 transition-colors',
+            live
+              ? 'animate-breathe text-koper motion-reduce:animate-none'
+              : 'text-slate/75 group-hover:text-koper',
           )}
         />
         <span className={cx('min-w-0', live && 'flex-1 truncate')}>
@@ -217,8 +223,9 @@ export function ThoughtPanel({
           weight="bold"
           aria-hidden
           className={cx(
-            'size-3 shrink-0 text-slate transition-transform duration-180',
+            'size-3 shrink-0 text-slate transition-[transform,opacity] duration-180',
             open && hasVisibleBody && 'rotate-180',
+            !hasVisibleBody && 'opacity-0',
           )}
         />
       </button>
@@ -233,7 +240,11 @@ export function ThoughtPanel({
             style={mask ? { maskImage: mask, WebkitMaskImage: mask } : undefined}
             className={cx(
               'overflow-y-auto pr-1 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-koper',
-              live ? 'max-h-32' : 'max-h-72 rounded-xl bg-mist px-3 py-2.5',
+              live
+                ? compact
+                  ? 'max-h-24'
+                  : 'max-h-40'
+                : 'max-h-72 rounded-xl bg-mist px-3 py-2.5',
             )}
           >
             <ThoughtList

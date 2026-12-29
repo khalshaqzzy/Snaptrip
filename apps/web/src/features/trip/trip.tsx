@@ -10,6 +10,7 @@ import {
   PlusIcon,
   ShareNetworkIcon,
   SlidersHorizontalIcon,
+  SparkleIcon,
   WalletIcon,
   WarningCircleIcon,
   XIcon,
@@ -88,7 +89,15 @@ import {
   useKoper,
   type Koper as KoperState,
 } from './runs.js';
-import { activity, daysIn, daysToPlan, isWorking, routeOf, type Turn } from './turns.js';
+import {
+  activity,
+  daysIn,
+  daysToPlan,
+  isWorking,
+  latestThoughtHeading,
+  routeOf,
+  type Turn,
+} from './turns.js';
 import { dayNumber } from './when.js';
 import { TripForGuests, TripUnavailable } from './unavailable.js';
 
@@ -257,7 +266,12 @@ function Desk({
 
   return (
     <TripContext value={trip}>
-      <div className={cx('min-h-dvh', talking && 'lg:pr-100')}>
+      <div
+        className={cx(
+          'min-h-dvh lg:transition-[padding-right] lg:duration-260 lg:ease-settle',
+          talking && 'lg:pr-100',
+        )}
+      >
         <Bar
           tripId={tripId}
           view={view}
@@ -334,16 +348,17 @@ function Desk({
           )}
         </main>
         {!question && (!coming || known) && <Dock view={view} koper={koper} />}
-        {talking && (
-          <div
-            aria-hidden
-            className="fixed inset-0 z-40 animate-fade bg-ink/25 max-md:hidden lg:hidden"
-            onClick={() => setDesk({ koper: false })}
-          />
-        )}
+        <div
+          aria-hidden
+          className={cx(
+            'fixed inset-0 z-40 bg-ink/25 backdrop-blur-[2px] transition-opacity duration-260 ease-settle max-md:hidden lg:hidden',
+            talking ? 'opacity-100' : 'pointer-events-none opacity-0',
+          )}
+          onClick={() => setDesk({ koper: false })}
+        />
         <div
           className={cx(
-            'fixed inset-y-0 right-0 z-40 w-full border-l border-ink/8 bg-paper duration-260 ease-settle md:w-100',
+            'fixed inset-y-0 right-0 z-40 w-full bg-paper duration-260 ease-settle md:w-100 md:border-l md:border-ink/8',
             // Visible at once when it opens, so the message box can take the focus.
             talking
               ? 'max-lg:shadow-lift transition-transform'
@@ -572,7 +587,7 @@ function Bar({
             title={`Ask Koper (${mod}K)`}
             aria-expanded={koper}
             data-opens-koper
-            icon={<KoperFace koper={state} />}
+            icon={<KoperFace koper={state} onInk />}
             onClick={() => askKoper('')}
           >
             Ask Koper
@@ -1098,6 +1113,8 @@ function KoperNews({
   const working = isWorking(turn);
   const step = turn.steps.find((s) => s.status === 'active');
   const looking = turn.tools.findLast((t) => t.step === step?.id);
+  const runningTool = turn.tools.findLast((t) => t.state === 'running');
+  const thought = latestThoughtHeading(turn);
   const failed = turn.end?.status === 'failed';
   const cut = turn.end?.status === 'interrupted';
   const text = lost
@@ -1119,7 +1136,8 @@ function KoperNews({
       id="koper-strip"
       className={cx(
         // As high while Koper works as after it, so the plan below stays where it is.
-        'relative mt-2.5 flex min-h-15.5 items-center gap-x-2.5 overflow-hidden rounded-xl bg-paper pr-2 pl-3 shadow-card',
+        'relative mt-2.5 flex min-h-15.5 items-center gap-x-2.5 overflow-hidden rounded-xl pr-2 pl-3 shadow-card transition-colors duration-220',
+        pending && !working ? 'bg-warn-wash/70 ring-1 ring-warn/25 ring-inset' : 'bg-paper',
         working && turn.steps.length > 0 ? 'pt-1 pb-3' : 'py-1 sm:py-1.5',
       )}
     >
@@ -1152,17 +1170,31 @@ function KoperNews({
               <span className="block truncate text-xs leading-4.5 text-slate">
                 {turn.retry && !lost ? retryText(turn.retry) : 'Koper may be done by now'}
               </span>
+            ) : step ? (
+              <span
+                aria-hidden
+                className="flex items-center gap-1.5 text-xs leading-4.5 text-slate"
+              >
+                {looking && <ToolDot state={looking.state} />}
+                <Swap className="truncate">
+                  {looking?.text ?? (/^day/i.test(step.label) ? 'Choosing stops' : 'Working on it')}
+                </Swap>
+              </span>
             ) : (
-              step && (
+              (runningTool || (thought && thought.toLowerCase() !== text.toLowerCase())) && (
                 <span
                   aria-hidden
                   className="flex items-center gap-1.5 text-xs leading-4.5 text-slate"
                 >
-                  {looking && <ToolDot state={looking.state} />}
-                  <Swap className="truncate">
-                    {looking?.text ??
-                      (/^day/i.test(step.label) ? 'Choosing stops' : 'Working on it')}
-                  </Swap>
+                  {runningTool ? (
+                    <ToolDot state={runningTool.state} />
+                  ) : (
+                    <SparkleIcon
+                      weight="fill"
+                      className="size-3 shrink-0 animate-breathe text-koper motion-reduce:animate-none"
+                    />
+                  )}
+                  <Swap className="truncate">{runningTool ? runningTool.text : thought!}</Swap>
                 </span>
               )
             )}
@@ -1198,7 +1230,14 @@ function KoperNews({
           // A first plan changed nothing yet.
           turn.receipt?.changes.some((c) => c.entity === 'item' && c.action !== 'added') ||
           !turn.steps.length ? (
-            'See changes'
+            onDismiss ? (
+              <span>
+                <span className="max-sm:sr-only">See </span>
+                <span className="max-sm:capitalize">changes</span>
+              </span>
+            ) : (
+              'See changes'
+            )
           ) : (
             'Details'
           )
@@ -1317,7 +1356,7 @@ const VIEWS = [
 ] as const;
 
 /** Koper's face where its panel is opened: working, waiting for an answer, or with news. */
-function KoperFace({ koper }: { koper: KoperState }) {
+function KoperFace({ koper, onInk = false }: { koper: KoperState; onInk?: boolean }) {
   const approvals = useApprovals().data;
   const last = koper.turns.at(-1);
   const open = useDesk((s) => s.koper);
@@ -1325,9 +1364,14 @@ function KoperFace({ koper }: { koper: KoperState }) {
   const news = !open && (koper.unseen !== null || (asks && !koper.active));
   return (
     <span className="relative">
-      <Koper mood={moodOf(koper, asks && koper.unseen !== null)} className="size-6" />
+      <Koper mood={moodOf(koper, asks)} className="size-6" />
       {news && (
-        <span className="absolute -top-0.5 -right-0.5 size-2.5 rounded-full bg-signal ring-2 ring-paper">
+        <span
+          className={cx(
+            'absolute -top-0.5 -right-0.5 size-2.5 rounded-full bg-signal ring-2',
+            onInk ? 'ring-ink' : 'ring-paper',
+          )}
+        >
           <span className="sr-only">New message</span>
         </span>
       )}

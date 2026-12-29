@@ -1,8 +1,8 @@
-import { CaretUpIcon } from '@phosphor-icons/react';
+import { CaretUpIcon, XIcon } from '@phosphor-icons/react';
 import { useEffect, useRef, useState } from 'react';
 import { dateSpan } from '../../lib/format.js';
-import { Button } from '../../ui/button.js';
-import { cx } from '../../ui/cx.js';
+import { Button, IconButton } from '../../ui/button.js';
+import { cx, dayClass } from '../../ui/cx.js';
 import { Reveal, Swap } from '../../ui/motion.js';
 import { Obj } from '../../ui/objects.js';
 import { focusHome } from '../../ui/overlay.js';
@@ -10,6 +10,7 @@ import { Rolling } from '../../ui/rolling.js';
 import { askKoper } from './ask.js';
 import { openDialog, useTrip, type Trip } from './context.js';
 import { keepSettled, tasksOf, type Task } from './left.js';
+import { dayNumber } from './when.js';
 
 /** What each trip's list showed last, for when the panel was closed in between. */
 const seen = new Map<string, Task[]>();
@@ -26,54 +27,90 @@ export function LeftBar({ shown }: { shown: boolean }) {
     seen.set(trip.id, before.current);
   });
   const [open, setOpen] = useState(false);
+  const [dismissed, setDismissed] = useState(false);
+  const [scrollable, setScrollable] = useState(false);
   const bar = useRef<HTMLElement>(null);
+  const scroller = useRef<HTMLUListElement>(null);
   const inside = useRef(false);
   const done = tasks.filter((t) => t.done).length;
   const next = tasks.find((t) => !t.done);
   // Nothing to celebrate about a trip that was finished before.
   const [begun, setBegun] = useState(false);
   if (next && !settling && !begun) setBegun(true);
+  if (next && dismissed) setDismissed(false);
   // A button that did its work is gone, so the keyboard goes on with what is next.
   useEffect(() => {
     if (!inside.current || document.activeElement !== document.body) return;
     focusHome(bar.current);
   }, [done]);
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el || !open) return;
+    const check = () => setScrollable(el.scrollHeight > el.clientHeight + 1);
+    check();
+    const observer = new ResizeObserver(check);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [open, tasks.length]);
   // While Koper works it steps aside, but it remembers what was open to see it settled.
-  if (!shown || settling || !begun || !tasks.length) return null;
+  if (!shown || settling || !begun || !tasks.length || (!next && dismissed)) return null;
   return (
     <section
       ref={bar}
       data-home
       aria-label="Left for you"
-      className="shrink-0 border-t border-rule"
+      className="shrink-0 border-t border-rule bg-mist/60"
       onFocus={() => (inside.current = true)}
       onBlur={(e) => e.relatedTarget && (inside.current = false)}
     >
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-        className="flex min-h-10 w-full items-center gap-2 px-3 text-left text-sm transition-colors hover:bg-mist focus-visible:-outline-offset-2 md:px-4"
-      >
-        <Ring part={done / tasks.length} />
-        <span className="shrink-0 font-semibold">{next ? 'Left for you' : 'All set'}</span>
-        <span className="min-w-0 flex-1 truncate text-slate">
-          {!open && <Swap>{next ? next.label : 'Everything is booked'}</Swap>}
-        </span>
-        <span className="shrink-0 text-slate">
-          <Rolling>{`${done} of ${tasks.length}`}</Rolling>
-        </span>
-        <CaretUpIcon
-          weight="bold"
-          aria-hidden
+      <div className="flex items-center">
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
           className={cx(
-            'size-3 shrink-0 text-slate transition-transform duration-180',
-            open && 'rotate-180',
+            'flex min-h-10 min-w-0 flex-1 items-center gap-2 pl-3 text-left text-sm transition-colors hover:bg-well/60 focus-visible:-outline-offset-2 md:pl-4',
+            next ? 'pr-3 md:pr-4' : 'pr-2',
           )}
-        />
-      </button>
+        >
+          <Ring part={done / tasks.length} />
+          <span className={cx('shrink-0 font-semibold', !next && 'text-ok')}>
+            {next ? 'Left for you' : 'All set'}
+          </span>
+          <span className="min-w-0 flex-1 truncate text-slate">
+            {!open && <Swap>{next ? next.label : 'Everything is booked'}</Swap>}
+          </span>
+          <span className="shrink-0 text-slate">
+            <Rolling>{`${done} of ${tasks.length}`}</Rolling>
+          </span>
+          <CaretUpIcon
+            weight="bold"
+            aria-hidden
+            className={cx(
+              'size-3 shrink-0 text-slate transition-transform duration-180',
+              open && 'rotate-180',
+            )}
+          />
+        </button>
+        {!next && (
+          <IconButton
+            size="sm"
+            label="Dismiss checklist"
+            className="mr-1.5 text-slate hover:text-ink md:mr-2.5"
+            onClick={() => setDismissed(true)}
+          >
+            <XIcon weight="bold" />
+          </IconButton>
+        )}
+      </div>
       <Reveal open={open}>
-        <ul className="max-h-[40dvh] overflow-y-auto px-2 pb-2 md:px-3">
+        <ul
+          ref={scroller}
+          role={scrollable ? 'region' : undefined}
+          aria-label={scrollable ? 'Tasks left for you' : undefined}
+          tabIndex={scrollable ? 0 : undefined}
+          className="max-h-[40dvh] overflow-y-auto px-2 pb-2 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ink md:px-3"
+        >
           {tasks.map((t) => (
             <Row key={t.id} task={t} next={t === next} trip={trip} />
           ))}
@@ -92,13 +129,26 @@ function Row({ task, next, trip }: { task: Task; next: boolean; trip: Trip }) {
     'data-home-first': next ? '' : undefined,
   } as const;
   const dates = doc.brief.dates.value;
+  const fillDay = at.kind === 'fill' ? dayNumber(doc, at.dayId) : 0;
   return (
     <li className="flex min-h-10 items-center gap-2 rounded-lg px-1 text-sm">
       <Check done={done} />
-      <Obj
-        name={task.object}
-        className={cx('size-6 shrink-0 transition-opacity duration-280', done && 'opacity-45')}
-      />
+      {fillDay > 0 ? (
+        <span
+          className={cx(
+            dayClass(fillDay),
+            'grid size-6 shrink-0 place-items-center rounded-xs bg-tint transition-opacity duration-280',
+            done && 'opacity-45',
+          )}
+        >
+          <Obj name={task.object} className="size-4.5" />
+        </span>
+      ) : (
+        <Obj
+          name={task.object}
+          className={cx('size-6 shrink-0 transition-opacity duration-280', done && 'opacity-45')}
+        />
+      )}
       <span className="min-w-0 flex-1 leading-4.5">
         <span className={cx('font-medium transition-colors duration-280', done && 'text-slate')}>
           {done ? task.settled : task.label}

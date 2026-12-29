@@ -128,6 +128,43 @@ const TICK_MS = 28;
 /** However much arrives at once, it is all on screen within this time. */
 const CATCH_UP_MS = 600;
 
+/** Removes an unclosed trailing `**` delimiter while text is still streaming. */
+function cleanBold(text: string): string {
+  if ((text.match(/\*\*/g)?.length ?? 0) % 2 === 1) {
+    const idx = text.lastIndexOf('**');
+    return text.slice(0, idx) + text.slice(idx + 2);
+  }
+  return text;
+}
+
+interface StreamWord {
+  word: string;
+  bold: boolean;
+  index: number;
+}
+
+/** Splits an answer into paragraphs and bold-aware words so streaming keeps paragraph rhythm. */
+function parseStream(text: string): { paragraphs: StreamWord[][]; total: number } {
+  const raw = cleanBold(text.trimStart());
+  let index = 0;
+  const paragraphs = raw
+    .split(/\n{2,}/)
+    .map((para) => {
+      const words: StreamWord[] = [];
+      for (const part of para.split(/(\*\*[^*\n]+\*\*)/g)) {
+        if (!part) continue;
+        const bold = part.startsWith('**') && part.endsWith('**') && part.length > 4;
+        const content = bold ? part.slice(2, -2) : part;
+        for (const word of content.match(/\S+\s*/g) ?? []) {
+          words.push({ word, bold, index: index++ });
+        }
+      }
+      return words;
+    })
+    .filter((p) => p.length > 0);
+  return { paragraphs, total: index };
+}
+
 /**
  * An answer while it is being written. Whole words fade in, at a pace that does not depend on how
  * the network happened to cut the text. An answer from before is shown at once.
@@ -148,8 +185,7 @@ export function Stream({
   onShown?: () => void;
   className?: string;
 }) {
-  const words = text.trimStart().match(/\S+\s*/g) ?? [];
-  const total = words.length;
+  const { paragraphs, total } = parseStream(text);
   const [start] = useState(
     live && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : total,
   );
@@ -167,14 +203,26 @@ export function Stream({
   }, [shown, total, wait]);
   if (!shown) return null;
   return (
-    <p className={cx('whitespace-pre-line', className)}>
-      {words.slice(0, start).join('')}
-      {words.slice(start, shown).map((word, i) => (
-        <span key={i} className="animate-fade">
-          {word}
-        </span>
-      ))}
-    </p>
+    <div className={cx('space-y-2 leading-[1.45] text-ink/88', className)}>
+      {paragraphs.map((para, pIdx) => {
+        const visible = para.filter((w) => w.index < shown);
+        if (!visible.length) return null;
+        return (
+          <p key={pIdx} className="whitespace-pre-line">
+            {visible.map(({ word, bold, index }) => {
+              const cls = cx(index >= start && 'animate-fade', bold && 'font-semibold text-ink');
+              return cls ? (
+                <span key={index} className={cls}>
+                  {word}
+                </span>
+              ) : (
+                word
+              );
+            })}
+          </p>
+        );
+      })}
+    </div>
   );
 }
 
