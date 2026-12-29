@@ -168,7 +168,7 @@ export function BudgetView() {
               {filter === 'open' ? 'Everything is booked.' : 'Nothing here yet.'}
             </p>
           ) : (
-            <div className="mt-3 grid gap-3 @min-[38rem]:grid-cols-2">
+            <div key={filter} className="mt-3 grid animate-view-in gap-3 @min-[38rem]:grid-cols-2">
               {filter === 'open' && (
                 <p className="px-1 text-sm text-slate @min-[38rem]:col-span-2">
                   Flights and the stay need a booking. Most other stops can be paid when you are

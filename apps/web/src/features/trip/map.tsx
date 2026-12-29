@@ -182,7 +182,8 @@ function Loaded({ full, mapId, onFail }: { full: boolean; mapId: string; onFail:
         clickableIcons={false}
         gestureHandling={full ? 'greedy' : 'cooperative'}
         onClick={() => setDesk({ open: null })}
-        className="absolute inset-0"
+        style={{ width: '100%', height: '100%' }}
+        className="absolute inset-0 size-full"
       >
         {pins.map((p) => (
           <StopPin key={p.item.id} pin={p} active={p.day === day} />
@@ -263,11 +264,11 @@ function StopPin({ pin, active }: { pin: Pin; active: boolean }) {
             </span>
           </span>
         ) : number === undefined ? (
-          <span className="grid size-8 place-items-center rounded-full bg-paper shadow-float ring-2 ring-deep">
+          <span className="grid size-8 place-items-center rounded-full bg-paper shadow-float ring-2 ring-deep transition-transform duration-150 ease-settle hover:scale-110">
             <Obj name={objectFor(item.label, item.type)} className="size-5.5" />
           </span>
         ) : (
-          <span className="grid size-7.5 place-items-center rounded-full bg-deep text-sm font-semibold text-white shadow-float ring-2 ring-white">
+          <span className="grid size-7.5 place-items-center rounded-full bg-deep text-sm font-semibold text-white shadow-float ring-2 ring-white transition-transform duration-150 ease-settle hover:scale-110">
             {number}
           </span>
         )}
@@ -336,6 +337,8 @@ function DayLine({ day, pins }: { day: number; pins: readonly Pin[] }) {
 function Camera({ day, pins, empty }: { day: number; pins: readonly Pin[]; empty: boolean }) {
   const map = useMap();
   const [free, setFree] = useState(false);
+  const freeRef = useRef(false);
+  freeRef.current = free;
   const latest = useRef(pins);
   latest.current = pins;
   const where = pins.map((p) => `${p.at.lat},${p.at.lng}`).join('|');
@@ -343,6 +346,8 @@ function Camera({ day, pins, empty }: { day: number; pins: readonly Pin[]; empty
   const frame = () => {
     const list = latest.current;
     if (!map || !list.length) return;
+    const div = map.getDiv();
+    if (div.offsetWidth === 0 || div.offsetHeight === 0) return;
     const bounds = new google.maps.LatLngBounds();
     for (const p of list) bounds.extend(p.at);
     if (list.length === 1) {
@@ -352,12 +357,42 @@ function Camera({ day, pins, empty }: { day: number; pins: readonly Pin[]; empty
   };
   useEffect(() => {
     setFree(false);
+    freeRef.current = false;
     frame();
     // A new day or a changed place reframes; hovering and selecting never do.
   }, [map, day]);
   useEffect(() => {
-    if (!free) frame();
-  }, [where]);
+    if (!freeRef.current) frame();
+  }, [map, where]);
+  // Re-measure and re-frame when the map returns from `hidden` or resizes (e.g. Koper drawer toggle).
+  useEffect(() => {
+    if (!map) return;
+    const div = map.getDiv();
+    let prevW = div.offsetWidth;
+    let prevH = div.offsetHeight;
+    let raf = 0;
+    const observer = new ResizeObserver((entries) => {
+      const rect = entries[0]?.contentRect;
+      if (!rect) return;
+      const w = Math.round(rect.width);
+      const h = Math.round(rect.height);
+      const revealed = (prevW === 0 || prevH === 0) && w > 0 && h > 0;
+      const resized = w > 0 && h > 0 && (Math.abs(w - prevW) >= 8 || Math.abs(h - prevH) >= 8);
+      prevW = w;
+      prevH = h;
+      if (!revealed && !resized) return;
+      google.maps.event.trigger(map, 'resize');
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => {
+        if (!freeRef.current) frame();
+      });
+    });
+    observer.observe(div);
+    return () => {
+      cancelAnimationFrame(raf);
+      observer.disconnect();
+    };
+  }, [map]);
   useEffect(() => {
     if (!map) return;
     const listener = map.addListener('dragstart', () => setFree(true));

@@ -1,7 +1,7 @@
 # Session Handoff — Snaptrip
 
-**Updated:** 29 December 2026 · **Branch:** `t3/plan-phase-8-9-deployment` ·
-**Scope of session:** Completed Phase 8 containerization & local production parity (`verify-local-stack.sh`), provisioned & bootstrapped GCP production VM (`e2-standard-2`, 8 GB RAM, 80 GB SSD, `asia-southeast2-a`, static IP, attached Vertex AI SA), created restricted production Maps API keys, configured GitHub Actions CI/CD (`ci.yml` + `deploy.yml`) and GitHub Environment `production` secrets/variables, and documented keys/permissions & deployment architecture (ADR 0002, ADR 0013).
+**Updated:** 29 December 2026 · **Branch:** `feat/maps-fix-and-ux-polish` (merged to `main`) ·
+**Scope of session:** Fixed production Google Maps blank/partial-tile loading (updated Caddy CSP for Google Maps JS v3 Vector Maps/`mapId` + added `ResizeObserver` resize/re-frame & explicit sizing in `TripMap`), redesigned the non-photo trip title card (`TripHead`) with a high-contrast day-harmonized `trip-hero` surface, day-colour spectrum + pace eyebrow bar, destination object accent, and topographic contour motif, and added smooth cross-page View Transitions and workspace micro-interactions (`view-in`, sticky header title reveal, card/row hover elevation).
 
 ## State
 

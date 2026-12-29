@@ -38,7 +38,7 @@ function SaveButton({ entry, className }: { entry: FeedEntry; className: string 
 /** The whole card opens the story; the save button stays on top of it. */
 const cover = 'after:absolute after:inset-0 after:rounded-[inherit] focus-visible:outline-none';
 const shell =
-  'group relative flex min-w-0 scroll-mt-36 flex-col rounded-xl p-1.5 transition-shadow duration-200 has-[a:focus-visible]:outline-2 has-[a:focus-visible]:outline-offset-2 has-[a:focus-visible]:outline-ink';
+  'group relative flex min-w-0 scroll-mt-36 flex-col rounded-xl p-1.5 transition-[box-shadow,transform] duration-200 ease-settle hover:-translate-y-0.5 active:scale-[0.99] has-[a:focus-visible]:outline-2 has-[a:focus-visible]:outline-offset-2 has-[a:focus-visible]:outline-ink';
 
 export function FeedCard({ entry, index }: { entry: FeedEntry; index: number }) {
   if (entry.kind === 'day_spotlight') return <DayCard entry={entry} />;

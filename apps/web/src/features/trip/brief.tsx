@@ -138,16 +138,18 @@ export function BriefLine({
           type="button"
           onClick={edit}
           className={cx(
-            'hit group -ml-1.5 flex h-8 max-w-full min-w-0 items-center gap-2 rounded-sm px-1.5 font-semibold transition-colors',
-            onPhoto ? 'hover:bg-white/15' : 'hover:bg-ink/5',
+            'hit group -ml-1.5 flex h-8 max-w-full min-w-0 items-center gap-2 rounded-md px-1.5 font-medium transition-colors duration-150',
+            onPhoto
+              ? 'text-white/90 hover:bg-white/14 hover:text-white'
+              : 'font-semibold hover:bg-ink/5',
           )}
         >
           <span className="sr-only">Change trip details: </span>
           <Fit texts={ways} />
           <PencilSimpleIcon
             className={cx(
-              'size-4 shrink-0',
-              onPhoto ? 'text-white/85' : 'text-slate group-hover:text-ink',
+              'size-3.5 shrink-0 transition-transform duration-150 group-hover:scale-110',
+              onPhoto ? 'text-white/75 group-hover:text-white' : 'text-slate group-hover:text-ink',
             )}
             aria-hidden
           />
@@ -161,7 +163,7 @@ export function BriefLine({
           className={cx(
             'hit flex h-8 shrink-0 items-center gap-1.5 rounded-full px-3 text-sm font-medium whitespace-nowrap transition-colors',
             onPhoto
-              ? 'bg-ink/45 ring-1 ring-white/60 ring-inset hover:bg-ink/65'
+              ? 'bg-ink/40 text-white ring-1 ring-white/40 ring-inset backdrop-blur-xs hover:bg-ink/60'
               : f.text
                 ? 'bg-well text-ink hover:bg-rule'
                 : 'text-slate ring-1 ring-edge/60 ring-inset hover:text-ink',
@@ -193,7 +195,7 @@ export function BriefLine({
           className={cx(
             'hit flex h-8 shrink-0 items-center gap-1.5 rounded-full px-3 text-sm font-medium whitespace-nowrap transition-colors',
             onPhoto
-              ? 'bg-ink/45 ring-1 ring-white/60 ring-inset hover:bg-ink/65'
+              ? 'bg-ink/40 text-white ring-1 ring-white/40 ring-inset backdrop-blur-xs hover:bg-ink/60'
               : 'bg-well text-ink hover:bg-rule',
           )}
         >
