@@ -6,7 +6,7 @@ import { cx, dayClass } from '../../ui/cx.js';
 import { Reveal, Swap } from '../../ui/motion.js';
 import { Obj, objectFor, objectsForDays, type ObjectName } from '../../ui/objects.js';
 import { Rolling } from '../../ui/rolling.js';
-import { useTrip } from './context.js';
+import { setDesk, useTrip } from './context.js';
 import { routeOf, type RouteRow, type StepState, type ToolUse, type Turn } from './turns.js';
 
 /** Seconds since a run began, for as long as it goes on. */
@@ -205,6 +205,20 @@ export function Route({ turn, working }: { turn: Turn; working: boolean }) {
             }
             about={row.days ? dayLimits(doc, row.days[0]) : null}
             quiet={working}
+            onJump={
+              row.days &&
+              row.days[0] === row.days[1] &&
+              row.state === 'done' &&
+              row.days[0] <= doc.days.length
+                ? () =>
+                    setDesk((s) => ({
+                      view: 'plan',
+                      day: row.days![0],
+                      open: null,
+                      koper: s.koper && matchMedia('(min-width: 64rem)').matches,
+                    }))
+                : undefined
+            }
           />
         ))}
       </ol>
@@ -242,6 +256,7 @@ function Row({
   stops,
   about,
   quiet,
+  onJump,
 }: {
   row: RouteRow;
   object: ObjectName;
@@ -254,6 +269,8 @@ function Row({
   about: string | null;
   /** While the work goes on, what is done steps back behind the step under way. */
   quiet: boolean;
+  /** Opens a completed day in the plan. */
+  onJump?: (() => void) | undefined;
 }) {
   const { state, tools } = row;
   const active = state === 'active';
@@ -264,13 +281,8 @@ function Row({
     (state === 'skipped' ? (row.days ? 'Not planned' : 'Not done') : null) ??
     (state === 'stopped' ? 'Stopped here' : null) ??
     (state === 'failed' ? 'Did not finish' : null);
-  return (
-    <li
-      className={cx(
-        row.days && dayClass(row.days[0]),
-        'flex min-h-9 items-start gap-2 py-1.5 pr-2.5 text-sm leading-6 transition-colors duration-180',
-      )}
-    >
+  const header = (
+    <>
       <Mark state={state} object={object} />
       <div className="min-w-0 flex-1">
         <p className="flex flex-wrap items-baseline justify-between gap-x-3">
@@ -308,6 +320,11 @@ function Row({
                   <Obj name={objectFor(item.label, item.type)} className="size-4.5" />
                 </span>
               ))}
+              {stops.length > MOST_ICONS && (
+                <span aria-hidden className="ml-0.5 text-2xs font-medium text-slate">
+                  +{stops.length - MOST_ICONS}
+                </span>
+              )}
             </span>
           )}
           {said && !active && (
@@ -321,9 +338,9 @@ function Row({
           <ul className="flex flex-col pb-0.5 text-xs leading-5 text-slate">
             {tools.length ? (
               tools.slice(-3).map((t) => (
-                <li key={t.id} className="flex items-center gap-1.5">
+                <li key={t.id} className="flex min-w-0 items-center gap-1.5">
                   <ToolDot state={t.state} />
-                  <Swap className="truncate">{t.text}</Swap>
+                  <Swap className="min-w-0 flex-1 truncate">{t.text}</Swap>
                 </li>
               ))
             ) : (
@@ -336,6 +353,29 @@ function Row({
           </ul>
         </Reveal>
       </div>
+    </>
+  );
+  if (onJump) {
+    return (
+      <li className={cx(row.days && dayClass(row.days[0]))}>
+        <button
+          type="button"
+          onClick={onJump}
+          className="hit flex min-h-9 w-full items-start gap-2 rounded-lg py-1.5 pr-2.5 text-left text-sm leading-6 transition-colors duration-180 hover:bg-paper/75"
+        >
+          {header}
+        </button>
+      </li>
+    );
+  }
+  return (
+    <li
+      className={cx(
+        row.days && dayClass(row.days[0]),
+        'flex min-h-9 items-start gap-2 py-1.5 pr-2.5 text-sm leading-6 transition-colors duration-180',
+      )}
+    >
+      {header}
     </li>
   );
 }

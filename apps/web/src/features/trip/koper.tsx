@@ -1,13 +1,16 @@
 import type { Approval, Diagnostic, RunScope } from '@snaptrip/shared';
 import { bookingOf, isBooked, itemsInDay, previewOps, type TripDocument } from '@snaptrip/shared';
 import {
+  ArrowCounterClockwiseIcon,
   ArrowDownIcon,
   ArrowRightIcon,
   ArrowUpIcon,
   CaretDownIcon,
   CaretRightIcon,
+  CheckIcon,
   CircleNotchIcon,
   LockSimpleIcon,
+  MinusIcon,
   PaperclipIcon,
   StopIcon,
   WarningIcon,
@@ -111,6 +114,21 @@ export function KoperPanel({ koper }: { koper: KoperState }) {
 
   const list = useRef<HTMLDivElement>(null);
   const [atEnd, setAtEnd] = useState(true);
+  const [loadingEarlier, setLoadingEarlier] = useState(false);
+  const loadMore = async () => {
+    if (loadingEarlier) return;
+    const el = list.current;
+    const prevHeight = el?.scrollHeight ?? 0;
+    setLoadingEarlier(true);
+    try {
+      await loadEarlier(trip.id);
+      requestAnimationFrame(() => {
+        if (el) el.scrollTop += el.scrollHeight - prevHeight;
+      });
+    } finally {
+      setLoadingEarlier(false);
+    }
+  };
   // A reminder of what is on screen anyway would only repeat it.
   const [openInView, setOpenInView] = useState(true);
   const openId = open && open !== last ? open.run.id : null;
@@ -204,10 +222,22 @@ export function KoperPanel({ koper }: { koper: KoperState }) {
       <header className="flex h-13 shrink-0 items-center gap-2 border-b border-rule pr-2 pl-3 md:h-15 md:pl-4">
         <Koper mood={moodOf(koper, asks)} className="size-7" />
         <h2 className="display text-lg">Koper</h2>
-        <p className="min-w-0 flex-1 truncate text-sm text-slate">
-          {atEnd ? '' : active ? activity(active) : asks ? 'Waiting for you' : ''}
-        </p>
-        <IconButton label="Close Koper" onClick={() => setDesk({ koper: false })}>
+        <div className="min-w-0 flex-1">
+          {!atEnd && (active || asks) && (
+            <button
+              type="button"
+              onClick={() => toEnd()}
+              className="hit block max-w-full truncate rounded-sm text-left text-sm text-slate transition-colors hover:text-ink"
+            >
+              {active ? activity(active) : 'Waiting for you'}
+            </button>
+          )}
+        </div>
+        <IconButton
+          label="Close Koper"
+          title="Close Koper (Esc)"
+          onClick={() => setDesk({ koper: false })}
+        >
           <XIcon weight="bold" />
         </IconButton>
       </header>
@@ -237,14 +267,18 @@ export function KoperPanel({ koper }: { koper: KoperState }) {
                 <Button
                   size="sm"
                   variant="soft"
+                  busy={loadingEarlier}
                   className="mx-auto mb-3 flex"
-                  onClick={() => void loadEarlier(trip.id)}
+                  onClick={() => void loadMore()}
                 >
                   Earlier messages
                 </Button>
               )}
               {turns.length === 0 && !sending && <Start />}
-              <ol ref={lines} className="flex flex-col gap-5">
+              <ol
+                ref={lines}
+                className="flex flex-col gap-5 [&>li+li]:border-t [&>li+li]:border-rule/70 [&>li+li]:pt-5"
+              >
                 {turns.map((t) => (
                   <TurnView key={t.run.id} turn={t} last={t === last && !sending} koper={koper} />
                 ))}
@@ -267,6 +301,15 @@ export function KoperPanel({ koper }: { koper: KoperState }) {
             onClick={() => toEnd()}
           >
             Latest
+            {(active || asks) && (
+              <span
+                aria-hidden
+                className={cx(
+                  'size-1.5 rounded-full',
+                  active ? 'animate-breathe bg-koper motion-reduce:animate-none' : 'bg-warn-mark',
+                )}
+              />
+            )}
           </Button>
         )}
       </div>
@@ -296,6 +339,7 @@ function StillOpen({ approval, runId }: { approval: Approval; runId: string }) {
   const { doc } = useTrip();
   return (
     <div className="flex shrink-0 animate-fade items-center gap-2 border-t border-rule bg-warn-wash py-1.5 pr-2 pl-3 text-sm md:pr-3 md:pl-4">
+      <WarningIcon weight="fill" className="size-4 shrink-0 text-warn" aria-hidden />
       <p className="min-w-0 flex-1 truncate">
         Still open: <span className="font-semibold">{approvalTitle(doc, approval)}</span>
       </p>
@@ -339,6 +383,8 @@ interface Idea {
   /** What is sent, when the scope already names the stop. */
   send?: string;
   scope?: RunScope;
+  /** Day number when the idea targets a specific day of the plan. */
+  day?: number;
 }
 /** Stops that rain would spoil, going by their names. */
 const OUTDOORS =
@@ -371,7 +417,7 @@ function ideas({ doc, findings, ledger }: Trip): Idea[] {
     .flatMap((d) => itemsInDay(doc, d.id))
     .find((i) => i.type === 'activity' && !i.locked && OUTDOORS.test(i.label));
   const light = doc.days
-    .map((d, i) => ({ number: i + 1, stops: itemsInDay(doc, d.id).length }))
+    .map((d, i) => ({ id: d.id, number: i + 1, stops: itemsInDay(doc, d.id).length }))
     .sort((a, b) => a.stops - b.stops)[0];
   return [
     ...(late
@@ -379,6 +425,7 @@ function ideas({ doc, findings, ledger }: Trip): Idea[] {
           {
             icon: 'map' as const,
             text: fixRequest(doc, late),
+            day: dayNumber(doc, late.dayId),
           },
         ]
       : []),
@@ -387,7 +434,16 @@ function ideas({ doc, findings, ledger }: Trip): Idea[] {
       : openStay(doc)
         ? [{ icon: 'bed' as const, text: 'Compare stays' }]
         : []),
-    ...(light ? [{ icon: 'cup' as const, text: `Add a coffee stop on Day ${light.number}` }] : []),
+    ...(light
+      ? [
+          {
+            icon: 'cup' as const,
+            text: `Add a coffee stop on Day ${light.number}`,
+            scope: { dayId: light.id, itemId: null },
+            day: light.number,
+          },
+        ]
+      : []),
     ...(wet
       ? [
           {
@@ -395,6 +451,7 @@ function ideas({ doc, findings, ledger }: Trip): Idea[] {
             text: `Find something indoors instead of ${wet.label}`,
             send: 'Find something indoors instead',
             scope: { dayId: wet.dayId, itemId: wet.id },
+            day: dayNumber(doc, wet.dayId),
           },
         ]
       : []),
@@ -431,9 +488,15 @@ function Start() {
             <button
               type="button"
               onClick={() => followUp(trip, idea.send ?? idea.text, idea.scope)}
-              className="flex w-full items-center gap-2.5 rounded-lg bg-mist py-2 pr-3 pl-2.5 text-left font-medium transition-colors hover:bg-well pointer-coarse:min-h-11"
+              className="flex w-full items-center gap-2.5 rounded-lg bg-mist py-2 pr-3 pl-2.5 text-left font-medium transition-[background-color,scale] duration-150 ease-settle hover:bg-well active:scale-[0.99] pointer-coarse:min-h-11"
             >
-              <Obj name={idea.icon} className="size-6 shrink-0" />
+              {idea.day ? (
+                <span className={dayClass(idea.day)}>
+                  <ObjTile name={idea.icon} tone="bg-tint" className="size-7 rounded-sm" />
+                </span>
+              ) : (
+                <Obj name={idea.icon} className="size-6 shrink-0" />
+              )}
               {idea.text}
             </button>
           </li>
@@ -578,14 +641,21 @@ function TurnView({
                     : approvalTitle(trip.doc, answered).replace(/\?$/, '')
                 : (end?.message ?? 'Done'))}
         </Headline>
-        <ThoughtPanel turn={turn} working={working} headline={liveHeadline} />
-        <Work turn={turn} working={working} last={last} />
+        <div className={cx('flex flex-col empty:hidden', working ? 'gap-2' : 'gap-1')}>
+          <ThoughtPanel
+            turn={turn}
+            working={working}
+            headline={liveHeadline}
+            compact={turn.steps.length > 0}
+          />
+          <Work turn={turn} working={working} last={last} />
+        </div>
         {/* What Koper said about a proposal is over once the traveler declined it. */}
         {spoken && (
           <Stream
             text={turn.text}
             live={live}
-            wait={turn.steps.length ? 260 : 0}
+            wait={turn.steps.length || turn.thoughts.length ? 220 : 0}
             onShown={() => setTold(true)}
           />
         )}
@@ -660,7 +730,7 @@ function TurnView({
                         key={s}
                         size="sm"
                         variant="soft"
-                        className="h-auto min-h-8 py-1 text-left whitespace-normal!"
+                        className="h-auto min-h-8 rounded-xl! py-1.5 text-left leading-4.5 whitespace-normal!"
                         onClick={() => followUp(trip, s)}
                       >
                         {s}
@@ -886,12 +956,21 @@ function Work({ turn, working, last }: { turn: Turn; working: boolean; last: boo
           type="button"
           aria-expanded={open}
           onClick={() => setOpen(!open)}
-          className="hit flex animate-swap items-center gap-1 rounded-sm text-left text-sm text-slate transition-colors hover:text-ink"
+          className="hit flex animate-swap items-center gap-1.5 rounded-sm text-left text-sm text-slate transition-colors hover:text-ink"
         >
-          {checked}
-          {took !== null &&
-            names.length > 0 &&
-            ` in ${took < 60 ? `${took}\u00a0s` : minutes(took / 60)}`}
+          {end?.status === 'failed' ? (
+            <WarningIcon weight="fill" aria-hidden className="size-3.5 shrink-0 text-stop" />
+          ) : end?.status === 'stopped' || end?.status === 'interrupted' ? (
+            <MinusIcon weight="bold" aria-hidden className="size-3.5 shrink-0 text-slate" />
+          ) : (
+            <CheckIcon weight="bold" aria-hidden className="size-3.5 shrink-0 text-ok" />
+          )}
+          <span>
+            {checked}
+            {took !== null &&
+              names.length > 0 &&
+              ` in ${took < 60 ? `${took}\u00a0s` : minutes(took / 60)}`}
+          </span>
           <CaretDownIcon
             weight="bold"
             aria-hidden
@@ -988,7 +1067,7 @@ function Choices({ turn, onPage = false }: { turn: Turn; onPage?: boolean }) {
           key={c.id}
           type="button"
           onClick={() => void sendMessage(id, `Use ${c.label}`, turn.run.scope)}
-          className="flex items-center gap-2.5 rounded-lg bg-paper px-3 py-2 text-left ring-1 ring-edge/45 transition-[background-color,box-shadow] ring-inset hover:bg-mist hover:ring-ink"
+          className="group flex items-center gap-2.5 rounded-lg bg-paper px-3 py-2 text-left shadow-card ring-1 ring-edge/45 transition-[background-color,box-shadow,scale] duration-150 ease-settle ring-inset hover:bg-mist hover:shadow-raised hover:ring-ink active:scale-[0.99]"
         >
           <ChoiceArt
             label={c.label}
@@ -1001,7 +1080,11 @@ function Choices({ turn, onPage = false }: { turn: Turn; onPage?: boolean }) {
             </span>
             {c.detail && <span className="block text-sm text-slate">{c.detail}</span>}
           </span>
-          <CaretRightIcon weight="bold" className="size-3.5 shrink-0 text-slate" aria-hidden />
+          <CaretRightIcon
+            weight="bold"
+            className="size-3.5 shrink-0 text-slate transition-[transform,color] duration-150 ease-settle group-hover:translate-x-0.5 group-hover:text-ink"
+            aria-hidden
+          />
         </button>
       ))}
       {!onPage && <p className="px-1 text-sm text-slate">Or write something else below.</p>}
@@ -1070,6 +1153,14 @@ const SOURCES_SHOWN = 3;
 
 const GROUNDING_REDIRECT_HOST = 'vertexaisearch.cloud.google.com';
 
+function safeHost(url: string): string | null {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '');
+  } catch {
+    return null;
+  }
+}
+
 /** Page titles are written for search engines, so each gets one line and its site stays readable. */
 function Research({ research }: { research: NonNullable<Turn['research']> }) {
   const [all, setAll] = useState(false);
@@ -1080,15 +1171,21 @@ function Research({ research }: { research: NonNullable<Turn['research']> }) {
     <div className="flex flex-col gap-2">
       {citations.length > 0 && (
         <div className="rounded-lg bg-mist px-3 py-2.5 text-sm">
-          <p className="font-medium">Sources</p>
-          <ul className="mt-1.5 flex flex-col gap-1.5">
+          <p className="flex items-baseline gap-1.5 font-medium">
+            Sources
+            <span className="text-xs font-normal text-slate">{citations.length}</span>
+          </p>
+          <ul className="mt-1 divide-y divide-ink/5">
             {(all || more <= 1 ? citations : citations.slice(0, SOURCES_SHOWN)).map((c) => {
-              const host = new URL(c.url).hostname.replace(/^www\./, '');
+              const host = safeHost(c.url);
               const titleHost = c.title
                 .trim()
                 .toLowerCase()
                 .replace(/^www\./, '');
-              const showHost = host !== GROUNDING_REDIRECT_HOST && host.toLowerCase() !== titleHost;
+              const showHost =
+                host !== null &&
+                host !== GROUNDING_REDIRECT_HOST &&
+                host.toLowerCase() !== titleHost;
               return (
                 <li key={c.url}>
                   <a
@@ -1096,7 +1193,7 @@ function Research({ research }: { research: NonNullable<Turn['research']> }) {
                     target="_blank"
                     rel="noreferrer"
                     title={c.title}
-                    className="group flex min-h-6 min-w-0 items-center gap-1.5 py-0.5"
+                    className="group flex min-h-7 min-w-0 items-center gap-1.5 py-1 pointer-coarse:min-h-11"
                   >
                     <span className="min-w-0 truncate text-signal group-hover:underline">
                       {c.title}
@@ -1109,13 +1206,14 @@ function Research({ research }: { research: NonNullable<Turn['research']> }) {
               );
             })}
           </ul>
-          {!all && more > 1 && (
+          {more > 1 && (
             <button
               type="button"
-              onClick={() => setAll(true)}
+              aria-expanded={all}
+              onClick={() => setAll(!all)}
               className="hit mt-1 font-medium text-slate transition-colors hover:text-ink"
             >
-              Show {more} more
+              {all ? 'Show fewer' : `Show ${more} more`}
             </button>
           )}
         </div>
@@ -1131,7 +1229,7 @@ function Research({ research }: { research: NonNullable<Turn['research']> }) {
           }
           sandbox="allow-popups allow-popups-to-escape-sandbox"
           srcDoc={html}
-          className="h-17 w-full border-0 bg-transparent"
+          className="h-18 min-h-18 w-full border-0 bg-transparent"
         />
       ))}
     </div>
@@ -1207,13 +1305,20 @@ function ChangeRow({
       <ObjTile
         name={objectFor(row.label, stop.type)}
         tone="bg-tint"
-        className="size-9 rounded-sm"
+        className={cx('size-9 rounded-sm', gone && 'opacity-50')}
       />
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm font-medium">{row.label}</span>
-        <span className="block truncate text-xs text-slate">
+        <span
+          className={cx(
+            'block truncate text-sm font-medium',
+            gone && 'text-slate line-through decoration-slate/60',
+          )}
+        >
+          {row.label}
+        </span>
+        <span className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-xs text-slate">
           {from ? (
-            <>
+            <span className="whitespace-nowrap">
               {row.from?.day === stop.day && `${when}, `}
               <span className="sr-only">from </span>
               {from}
@@ -1222,20 +1327,24 @@ function ChangeRow({
               <span className="font-semibold text-ink">
                 {row.from?.day === stop.day ? (stop.startTime ?? 'no time') : when}
               </span>
-            </>
+            </span>
           ) : (
-            when
+            <span className="whitespace-nowrap">{when}</span>
           )}
-          {row.value && <FromTo row={row} className="ml-2" />}
+          {row.value && <FromTo row={row} />}
           {row.was && (
-            <>
-              , <span className="sr-only">instead of </span>
+            <span className="truncate">
+              <span className="sr-only">instead of </span>
               <span className="line-through decoration-ink/40">{row.was}</span>
-            </>
+            </span>
           )}
         </span>
       </span>
-      {note && <span className="shrink-0 text-xs font-medium text-slate">{note}</span>}
+      {note && (
+        <span className={cx('shrink-0 text-xs font-medium', gone ? 'text-stop' : 'text-slate')}>
+          {note}
+        </span>
+      )}
     </>
   );
   return (
@@ -1244,7 +1353,10 @@ function ChangeRow({
         <button
           type="button"
           onClick={() => showItem(doc, item.id)}
-          className={cx(look, 'bg-paper transition-shadow hover:ring-1 hover:ring-edge/45')}
+          className={cx(
+            look,
+            'bg-paper shadow-card transition-[box-shadow,scale] duration-150 ease-settle hover:shadow-raised active:scale-[0.99]',
+          )}
         >
           {inside}
         </button>
@@ -1309,7 +1421,8 @@ type ChangeRowData = ReturnType<typeof tellingChanges>[number];
 
 /** What the turn changed, what it left alone, and the way back. */
 function Receipt({ turn }: { turn: Turn }) {
-  const { id, doc } = useTrip();
+  const trip = useTrip();
+  const { id, doc } = trip;
   const [all, setAll] = useState(false);
   const [sure, setSure] = useState(false);
   const stopsPerDay =
@@ -1333,15 +1446,20 @@ function Receipt({ turn }: { turn: Turn }) {
   const details =
     about !== undefined && rows.every((r) => r.entity === 'brief' || r.entity === 'booking');
   const prices = rows.filter((r) => r.entity === 'booking').length;
+  const cleanSavings =
+    receipt.projectedDeltaIdr < 0 && !looseEnds(trip, turn).some((d) => d.severity === 'error');
   if (turn.undone) {
     const { reverted, kept: stayed } = turn.undone;
     return (
-      <p className="rounded-lg bg-mist px-3 py-2.5 text-sm font-medium">
-        {!reverted
-          ? 'Nothing left to undo'
-          : stayed
-            ? 'Taken back, apart from what you changed since'
-            : 'Taken back. Your plan is as it was'}
+      <p className="flex items-center gap-2 rounded-lg bg-mist px-3 py-2.5 text-sm font-medium">
+        <ArrowCounterClockwiseIcon className="size-4 shrink-0 text-slate" aria-hidden />
+        <span>
+          {!reverted
+            ? 'Nothing left to undo'
+            : stayed
+              ? 'Taken back, apart from what you changed since'
+              : 'Taken back. Your plan is as it was'}
+        </span>
       </p>
     );
   }
@@ -1433,7 +1551,9 @@ function Receipt({ turn }: { turn: Turn }) {
               : sentence(countText(rows))}
         </h3>
         {receipt.projectedDeltaIdr !== 0 && (
-          <span className="text-sm font-semibold whitespace-nowrap">
+          <span
+            className={cx('text-sm font-semibold whitespace-nowrap', cleanSavings && 'text-ok')}
+          >
             {receipt.projectedIdr === receipt.projectedDeltaIdr
               ? `${formatIdr(receipt.projectedDeltaIdr)} in all`
               : signedIdr(receipt.projectedDeltaIdr)}
@@ -1582,7 +1702,7 @@ function ApprovalCard({
     </p>
   );
   const undoing = useMutation({ mutationFn: () => undoTurn(id, turn, true) });
-  if (!approval) return <Skeleton className="h-28 rounded-lg" />;
+  if (!approval) return <Skeleton className="h-28 rounded-lg bg-warn-wash/50" />;
   if (approval.status !== 'pending') {
     const outdated = approval.status === 'stale' || approval.status === 'expired';
     const approved = approval.status === 'approved';
@@ -1716,7 +1836,10 @@ function ApprovalCard({
         `${plural(effect.ideas, 'stop')} ${effect.ideas === 1 ? 'goes' : 'go'} to Ideas`,
     ].filter((x) => x !== false);
     return (
-      <section aria-label="Needs your approval" className="rounded-lg bg-warn-wash p-3 text-sm">
+      <section
+        aria-label="Needs your approval"
+        className="rounded-lg bg-warn-wash p-3 text-sm ring-1 ring-warn/20 ring-inset"
+      >
         {change && (
           <p className="text-base leading-6">
             <FromTo row={change} />
@@ -1770,29 +1893,76 @@ function ApprovalCard({
     );
   }
   return (
-    <section aria-label="Needs your approval" className="rounded-lg bg-warn-wash p-3">
+    <section
+      aria-label="Needs your approval"
+      className="rounded-lg bg-warn-wash p-3 ring-1 ring-warn/20 ring-inset"
+    >
       <ul className="flex flex-col gap-1.5 text-sm">
-        {rows.slice(0, 6).map((row) => (
-          <li key={`${row.entity}-${row.id}`}>
-            <span className="font-medium">{doc.items[row.id]?.label ?? row.label}</span>
-            {(ok ? differences(doc, ok.doc, row) : []).map(({ was, is }) => (
-              <span key={is} className="block">
-                <span className="text-ink/70 line-through decoration-ink/40">
-                  <span className="sr-only">Now </span>
-                  {was}
-                </span>{' '}
-                <span className="inline-block font-semibold">
-                  <span className="sr-only">becomes </span>
-                  {is}
-                </span>
-              </span>
-            ))}
-            {(!ok || !differences(doc, ok.doc, row).length) && (
-              <span className="block text-ink/80">{plannedText(doc, ok?.doc ?? null, row)}</span>
-            )}
-          </li>
-        ))}
-        {rows.length > 6 && <li className="text-ink/80">and {rows.length - 6} more</li>}
+        {rows.slice(0, 6).map((row) => {
+          const item = row.entity === 'item' ? doc.items[row.id] : undefined;
+          const nextItem = row.entity === 'item' ? ok?.doc.items[row.id] : undefined;
+          const shown = item ?? nextItem;
+          const booking =
+            (item
+              ? bookingOf(doc, item)
+              : row.entity === 'booking'
+                ? doc.bookings[row.id]
+                : null) ?? null;
+          const booked = isBooked(booking);
+          const userPrice = booking?.priceSource === 'user_edited';
+          const diffs = ok ? differences(doc, ok.doc, row) : [];
+          return (
+            <li
+              key={`${row.entity}-${row.id}`}
+              className="flex items-start gap-2 rounded-md bg-paper/90 px-2.5 py-2 shadow-card"
+            >
+              {shown && (
+                <Obj name={objectFor(shown.label, shown.type)} className="mt-0.5 size-6 shrink-0" />
+              )}
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {item?.dayId && <DayDot doc={doc} dayId={item.dayId} />}
+                  <span className="font-semibold text-ink">{item?.label ?? row.label}</span>
+                  {item?.locked && (
+                    <LockSimpleIcon
+                      weight="fill"
+                      className="size-3.5 shrink-0 text-slate"
+                      role="img"
+                      aria-label="Locked"
+                    />
+                  )}
+                  {booked && (
+                    <span className="text-xs font-medium text-slate">
+                      {booking?.paymentStatus === 'paid' ? 'Paid' : 'Booked'}
+                    </span>
+                  )}
+                  {!booked && userPrice && (
+                    <span className="text-xs font-medium text-slate">Your price</span>
+                  )}
+                </div>
+                {diffs.map(({ was, is }) => (
+                  <span key={`${was}-${is}`} className="mt-0.5 block leading-snug">
+                    <span className="text-slate line-through decoration-slate/50">
+                      <span className="sr-only">Now </span>
+                      {was}
+                    </span>
+                    <ArrowRightIcon className="mx-1 inline size-3 text-slate" aria-hidden />
+                    <span className="inline-block font-semibold text-ink">
+                      <span className="sr-only">becomes </span>
+                      {is}
+                    </span>
+                  </span>
+                ))}
+                {!diffs.length && (
+                  <span className="mt-0.5 block text-slate">
+                    {plannedText(doc, ok?.doc ?? null, row)}
+                  </span>
+                )}
+              </div>
+            </li>
+          );
+        })}
+        {rows.length > 6 && <li className="px-1 text-ink/80">and {rows.length - 6} more</li>}
       </ul>
       <div className="mt-2 flex flex-wrap gap-1.5 empty:hidden">
         {receipt.projectedDeltaIdr !== 0 && (
@@ -1945,9 +2115,17 @@ function Composer({ koper }: { koper: KoperState }) {
     (fine ? box.current : box.current?.closest('aside'))?.focus({ preventScroll: true });
   };
   const busy = sending !== null || active !== null;
+  const both = active !== null && text.trim().length > 0;
   useEffect(() => {
     if (open && busy && document.activeElement === document.body) keepFocus();
   }, [open, busy]);
+  // Safari and Firefox do not support CSS `field-sizing: content` yet; grow the box smoothly there.
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el || (typeof CSS !== 'undefined' && CSS.supports('field-sizing', 'content'))) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 144)}px`;
+  }, [text, open]);
 
   return (
     <form
@@ -1984,29 +2162,39 @@ function Composer({ koper }: { koper: KoperState }) {
           </button>
         </div>
       )}
-      <div className="rounded-xl bg-paper p-1.5 ring-1 ring-edge/45 transition-[box-shadow] duration-180 ring-inset focus-within:ring-ink/60">
-        {about && (
-          <span className="mb-1 ml-1 inline-flex h-6.5 max-w-full animate-fade items-center gap-1.5 rounded-full bg-well pr-1 pl-1.5 text-xs font-medium">
-            {hasScopeDay && <DayDot doc={trip.doc} dayId={scopeDayId} />}
-            {scopeItem && (
-              <Obj name={objectFor(scopeItem.label, scopeItem.type)} className="size-4 shrink-0" />
+      <div className="rounded-xl bg-paper p-1.5 shadow-card ring-1 ring-edge/45 transition-[box-shadow] duration-180 ring-inset focus-within:shadow-raised focus-within:ring-ink/75">
+        {(about || text.length > 3500) && (
+          <div className="mb-1 flex items-center gap-2">
+            {about && (
+              <span className="ml-1 inline-flex h-6.5 max-w-full animate-fade items-center gap-1.5 rounded-full bg-well pr-1 pl-1.5 text-xs font-medium">
+                {hasScopeDay && <DayDot doc={trip.doc} dayId={scopeDayId} />}
+                {scopeItem && (
+                  <Obj
+                    name={objectFor(scopeItem.label, scopeItem.type)}
+                    className="size-4 shrink-0"
+                  />
+                )}
+                <span className="truncate">About {about}</span>
+                <button
+                  type="button"
+                  aria-label={`Not only about ${about}`}
+                  className="hit grid size-4.5 shrink-0 place-items-center rounded-full hover:bg-rule"
+                  onClick={() => useCompose.setState({ scope: null })}
+                >
+                  <XIcon weight="bold" className="size-2.5" />
+                </button>
+              </span>
             )}
-            <span className="truncate">About {about}</span>
-            <button
-              type="button"
-              aria-label={`Not only about ${about}`}
-              className="hit grid size-4.5 shrink-0 place-items-center rounded-full hover:bg-rule"
-              onClick={() => useCompose.setState({ scope: null })}
-            >
-              <XIcon weight="bold" className="size-2.5" />
-            </button>
-          </span>
+            {text.length > 3500 && (
+              <span className="ml-auto pr-1.5 text-2xs text-slate">{text.length} / 4000</span>
+            )}
+          </div>
         )}
         <div className="flex items-end gap-1.5">
           <IconButton
             size="sm"
             label="Attach booking file"
-            className="text-slate hover:text-ink"
+            className={cx('text-slate hover:text-ink', both && 'max-sm:hidden')}
             onClick={() =>
               openDialog({ kind: 'proof', ...(scope?.itemId ? { itemId: scope.itemId } : {}) })
             }
@@ -2022,13 +2210,15 @@ function Composer({ koper }: { koper: KoperState }) {
             data-composer
             aria-label="Message to Koper"
             placeholder={
-              active
-                ? 'Write the next message'
-                : koper.turns.at(-1)?.question
-                  ? 'Write your answer'
-                  : Object.keys(trip.doc.items).length
-                    ? 'Ask for a change'
-                    : 'Describe your trip'
+              about
+                ? `Ask about ${about}`
+                : active
+                  ? 'Write the next message'
+                  : koper.turns.at(-1)?.question
+                    ? 'Write your answer'
+                    : Object.keys(trip.doc.items).length
+                      ? 'Ask for a change'
+                      : 'Describe your trip'
             }
             onChange={(e) => useCompose.setState({ text: e.target.value })}
             onKeyDown={(e) => {
@@ -2036,7 +2226,10 @@ function Composer({ koper }: { koper: KoperState }) {
               e.preventDefault();
               void submit();
             }}
-            className="field-sizing-content max-h-36 min-h-8 min-w-0 flex-1 resize-none bg-transparent px-2 py-1.5 placeholder:text-slate focus:outline-none"
+            className={cx(
+              'field-sizing-content max-h-36 min-h-8 min-w-0 flex-1 resize-none bg-transparent px-2 py-1.5 placeholder:text-slate focus:outline-none',
+              both && 'max-sm:px-1.5',
+            )}
           />
           <SendButton
             mode={!active ? 'send' : text.trim() ? 'both' : 'stop'}
