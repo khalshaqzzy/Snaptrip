@@ -98,13 +98,25 @@ Do not reopen these without a reason from the user.
 | `apps/api/test/support` | A database per test file, a browser with cookies, replaced Google and a scripted agent |
 | `scripts` | `verify.mjs`, database helpers, bundle and secret checks, `spikes/` for live providers |
 | `AGENTS.md`, `CLAUDE.md` | Entry points for coding agents; they point to `.agents/` |
-| `docs/adr`, `docs/spikes` | Decisions and provider findings. 0004 (HTTP boundary), 0005 (runs), 0006 (live Google content), 0008 (structure of the API), 0009 (agent loop), 0010 (public trips) and 0012 (Vertex AI `gemini-3.8-flash` `medium` + reasoning summaries) are built |
+| `docs/adr`, `docs/spikes` | Decisions and provider findings. 0002 (Google Cloud keys, generation commands, restrictions & quotas), 0004 (HTTP boundary), 0005 (runs), 0006 (live Google content), 0008 (structure of the API), 0009 (agent loop), 0010 (public trips), 0012 (Vertex AI `gemini-3.8-flash` `medium` + reasoning summaries), and 0013 (production containers, Caddy edge isolation & CI/CD) are built |
+| `deploy`, `.github/workflows` | Non-root `api` & `edge` Dockerfiles, Caddy 2 config, remote Compose stack, VM bootstrap/deploy/rollback/smoke/env-validation scripts, `verify-local-stack.sh`, and GitHub Actions `ci.yml` + `deploy.yml` (auto-deploy on green CI for `main`) |
 | `docs/api-and-agent-notes.md`, `docs/web-and-api.md` | What the API and the real agent must do so the web app keeps working; the second goes screen by screen |
 | `docs/integration.md` | How the web app was connected to the API, what was measured live, and what the reviews changed or declined |
 | `docs/backend-reviews.md` | What two reviewers per part of the backend changed, and what was declined |
 | `docs/design` | The design (`DESIGN.md`) and what the reviews changed or declined (`reviews.md`) |
 
-`deploy` and `.github/workflows` are still empty.
+`deploy/` and `.github/workflows/` are implemented and verified locally (`verify-local-stack.sh`).
+
+### 4.1 Production Infrastructure, API Keys & Permissions (ADR 0002 & 0013)
+
+- **Domain & Hosting:** `snaptrip.site` (with `www.snaptrip.site` 301 → apex) on a single GCP Compute Engine VM (`e2-standard-2`, 2 vCPU, 8 GB RAM, 80 GB `pd-balanced` SSD, 2 GB swap, Ubuntu 22.04 LTS, `asia-southeast2-a`) with a reserved static external IP and firewall allowing only `80/tcp`, `443/tcp`, and SSH.
+- **API Keys Generation & Restrictions (reproducible via `gcloud services api-keys create`):**
+  - `snaptrip-prod-browser-maps`: restricted to `maps-backend.googleapis.com` + HTTP referrers `https://snaptrip.site/*`, `https://www.snaptrip.site/*`. Passed at `edge` Docker image build time (`VITE_GOOGLE_MAPS_BROWSER_API_KEY`).
+  - `snaptrip-prod-server-maps`: restricted to `places.googleapis.com` + `routes.googleapis.com` + server IP restriction (`--allowed-ips=<STATIC_VM_IP>`). Passed to `api` container at runtime only (`GOOGLE_MAPS_SERVER_API_KEY`).
+  - Dev keys (`snaptrip-dev-browser-maps`, `snaptrip-dev-server-maps`) stay separate for localhost development.
+- **Vertex AI Auth on Production VM:** Dedicated least-privilege Service Account (`snaptrip-api-prod`) with `roles/aiplatform.user` ONLY, attached directly to the VM (`--scopes=cloud-platform`, IAM enforces least privilege). `google-auth-library` uses GCE ADC metadata automatically — no static SA JSON key file on disk or in GitHub Secrets.
+- **Google OAuth 2.0 Web Client:** Cannot be created via `gcloud` CLI; managed in Cloud Console (*Credentials* + *OAuth consent screen* published to Production) with `https://snaptrip.site` as Authorized JS Origin and `https://snaptrip.site/api/auth/google/callback` as Authorized Redirect URI.
+- **Secrets Storage:** GitHub Environment `production` holds all runtime secrets (`POSTGRES_PASSWORD`, `SESSION_SECRET`, `GOOGLE_MAPS_SERVER_API_KEY`, `VITE_GOOGLE_MAPS_BROWSER_API_KEY`, `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, `VM_SSH_PRIVATE_KEY`) and non-secret variables (`VM_HOST`, `VM_USER`, `VM_SSH_KNOWN_HOSTS`, `APP_ORIGIN`, `SITE_ADDRESS`, `WWW_SITE_ADDRESS`, `PRIMARY_HOST`, `GOOGLE_CLOUD_PROJECT`, `VERTEX_MODEL`, `VITE_GOOGLE_MAPS_MAP_ID`, etc.). Local backup lives strictly in gitignored `.secrets/production/` (`chmod 0700`/`0600`).
 
 ## 5. Engine rules that are easy to break
 
@@ -219,3 +231,6 @@ Full results: `docs/spikes/provider-findings.md`.
 - Fixtures must be written by hand. Never save real Google responses.
 - The secret scan and `git diff` cannot tell whether an email or project ID is private. Check for them
   before pushing.
+- In Docker `api`, always set `HOST=0.0.0.0` (default in `config.ts` is `127.0.0.1`), and use 3-stage `pnpm install --frozen-lockfile --prod --filter @snaptrip/api...` rather than `pnpm prune --prod` (which strips workspace `apps/api/node_modules` in pnpm 11). Symlink `/app/apps/api/node_modules/pg` → `/app/node_modules/pg` so ESM `scripts/db.mjs` resolves `pg` cleanly during one-shot `migrate`.
+- `VITE_GOOGLE_MAPS_BROWSER_API_KEY` and `VITE_GOOGLE_MAPS_MAP_ID` are baked into the Vite bundle at `edge` Docker build time via `ARG`, not runtime env vars.
+- In Caddy 2, `/uploads/*` must never fall through to SPA `try_files`; `/uploads/seed/*` uses `immutable`, `/uploads/stories/*` uses `no-store`, and `/api/*` disables compression with `flush_interval -1` for SSE.

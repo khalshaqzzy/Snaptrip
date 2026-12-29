@@ -4,7 +4,7 @@ An AI-first trip planner where the traveler and an assistant edit the same livin
 transport, budget and bookings.
 
 The web app runs on its API: sign-in, trips, edits, undo and proposals, the assistant ([how it works](docs/adr/0009-agent-loop.md)),
-fares, maps, booking files, Explore, copies and publishing. It is not deployed yet.
+fares, maps, booking files, Explore, copies and publishing. Containerization, Caddy 2 edge parity, GCP VM provisioning, and GitHub Actions CI/CD ([ADR 0013](docs/adr/0013-production-containers-and-cicd.md)) are configured for `https://snaptrip.site`.
 
 ## Setup
 
@@ -52,5 +52,7 @@ makes them again.
 | `apps/web` | Vite + React app, data provider and mock |
 | `apps/api` | NestJS API and SQL migrations ([structure](docs/adr/0008-api-structure-and-storage.md)) |
 | `content` | Curated trips, their photos and sample booking files |
+| `deploy` | Non-root `api`/`edge` Dockerfiles, Caddy 2 edge config, remote Compose stack, VM bootstrap/deploy/rollback/smoke scripts, and `verify-local-stack.sh` |
+| `.github/workflows` | CI (`ci.yml`) and automatic production deploy on `main` (`deploy.yml`) |
 | `scripts/spikes` | Opt-in checks against live providers |
 | `docs` | The design (`design`), decisions (`adr`), provider findings (`spikes`), reviews of the [backend](docs/backend-reviews.md) and of the [connection](docs/integration.md), [what the API must do](docs/api-and-agent-notes.md) |

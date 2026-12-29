@@ -25,8 +25,8 @@
 | **Phase 5** | Backend External Adapters & ReAct Harness — Kiwi MCP, Google Maps Platform, Vertex AI Gemini SSE Loop & Native PDF Proof Extraction | Jan 1 – Jan 2 AM | — | `done` (migrated to Vertex AI `gemini-3.8-flash` `medium` in ADR 0012) | Phase 4 |
 | **Phase 6** | Backend Social, 26 Blueprints Importer, Live Remix Orchestration, Publishing/Moderation & TOS/Quota Audit | Jan 2 PM | `G-BE` | `done`, live checks open | Phase 5 |
 | **Phase 7** | Full-Stack Frontend ↔ Backend Integration, Real SSE/OAuth/Maps Wiring & Live Provider Verification | Jan 3 *(P0 Feature Freeze)* | `G-INT` | `done` | Phase 3, Phase 6 |
-| **Phase 8** | Containerization (`api`/`edge` Non-Root Dockerfiles), Two-Volume Caddy 2 Edge & Local Production Parity | Jan 4 AM | `G-CONTAINER` | `not_started` | Phase 7 |
-| **Phase 9** | GitHub Actions CI/CD, GCP Provisioning, Live Production Deployment, Smoke Checks & 10× Demo Rehearsal | Jan 4 PM – Jan 5 | `G-DEPLOY` | `not_started` | Phase 8 |
+| **Phase 8** | Containerization (`api`/`edge` Non-Root Dockerfiles), Two-Volume Caddy 2 Edge & Local Production Parity | Jan 4 AM | `G-CONTAINER` | `done` | Phase 7 |
+| **Phase 9** | GitHub Actions CI/CD, GCP Provisioning, Live Production Deployment, Smoke Checks & 10× Demo Rehearsal | Jan 4 PM – Jan 5 | `G-DEPLOY` | `in_progress` (9.1–9.2 provisioned; awaiting DNS/OAuth & merge to `main`; 9.3 rehearsal out of scope) | Phase 8 |
 | **Phase 10** | Selective P1 Polish (`optimize_day`, Full Mode Comparison, Steering, `along_route`, AI Cover, PNR HMAC) & Submission | Jan 5 PM – Jan 6 *(submit ≤18:00 WIB)* | `G-P1` | `not_started` | Phase 9 (10/10 green) |
 
 ---
@@ -325,36 +325,36 @@ Because the entire frontend is built before the backend, these six safeguards pr
 ---
 
 ### Phase 8 — Containerization & Local Production Stack Parity
-**Status:** `not_started` | **Gate:** `G-CONTAINER` | **Target:** Jan 4 AM | **Dependencies:** Phase 7
+**Status:** `done` 29 Dec 2026 (`verify-local-stack.sh` 13/13 checks passed) | **Gate:** `G-CONTAINER` | **Target:** Jan 4 AM | **Dependencies:** Phase 7
 
 #### 8.1 Non-Root Dockerfiles (`api` & `edge`) and Parameterized Caddy 2 Edge
-**Status:** `not_started`
+**Status:** `done` 29 Dec 2026
 - **Deliverables:**
   - Multi-stage non-root `deploy/docker/api/Dockerfile` (including `sharp` native compatibility and non-root write access to `uploads_public` and `uploads_private`) and `deploy/docker/edge/Dockerfile` (static Vite SPA build + Caddy 2).
   - Parameterized `deploy/caddy/Caddyfile`: auto Let's Encrypt TLS (`80`/`443`), `www → apex` 301, `/assets/*` & `/uploads/seed/*` `Cache-Control: immutable`, `/uploads/stories/*` `Cache-Control: no-store`, explicit **`404` on missing `/uploads/*`** (never falling through SPA `try_files`), `/api/*` reverse proxy with `flush_interval -1` and compression disabled for SSE, loopback health listener, and hardened security/CSP headers permitting Google Maps JS & Google OAuth.
 - **Acceptance Checks:** `id -u` ≠ 0 in both `api` and `edge`; zero secrets baked into layers; `caddy validate` passes (`NFR-04`).
 
 #### 8.2 Production Compose Stack & Local Parity Verification Script
-**Status:** `not_started`
+**Status:** `done` 29 Dec 2026
 - **Deliverables:**
-  - `deploy/compose/docker-compose.remote.yml` with isolated `edge` and internal `data` networks, `postgres:17-alpine` (no host port), one-shot `migrate` (`--profile operations`), `api` mounting `uploads_public` (rw) + `uploads_private` (rw) + read-only GCP SA key, and `edge` mounting `uploads_public` (ro) ONLY (**never** `uploads_private`).
+  - `deploy/compose/docker-compose.remote.yml` with isolated `edge` and internal `data` networks, `postgres:17-alpine` (no host port), one-shot `migrate` (`--profile operations`), `api` mounting `uploads_public` (rw) + `uploads_private` (rw) + attached VM service account ADC, and `edge` mounting `uploads_public` (ro) ONLY (**never** `uploads_private`).
   - `deploy/tests/verify-local-stack.sh` verifying clean `compose up`, migration run, `/api/ready` + `RELEASE_SHA`, SPA routing, SSE unbuffered delivery (no silent gap >10s), missing `/uploads/*` returning `404`, private files unreachable through Caddy, non-root UIDs, `sharp` writeability, and volume persistence across restarts.
 - **Acceptance Checks (`G-CONTAINER`):** `verify-local-stack.sh` 100% PASS locally (`FR-17`, `NFR-04`, `NFR-06`, `NFR-07`).
 
 ---
 
 ### Phase 9 — CI/CD GitHub Actions, GCP Provisioning, Live Deployment & 10× Rehearsal
-**Status:** `not_started` | **Gate:** `G-DEPLOY` | **Target:** Jan 4 PM – Jan 5 | **Dependencies:** Phase 8
+**Status:** `in_progress` | **Gate:** `G-DEPLOY` | **Target:** Jan 4 PM – Jan 5 | **Dependencies:** Phase 8
 
 #### 9.1 GCP Infrastructure & Production Keys Provisioning (`gcloud` CLI)
-**Status:** `not_started`
+**Status:** `done` (GCP VM, 8 GB RAM / 80 GB SSD, static IP, firewall, attached Vertex SA, restricted prod Maps keys, and bootstrap complete; DNS & OAuth Production publish handled by owner)
 - **Deliverables:**
-  - Provision single GCP Compute Engine VM (`e2-standard-2`, Ubuntu 22.04, `asia-southeast2-a`, static IP, firewall 80/443, `bootstrap-vm.sh` installing Docker Engine, Compose, swap, fail2ban, key-only SSH `deploy` user, `/opt/snaptrip/production/{releases,shared,backups,incoming}`).
-  - Configure DNS (`@` and `www`), publish Google OAuth 2.0 Consent Screen to **Production** (so judges are never blocked), issue separate restricted production browser Maps JS key + server Maps API key, and set hard daily API quotas + billing alerts in Cloud Console.
+  - Provision single GCP Compute Engine VM (`e2-standard-2`, 8 GB RAM, 80 GB `pd-balanced` SSD, Ubuntu 22.04, `asia-southeast2-a`, static IP, firewall 80/443, `bootstrap-vm.sh` installing Docker Engine, Compose, swap, fail2ban, key-only SSH `deploy` user, `/opt/snaptrip/production/{releases,shared,backups,incoming}`).
+  - Configure DNS (`@` and `www` for `snaptrip.site`), publish Google OAuth 2.0 Consent Screen to **Production** (so judges are never blocked), issue separate restricted production browser Maps JS key + server Maps API key, and set hard daily API quotas + billing alerts in Cloud Console.
 - **Acceptance Checks:** Only required ports open; production keys restricted; OAuth login succeeds from a non-developer Google account (`NFR-04`, `NFR-05`).
 
 #### 9.2 GitHub Actions CI/CD (Auto-Deploy Active), Backup & Rollback Rehearsal
-**Status:** `not_started`
+**Status:** `in_progress` (workflows, scripts, and GitHub Environment `production` secrets/vars configured; awaiting merge to `main` & external HTTPS smoke check after DNS)
 - **Deliverables:**
   - `.github/workflows/ci.yml` (`quality`, `database-integration`, `secret-scan` Gitleaks full history, `deployment-quality` & `containers` on `main`/`deploy/**`, advisory `dependency-security`, `release-gate`).
   - `.github/workflows/deploy.yml` (automatic on green `CI` for `main` + `workflow_dispatch`; anti-stale SHA check, concurrency lock, `umask 077` env render/validate, `git archive` + `sha256sum`, SSH pinned host key, `flock` `remote-deploy.sh` with pre-migration `pg_dump` + one-shot `migrate` + automatic rollback on health fail, external `smoke-check.sh`, `shred -u` cleanup) + `remote-rollback.sh`.
