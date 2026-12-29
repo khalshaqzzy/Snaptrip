@@ -210,7 +210,7 @@ The suitcase (Indonesian: *koper*) is the brand mark and the face of the assista
 - A question comes with choices and can also be answered in words. A change that needs approval shows
   what would be different and why it asks.
 - Stop is always in reach. It is the send button, which turns into Stop during a run and widens to “Stop and send” when
-  there are words to send.
+  there are words to send. Beside the composer input sits a quick attach button for booking files, and a scoped stop/day pill shows its day badge and object accent.
 - Before there is a plan, Koper's question is the page, with a photo for each place, and the panel stays away.
 - On a phone the strip under the trip has one height from the first frame to the answer: the step, and under it what is
   being looked up. The plan below never moves because of it.
@@ -266,7 +266,7 @@ CSS and a few small helpers in `apps/web/src/ui`.
   0.6 s, so the photo has somewhere to go. The trip's name travels as a layer of its own, so it is never seen twice.
   Other words on the photo (`leaving`) are gone before it moves and come back once it has landed. A name with no
   counterpart on the other page waits until the photo is there.
-- Pages without a shared photo fade through via View Transitions (including main navigation, mobile dock tabs, New trip, and Publish): the old one leaves in 90 ms before the new one comes in. View switches within the trip workspace (such as opening Budget or filtering bookings) settle in with `animate-view-in`.
+- Pages without a shared photo fade through via View Transitions (including main navigation, mobile dock tabs, New trip, Home starters, Back fallbacks, My trips actions, and Publish): the old one leaves in 90 ms before the new one comes in. View switches within the trip workspace (such as opening Budget or filtering bookings) settle in with `animate-view-in`. Toasts leave with `animate-pop-out` (120 ms) before unmounting, and modal overlays soften the page behind them with a subtle backdrop blur.
 - A plan arrives in the order it happens: its object lands and stops follow 80 ms apart. The total turns to its new
   value. While costs are still coming in, the line next to it stays neutral instead of changing between green and amber.
 - Another day comes in from the side it is on. A moved stop glides there; a dragged one is there already.
@@ -321,9 +321,7 @@ two lines. In a row with a taller card the photo grows, never the space around t
 most two lines on a card and 70 characters when published. Controls that stay on screen while scrolling get a hairline across the page once they are
 pinned, and carry any filter that scrolled out of sight.
 
-My trips opens with the next trip: the days to go stand on a photo of the destination. The other trips are
-rows with a 48 px photo, and with their date where no photo exists. The room for a photo is kept while it
-loads, so nothing jumps.
+My trips opens with the next trip: the days to go stand on a photo of the destination, or on the same high-contrast `trip-hero` surface when no photo exists so it matches the trip page it opens into. The other trips are rows with a 48 px photo, and with their date where no photo exists. The room for a photo is kept while it loads, so nothing jumps.
 
 While a dialog is open, messages appear at the top of the screen, clear of its buttons, and their Undo works
 without closing it. Messages from before a dialog opened or closed are gone, except for problems. Menus lie over
@@ -354,7 +352,7 @@ button. Anything that can be taken back offers Undo instead of asking first.
   total.
 - The calendar shows the trip itself: the chosen first day and the days after it, each in its colour. It opens on the
   next month when less than a week is left of this one.
-- The outline takes a name and a photo once the place is known, not while it is being typed. On phones it opens under
+- The outline takes a name and a photo once the place is known, not while it is being typed. When a chosen place has no curated photo, it shifts from the light day tint to `trip-hero` so it flows directly into the trip page. On phones it opens under
   the field, so the field and its suggestions stay where the thumb is.
 - Enter takes the suggestion that the letters begin. It never sends a form with half a name.
 - A country is asked down to a place in it, right in the form. When only a month was said, the calendar opens on it.
@@ -377,7 +375,7 @@ button. Anything that can be taken back offers Undo instead of asking first.
   dropped on another day in the strip; the card steps down there so the day stays in view. `Alt` with the
   arrow keys and the stop's menu do the same.
 - A moved stop gets a time that fits its new neighbours. The message says the new time and offers Undo.
-- Numbers on stops are the numbers on the map. Flights and stays have none. Pointing at one marks the other and never moves the map.
+- Numbers on stops are the numbers on the map. Flights and stays have none. Pointing at one marks the other and never moves the map; clicking a pin on the desktop map brings its stop row into view, and verified places link directly to Google Maps from stop details and the mobile map card.
 - The save state sits next to the trip's name. “Not saved” leads to the way out.
 - The trip opens with a photo of its destination, taken from the curated trips. When no photo exists for the destination, it uses a high-contrast deep surface (`trip-hero`) harmonized with the active day's palette, a subtle topographic ring motif, a day-colour spectrum + pace eyebrow bar, and a destination object accent — never a plain white slab. On wide screens it carries the trip's name in 28 px, which moves smoothly into the header once the cover has scrolled away. One line of facts under the name opens the details, where the photographer is credited. Only what is missing or assumed by Koper is a chip. The cost strip next to it is as wide as the map below; on phones the two are one card with 104 px of photo and the name in 22 px. The map view keeps only a thin strip, because it needs the height.
 - When the rides may use up what is left of the budget, the strip says up to how much they may cost, in amber. On

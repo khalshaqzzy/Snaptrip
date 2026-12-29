@@ -105,7 +105,9 @@ function StoryView({ story, isOwner }: { story: PublicStorySnapshot; isOwner: bo
           variant="quiet"
           className="-ml-3"
           icon={<ArrowLeftIcon weight="bold" />}
-          onClick={() => (cameFromHere() ? navigate(-1) : navigate('/explore'))}
+          onClick={() =>
+            cameFromHere() ? navigate(-1) : navigate('/explore', { viewTransition: true })
+          }
         >
           Back
         </Button>

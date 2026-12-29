@@ -81,13 +81,17 @@ function Choice({
         <button
           type="button"
           className={cx(
-            'hit flex h-9.5 shrink-0 items-center gap-1.5 rounded-full px-3 text-sm font-medium transition-colors',
+            'group hit flex h-9.5 shrink-0 items-center gap-1.5 rounded-full px-3 text-sm font-medium transition-colors',
             chosen ? 'bg-ink text-white' : 'bg-paper shadow-card hover:bg-well',
           )}
         >
           {!clearable && <span className="text-slate">{label}</span>}
           {value ? options[value] : label}
-          <CaretDownIcon weight="bold" className="size-3" aria-hidden />
+          <CaretDownIcon
+            weight="bold"
+            className="size-3 transition-transform duration-150 ease-settle group-data-[state=open]:rotate-180"
+            aria-hidden
+          />
         </button>
       }
     >
@@ -187,7 +191,12 @@ export function FeedFilterBar({ state }: { state: ReturnType<typeof useFeedFilte
             <XIcon weight="bold" className="size-3" aria-hidden />
           </button>
         )}
-        <div className="ml-auto flex gap-1.5 max-md:hidden">
+        <div className="ml-auto flex items-center gap-1.5 max-md:hidden">
+          {state.active && (
+            <Button size="sm" variant="quiet" onClick={state.clear}>
+              Clear
+            </Button>
+          )}
           <Choice
             label="Length"
             value={filters.duration}

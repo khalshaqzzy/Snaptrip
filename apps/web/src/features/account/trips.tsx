@@ -93,10 +93,14 @@ function Trips() {
         action={
           <>
             <Button asChild>
-              <Link to="/new">Plan a trip</Link>
+              <Link to="/new" viewTransition>
+                Plan a trip
+              </Link>
             </Button>
             <Button asChild variant="secondary">
-              <Link to="/explore">Explore trips</Link>
+              <Link to="/explore" viewTransition>
+                Explore trips
+              </Link>
             </Button>
           </>
         }
@@ -157,13 +161,12 @@ function NextTrip({
     <article className="relative mt-4 flex gap-1.5 max-sm:flex-col rounded-2xl bg-paper p-1.5 shadow-card transition-[box-shadow,scale] duration-150 ease-settle hover:shadow-raised has-[h2_a:active]:scale-[0.99] has-[a:focus-visible]:outline-2 has-[a:focus-visible]:outline-offset-2 has-[a:focus-visible]:outline-ink">
       <div
         className={cx(
-          'relative isolate flex shrink-0 overflow-hidden rounded-[1.125rem] p-3 sm:w-32 sm:flex-col',
+          'relative isolate flex shrink-0 overflow-hidden rounded-[1.125rem] p-3 text-white max-sm:h-24 max-sm:items-end max-sm:gap-1.5 sm:w-32 sm:flex-col sm:justify-end',
           pictured
-            ? cx(
-                'text-white max-sm:h-24 max-sm:items-end max-sm:gap-1.5 sm:justify-end',
-                photo ? 'bg-ink' : 'animate-breathe bg-ink-soft',
-              )
-            : 'justify-center bg-well text-center max-sm:hidden',
+            ? photo
+              ? 'bg-ink'
+              : 'animate-breathe bg-ink-soft'
+            : 'day-1 trip-hero ring-1 ring-white/12 ring-inset',
         )}
       >
         {photo && (
@@ -181,7 +184,7 @@ function NextTrip({
         )}
         <div
           style={opening ? leaving('words-row') : undefined}
-          className={cx(pictured && 'max-sm:flex max-sm:items-end max-sm:gap-1.5')}
+          className="max-sm:flex max-sm:items-end max-sm:gap-1.5"
         >
           <p
             className={cx(
@@ -191,7 +194,7 @@ function NextTrip({
           >
             {big}
           </p>
-          <p className={cx('text-sm', pictured ? 'max-sm:pb-1' : 'text-slate')}>{small}</p>
+          <p className="text-sm text-white/90 max-sm:pb-1">{small}</p>
         </div>
       </div>
       <div className="flex min-w-0 flex-1 flex-col p-2 sm:px-4 sm:py-3">
@@ -282,7 +285,7 @@ function TripRow({ trip, onDelete }: { trip: TripSummary; onDelete: (trip: TripS
   const to = `/trip/${trip.id}`;
   const opening = useViewTransitionState(to);
   return (
-    <li className="relative flex items-center gap-3 p-2.5 transition-colors first:rounded-t-2xl last:rounded-b-2xl hover:bg-mist has-[a:active]:bg-well/70 has-[a:focus-visible]:outline-2 has-[a:focus-visible]:-outline-offset-2 has-[a:focus-visible]:outline-ink sm:pr-3">
+    <li className="group relative flex items-center gap-3 p-2.5 transition-colors first:rounded-t-2xl last:rounded-b-2xl hover:bg-mist has-[a:active]:bg-well/70 has-[a:focus-visible]:outline-2 has-[a:focus-visible]:-outline-offset-2 has-[a:focus-visible]:outline-ink sm:pr-3">
       <span
         aria-hidden
         style={opening ? { viewTransitionName: 'cover' } : undefined}
@@ -293,7 +296,11 @@ function TripRow({ trip, onDelete }: { trip: TripSummary; onDelete: (trip: TripS
         )}
       >
         {photo ? (
-          <img src={mediaUrl(photo.url)} alt="" className="size-12 animate-fade object-cover" />
+          <img
+            src={mediaUrl(photo.url)}
+            alt=""
+            className="size-12 animate-fade object-cover transition-transform duration-180 ease-settle group-hover:scale-[1.04]"
+          />
         ) : photo === undefined ? null : trip.startDate ? (
           <>
             <span className="text-2xs font-medium">{month(trip.startDate)}</span>
@@ -370,13 +377,13 @@ function TripMenu({
           <>
             <MenuItem
               icon={<ArrowSquareOutIcon />}
-              onSelect={() => void navigate(`/t/${trip.publishedSlug}`)}
+              onSelect={() => void navigate(`/t/${trip.publishedSlug}`, { viewTransition: true })}
             >
               View public page
             </MenuItem>
             <MenuItem
               icon={<ShareNetworkIcon />}
-              onSelect={() => void navigate(`/trip/${trip.id}/publish`)}
+              onSelect={() => void navigate(`/trip/${trip.id}/publish`, { viewTransition: true })}
             >
               Manage public page
             </MenuItem>
@@ -385,7 +392,7 @@ function TripMenu({
           <MenuItem
             icon={<ShareNetworkIcon />}
             disabled={trip.stopsPerDay.every((count) => count === 0)}
-            onSelect={() => void navigate(`/trip/${trip.id}/publish`)}
+            onSelect={() => void navigate(`/trip/${trip.id}/publish`, { viewTransition: true })}
           >
             {trip.stopsPerDay.some((count) => count > 0) ? 'Publish' : 'Add a stop to publish'}
           </MenuItem>

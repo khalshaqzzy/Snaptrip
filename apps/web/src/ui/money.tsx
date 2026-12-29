@@ -186,13 +186,13 @@ export function MoneyStrip({
             pending ? 'text-white/75' : budgetTone(total, m.budget, m.rides, m.noFlight),
           )}
         >
-          <span className="@max-[27rem]:hidden">
+          <span className="@max-[32rem]:hidden">
             {early
               ? m.budget !== null && `Your budget is ${formatIdr(m.budget)}`
               : // Beside a long total there is room for the larger of the two. The budget page has both.
                 budgetLine(total, m.budget, m.noFlight ? null : m.rides, m.noFlight)}
           </span>
-          <span className="@min-[27rem]:hidden">
+          <span className="@min-[32rem]:hidden">
             {early
               ? ''
               : total > 0 && (left > 0 || over)

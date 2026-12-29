@@ -12,6 +12,7 @@ import {
 } from '@snaptrip/shared';
 import {
   ArrowDownIcon,
+  ArrowSquareOutIcon,
   ArrowUpIcon,
   CalendarBlankIcon,
   CopyIcon,
@@ -41,6 +42,7 @@ import { copyStop, removeStop, useMove } from './move.js';
 import { timeText } from './when.js';
 import { PlaceSearch } from './place.js';
 import { PriceButton, sourceText, STATUS_LABELS, wrongFareOf } from './price.js';
+import { placeMapsLink } from './rides.js';
 
 const HOURS: Record<HoursState, string> = {
   open: 'Open when you arrive',
@@ -127,7 +129,8 @@ export function Stop({
       className={cx(
         'group/stop scroll-mt-36 scroll-mb-28 max-md:scroll-mb-38 rounded-lg bg-paper transition-[box-shadow,transform] duration-180 ease-settle hover:shadow-card',
         'has-[[data-toggle]:focus-visible]:outline-2 has-[[data-toggle]:focus-visible]:outline-offset-2 has-[[data-toggle]:focus-visible]:outline-ink',
-        (open || hinted) && !lifted && 'ring-2 ring-deep',
+        open && !lifted && 'shadow-raised ring-2 ring-deep',
+        !open && hinted && !lifted && 'ring-2 ring-deep/75',
         lifted && 'rotate-1 shadow-lift',
         fresh && 'animate-point',
       )}
@@ -301,7 +304,7 @@ function Details({
         document.querySelector<HTMLElement>(`#stop-${CSS.escape(item.id)} [data-toggle]`)?.focus();
       }}
     >
-      <div className="flex flex-wrap gap-1.5">
+      <div className="flex flex-wrap gap-1.5 rounded-md bg-mist p-1.5">
         {visit && !item.locked && !isBooked(booking) && (
           <>
             {(['Cheaper', 'Closer', 'Indoor'] as const).map((wish) => (
@@ -454,14 +457,25 @@ function Details({
 
       {(visit || item.type === 'stay') && !item.placeId && <PlaceSearch item={item} />}
       {place?.displayName && (item.type !== 'stay' || place.displayName !== item.label) && (
-        <p className="text-sm">
-          <span className="font-semibold">{place.displayName}</span>
-          <span className="text-slate">
-            {hours && item.type !== 'stay' && `. ${HOURS[hours]}`}
-            {place.rating !== null && `. Rated ${place.rating.toFixed(1)}`}. From{' '}
-            <span translate="no">Google Maps</span>
-          </span>
-        </p>
+        <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-sm">
+          <p className="min-w-0">
+            <span className="font-semibold">{place.displayName}</span>
+            <span className="text-slate">
+              {hours && item.type !== 'stay' && `. ${HOURS[hours]}`}
+              {place.rating !== null && `. Rated ${place.rating.toFixed(1)}`}. From{' '}
+              <span translate="no">Google Maps</span>
+            </span>
+          </p>
+          <a
+            href={placeMapsLink(doc, item, place.displayName)}
+            target="_blank"
+            rel="noreferrer"
+            className="hit inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-signal hover:underline"
+          >
+            Open in Google Maps
+            <ArrowSquareOutIcon aria-hidden />
+          </a>
+        </div>
       )}
       {children}
       {item.notes || noting ? (

@@ -131,6 +131,17 @@ export function rideCost(
   return fare && idrRange(fare.minIdr, fare.maxIdr);
 }
 
+export function placeMapsLink(doc: TripDocument, item: Item, displayName?: string | null): string {
+  const place = doc.brief.destinations.value[0];
+  const fallback = place ? `${item.label}, ${place}` : item.label;
+  const query = displayName ?? fallback;
+  const params = new URLSearchParams({ api: '1', query });
+  if (item.placeId && !item.placeId.startsWith('mock-')) {
+    params.set('query_place_id', item.placeId);
+  }
+  return `https://www.google.com/maps/search/?${params.toString()}`;
+}
+
 export function mapsLink(doc: TripDocument, leg: DerivedLeg, mode: TravelMode): string {
   const place = doc.brief.destinations.value[0];
   // A flight is not a place. Its airport is.
