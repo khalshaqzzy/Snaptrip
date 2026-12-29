@@ -116,6 +116,7 @@ export function PlanPreview({ scene }: { scene: Scene }) {
           <span className="scrim absolute inset-0" />
           <Link
             to={`/t/${scene.photo.split('/')[3]}`}
+            viewTransition
             className="absolute inset-0 flex flex-col justify-end rounded-2xl px-3.5 pb-3 text-white focus-visible:-outline-offset-4 focus-visible:outline-white"
           >
             <span className="display text-xl">{scene.title}</span>

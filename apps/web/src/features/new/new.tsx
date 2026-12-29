@@ -288,6 +288,7 @@ function Back() {
   return (
     <Link
       to="/trips"
+      viewTransition
       onClick={(e) => {
         if (!cameFromHere() || e.metaKey || e.ctrlKey) return;
         e.preventDefault();

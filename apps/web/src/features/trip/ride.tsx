@@ -71,7 +71,7 @@ export function RideLine({
         <button
           type="button"
           onClick={() => openDialog({ kind: 'ride', legId: leg.id })}
-          className="hit relative -mx-1.5 flex min-h-7 w-[calc(100%+0.75rem)] items-center pr-5.5 gap-x-2 rounded-sm px-1.5 text-left transition-colors hover:bg-white/50"
+          className="group/ride hit relative -mx-1.5 flex min-h-7 w-[calc(100%+0.75rem)] items-center pr-5.5 gap-x-2 rounded-sm px-1.5 text-left transition-colors hover:bg-white/65"
         >
           <span
             className={cx(
@@ -109,7 +109,7 @@ export function RideLine({
           <CaretRightIcon
             weight="bold"
             aria-hidden
-            className="absolute right-1.5 size-3 opacity-70"
+            className="absolute right-1.5 size-3 opacity-70 transition-transform duration-150 ease-settle group-hover/ride:translate-x-0.5"
           />
           <span className="sr-only">
             , from {placeName(leg.from)} to {placeName(leg.to)}. Change transport

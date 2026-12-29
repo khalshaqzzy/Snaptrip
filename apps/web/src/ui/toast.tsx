@@ -12,13 +12,20 @@ export interface ToastInput {
   /** Keeps one toast per key, so repeated edits replace the last message. */
   key?: string;
 }
-type Toast = ToastInput & { id: number; at: number };
+type Toast = ToastInput & { id: number; at: number; leaving?: boolean };
 
 const useToasts = create<{ toasts: Toast[] }>(() => ({ toasts: [] }));
 let next = 0;
+const LEAVE_MS = 120;
 
-export function dismissToast(id: number): void {
+function removeToast(id: number): void {
   useToasts.setState((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) }));
+}
+export function dismissToast(id: number): void {
+  useToasts.setState((s) => ({
+    toasts: s.toasts.map((t) => (t.id === id ? { ...t, leaving: true } : t)),
+  }));
+  setTimeout(() => removeToast(id), LEAVE_MS);
 }
 /** Removes the message about something that has changed again since. */
 export const dropToast = (key: string) =>
@@ -42,7 +49,7 @@ export function toast(input: ToastInput | string): void {
 function ToastRow({ toast: t }: { toast: Toast }) {
   const [held, setHeld] = useState(false);
   useEffect(() => {
-    if (held) return;
+    if (held || t.leaving) return;
     const timer = setTimeout(() => dismissToast(t.id), t.action ? 8000 : 5000);
     return () => clearTimeout(timer);
   }, [t, held]);
@@ -55,7 +62,10 @@ function ToastRow({ toast: t }: { toast: Toast }) {
       onPointerLeave={() => setHeld(false)}
       onFocus={() => setHeld(true)}
       onBlur={() => setHeld(false)}
-      className="pointer-events-auto flex min-h-10.5 max-w-full animate-pop items-center gap-2 rounded-xl bg-ink py-1 pr-1.5 pl-3.5 text-white shadow-float ring-1 ring-white/16"
+      className={cx(
+        'flex min-h-10.5 max-w-full items-center gap-2 rounded-xl bg-ink py-1 pr-1.5 pl-3.5 text-white shadow-float ring-1 ring-white/16',
+        t.leaving ? 'pointer-events-none animate-pop-out' : 'pointer-events-auto animate-pop',
+      )}
     >
       <Icon
         weight="fill"

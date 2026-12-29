@@ -22,7 +22,7 @@ import { Koper } from '../../ui/koper.js';
 import { Obj, objectFor, ObjTile } from '../../ui/objects.js';
 import { numbered, setDesk, showItem, stripDays, useDesk, useTrip } from './context.js';
 import { MODES } from '../../lib/modes.js';
-import { mapsLink, placeName, ridesOfDay, unsettled } from './rides.js';
+import { mapsLink, placeMapsLink, placeName, ridesOfDay, unsettled } from './rides.js';
 
 const KEY = import.meta.env.VITE_GOOGLE_MAPS_BROWSER_API_KEY;
 const MAP_ID = import.meta.env.VITE_GOOGLE_MAPS_MAP_ID;
@@ -150,7 +150,7 @@ function Fading({ on, children }: { on: boolean; children: ReactNode }) {
 
 function Loaded({ full, mapId, onFail }: { full: boolean; mapId: string; onFail: () => void }) {
   const status = useApiLoadingStatus();
-  const { settling, checking, doc } = useTrip();
+  const { settling, checking, doc, live } = useTrip();
   const { pins, missing, day } = usePins();
   const open = useDesk((s) => s.open);
   const chosen = open ? doc.items[open] : undefined;
@@ -186,7 +186,7 @@ function Loaded({ full, mapId, onFail }: { full: boolean; mapId: string; onFail:
         className="absolute inset-0 size-full"
       >
         {pins.map((p) => (
-          <StopPin key={p.item.id} pin={p} active={p.day === day} />
+          <StopPin key={p.item.id} pin={p} active={p.day === day} full={full} />
         ))}
         <DayLine day={day} pins={mine} />
         <Camera day={day} pins={shownPins} empty={!pins.length} />
@@ -218,27 +218,45 @@ function Loaded({ full, mapId, onFail }: { full: boolean; mapId: string; onFail:
         )}
       </div>
       {full && chosen && (
-        <button
-          type="button"
-          onClick={() => showItem(doc, chosen.id)}
+        <div
           className={cx(
             dayClass(day),
-            'absolute right-14 bottom-7 left-2.5 flex animate-pop items-center gap-2.5 rounded-xl bg-paper p-1.5 pr-3 text-left shadow-float',
+            'absolute right-14 bottom-7 left-2.5 flex animate-pop items-center gap-1 rounded-xl bg-paper p-1.5 shadow-float',
           )}
         >
-          <ObjTile name={objectFor(chosen.label, chosen.type)} className="size-10 rounded-md" />
-          <span className="min-w-0 flex-1">
-            <span className="block truncate font-semibold">{chosen.label}</span>
-            <span className="block text-xs text-slate">{chosen.startTime ?? 'No time yet'}</span>
-          </span>
-          <span className="text-sm font-semibold text-signal">Show in plan</span>
-        </button>
+          <button
+            type="button"
+            onClick={() => showItem(doc, chosen.id)}
+            className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg pr-1.5 text-left transition-colors hover:bg-mist"
+          >
+            <ObjTile name={objectFor(chosen.label, chosen.type)} className="size-10 rounded-md" />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate font-semibold">{chosen.label}</span>
+              <span className="block text-xs text-slate">{chosen.startTime ?? 'No time yet'}</span>
+            </span>
+            <span className="shrink-0 text-sm font-semibold text-signal">Show in plan</span>
+          </button>
+          <a
+            href={placeMapsLink(
+              doc,
+              chosen,
+              chosen.placeId ? live.places[chosen.placeId]?.displayName : null,
+            )}
+            target="_blank"
+            rel="noreferrer"
+            aria-label={`Open ${chosen.label} in Google Maps`}
+            title="Open in Google Maps"
+            className="hit grid size-9 shrink-0 place-items-center rounded-lg text-slate transition-colors hover:bg-mist hover:text-ink"
+          >
+            <ArrowSquareOutIcon weight="bold" className="size-4.5" aria-hidden />
+          </a>
+        </div>
       )}
     </>
   );
 }
 
-function StopPin({ pin, active }: { pin: Pin; active: boolean }) {
+function StopPin({ pin, active, full }: { pin: Pin; active: boolean; full: boolean }) {
   const { item, at, day, number } = pin;
   const open = useDesk((s) => s.open === item.id);
   const hinted = useDesk((s) => s.hint === item.id);
@@ -246,15 +264,23 @@ function StopPin({ pin, active }: { pin: Pin; active: boolean }) {
   return (
     <AdvancedMarker
       position={at}
-      title={item.label}
+      title={active ? item.label : `Day ${day}: ${item.label}`}
       zIndex={strong ? 30 : active ? 20 : 1}
-      onClick={() => setDesk({ day, open: open ? null : item.id })}
+      onClick={() => {
+        const next = open ? null : item.id;
+        setDesk({ day, open: next });
+        if (next && !full) {
+          requestAnimationFrame(() =>
+            document.getElementById(`stop-${item.id}`)?.scrollIntoView({ block: 'nearest' }),
+          );
+        }
+      }}
       onMouseEnter={() => setDesk({ hint: item.id })}
       onMouseLeave={() => setDesk({ hint: null })}
     >
       <span className={cx(dayClass(day), 'relative block translate-y-1/2')}>
         {!active ? (
-          <span className="block size-3 rounded-full bg-line opacity-70 ring-2 ring-white" />
+          <span className="block size-3 rounded-full bg-line opacity-70 ring-2 ring-white transition-transform duration-150 ease-settle hover:scale-125" />
         ) : strong ? (
           <span className="flex origin-bottom animate-pop items-center gap-2 rounded-xl bg-paper p-1 pr-3 shadow-float">
             <ObjTile name={objectFor(item.label, item.type)} className="size-9 rounded-md" />

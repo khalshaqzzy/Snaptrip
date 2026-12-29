@@ -36,7 +36,9 @@ function Starters() {
           </p>
         </div>
         <Button asChild variant="secondary" className="max-sm:hidden">
-          <Link to="/explore">See all trips</Link>
+          <Link to="/explore" viewTransition>
+            See all trips
+          </Link>
         </Button>
       </div>
       <div className="mt-3 grid grid-cols-2 gap-2 sm:gap-3 md:mt-4.5 lg:grid-cols-4 lg:gap-3.5">
@@ -44,7 +46,9 @@ function Starters() {
           [0, 1, 2, 3].map((i) => <CardSkeleton key={i} />)}
       </div>
       <Button asChild variant="secondary" size="lg" className="mt-3 w-full sm:hidden">
-        <Link to="/explore">See all trips</Link>
+        <Link to="/explore" viewTransition>
+          See all trips
+        </Link>
       </Button>
     </section>
   );

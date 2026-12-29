@@ -1,7 +1,7 @@
 # Session Handoff — Snaptrip
 
-**Updated:** 29 December 2026 · **Branch:** `feat/maps-fix-and-ux-polish` (merged to `main`) ·
-**Scope of session:** Fixed production Google Maps blank/partial-tile loading (updated Caddy CSP for Google Maps JS v3 Vector Maps/`mapId` + added `ResizeObserver` resize/re-frame & explicit sizing in `TripMap`), redesigned the non-photo trip title card (`TripHead`) with a high-contrast day-harmonized `trip-hero` surface, day-colour spectrum + pace eyebrow bar, destination object accent, and topographic contour motif, and added smooth cross-page View Transitions and workspace micro-interactions (`view-in`, sticky header title reveal, card/row hover elevation).
+**Updated:** 29 December 2026 · **Branch:** `feat/ux-elevation-polish` (merged to `main`) ·
+**Scope of session:** Completed DESIGN.md-aligned UI/UX polish across the workspace and browse flows: fixed `MoneyStrip` container-query breakpoint (`@max-[32rem]`) so budget remainders never clip on split laptop columns; added a direct booking-file attach button and day-coloured object scope pill to Koper's composer; unified non-photo visual continuity (`trip-hero`) across `/new` (`Outline`) and `/trips` (`NextTrip`) plus subtle `TripRow` hover motion; completed bidirectional `viewTransition` across Home, Story, `/new`, My trips, and mobile Publish; synced desktop map pin clicks with `#stop-{id}` scroll-into-view, added tooltips/hover scale on other-day map dots and direct "Open in Google Maps" place links in stop details & mobile map card; refined expanded `Stop` card elevation/action-bar grouping and `RideLine` hover feedback; added 1-click desktop `Clear` and rotating dropdown carets on Explore filters; and applied global micro-craft (120 ms `animate-pop-out` toast exit, `backdrop-blur-[2px]` dialog overlay, sticky `DayStrip` hairline, consistent mobile Trip header blur, and shortcut tooltip hints).
 
 ## State
 

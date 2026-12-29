@@ -496,10 +496,12 @@ function Bar({
   const navigate = useNavigate();
   const last = queue.at(-1) ?? history.at(-1);
   const undoLabel = last ? `Undo: ${last.label}` : 'Nothing to undo';
+  const mod =
+    typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl+';
   return (
     <header
       inert={inert}
-      className="sticky top-0 z-30 border-b border-ink/6 bg-mist md:bg-mist/90 md:backdrop-blur-lg"
+      className="sticky top-0 z-30 border-b border-ink/6 bg-mist/90 backdrop-blur-lg"
     >
       <div className="page flex h-13 items-center gap-1 md:h-15 md:gap-2">
         <Link
@@ -543,6 +545,7 @@ function Bar({
         <div className="flex items-center gap-1.5 md:ml-1">
           <IconButton
             label={undoLabel}
+            title={last ? `${undoLabel} (${mod}Z)` : undoLabel}
             className={cx(bare && 'hidden!')}
             idle={!last || undoing}
             onClick={() => void undo(tripId)}
@@ -566,6 +569,7 @@ function Bar({
           <Button
             // An open panel has its own way to close, and the title needs the room.
             className={cx('pl-2.5 max-md:hidden', (koper || bare) && 'hidden!')}
+            title={`Ask Koper (${mod}K)`}
             aria-expanded={koper}
             data-opens-koper
             icon={<KoperFace koper={state} />}
@@ -591,7 +595,9 @@ function Bar({
                 <MenuItem
                   icon={<ShareNetworkIcon />}
                   disabled={settling}
-                  onSelect={() => void navigate(`/trip/${tripId}/publish`)}
+                  onSelect={() =>
+                    void navigate(`/trip/${tripId}/publish`, { viewTransition: true })
+                  }
                 >
                   Publish
                 </MenuItem>

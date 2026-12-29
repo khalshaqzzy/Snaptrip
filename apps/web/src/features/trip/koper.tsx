@@ -8,6 +8,7 @@ import {
   CaretRightIcon,
   CircleNotchIcon,
   LockSimpleIcon,
+  PaperclipIcon,
   StopIcon,
   WarningIcon,
   XIcon,
@@ -1848,6 +1849,9 @@ function Composer({ koper }: { koper: KoperState }) {
   // On wide screens the page beside it says so, but it can be scrolled away from there.
   const [refused, setRefused] = useState(false);
   const about = scopeName(trip, scope);
+  const scopeItem = scope?.itemId ? trip.doc.items[scope.itemId] : undefined;
+  const scopeDayId = scope?.dayId ?? scopeItem?.dayId ?? null;
+  const hasScopeDay = scopeDayId !== null && dayNumber(trip.doc, scopeDayId) > 0;
 
   const submit = async () => {
     const message = text.trim();
@@ -1982,7 +1986,11 @@ function Composer({ koper }: { koper: KoperState }) {
       )}
       <div className="rounded-xl bg-paper p-1.5 ring-1 ring-edge/45 transition-[box-shadow] duration-180 ring-inset focus-within:ring-ink/60">
         {about && (
-          <span className="mb-1 ml-1 inline-flex h-6.5 max-w-full items-center gap-1 rounded-full bg-well pr-1 pl-2.5 text-xs font-medium">
+          <span className="mb-1 ml-1 inline-flex h-6.5 max-w-full animate-fade items-center gap-1.5 rounded-full bg-well pr-1 pl-1.5 text-xs font-medium">
+            {hasScopeDay && <DayDot doc={trip.doc} dayId={scopeDayId} />}
+            {scopeItem && (
+              <Obj name={objectFor(scopeItem.label, scopeItem.type)} className="size-4 shrink-0" />
+            )}
             <span className="truncate">About {about}</span>
             <button
               type="button"
@@ -1995,6 +2003,16 @@ function Composer({ koper }: { koper: KoperState }) {
           </span>
         )}
         <div className="flex items-end gap-1.5">
+          <IconButton
+            size="sm"
+            label="Attach booking file"
+            className="text-slate hover:text-ink"
+            onClick={() =>
+              openDialog({ kind: 'proof', ...(scope?.itemId ? { itemId: scope.itemId } : {}) })
+            }
+          >
+            <PaperclipIcon weight="bold" />
+          </IconButton>
           <textarea
             ref={box}
             rows={1}

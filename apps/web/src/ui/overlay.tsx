@@ -78,7 +78,7 @@ export function Dialog({
   return (
     <RDialog.Root open={open} onOpenChange={onOpenChange}>
       <RDialog.Portal>
-        <RDialog.Overlay className="fixed inset-0 z-50 animate-fade bg-ink/40 data-[state=closed]:animate-fade-out" />
+        <RDialog.Overlay className="fixed inset-0 z-50 animate-fade bg-ink/40 backdrop-blur-[2px] data-[state=closed]:animate-fade-out" />
         <RDialog.Content
           {...(shown.description === undefined && { 'aria-describedby': undefined })}
           onOpenAutoFocus={(e) => {

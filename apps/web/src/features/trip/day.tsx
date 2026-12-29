@@ -254,7 +254,7 @@ export function DayPanel() {
         {(doc.days.length > 1 || itemsInDay(doc, null).length > 0) && (
           <DayStrip
             // Right under the header, whose edge is a pixel of its own.
-            className="sticky top-[3.3125rem] z-20 rounded-lg bg-tint md:top-[3.8125rem]"
+            className="sticky top-[3.3125rem] z-20 rounded-lg bg-tint shadow-[0_1px_0_rgb(22_24_29/0.06)] md:top-[3.8125rem]"
             value={number}
             target={dropDay}
             onChange={(day) => setDesk({ day, open: null })}

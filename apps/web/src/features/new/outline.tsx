@@ -42,7 +42,11 @@ export function Outline({
         className={cx(
           'relative isolate flex min-h-24 flex-col justify-end overflow-hidden rounded-[1.25rem] px-3.5 pt-5 pb-2.5 transition-colors duration-280 lg:min-h-44 lg:px-4 lg:pb-3.5',
           // The photo leaves on its own, and nothing dark stays behind.
-          photo ? cx('text-white', !moving && 'bg-ink') : 'day-1 tinted text-deep',
+          photo
+            ? cx('text-white', !moving && 'bg-ink')
+            : where
+              ? 'day-1 trip-hero text-white ring-1 ring-white/12 ring-inset'
+              : 'day-1 tinted text-deep',
         )}
       >
         {photo ? (
@@ -81,7 +85,7 @@ export function Outline({
         </h2>
         <p
           style={moving ? leaving('words-new') : undefined}
-          className={cx('truncate text-sm font-medium', photo && 'text-white/90')}
+          className={cx('truncate text-sm font-medium', (photo || where) && 'text-white/90')}
         >
           {dates ?? 'Koper finds good dates'}
         </p>
