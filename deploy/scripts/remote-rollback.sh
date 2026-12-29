@@ -20,12 +20,12 @@ fi
 
 TARGET_SHA="${1:-}"
 if [[ -z "${TARGET_SHA}" ]]; then
-  for dir in $(ls -1dt "${RELEASES_DIR}"/* 2>/dev/null); do
-    if [[ "${dir}" != "${CURRENT_DIR}" ]]; then
+  while IFS= read -r dir; do
+    if [[ -d "${dir}" && "${dir}" != "${CURRENT_DIR}" ]]; then
       TARGET_SHA="$(basename "${dir}")"
       break
     fi
-  done
+  done < <(ls -1dt "${RELEASES_DIR}"/* 2>/dev/null || true)
 fi
 
 if [[ -z "${TARGET_SHA}" || ! -d "${RELEASES_DIR}/${TARGET_SHA}" ]]; then
