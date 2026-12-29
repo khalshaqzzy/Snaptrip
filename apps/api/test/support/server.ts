@@ -15,6 +15,7 @@ import type { Turn } from '../../src/runs/turn.js';
 import { APP_ORIGIN, TestBrowser } from './browser.js';
 import type { TestDatabase } from './database.js';
 import { FakeReader } from './reader.js';
+import { CloudAuth } from '../../src/ai/cloud-auth.js';
 import { Reader } from '../../src/ai/reader.js';
 import { FakeWeb } from './web.js';
 import { Web } from '../../src/core/web.js';
@@ -118,6 +119,7 @@ export async function startServer(
     provideValue(IdentityProvider, google),
     ...(options.koper ? [] : [provideValue(Agent, agent)]),
     provideValue(Reader, reader),
+    provideValue(CloudAuth, { token: () => Promise.resolve('test-token') }),
     provideValue(Web, web),
     provideValue(Log, new Log((line) => logs.push(line))),
     ...(options.replaced ?? []),

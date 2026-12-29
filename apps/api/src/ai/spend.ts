@@ -13,7 +13,7 @@ const enough = () =>
     'Koper has done all it can for today. You can still edit the plan by hand',
   );
 
-/** What all models together cost today, against a limit of our own: DeepSeek has none. */
+/** What all models together cost today, against a limit of our own: Vertex AI has no daily cap here. */
 export class Spend {
   /** What each traveler cost today, so one of them cannot use up the day of all others. */
   private people = { day: '', micro: new Map<string, number>() };

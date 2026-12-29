@@ -257,8 +257,8 @@ function Files({ itemId }: { itemId: string | null }) {
         <ProofList />
       )}
       <p className="text-sm text-slate">
-        DeepSeek reads the file for you. Passport, ID and card numbers are never kept. Only you can
-        open the file, and you can delete it at any time.
+        Google Vertex AI reads the file for you. Passport, ID and card numbers are never kept. Only
+        you can open the file, and you can delete it at any time.
       </p>
       {itemId && (
         <Button

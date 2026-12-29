@@ -164,7 +164,9 @@ The suitcase (Indonesian: *koper*) is the brand mark and the face of the assista
   says what limits it (“Back in time for the 18:10 flight”). What it looks up stands under the step, up to three at a
   time. Trips longer than a week group the days that are far from the one under way.
 - The title says what the work is about and how long it has taken. After eight seconds without news it says that the
-  page can be left. Raw reasoning is never shown.
+  page can be left. Structured reasoning summaries stream live in a compact auto-scrolling panel with parsed headings
+  while Koper thinks, then collapse to a single quiet disclosure line ("Show reasoning" / "Thought through N steps")
+  once the answer arrives; opaque model signatures and raw internal payloads are never shown.
 - When the answer starts, the route closes to one line (“Checked places, flights and travel times in 14 s”), which
   opens it again. The answer is written in the place it keeps, and its results follow once the words are there. Nothing
   shows up early and moves later.

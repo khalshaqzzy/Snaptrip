@@ -15,8 +15,8 @@ import { History } from './agent/history.js';
 import { Koper } from './agent/koper.js';
 import { Stays } from './agent/stays.js';
 import { ChatModel } from './ai/chat-model.js';
+import { CloudAuth, GoogleCloudAuth } from './ai/cloud-auth.js';
 import { Reader, ModelReader } from './ai/reader.js';
-import { WebSearch } from './ai/web-search.js';
 import { Research } from './agent/research.js';
 import { Spend } from './ai/spend.js';
 import { Approvals } from './approvals/approvals.js';
@@ -122,14 +122,13 @@ const services = (settings: Config): FactoryProvider[] => [
   provide(LiveContexts, Runtime, Limits, Places, Routes),
   provide(RunLog, db, Runtime),
   provide(Spend, db, Runtime, config),
-  provide(ChatModel, Web, config, Runtime, Log, Spend),
-  provide(WebSearch, Web, config, Spend),
-  provide(Research, WebSearch, ChatModel, config),
+  { provide: CloudAuth, useFactory: () => new GoogleCloudAuth() },
+  provide(ChatModel, Web, CloudAuth, config, Runtime, Log, Spend),
+  provide(Research, ChatModel, config),
   {
     provide: Reader,
-    inject: [ChatModel, Web, config, Spend, Runtime],
-    useFactory: (model: ChatModel, web: Web, c: Config, spend: Spend, runtime: Runtime) =>
-      new ModelReader(model, web, c, spend, runtime),
+    inject: [ChatModel, config],
+    useFactory: (model: ChatModel, c: Config) => new ModelReader(model, c),
   },
   provide(History, db),
   provide(Stays, config, Runtime, TripStore, ChatModel, Places),

@@ -134,7 +134,7 @@ export const READS: ReadonlySet<ToolName> = new Set([
   'web_research',
 ]);
 
-/** Always the same list in the same order: it is part of the beginning that DeepSeek caches. */
+/** Always the same list in the same order: it is part of the beginning that Vertex AI caches. */
 export const TOOL_SPECS: ToolSpec[] = Object.entries(TOOLS).map(([name, tool]) => {
   const { $schema: _, ...parameters } = z.toJSONSchema(tool.input, { io: 'input' });
   return { name, description: tool.description, parameters };

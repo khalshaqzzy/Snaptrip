@@ -30,7 +30,7 @@ pnpm db:wait && pnpm db:migrate && pnpm seed:import && pnpm dev
 ```
 
 `seed:import` brings the curated trips of `content` into the database. Run it again after changing them. Signing in needs a Google
-OAuth client, the assistant and booking files a DeepSeek key, places and routes a Maps key. What has no key says so and the rest works.
+OAuth client, the assistant and booking files a Google Cloud Vertex AI project and credentials (ADC or service account), places and routes a Maps key. What has no key says so and the rest works.
 
 The app alone, on made-up data in the browser: `pnpm dev:mock`.
 

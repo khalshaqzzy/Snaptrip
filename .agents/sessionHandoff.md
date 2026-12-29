@@ -1,7 +1,7 @@
 # Session Handoff — Snaptrip
 
-**Updated:** 29 December 2026 · **Branch:** `feat/connect-web-and-api`, from `main` (pull requests 1 to 3 are merged) ·
-**Scope of session:** Phase 7, the web app on the real API with the real providers, and seven reviews of it
+**Updated:** 29 December 2026 · **Branch:** `feat/migrate-gemini-3-8-flash`, from `feat/connect-web-and-api` (pull requests 1 to 3 are merged) ·
+**Scope of session:** Migrated all AI workloads from DeepSeek to Vertex AI `gemini-3.8-flash` (`medium`) with streamed reasoning summaries UI/UX and Google Search grounding (ADR 0012)
 
 ## State
 
@@ -20,21 +20,24 @@
 | 4.3 Trips, edits, undo, proposals, lifecycle of runs | yes | integration tests with a scripted agent | — |
 | 5.1 Fares and booking sites | yes | integration tests with a replaced Kiwi | fares yes, Kiwi often does not answer; booking sites not |
 | 5.2 Google places and routes | yes | integration tests with a replaced Google | yes, with the real map |
-| 5.3 Koper on DeepSeek (ADR 0007, 0009, 0011) | yes | integration tests with a replaced model | yes |
+| 5.3 Koper on Vertex AI `gemini-3.8-flash` (`medium`, ADR 0009, 0012) | yes | unit + integration tests with replaced Vertex REST & `CloudAuth` | yes (live spike + compiled `ChatModel`/`Research`/`readBookings`/`judge`) |
 | 5.4 Booking files and draft photos | yes | integration and unit tests with a replaced reader | yes, with the samples |
 | 6 Explore, copies, publishing, contract suite over HTTP | yes | integration tests with replaced providers | yes |
 | 7 Web app on the API, suggested choice, visible retry | yes | contract suite on both providers, journeys in a browser on both | yes, see `docs/integration.md` |
 
 Nothing is deployed and there is no CI workflow.
 
-## Verification (29 December 2026)
+## Verification (29 December 2026, `feat/migrate-gemini-3-8-flash`)
 
-- `pnpm verify`: all 10 checks pass, 721 unit tests.
-- `pnpm test:integration`: 182 tests pass on PostgreSQL 17.
-- `pnpm test:e2e`: 100 passed, 2 skipped (keyboard only is checked at the laptop size), on the mock and on the API, at 1440 and 390 px.
-- Live, with the keys of `.env`: planning, changing, research, a booking file, publishing, refusing a photo of a ticket, copying.
-  Numbers in `docs/integration.md`.
-- Reviews of the connected app: seven rounds are done and applied. The seventh ran without the real DeepSeek, as the owner asked.
+- Completed 2 full independent review & browser/live verification rounds (Round 1: backend/live Vertex AI + UI/UX/Playwright; Round 2: backend/live Vertex AI re-check + UI/UX/axe/Playwright re-check) and applied all P1 & P2 fixes across both rounds.
+- `pnpm verify`: all 10 checks pass (whitespace, compose config, secret scan, lint, format, build, web bundle, api import, typecheck, and all unit tests including `chat-model.spec.ts`, `ThoughtRelay`, `isPermanentAuthError`, `reader.spec.ts`, `config.spec.ts`, and `thought.delta`/`parseThoughts` tests).
+- `NODE_ENV=test pnpm test:integration`: 182/182 tests pass across 9 files on PostgreSQL 17.
+- `pnpm test:e2e`: 100 passed, 2 skipped (keyboard-only tests at desktop viewport), on the mock and on the API, at 1440 and 390 px.
+- Live against real Vertex AI `gemini-3.8-flash` (`global`, `thinkingLevel: MEDIUM`):
+  - `scripts/spikes/vertex.mjs`: parallel tool calls + `thoughtSignature` + `includeThoughts` (first thought 2.9 s), Google Search grounding + widget (6.7 s), native multi-booking PDF JSON (9.4 s).
+  - Compiled app classes (Round 2 live audit): `Research.lookUp` 6/6 pass (including 2 widget-only queries with `groundingChunks: []`), `ChatModel` multi-turn with all 10 `TOOL_SPECS` + `SYSTEM_PROMPT` + `FINAL_ROUND` (`thoughtSignature` round-trip, exact `thoughtsTokenCount` billing, 0 leaked internal tool names), `readBookings` on `sample-two-bookings.pdf` (2 bookings extracted cleanly at 30.6 s proving `SILENCE_MS` deferral), `judge` on curated photo (`ok: true`), `Stays.compare` (5 options).
+  - Real API + live Vertex AI in Chromium (`1440×900`, `390×844`, `360×740`): full Yogyakarta planning turn (15 streamed thought steps, 6 grounded citations + 5 KB Search Suggestions widget, focus preserved on `live → collapsed`, reload replay) and grounded Prambanan `web_research` turn (`in 24 s` live duration, 0 `vertexaisearch.cloud.google.com` host leaks, borderless iframe, 0 horizontal overflow, 0 WCAG 2.2 AA `target-size` violations; Round 2 also resolved `scrollable-region-focusable`, `color-contrast`, `ResizeObserver`, and live heading deduplication).
+- DeepSeek (`openai` SDK, `web-search.ts`, OCR pipeline, `DEEPSEEK_*` env vars) is removed completely.
 
 ## Where things are written down
 
@@ -52,11 +55,10 @@ Nothing is deployed and there is no CI workflow.
    filled search.
 3. **Domain.** None is recorded. Needed before 9.1.
 4. **Google account.** The Cloud project belongs to the account active in `gcloud`, which differs from the repository owner's. Confirm
-   that this account should own and pay for it. The service account for Vertex AI is not needed any more and can be deleted.
-5. **Cost of Google Maps.** The daily limits were raised on 29 December (Text Search from 300 to 2,000, ADR 0002) and the monthly counters
-   allow more than the free part, as the owner asked. The Cloud budget alert is still at IDR 400,000 a month.
-6. **Balance of DeepSeek: used up on 29 December.** Everything a model does runs on it, so planning, files and publishing stand still until it is
-   topped up. Afterwards check live: a plan of ten days in Tokyo, Kyoto and Osaka, a plan for Karimunjawa with its ferry, a booking file with a hotel (it should get a pin).
+   that this account should own and pay for it. The Vertex AI service account (`roles/aiplatform.user`) is back in active use (ADR 0012).
+5. **Cost of Google Maps & Vertex AI.** The Maps daily limits were raised on 29 December (Text Search from 300 to 2,000, ADR 0002) and the monthly counters
+   allow more than the free part, as the owner asked. The Cloud budget alert is still at IDR 400,000 a month; Vertex AI spending is capped locally by `AI_DAILY_LIMIT_USD`.
+6. **Live UI rehearsal on Vertex AI:** Run full interactive plans in `pnpm dev` to inspect the live Reasoning UI and check: a 10-day trip in Tokyo, Kyoto and Osaka, a Karimunjawa plan with ferry, web research with Search Suggestions, and a hotel booking PDF.
 
 ## Read before continuing
 

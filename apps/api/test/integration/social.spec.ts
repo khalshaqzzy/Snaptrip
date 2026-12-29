@@ -27,7 +27,7 @@ import { Publications } from '../../src/publish/publications.js';
 import type { TestBrowser } from '../support/browser.js';
 import { ModelRefused } from '../../src/ai/chat-model.js';
 import { createTestDatabase, type TestDatabase } from '../support/database.js';
-import { fakeChatModel, toolAnswers } from '../support/chat-model.js';
+import { allText, fakeChatModel, toolAnswers } from '../support/chat-model.js';
 import { fakeGoogleMaps, SENTINEL } from '../support/google-maps.js';
 import { itinerary, kiwiFares } from '../support/kiwi.js';
 import { CONTENT, seed } from '../support/seed.js';
@@ -559,7 +559,7 @@ describe('a copy', () => {
     await server.close();
     server = await startServer(database, {
       koper: true,
-      env: { DEEPSEEK_API_KEY: 'a-test-key', GOOGLE_MAPS_SERVER_API_KEY: 'another-test-key' },
+      env: { GOOGLE_CLOUD_PROJECT: 'test-project', GOOGLE_MAPS_SERVER_API_KEY: 'another-test-key' },
     });
     ana = server.browser();
     await ana.signIn('ana');
@@ -582,8 +582,8 @@ describe('a copy', () => {
     const asked = fakeChatModel(
       server.web,
       { calls: [['search_flights', {}]] },
-      ({ messages }) => {
-        const plan = messages.map((m) => m.content).join('\n');
+      (req) => {
+        const plan = allText(req);
         const first = /(s\d+) activity "/.exec(plan)![1]!;
         return {
           calls: [
@@ -682,7 +682,7 @@ describe('a copy', () => {
   it('is not counted when it was stopped, and not made from a trip that is offline', async () => {
     fakeChatModel(server.web, () => new Promise<never>(() => {}));
     const { trip, run } = await start();
-    await expect.poll(() => server.web.to('deepseek').length).toBe(1);
+    await expect.poll(() => server.web.to('aiplatform.googleapis.com').length).toBe(1);
     expect(
       (await provider.remix.diff({ tripId: trip.id })).entries.some(
         (e) => e.progress === 'carried_over',

@@ -10,12 +10,15 @@ const complete = {
 
 describe('configuration', () => {
   it('takes an empty line as not set', () => {
-    const { port, limits, deepseek } = readConfig({
+    const { port, limits, vertex } = readConfig({
       PORT: '',
       RUNS_PER_HOUR: '',
-      DEEPSEEK_MODEL: '',
+      VERTEX_MODEL: '',
+      VERTEX_THINKING_LEVEL: '',
     });
-    expect([port, limits.runsPerHour, deepseek.model]).toEqual([3000, 40, 'deepseek-flash']);
+    expect([port, limits.runsPerHour, vertex.model, vertex.location, vertex.thinkingLevel]).toEqual(
+      [3000, 40, 'gemini-3.8-flash', 'global', 'medium'],
+    );
   });
 
   it('refuses a production server without its essentials or without HTTPS', () => {

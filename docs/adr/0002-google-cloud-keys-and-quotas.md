@@ -3,8 +3,7 @@
 - **Status:** Accepted for development
 - **Date:** 27 December 2026
 
-> Vertex AI is no longer used, so the service account and its key are not needed any more
-> ([ADR 0011](0011-one-model-provider.md)). What is said about Maps still holds.
+> Vertex AI is back in active use for all model workloads ([ADR 0012](0012-vertex-gemini-3-8-flash.md)), so the `roles/aiplatform.user` service account and ADC setup described here apply again.
 
 ## Context
 

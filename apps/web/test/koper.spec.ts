@@ -9,7 +9,14 @@ import {
   tellingChanges,
   valueText,
 } from '../src/features/trip/changes.js';
-import { advance, daysToPlan, joinReceipts, newTurn } from '../src/features/trip/turns.js';
+import {
+  advance,
+  daysToPlan,
+  joinReceipts,
+  latestThoughtHeading,
+  newTurn,
+  parseThoughts,
+} from '../src/features/trip/turns.js';
 import { applied, booking, NOW, stop, trip } from '../../../packages/shared/test/helpers.js';
 
 const run: Run = {
@@ -69,6 +76,106 @@ describe('a turn with Koper', () => {
     expect(once.tools).toEqual([
       { id: 'c', tool: 'search_places', text: 'Found 2', state: 'degraded', step: null },
     ]);
+  });
+
+  it('collects streamed thought summaries across rounds, resets retries, and parses headings and lists', () => {
+    const events: RunEvent[] = [
+      {
+        runId: run.id,
+        seq: 1,
+        type: 'thought.delta',
+        data: { fresh: true, text: '**Planning Bali**\n\nChecking flights' },
+      },
+      {
+        runId: run.id,
+        seq: 2,
+        type: 'thought.delta',
+        data: { text: ' from Jakarta.' },
+      },
+      {
+        runId: run.id,
+        seq: 3,
+        type: 'thought.delta',
+        data: {
+          reset: true,
+          text: '**Planning Bali**:\n\n- Compare direct flights\n- Keep arrival before noon',
+        },
+      },
+      {
+        runId: run.id,
+        seq: 4,
+        type: 'thought.delta',
+        data: { fresh: true, text: '**Aborted round**\n\nWill be cleared.' },
+      },
+      {
+        runId: run.id,
+        seq: 5,
+        type: 'thought.delta',
+        data: { reset: true, text: '' },
+      },
+      {
+        runId: run.id,
+        seq: 6,
+        type: 'thought.delta',
+        data: { fresh: true, text: '**Checking stays**\n\n1. Check Ubud\n2. Compare budget' },
+      },
+    ];
+    const turn = events.reduce(advance, newTurn(run));
+    expect(turn.thoughts).toEqual([
+      '**Planning Bali**:\n\n- Compare direct flights\n- Keep arrival before noon',
+      '**Checking stays**\n\n1. Check Ubud\n2. Compare budget',
+    ]);
+    expect(latestThoughtHeading(turn)).toBe('Checking stays');
+    expect(parseThoughts(turn.thoughts)).toEqual([
+      {
+        id: '0-0',
+        title: 'Planning Bali',
+        blocks: [{ kind: 'ul', items: ['Compare direct flights', 'Keep arrival before noon'] }],
+      },
+      {
+        id: '1-0',
+        title: 'Checking stays',
+        blocks: [{ kind: 'ol', items: ['Check Ubud', 'Compare budget'] }],
+      },
+    ]);
+    // Mid-stream unclosed heading does not leak raw asterisks.
+    expect(parseThoughts(['**Balancing Day 2'])).toEqual([
+      { id: '0-0', title: 'Balancing Day 2', blocks: [] },
+    ]);
+  });
+
+  it('merges citations and Search Suggestions across multiple research calls in one turn', () => {
+    const events: RunEvent[] = [
+      {
+        runId: run.id,
+        seq: 1,
+        type: 'research_citations',
+        data: {
+          citations: [{ title: 'A', url: 'https://a.example' }],
+          searchSuggestionsHtml: '<div>query 1</div>',
+        },
+      },
+      {
+        runId: run.id,
+        seq: 2,
+        type: 'research_citations',
+        data: {
+          citations: [
+            { title: 'A dup', url: 'https://a.example' },
+            { title: 'B', url: 'https://b.example' },
+          ],
+          searchSuggestionsHtml: '<div>query 2</div>',
+        },
+      },
+    ];
+    const turn = events.reduce(advance, newTurn(run));
+    expect(turn.research).toEqual({
+      citations: [
+        { title: 'A', url: 'https://a.example' },
+        { title: 'B', url: 'https://b.example' },
+      ],
+      searchSuggestions: ['<div>query 1</div>', '<div>query 2</div>'],
+    });
   });
 
   it('says that it tries again until anything else is heard', () => {

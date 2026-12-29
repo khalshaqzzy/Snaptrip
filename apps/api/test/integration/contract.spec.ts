@@ -13,7 +13,7 @@ let server: TestServer;
 beforeAll(async () => {
   database = await createTestDatabase();
   server = await startServer(database, {
-    env: { DEEPSEEK_API_KEY: 'a-test-key', GOOGLE_MAPS_SERVER_API_KEY: 'another-test-key' },
+    env: { GOOGLE_CLOUD_PROJECT: 'test-project', GOOGLE_MAPS_SERVER_API_KEY: 'another-test-key' },
   });
   server.agent.script = contractAgent;
   fakeGoogleMaps(server.web, {

@@ -68,6 +68,7 @@ import {
 import { LeftBar } from './leftbar.js';
 import { isClear, replyIn } from './reply.js';
 import { Elapsed, Route, ToolDot, useQuiet } from './route.js';
+import { ThoughtPanel } from './thought.js';
 import { activity, daysIn, isWorking, type Turn } from './turns.js';
 import { dayNumber, daysToFill } from './when.js';
 
@@ -544,26 +545,39 @@ function TurnView({
       : [];
   // Stopped after the last day, only the check is left to do.
   const unchecked = end?.status === 'stopped' && daysIn(turn) && !rest.length;
+  // When ThoughtPanel is live right below with no active tool/step, keep Headline calm as "Thinking"
+  // so the two lines do not repeat the same thought heading back-to-back.
+  const thinkingOnly =
+    working &&
+    turn.thoughts.length > 0 &&
+    !turn.text &&
+    !turn.tools.some((t) => t.state === 'running') &&
+    !turn.steps.some((s) => s.status === 'active');
+  const liveHeadline = working
+    ? turn.steps.some((s) => s.status !== 'done')
+      ? planning(trip.doc)
+      : thinkingOnly
+        ? 'Thinking'
+        : activity(turn)
+    : null;
   return (
     <li id={`turn-${run.id}`} className="flex scroll-mt-3 flex-col gap-3">
       <Said about={scopeName(trip, run.scope)}>{run.prompt}</Said>
       <div className="flex flex-col gap-2.5">
         <Headline mood={mood} since={working ? run.createdAt : null}>
-          {working
-            ? turn.steps.some((s) => s.status !== 'done')
-              ? planning(trip.doc)
-              : activity(turn)
-            : (turn.question?.question ??
-              (pending
-                ? approvalTitle(trip.doc, pending)
-                : answered
-                  ? answered.status === 'approved' && !turn.undone
-                    ? approvedTitle(trip.doc, answered)
-                    : answered.status === 'rejected' || turn.undone
-                      ? `Your plan ${turn.undone ? 'is' : 'stays'} as it was`
-                      : approvalTitle(trip.doc, answered).replace(/\?$/, '')
-                  : (end?.message ?? 'Done')))}
+          {liveHeadline ??
+            turn.question?.question ??
+            (pending
+              ? approvalTitle(trip.doc, pending)
+              : answered
+                ? answered.status === 'approved' && !turn.undone
+                  ? approvedTitle(trip.doc, answered)
+                  : answered.status === 'rejected' || turn.undone
+                    ? `Your plan ${turn.undone ? 'is' : 'stays'} as it was`
+                    : approvalTitle(trip.doc, answered).replace(/\?$/, '')
+                : (end?.message ?? 'Done'))}
         </Headline>
+        <ThoughtPanel turn={turn} working={working} headline={liveHeadline} />
         <Work turn={turn} working={working} last={last} />
         {/* What Koper said about a proposal is over once the traveler declined it. */}
         {spoken && (
@@ -832,14 +846,14 @@ function Work({ turn, working, last }: { turn: Turn; working: boolean; last: boo
   // The same after a reload, when the run itself says when it ended.
   const [seen, setSeen] = useState<string | null>(null);
   const took = secondsOf(turn.run.createdAt, turn.run.endedAt ?? seen);
-  const watched = useRef(busy);
+  const watched = useRef(working);
   const quiet = useQuiet(turn, working);
   useEffect(() => {
-    if (busy || !watched.current) return;
+    if (working || !watched.current) return;
     watched.current = false;
     setSeen(new Date().toISOString());
     if (!early) setOpen(false);
-  }, [busy, early]);
+  }, [working, early]);
   const waiting = working && (turn.retry !== null || quiet) && (
     <p className="mt-2 animate-fade text-sm text-slate">
       {turn.retry
@@ -1053,41 +1067,72 @@ function OffersCard({ offers: { offers, source } }: { offers: NonNullable<Turn['
 
 const SOURCES_SHOWN = 3;
 
+const GROUNDING_REDIRECT_HOST = 'vertexaisearch.cloud.google.com';
+
 /** Page titles are written for search engines, so each gets one line and its site stays readable. */
 function Research({ research }: { research: NonNullable<Turn['research']> }) {
   const [all, setAll] = useState(false);
-  const { citations } = research;
+  const { citations, searchSuggestions } = research;
+  if (!citations.length && !searchSuggestions.length) return null;
   const more = citations.length - SOURCES_SHOWN;
   return (
-    <div className="rounded-lg bg-mist px-3 py-2.5 text-sm">
-      <p className="font-medium">Sources</p>
-      <ul className="mt-1 flex flex-col gap-1">
-        {(all || more <= 1 ? citations : citations.slice(0, SOURCES_SHOWN)).map((c) => (
-          <li key={c.url}>
-            <a
-              href={c.url}
-              target="_blank"
-              rel="noreferrer"
-              title={c.title}
-              className="group flex min-w-0 gap-1.5"
+    <div className="flex flex-col gap-2">
+      {citations.length > 0 && (
+        <div className="rounded-lg bg-mist px-3 py-2.5 text-sm">
+          <p className="font-medium">Sources</p>
+          <ul className="mt-1.5 flex flex-col gap-1.5">
+            {(all || more <= 1 ? citations : citations.slice(0, SOURCES_SHOWN)).map((c) => {
+              const host = new URL(c.url).hostname.replace(/^www\./, '');
+              const titleHost = c.title
+                .trim()
+                .toLowerCase()
+                .replace(/^www\./, '');
+              const showHost = host !== GROUNDING_REDIRECT_HOST && host.toLowerCase() !== titleHost;
+              return (
+                <li key={c.url}>
+                  <a
+                    href={c.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    title={c.title}
+                    className="group flex min-h-6 min-w-0 items-center gap-1.5 py-0.5"
+                  >
+                    <span className="min-w-0 truncate text-signal group-hover:underline">
+                      {c.title}
+                    </span>
+                    {showHost && (
+                      <span className="max-w-[45%] shrink-0 truncate text-slate">{host}</span>
+                    )}
+                  </a>
+                </li>
+              );
+            })}
+          </ul>
+          {!all && more > 1 && (
+            <button
+              type="button"
+              onClick={() => setAll(true)}
+              className="hit mt-1 font-medium text-slate transition-colors hover:text-ink"
             >
-              <span className="min-w-0 truncate text-signal group-hover:underline">{c.title}</span>
-              <span className="max-w-[45%] shrink-0 truncate text-slate">
-                {new URL(c.url).hostname.replace(/^www\./, '')}
-              </span>
-            </a>
-          </li>
-        ))}
-      </ul>
-      {!all && more > 1 && (
-        <button
-          type="button"
-          onClick={() => setAll(true)}
-          className="hit mt-1 font-medium text-slate transition-colors hover:text-ink"
-        >
-          Show {more} more
-        </button>
+              Show {more} more
+            </button>
+          )}
+        </div>
       )}
+      {searchSuggestions.map((html, i) => (
+        // Google asks for this markup unchanged. The sandbox keeps it from touching the page.
+        <iframe
+          key={i}
+          title={
+            searchSuggestions.length > 1
+              ? `Google Search suggestions ${i + 1}`
+              : 'Google Search suggestions'
+          }
+          sandbox="allow-popups allow-popups-to-escape-sandbox"
+          srcDoc={html}
+          className="h-17 w-full border-0 bg-transparent"
+        />
+      ))}
     </div>
   );
 }

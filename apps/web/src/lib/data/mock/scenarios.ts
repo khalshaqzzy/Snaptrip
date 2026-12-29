@@ -756,6 +756,10 @@ const coldStart: Scenario = async (api) => {
     'Check timing and budget',
   ];
   emitPlan(api, planLabels, 0);
+  api.emit('thought.delta', {
+    fresh: true,
+    text: `**Setting up the trip brief**\n\nPlanning ${dayCount} days in ${destination} from ${origin} for ${travelersCount} ${travelersCount === 1 ? 'traveler' : 'travelers'}${budgetIdr ? ` within ${formatIdr(budgetIdr)}` : ''}, then checking transport, stay, and daily routes.`,
+  });
 
   await api.wait(700);
   api.edit([
@@ -3516,6 +3520,10 @@ const askUser: Scenario = async (api) => {
 };
 
 const research: Scenario = async (api) => {
+  api.emit('thought.delta', {
+    fresh: true,
+    text: '**Checking local etiquette**\n\nI will look up current visitor advice and opening patterns before answering.',
+  });
   await tool(api, 'web_research', 'Reading local advice', 800, 'Found 1 source');
   const { destinations, timeZone } = api.read().brief;
   const temples = INDONESIAN_ZONES.has(timeZone.value);
@@ -3526,6 +3534,7 @@ const research: Scenario = async (api) => {
   });
   api.emit('research_citations', {
     citations: [{ title: 'Example travel advice', url: 'https://example.com/advice' }],
+    searchSuggestionsHtml: `<div style="font:13px system-ui,sans-serif;display:inline-block;border:1px solid #d5d8df;border-radius:99px;padding:6px 14px">${temples ? 'what to wear in a temple' : 'quiet hours at popular places'}</div>`,
   });
   return done('Here is what I found');
 };

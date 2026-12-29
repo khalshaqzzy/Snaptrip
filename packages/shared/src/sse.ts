@@ -53,6 +53,16 @@ export const RUN_EVENT_PAYLOADS = {
   }),
   research_citations: z.strictObject({
     citations: z.array(z.strictObject({ title: z.string(), url: z.url({ protocol: /^https?$/ }) })),
+    /** Google's Search Suggestions markup, shown unmodified in a sandbox. */
+    searchSuggestionsHtml: z.string().nullable().optional(),
+  }),
+  /** Streamed thought summary chunks while the model plans. Never holds opaque signatures. */
+  'thought.delta': z.strictObject({
+    text: z.string().max(4_000),
+    /** Starts a new reasoning round/section. */
+    fresh: z.boolean().optional(),
+    /** Replaces the current round's buffered thought after an upstream retry. */
+    reset: z.boolean().optional(),
   }),
   /** The model did not answer and is asked again. `over` says that it did, or that it was given up. */
   retrying: z.strictObject({
