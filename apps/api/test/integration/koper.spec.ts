@@ -155,7 +155,7 @@ describe('a first plan', () => {
     );
     expect(of(events, 'flight_offers')[0]!.data.offers).toHaveLength(2);
     expect(of(events, 'text.delta').map((e) => e.data.text)).toEqual([
-      'I assumed nothing. The walk did not fit.',
+      'I assumed **nothing**. The walk did not fit.',
     ]);
     expect(events.at(-1)).toMatchObject({
       type: 'run.finished',
@@ -207,7 +207,7 @@ describe('a first plan', () => {
     expect(answers).toContain('2. Done: s');
     for (const req of asked) {
       expect(JSON.stringify(req.contents)).not.toContain(SENTINEL);
-      expect(JSON.stringify(req.contents)).not.toMatch(/tirta-empul|10 min|4\.2|4200/);
+      expect(JSON.stringify(req.contents)).not.toMatch(/tirta-empul|10 min|4[.,]2 ?km|4200/);
     }
     // Opaque thoughtSignature goes back on every model turn, and the cached prefix never changes.
     expect(asked[4]!.contents.filter((c) => c.role === 'model')).toHaveLength(4);
@@ -336,12 +336,19 @@ describe('a first plan', () => {
       calls: [
         [
           'ask_user',
-          { question: 'Where in Japan?', choices: [{ label: 'Tokyo' }, { label: 'Kyoto' }] },
+          {
+            intro: 'Both are lovely in spring.',
+            questions: [
+              { question: 'Where in Japan?', choices: [{ label: 'Tokyo' }, { label: 'Kyoto' }] },
+            ],
+          },
         ],
       ],
     });
     const events = await say('A week somewhere in Japan please');
-    expect(of(events, 'ask_user')[0]!.data.choices.map((c) => c.id)).toEqual(['tokyo', 'kyoto']);
+    const [asked] = of(events, 'questions');
+    expect(asked!.data.intro).toBe('Both are lovely in spring.');
+    expect(asked!.data.questions[0]!.choices.map((c) => c.id)).toEqual(['tokyo', 'kyoto']);
     expect(events.at(-1)).toMatchObject({ type: 'run.finished', data: { status: 'completed' } });
     expect(server.web.to('aiplatform.googleapis.com')).toHaveLength(1);
 
@@ -858,7 +865,9 @@ describe('a model that misbehaves', () => {
         : { calls: [['diagnose_trip', {}]] },
     );
     expect((await say('Check it')).at(-1)).toMatchObject({ data: { message: 'I looked' } });
-    expect(same).toHaveLength(5);
+    // Told after the first time, and ended after the second.
+    expect(same).toHaveLength(4);
+    expect(toolAnswers(same[2]!).join()).toContain('You are repeating yourself');
 
     let n = 0;
     const endless = fakeChatModel(server.web, ({ toolConfig }) =>
@@ -867,7 +876,10 @@ describe('a model that misbehaves', () => {
         : { calls: [['search_places', { names: [`Place ${++n}`] }]] },
     );
     expect((await say('Look around')).at(-1)).toMatchObject({ data: { message: 'Enough' } });
-    expect(endless).toHaveLength(12);
+    expect(endless).toHaveLength(60);
+    expect(toolAnswers(endless[52]!).join()).toContain('8 steps are left');
+    expect(toolAnswers(endless[59]!).join()).toContain('only time left to save');
+    expect(textOf(endless[59]!.contents.at(-1))).toContain('Your time for this message is up');
   });
 
   it('never runs calls of an answer that was cut off', async () => {
@@ -968,7 +980,7 @@ describe('looking things up', () => {
     expect(toolAnswers(asked[2]!).join()).toContain('no routes for DRIVE in that country');
   });
 
-  it('looks up two things for a first plan, and then plans', async () => {
+  it('looks up several things for a first plan, and then plans', async () => {
     trip = await provider.trips.create({ clientMutationId: newId('t'), setup: null });
     const look = (question: string) => ({
       calls: [['web_research', { doing: 'Reading', question }]] as [string, unknown][],
@@ -979,18 +991,15 @@ describe('looking things up', () => {
     };
     const asked = fakeChatModel(
       server.web,
-      look('Holidays in Bali?'),
-      grounded,
-      look('Events in Bali?'),
-      grounded,
+      ...Array.from({ length: 6 }, (_, i) => [look(`Holidays in Bali ${i}?`), grounded]).flat(),
       look('Prices in Bali?'),
       { text: 'Done' },
       { text: 'Done' },
     );
     await say('Bali');
     const koperTurns = asked.filter((a) => !a.tools?.some((t) => 'googleSearch' in t));
-    expect(toolAnswers(koperTurns[2]!).join()).not.toContain('Enough was looked up');
-    expect(toolAnswers(koperTurns[3]!).at(-1)).toContain('Enough was looked up for now');
+    expect(toolAnswers(koperTurns[6]!).join()).not.toContain('Enough was looked up');
+    expect(toolAnswers(koperTurns[7]!).at(-1)).toContain('Enough was looked up for now');
   });
 
   it('leaves the ride from the airport to the app', async () => {
@@ -1026,28 +1035,32 @@ describe('looking things up', () => {
     expect(trip.offers).toEqual({});
   });
 
-  it('reads the plan as often as the model likes, and settles the steps before a question', async () => {
+  it('reads the plan twice in a row if it likes, and settles the steps before a question', async () => {
     const asked = fakeChatModel(
       server.web,
-      ...Array.from({ length: 5 }, () => ({ calls: [['read_trip', {}]] as [string, unknown][] })),
+      ...Array.from({ length: 2 }, () => ({ calls: [['read_trip', {}]] as [string, unknown][] })),
       {
         calls: [
           [
             'ask_user',
             {
-              question: 'Which day?',
-              choices: [{ label: 'Day 1' }, { label: 'Day 2', detail: 'It has room' }],
-              suggested: 2,
+              questions: [
+                {
+                  question: 'Which day?',
+                  choices: [{ label: 'Day 1' }, { label: 'Day 2', detail: 'It has room' }],
+                  suggested: 2,
+                },
+              ],
             },
           ],
         ],
       },
     );
     const events = await say('Add dinner in Ubud');
-    expect(toolAnswers(asked[5]!)[0]).toContain('Day 1');
-    const types = events.map((e) => e.type).filter((t) => t === 'plan' || t === 'ask_user');
-    expect(types.at(-1)).toBe('ask_user');
-    expect(of(events, 'ask_user')[0]!.data.suggestedId).toBe('day-2');
+    expect(toolAnswers(asked[2]!)[0]).toContain('Day 1');
+    const types = events.map((e) => e.type).filter((t) => t === 'plan' || t === 'questions');
+    expect(types.at(-1)).toBe('questions');
+    expect(of(events, 'questions')[0]!.data.questions[0]!.suggestedId).toBe('day-2');
   });
 
   it('runs lookups next to each other and shows the sources of the web', async () => {
@@ -1130,7 +1143,7 @@ describe('looking things up', () => {
     expect(toolAnswers(asked[1]!)[0]).toBe(
       'p1 "Night market, Gianyar": found, closed on Day 2 at 12:00\n"Atlantis": not found',
     );
-    expect(toolAnswers(asked[2]!)[0]).toBe('16:00: closed\n18:30: open');
+    expect(toolAnswers(asked[2]!)[0]).toBe('16:00: closed\n18:30: open in a usual week');
   });
 
   it('compares stays with estimates and puts the one of the plan first', async () => {

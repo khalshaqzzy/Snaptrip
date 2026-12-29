@@ -1,6 +1,6 @@
 import {
   bookingOf,
-  roomsFor,
+  roomsOf,
   stayEstimateIdr,
   type StayOption,
   type TripOp,
@@ -68,7 +68,7 @@ function Stays({ itemId }: { itemId: string }) {
   }
   const nights = Math.max(1, nightsOf(item));
   const options = [...query.data].sort((a, b) => a.nightlyMinIdr - b.nightlyMinIdr);
-  const rooms = roomsFor(doc);
+  const rooms = roomsOf(doc, item);
   const current = bookingOf(doc, item)?.amountIdr ?? null;
   // The plan's own price is the one the others are measured against.
   const priceOf = (s: StayOption) =>

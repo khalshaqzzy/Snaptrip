@@ -5,6 +5,7 @@ import {
   type Offer,
   type TripDocument,
   type TripOp,
+  flyersOf,
 } from '@snaptrip/shared';
 import { json, type Db } from '../core/db.js';
 import type { Log } from '../core/log.js';
@@ -173,7 +174,8 @@ export class Flights {
   }
 }
 
-function queryOf({ brief }: TripDocument): FareQuery | null {
+function queryOf(doc: TripDocument): FareQuery | null {
+  const { brief } = doc;
   const [origin, destination] = [brief.origin.value, brief.destinations.value[0]];
   const dates = brief.dates.value;
   if (!origin || !destination || !dates) return null;
@@ -181,7 +183,7 @@ function queryOf({ brief }: TripDocument): FareQuery | null {
     from: airportForCity(origin) ?? origin.trim(),
     to: airportForCity(destination) ?? destination.trim(),
     ...dates,
-    travelers: brief.travelers.value,
+    travelers: flyersOf(doc),
   };
 }
 /** The fares found for `asked` are still the right ones for the trip as it is now. */

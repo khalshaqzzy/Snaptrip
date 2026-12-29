@@ -9,6 +9,7 @@ import {
   forkStory,
   isApprovalStale,
   isGroundOnlyPair,
+  minutesOf,
   keptPrivate,
   matchesFeedFilters,
   matchProofItems,
@@ -601,10 +602,29 @@ export class MockBackend {
         return before?.scenario === 'cold_start' && before.status === 'stopped';
       },
       remixCosts: () => record.remix?.source.costs?.byCategory ?? null,
+      nextMessage: async () => {
+        while (!this.queued.get(run.id)?.length) {
+          await new Promise<void>((resolve, reject) => {
+            this.wakes.set(run.id, resolve);
+            signal.addEventListener('abort', () => reject(new StopSignal()), { once: true });
+          });
+        }
+        return this.readMessage(run.id)!;
+      },
+      keepInMind: (text) => {
+        const known = (record.wishes ??= []);
+        if (!known.some((w) => w.text === text)) known.push({ id: this.id('wish'), text });
+      },
     };
 
     try {
-      const { message, suggestions } = await getScenario(run.scenario)(api);
+      let outcome = await getScenario(run.scenario)(api);
+      // What was written meanwhile is part of the same task.
+      for (let more = this.readMessage(run.id); more && !gated; more = this.readMessage(run.id)) {
+        const prompt = plainWords(more);
+        outcome = await getScenario(pickScenarioKey(more, record.doc))({ ...api, prompt });
+      }
+      const { message, suggestions } = outcome;
       this.finishRun(
         run.id,
         'completed',
@@ -688,6 +708,17 @@ export class MockBackend {
       approval.status = 'stale';
     }
     return approval;
+  }
+
+  /** Messages that were written into a run and not read yet. */
+  private readonly queued = new Map<string, { id: string; prompt: string }[]>();
+  private readonly wakes = new Map<string, () => void>();
+
+  private readMessage(runId: string): string | null {
+    const next = this.queued.get(runId)?.shift();
+    if (!next) return null;
+    this.emit(runId, 'steering', { ...next, state: 'read' });
+    return next.prompt;
   }
 
   private async stopRun(runId: string): Promise<Run> {
@@ -1078,6 +1109,11 @@ export class MockBackend {
       },
       undoMutation: ({ tripId, mutationId, clientMutationId }) =>
         this.undo(tripId, { kind: 'mutation', mutationId }, clientMutationId),
+      wishes: ({ tripId }) => this.trip(tripId).wishes ?? [],
+      forgetWish: ({ tripId, wishId }) => {
+        const record = this.trip(tripId);
+        return (record.wishes = (record.wishes ?? []).filter((w) => w.id !== wishId));
+      },
       getLiveContext: ({ tripId }) => this.liveContext(this.trip(tripId).doc),
     },
     runs: {
@@ -1106,6 +1142,33 @@ export class MockBackend {
         if (sent) return sent;
         await this.stopRun(runId);
         return this.startRun(tripId, prompt, { scope, requestId: clientRequestId });
+      },
+      steer: async ({ runId, clientRequestId: id, prompt, scope }) => {
+        const run = this.owned(this.state.runs[runId]);
+        const sent = this.runOf(run.tripId, id);
+        if (sent) return sent;
+        if (run.events.some((e) => e.type === 'steering' && e.data.id === id)) {
+          return this.publicRun(run);
+        }
+        const waits = run.events.some((e) => e.type === 'approval.requested');
+        if (TERMINAL.includes(run.status) || waits) {
+          await this.settled.get(runId);
+          return this.startRun(run.tripId, prompt, { scope, requestId: id });
+        }
+        this.queued.set(runId, [...(this.queued.get(runId) ?? []), { id, prompt }]);
+        this.emit(runId, 'steering', { id, prompt, state: 'queued' });
+        this.wakes.get(runId)?.();
+        return this.publicRun(run);
+      },
+      rideTime: ({ runId, refId }) => {
+        const run = this.owned(this.state.runs[runId]);
+        const time = run.events
+          .flatMap((e) => (e.type === 'references' ? e.data.times : []))
+          .find((t) => t.id === refId);
+        if (!time) throw new SnaptripError('NOT_FOUND', 'Not found');
+        const { doc } = this.trip(run.tripId);
+        const live = this.liveContext(doc);
+        return { ...minutesOf(doc, time, live.legs, live.now), beforeMinutes: null };
       },
       resume: ({ runId }) => {
         const run = this.owned(this.state.runs[runId]);

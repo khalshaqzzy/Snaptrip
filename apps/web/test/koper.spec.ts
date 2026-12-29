@@ -5,12 +5,16 @@ import {
   approvalTitle,
   countText,
   differences,
+  effectText,
   outcomeText,
   tellingChanges,
+  rideText,
   valueText,
 } from '../src/features/trip/changes.js';
+import { parseStream } from '../src/ui/motion.js';
 import {
   advance,
+  askedOf,
   daysToPlan,
   joinReceipts,
   latestThoughtHeading,
@@ -176,6 +180,101 @@ describe('a turn with Koper', () => {
       ],
       searchSuggestions: ['<div>query 1</div>', '<div>query 2</div>'],
     });
+  });
+
+  it('keeps what was said and written while it worked in its place', () => {
+    const event = (seq: number, rest: object) => ({ runId: run.id, seq, ...rest }) as RunEvent;
+    const turn = [
+      event(1, { type: 'commentary', data: { text: 'First the rides.' } }),
+      event(2, {
+        type: 'tool.started',
+        data: { callId: 'c', tool: 'check_rides', label: 'Checking' },
+      }),
+      event(3, {
+        type: 'steering',
+        data: { id: 'm', prompt: 'No early mornings', state: 'waiting' },
+      }),
+      event(4, { type: 'commentary', data: { text: 'Then the days.' } }),
+      event(5, { type: 'steering', data: { id: 'm', prompt: 'No early mornings', state: 'read' } }),
+    ].reduce(advance, newTurn(run));
+    expect(turn.notes).toEqual([
+      { text: 'First the rides.', after: 0 },
+      { text: 'Then the days.', after: 1 },
+    ]);
+    expect(turn.joined).toEqual([{ id: 'm', prompt: 'No early mornings', read: true }]);
+  });
+
+  it('starts the answer again when what was written so far is void', () => {
+    const began = (seq: number, headline: string | null): RunEvent => ({
+      runId: run.id,
+      seq,
+      type: 'answer.started',
+      data: { headline },
+    });
+    const first = [began(1, 'Day 2 is lighter'), text(2, 'The museum ')].reduce(
+      advance,
+      newTurn(run),
+    );
+    expect(first).toMatchObject({ headline: 'Day 2 is lighter', text: 'The museum ' });
+    const dropped = advance(first, began(3, null));
+    expect(dropped).toMatchObject({ headline: null, text: '' });
+    const again = [began(4, 'Day 2 is free'), text(5, 'Nothing is left.')].reduce(advance, dropped);
+    expect(again).toMatchObject({ headline: 'Day 2 is free', text: 'Nothing is left.' });
+  });
+
+  it('shows a question from an older answer like a new one', () => {
+    const choices = [
+      { id: 'a', label: 'Ubud', detail: null },
+      { id: 'b', label: 'Sanur', detail: null },
+    ];
+    const turn = advance(newTurn(run), {
+      runId: run.id,
+      seq: 1,
+      type: 'ask_user',
+      data: { questionId: 'q', question: 'Where to stay?', choices, suggestedId: 'b' },
+    } as RunEvent);
+    expect(askedOf(turn)).toBe('Where to stay?');
+    expect(turn.question?.questions).toEqual([
+      expect.objectContaining({ id: 'q', multiple: false, suggestedId: 'b' }),
+    ]);
+    expect(turn.question?.questions[0]?.choices[0]?.effect).toBeNull();
+  });
+
+  it('says what a choice does and how long a ride is', () => {
+    const plain = (text: string | null) => text?.replaceAll('\u00a0', ' ');
+    expect(plain(effectText({ deltaIdr: 0, changes: 2, needsYes: false }))).toBe(
+      'Same cost, 2 stops change',
+    );
+    expect(plain(effectText({ deltaIdr: -600_000, changes: 1, needsYes: true }))).toMatch(
+      /600\.000, 1 stop changes, needs your yes$/,
+    );
+    const time = { minutes: 65, beforeMinutes: null, betaNotice: false };
+    expect(plain(rideText(time))).toBe('1 h 5 min');
+    expect(plain(rideText({ ...time, beforeMinutes: 85 }))).toBe(
+      '1 h 5 min, 20 min less than before',
+    );
+    expect(plain(rideText({ ...time, beforeMinutes: 65 }))).toBe('1 h 5 min, the same as before');
+    expect(rideText({ ...time, minutes: null })).toBeNull();
+  });
+
+  it('reads lists, bold words and marks in an answer', () => {
+    const { blocks } = parseStream(
+      'Two ways:\n- **Drop** [[s4|Mak Beng]], it is far\n- Keep it\n\n1. First\n2. Then [[r1|]].',
+    );
+    expect(blocks.map((b) => [b.kind, b.lines.length])).toEqual([
+      ['p', 1],
+      ['ul', 2],
+      ['ol', 2],
+    ]);
+    const words = blocks[1]!.lines[0]!;
+    expect(words[0]).toMatchObject({ word: 'Drop', bold: true });
+    expect(words.find((w) => w.mark)?.mark).toMatchObject({ id: 's4', label: 'Mak Beng' });
+    expect(blocks[2]!.lines[1]!.some((w) => w.mark?.id === 'r1')).toBe(true);
+    // Half a mark at the end of what has come so far is not shown as text.
+    const half = parseStream('Lunch at [[s4|Mak')
+      .blocks[0]!.lines[0]!.map((w) => w.word)
+      .join('');
+    expect(half).not.toContain('[[');
   });
 
   it('says that it tries again until anything else is heard', () => {

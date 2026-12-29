@@ -94,6 +94,28 @@ export class LiveContexts {
     return (await this.rides(doc, [leg], places, ask, mode))[0]![1];
   }
 
+  /**
+   * The rides of some days, as planned or all by one way to travel. Rides that follow each other are
+   * one request, so comparing ways costs one request for each day and way.
+   */
+  async ways(
+    doc: TripDocument,
+    dayIds: readonly string[],
+    mode: RoutedMode | null,
+    userId: string,
+  ): Promise<Record<string, LiveLeg>> {
+    const days = doc.days.filter((day) => dayIds.includes(day.id));
+    const legs = days.map((day) => deriveLegs(doc, day));
+    const ends = legs.flat().flatMap((leg) => [leg.from, leg.to]);
+    const items = Object.fromEntries(ends.map((item) => [item.id, item]));
+    const ask = this.allowance(userId);
+    const places = await this.placesOf({ ...doc, items }, ask);
+    const found = await Promise.all(
+      legs.map((all) => this.rides(doc, all, places, ask, mode ?? undefined)),
+    );
+    return Object.fromEntries(found.flat());
+  }
+
   /** The free calls of a month are for everyone, so nobody can use them all up in a day. */
   private allowance(userId: string | undefined): Allowed {
     return () => {

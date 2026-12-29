@@ -6,7 +6,6 @@ import {
   ArrowRightIcon,
   ArrowUpIcon,
   CaretDownIcon,
-  CaretRightIcon,
   CheckIcon,
   CircleNotchIcon,
   LockSimpleIcon,
@@ -17,18 +16,17 @@ import {
   XIcon,
 } from '@phosphor-icons/react';
 import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { data, errorSentence, errorText, persist, queryClient } from '../../lib/data/client.js';
 import { useSessionEnded } from '../../app/session.js';
 import { useMediaQuery } from '../../lib/hooks.js';
-import { mediaUrl } from '../../lib/data/media.js';
 import { formatIdr, minutes, plural, shortIdr, signedIdr, dateSpan } from '../../lib/format.js';
 import { Button, IconButton } from '../../ui/button.js';
 import { cx, dayClass } from '../../ui/cx.js';
 import { LoadFailed, Skeleton } from '../../ui/feedback.js';
 import { Input } from '../../ui/fields.js';
 import { Koper, type KoperMood } from '../../ui/koper.js';
-import { Reveal, Stream, Swap } from '../../ui/motion.js';
+import { Reveal, Swap } from '../../ui/motion.js';
 import { Obj, objectFor, ObjTile, type ObjectName } from '../../ui/objects.js';
 import { Tag } from '../../ui/tag.js';
 import { toast } from '../../ui/toast.js';
@@ -47,7 +45,6 @@ import {
   valueText,
 } from './changes.js';
 import { SignedOut } from '../account/gate.js';
-import { usePlacePhoto } from '../explore/queries.js';
 import { openDialog, setDesk, showItem, useDesk, useTrip, type Trip } from './context.js';
 import { DayDot } from './daydot.js';
 import { clashesWith, fixRequest, FixButton } from './findings.js';
@@ -72,8 +69,10 @@ import {
 import { LeftBar } from './leftbar.js';
 import { isClear, replyIn } from './reply.js';
 import { Elapsed, Route, ToolDot, useQuiet } from './route.js';
+import { Answer } from './answer.js';
+import { QuestionCard } from './questions.js';
 import { ThoughtPanel } from './thought.js';
-import { activity, daysIn, isWorking, type Turn } from './turns.js';
+import { activity, askedOf, daysIn, isWorking, type Turn } from './turns.js';
 import { dayNumber, daysToFill } from './when.js';
 
 export function useApprovals() {
@@ -280,12 +279,18 @@ export function KoperPanel({ koper }: { koper: KoperState }) {
                 className="flex flex-col gap-5 [&>li+li]:border-t [&>li+li]:border-rule/70 [&>li+li]:pt-5"
               >
                 {turns.map((t) => (
-                  <TurnView key={t.run.id} turn={t} last={t === last && !sending} koper={koper} />
+                  <TurnView
+                    key={t.run.id}
+                    turn={t}
+                    last={t === last && (!sending || active !== null)}
+                    koper={koper}
+                  />
                 ))}
                 {sending && (
                   <li className="flex flex-col gap-3">
                     <Said>{sending.prompt}</Said>
-                    <Headline mood="busy">Thinking</Headline>
+                    {/* Koper takes it in while it works, or stops first. */}
+                    {!active && <Headline mood="busy">Thinking</Headline>}
                   </li>
                 )}
               </ol>
@@ -358,7 +363,9 @@ function StillOpen({ approval, runId }: { approval: Approval; runId: string }) {
 
 /** Reads progress out once per step instead of word by word. */
 function Announcer({ turn, asks }: { turn: Turn | undefined; asks: boolean }) {
-  const pick = turn?.question?.choices.find((c) => c.id === turn.question!.suggestedId);
+  const questions = turn?.question?.questions ?? [];
+  const [only] = questions;
+  const pick = questions.length === 1 && only!.choices.find((c) => c.id === only!.suggestedId);
   const text = !turn
     ? ''
     : isWorking(turn)
@@ -366,7 +373,7 @@ function Announcer({ turn, asks }: { turn: Turn | undefined; asks: boolean }) {
         ? retryText(turn.retry)
         : `Koper: ${activity(turn)}`
       : asks
-        ? `Koper is waiting for you. ${turn.question?.question ?? turn.end?.message ?? ''}${pick ? ` Koper’s pick is ${pick.label}.` : ''}`
+        ? `Koper is waiting for you. ${askedOf(turn) ?? turn.end?.message ?? ''}${pick ? ` Koper’s pick is ${pick.label}.` : ''}`
         : (turn.end?.message ?? '');
   return (
     <p role="status" className="sr-only">
@@ -618,19 +625,33 @@ function TurnView({
     !turn.tools.some((t) => t.state === 'running') &&
     !turn.steps.some((s) => s.status === 'active');
   const liveHeadline = working
-    ? turn.steps.some((s) => s.status !== 'done')
-      ? planning(trip.doc)
-      : thinkingOnly
-        ? 'Thinking'
-        : activity(turn)
+    ? (turn.headline ??
+      (turn.steps.some((s) => s.status !== 'done')
+        ? planning(trip.doc)
+        : thinkingOnly
+          ? 'Thinking'
+          : activity(turn)))
     : null;
   return (
     <li id={`turn-${run.id}`} className="flex scroll-mt-3 flex-col gap-3">
       <Said about={scopeName(trip, run.scope)}>{run.prompt}</Said>
+      {/* What was added belongs to the request, so the answer comes after all of it. */}
+      {turn.joined.map((message) => (
+        <div key={message.id} className="flex animate-rise flex-col items-end gap-1">
+          <Said>{message.prompt}</Said>
+          {working && (
+            <p className="px-1 text-xs text-slate">
+              <Swap>
+                {message.read ? 'Koper has read this' : 'Koper reads this at the next step'}
+              </Swap>
+            </p>
+          )}
+        </div>
+      ))}
       <div className="flex flex-col gap-2.5">
         <Headline mood={mood} since={working ? run.createdAt : null}>
           {liveHeadline ??
-            turn.question?.question ??
+            askedOf(turn) ??
             (pending
               ? approvalTitle(trip.doc, pending)
               : answered
@@ -641,6 +662,16 @@ function TurnView({
                     : approvalTitle(trip.doc, answered).replace(/\?$/, '')
                 : (end?.message ?? 'Done'))}
         </Headline>
+        {/* Afterwards it folds away with the steps it was said between. */}
+        {working && !turn.text && turn.notes.length > 0 && (
+          <Answer
+            key={turn.notes.length}
+            turn={turn}
+            text={turn.notes.at(-1)!.text}
+            live={live}
+            last={last}
+          />
+        )}
         <div className={cx('flex flex-col empty:hidden', working ? 'gap-2' : 'gap-1')}>
           <ThoughtPanel
             turn={turn}
@@ -652,8 +683,10 @@ function TurnView({
         </div>
         {/* What Koper said about a proposal is over once the traveler declined it. */}
         {spoken && (
-          <Stream
+          <Answer
+            turn={turn}
             text={turn.text}
+            last={last}
             live={live}
             wait={turn.steps.length || turn.thoughts.length ? 220 : 0}
             onShown={() => setTold(true)}
@@ -664,10 +697,15 @@ function TurnView({
             <summary className="hit w-fit cursor-pointer rounded-sm font-medium hover:text-ink">
               What Koper said about it
             </summary>
-            <p className="mt-1.5 whitespace-pre-line">{turn.text}</p>
+            <div className="mt-1.5">
+              <Answer turn={turn} text={turn.text} live={false} last={false} />
+            </div>
           </details>
         )}
-        {turn.question && last && <Choices turn={turn} />}
+        {turn.question?.intro && (
+          <Answer turn={turn} text={turn.question.intro} live={live} last={last} />
+        )}
+        {turn.question && last && <QuestionCard turn={turn} />}
         {koper.lost && working && (
           <EndNote
             text="The connection was lost. Koper may be done by now."
@@ -688,6 +726,7 @@ function TurnView({
                 turn={turn}
                 approval={approvals?.find((x) => x.id === a.id)}
                 asked={a}
+                last={last}
                 onAgain={again}
               />
             ))}
@@ -757,6 +796,7 @@ function PlanRest({ days }: { days: readonly string[] }) {
 }
 
 const CHECK = 'Check times and budget';
+const CONTINUE = 'Continue the rest';
 
 /** What still does not fit on the days a turn changed. */
 function looseEnds({ doc, findings }: Trip, turn: Turn): Diagnostic[] {
@@ -885,7 +925,11 @@ const CHECKED: Record<string, string> = {
   search_places: 'places',
   web_research: 'local advice',
   compute_routes: 'travel times',
+  check_rides: 'travel times',
   get_place_details: 'opening hours',
+  edit_trip: 'other options',
+  look_back: 'an earlier plan',
+  keep_in_mind: 'your wishes',
 };
 
 /** Koper reads the plan before every answer. That is no check of anything. */
@@ -902,7 +946,7 @@ export const retryText = ({ attempt, of }: NonNullable<Turn['retry']>) =>
 
 /** What is being done while it happens; one line about it afterwards. */
 function Work({ turn, working, last }: { turn: Turn; working: boolean; last: boolean }) {
-  const { steps, tools, end } = turn;
+  const { steps, tools, notes, end } = turn;
   // A run that ended early keeps its steps in view, because they say how far it came.
   const early = last && end !== null && end.status !== 'completed' && steps.length > 0;
   // Once the answer is being written, the way there makes room for it.
@@ -940,7 +984,9 @@ function Work({ turn, working, last }: { turn: Turn; working: boolean; last: boo
   // What did not answer was not checked. The answer says so itself.
   const answered = tools.filter((t) => t.state === 'ok');
   if (end?.status === 'completed' && !answered.length && !steps.length) return waiting || null;
-  if (!steps.length && tools.every((t) => t.tool === READING)) return waiting || null;
+  if (!steps.length && !notes.length && tools.every((t) => t.tool === READING)) {
+    return waiting || null;
+  }
   const all = [
     ...new Set(answered.filter((t) => t.tool !== READING).map((t) => CHECKED[t.tool] ?? 'details')),
   ];
@@ -984,23 +1030,61 @@ function Work({ turn, working, last }: { turn: Turn; working: boolean; last: boo
       <Reveal open={open || busy}>
         <div className={cx(!busy && 'pt-2')}>
           {steps.length > 0 ? (
-            <Route turn={turn} working={busy} />
+            <>
+              {!busy && notes.length > 0 && (
+                <ul className="mb-2 flex flex-col gap-2 rounded-lg bg-mist px-3 py-2.5 text-sm">
+                  {notes.map((n, i) => (
+                    <li key={i}>
+                      <Answer turn={turn} text={n.text} live={false} last={false} />
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <Route turn={turn} working={busy} />
+            </>
           ) : (
-            <ul className="flex flex-col gap-1 rounded-lg bg-mist px-3 py-2.5 text-sm text-slate">
-              {tools.map((t) => (
-                <li key={t.id} className="flex animate-fade items-start gap-2">
-                  <span className="mt-0.5">
-                    <ToolDot state={t.state} />
-                  </span>
-                  <Swap>{t.text}</Swap>
-                </li>
-              ))}
-            </ul>
+            <Lookups turn={turn} busy={busy} />
           )}
         </div>
       </Reveal>
       {waiting}
     </div>
+  );
+}
+
+/** Of long work, only the last lookups are news. All of them are there afterwards. */
+const RECENT = 5;
+
+/** What was looked up, with what Koper said in between. */
+function Lookups({ turn, busy }: { turn: Turn; busy: boolean }) {
+  const { tools, notes } = turn;
+  const from = busy ? Math.max(0, tools.length - RECENT) : 0;
+  const said = (after: number) =>
+    busy
+      ? null
+      : notes
+          .filter((n) => n.after === after)
+          .map((n) => (
+            <li key={n.text} className="py-1 text-ink">
+              <Answer turn={turn} text={n.text} live={false} last={false} />
+            </li>
+          ));
+  return (
+    <ul className="flex flex-col gap-1 rounded-lg bg-mist px-3 py-2.5 text-sm text-slate">
+      {from > 0 && <li className="text-xs">{plural(from, 'step')} before this</li>}
+      {tools.slice(from).map((t, i) => (
+        <Fragment key={t.id}>
+          {said(from + i)}
+          <li className="flex animate-fade items-start gap-2">
+            <span className="mt-0.5">
+              <ToolDot state={t.state} />
+            </span>
+            <Swap>{t.text}</Swap>
+          </li>
+        </Fragment>
+      ))}
+      {said(tools.length)}
+    </ul>
   );
 }
 
@@ -1013,10 +1097,15 @@ export function FirstQuestion({ turn }: { turn: Turn }) {
     <section aria-labelledby="first-question" className="mx-auto mt-4 max-w-md md:mt-10">
       <h2 id="first-question" className="display flex items-center gap-2.5 text-2xl">
         <Koper mood="asking" className="size-8 shrink-0" />
-        {turn.question!.question}
+        {askedOf(turn)}
       </h2>
       <p className="mt-1 mb-4 text-slate">You said: {turn.run.prompt}</p>
-      {turn.question!.choices.length > 0 && <Choices turn={turn} onPage />}
+      {turn.question!.intro && (
+        <div className="mb-4">
+          <Answer turn={turn} text={turn.question!.intro} live={false} last />
+        </div>
+      )}
+      <QuestionCard turn={turn} onPage />
       <form
         className="mt-2 flex gap-1.5"
         onSubmit={(e) => {
@@ -1026,13 +1115,13 @@ export function FirstQuestion({ turn }: { turn: Turn }) {
       >
         <Input
           aria-label="Your answer"
-          placeholder="Another city or island"
+          placeholder="Something else, in your own words"
           value={text}
           onChange={(e) => setText(e.target.value)}
           className="min-w-0 flex-1"
         />
         <Button type="submit" disabled={!text.trim()} className="h-10">
-          Plan it
+          Send
         </Button>
       </form>
     </section>
@@ -1056,57 +1145,6 @@ export function ReadingRequest({ words }: { words: string }) {
       </div>
     </section>
   );
-}
-
-function Choices({ turn, onPage = false }: { turn: Turn; onPage?: boolean }) {
-  const { id } = useTrip();
-  return (
-    <div className="flex flex-col gap-1.5">
-      {turn.question!.choices.map((c) => (
-        <button
-          key={c.id}
-          type="button"
-          onClick={() => void sendMessage(id, `Use ${c.label}`, turn.run.scope)}
-          className="group flex items-center gap-2.5 rounded-lg bg-paper px-3 py-2 text-left shadow-card ring-1 ring-edge/45 transition-[background-color,box-shadow,scale] duration-150 ease-settle ring-inset hover:bg-mist hover:shadow-raised hover:ring-ink active:scale-[0.99]"
-        >
-          <ChoiceArt
-            label={c.label}
-            place={/^(?:where|which area)\b/i.test(turn.question!.question)}
-          />
-          <span className="min-w-0 flex-1">
-            <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-semibold">
-              {c.label}
-              {c.id === turn.question!.suggestedId && <Tag>Koper’s pick</Tag>}
-            </span>
-            {c.detail && <span className="block text-sm text-slate">{c.detail}</span>}
-          </span>
-          <CaretRightIcon
-            weight="bold"
-            className="size-3.5 shrink-0 text-slate transition-[transform,color] duration-150 ease-settle group-hover:translate-x-0.5 group-hover:text-ink"
-            aria-hidden
-          />
-        </button>
-      ))}
-      {!onPage && <p className="px-1 text-sm text-slate">Or write something else below.</p>}
-    </div>
-  );
-}
-/** The place itself, or a thing that stands for the choice. */
-function ChoiceArt({ label, place }: { label: string; place: boolean }) {
-  const photo = usePlacePhoto(label);
-  const object = objectFor(label);
-  if (photo) {
-    return (
-      <img
-        src={mediaUrl(photo.url)}
-        alt=""
-        className="-my-0.5 -ml-1.5 size-11 shrink-0 animate-fade rounded-md object-cover"
-      />
-    );
-  }
-  if (place)
-    return <ObjTile name="map" tone="bg-well" className="-my-0.5 -ml-1.5 size-11 rounded-md" />;
-  return object === 'camera' ? null : <Obj name={object} className="size-7 shrink-0" />;
 }
 
 /** A first draft that was cut off before its first stop has nothing to show but its own guesses. */
@@ -1674,10 +1712,13 @@ function ApprovalCard({
   turn,
   approval,
   asked,
+  last,
   onAgain,
 }: {
   turn: Turn;
   approval: Approval | undefined;
+  /** Nothing was said after it. */
+  last: boolean;
   asked: Turn['approvals'][number];
   onAgain: () => void;
 }) {
@@ -1746,6 +1787,11 @@ function ApprovalCard({
         {approved && !turn.undone && empty.length > 0 && !parked.length && (
           <Button size="sm" onClick={() => void sendMessage(id, `Fill ${empty.join(' and ')}`)}>
             Fill {empty.join(' and ')}
+          </Button>
+        )}
+        {approved && !turn.undone && approval.workRemaining && last && (
+          <Button size="sm" onClick={() => void sendMessage(id, CONTINUE)}>
+            {CONTINUE}
           </Button>
         )}
         {approved && !turn.undone && (
@@ -2023,7 +2069,8 @@ function Composer({ koper }: { koper: KoperState }) {
   const scopeDayId = scope?.dayId ?? scopeItem?.dayId ?? null;
   const hasScopeDay = scopeDayId !== null && dayNumber(trip.doc, scopeDayId) > 0;
 
-  const submit = async () => {
+  /** During a run the message joins it, unless `stop` says that it comes instead. */
+  const submit = async ({ stop = false } = {}) => {
     const message = text.trim();
     if (!message || sending) return;
     // What came before decides what a short answer is about, so it waits for that.
@@ -2057,7 +2104,8 @@ function Composer({ koper }: { koper: KoperState }) {
       });
       return;
     }
-    const place = message.split(/\s+/).length <= FEW_WORDS && placeOf(trip.doc, message);
+    // While Koper works, "Only day 2" is about the work.
+    const place = !active && message.split(/\s+/).length <= FEW_WORDS && placeOf(trip.doc, message);
     if (place) return openDialog(place);
     if (back === 'by hand') return undo(trip.id);
     if (back?.whole) {
@@ -2090,7 +2138,7 @@ function Composer({ koper }: { koper: KoperState }) {
       return;
     }
     // Whatever goes wrong, the words come back.
-    const sent = await sendMessage(trip.id, message, scope);
+    const sent = await sendMessage(trip.id, message, scope, { stop });
     setRefused(!sent);
     if (!sent && !useCompose.getState().text) useCompose.setState({ text: message, scope });
   };
@@ -2213,7 +2261,7 @@ function Composer({ koper }: { koper: KoperState }) {
               about
                 ? `Ask about ${about}`
                 : active
-                  ? 'Write the next message'
+                  ? 'Add something while Koper works'
                   : koper.turns.at(-1)?.question
                     ? 'Write your answer'
                     : Object.keys(trip.doc.items).length
@@ -2231,8 +2279,19 @@ function Composer({ koper }: { koper: KoperState }) {
               both && 'max-sm:px-1.5',
             )}
           />
+          {both && (
+            <Button
+              size="sm"
+              variant="quiet"
+              className="animate-fade"
+              disabled={sending !== null}
+              onClick={() => void submit({ stop: true })}
+            >
+              Stop and send
+            </Button>
+          )}
           <SendButton
-            mode={!active ? 'send' : text.trim() ? 'both' : 'stop'}
+            mode={active && !text.trim() ? 'stop' : 'send'}
             busy={
               sending !== null ||
               (send && koper.loading) ||
@@ -2246,9 +2305,9 @@ function Composer({ koper }: { koper: KoperState }) {
   );
 }
 
-const SEND_LABEL = { send: 'Send', stop: 'Stop', both: 'Stop and send' } as const;
+const SEND_LABEL = { send: 'Send', stop: 'Stop' } as const;
 
-/** One button that turns into what it does now. It only says it in words when it does two things. */
+/** One button that turns into what it does now. */
 function SendButton({
   mode,
   busy,
@@ -2272,16 +2331,6 @@ function SendButton({
         disabled && !busy && 'opacity-30',
       )}
     >
-      <span
-        className={cx(
-          'grid transition-[grid-template-columns] duration-220 ease-settle',
-          mode === 'both' ? 'grid-cols-[1fr]' : 'grid-cols-[0fr]',
-        )}
-      >
-        <span aria-hidden className="min-w-0 overflow-hidden whitespace-nowrap">
-          <span className="pl-3.5">Stop and send</span>
-        </span>
-      </span>
       <span aria-hidden className="relative grid size-8 place-items-center">
         <CircleNotchIcon className={cx(icon, busy ? 'animate-spin' : gone)} />
         <ArrowUpIcon weight="bold" className={cx(icon, (busy || mode === 'stop') && gone)} />

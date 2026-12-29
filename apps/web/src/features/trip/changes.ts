@@ -3,10 +3,12 @@ import {
   isBooked,
   itemsInDay,
   type Approval,
+  type Questions,
+  type RideTime,
   type StoredReceipt,
   type TripDocument,
 } from '@snaptrip/shared';
-import { dateSpan, dayMonth, formatIdr, plural } from '../../lib/format.js';
+import { dateSpan, dayMonth, formatIdr, minutes, plural, signedIdr } from '../../lib/format.js';
 import { dayNumber, timeText } from './when.js';
 
 type Row = StoredReceipt['changes'][number];
@@ -260,4 +262,27 @@ export function outcomeText(
   return target.verb === 'Move'
     ? `${item.label} is on Day ${dayNumber(doc, item.dayId)} now`
     : `${item.label} is changed`;
+}
+
+/** Koper tried it, so these figures come from the plan and not from its words. */
+export function effectText({
+  deltaIdr,
+  changes,
+  needsYes,
+}: NonNullable<Questions['questions'][number]['choices'][number]['effect']>): string {
+  return [
+    deltaIdr ? signedIdr(deltaIdr) : 'Same cost',
+    changes > 0 && `${plural(changes, 'stop')} ${changes === 1 ? 'changes' : 'change'}`,
+    needsYes && 'needs your yes',
+  ]
+    .filter(Boolean)
+    .join(', ');
+}
+
+/** "25 min", or for a comparison "1 h 5 min, 20 min less than before". */
+export function rideText({ minutes: now, beforeMinutes: before }: RideTime): string | null {
+  if (now === null) return null;
+  if (before === null) return minutes(now);
+  const less = before - now;
+  return `${minutes(now)}, ${less ? `${minutes(Math.abs(less))} ${less > 0 ? 'less' : 'more'} than` : 'the same as'} before`;
 }

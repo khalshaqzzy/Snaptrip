@@ -90,6 +90,7 @@ import {
   type Koper as KoperState,
 } from './runs.js';
 import {
+  askedOf,
   activity,
   daysIn,
   daysToPlan,
@@ -1123,8 +1124,7 @@ function KoperNews({
       ? // The lookup stands below it then.
         (step?.label ?? activity(turn))
       : asks
-        ? (turn.question?.question ??
-          (pending ? approvalTitle(doc, pending) : 'Koper has a question'))
+        ? (askedOf(turn) ?? (pending ? approvalTitle(doc, pending) : 'Koper has a question'))
         : old && /Rp/.test(turn.end?.message ?? '')
           ? 'Koper answered before your last change'
           : (turn.end?.message ?? 'Koper is done');

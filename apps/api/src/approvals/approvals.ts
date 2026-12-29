@@ -33,6 +33,8 @@ export class Approvals {
     run: { id: string; turnId: string },
     ops: TripOp[],
     held: Extract<ApplyResult, { status: 'needs_approval' }>,
+    /** The agent has more to do once this is answered. */
+    workRemaining = false,
   ): Promise<Approval> {
     const open = await tx
       .selectFrom('approvals')
@@ -54,7 +56,7 @@ export class Approvals {
         op_hash: held.opHash,
         targets: json(held.targets),
         reasons: json(held.reasons),
-        work_remaining: false,
+        work_remaining: workRemaining,
         created_at: this.runtime.now(),
         expires_at: this.runtime.after(DAY_MS),
       })

@@ -56,6 +56,7 @@ import { Proofs } from './proofs/proofs.js';
 import { Publications } from './publish/publications.js';
 import { Remixes } from './remix/remixes.js';
 import { Agent } from './runs/agent.js';
+import { RideTimes } from './runs/ride-times.js';
 import { RunLog } from './runs/run-log.js';
 import { Runs } from './runs/runs.js';
 import { RunStreamController } from './runs/stream.controller.js';
@@ -168,6 +169,7 @@ const services = (settings: Config): FactoryProvider[] => [
     Agent,
     Stories,
   ),
+  provide(RideTimes, db, Runtime, LiveContexts),
   {
     provide: PrivateFiles,
     inject: [config],
@@ -215,6 +217,7 @@ const services = (settings: Config): FactoryProvider[] => [
       PublicFiles,
       Stories,
       Publications,
+      Runs,
       db,
     ],
     useFactory: (
@@ -229,6 +232,7 @@ const services = (settings: Config): FactoryProvider[] => [
       publicFiles: PublicFiles,
       stories: Stories,
       publications: Publications,
+      runs: Runs,
       database: Db,
     ) =>
       new SweepList([
@@ -241,6 +245,7 @@ const services = (settings: Config): FactoryProvider[] => [
         { name: 'photos', run: () => photos.sweep() },
         { name: 'files without a row', run: () => files.sweep(knownFiles(database)) },
         { name: 'public photos', run: () => publicFiles.sweep((slugs) => stories.open(slugs)) },
+        { name: 'conversations', run: () => runs.sweep() },
         { name: 'publishing', run: () => publications.resume() },
       ]),
   },
@@ -285,6 +290,7 @@ export async function createApp(
     intents: app.get(Intents),
     trips: app.get(Trips),
     runs: app.get(Runs),
+    rideTimes: app.get(RideTimes),
     approvals: app.get(Approvals),
     stories: app.get(Stories),
     publications: app.get(Publications),

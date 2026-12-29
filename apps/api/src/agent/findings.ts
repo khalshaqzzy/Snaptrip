@@ -6,6 +6,7 @@ import {
   firstNight,
   formatIdr,
   fromInstant,
+  hoursAt,
   itemsInDay,
   itemStart,
   legTiming,
@@ -15,6 +16,7 @@ import {
   type EphemeralLiveContext,
   type Item,
   type TripDocument,
+  type TripOp,
 } from '@snaptrip/shared';
 import type { Names } from './names.js';
 
@@ -33,7 +35,9 @@ export function findingForModel(
 ): string {
   const day = dayNumber(doc, finding.dayId);
   const on = day ? `Day ${day}` : 'The trip';
-  const count = finding.quickFix?.ops.length;
+  // The traveler can still press such a fix. Koper does not move what they placed.
+  const mayFix = finding.quickFix && !movesChosen(doc, finding.quickFix.ops);
+  const count = mayFix ? finding.quickFix!.ops.length : 0;
   const fix = count
     ? ` (a fix is available that moves ${count === 1 ? '1 stop' : `${count} stops`})`
     : '';
@@ -128,11 +132,24 @@ export function uncheckedForModel(
   const rides = doc.days
     .flatMap((day) => deriveLegs(doc, day))
     .filter((leg) => placed(leg.from) && placed(leg.to) && legTiming(leg, live).travelMin === null);
+  const noHours = doc.days
+    .flatMap((day) => itemsInDay(doc, day.id))
+    .filter((i) => {
+      const start = itemStart(i);
+      if ((i.type !== 'activity' && i.type !== 'food') || !i.placeId || start === null)
+        return false;
+      return hoursAt(live.places[i.placeId], start, i.startZone) === 'unverified';
+    });
   const list = (all: string[]) => [...new Set(all)].join(', ');
   return [
     ...(lost.length
       ? [
           `not on the map, so their rides and opening hours are unknown: ${list(lost.map((i) => names.stop(i.id)))}`,
+        ]
+      : []),
+    ...(noHours.length
+      ? [
+          `opening hours not known, so they may be closed: ${list(noHours.map((i) => names.stop(i.id)))}`,
         ]
       : []),
     ...(rides.length
@@ -163,6 +180,18 @@ function earliest(
 
 export const dayNumber = (doc: TripDocument, dayId: string | null): number =>
   doc.days.findIndex((d) => d.id === dayId) + 1;
+
+/** The first stop that would get another time or day although the traveler chose the one it has. */
+export const movesChosen = (doc: TripDocument, ops: readonly TripOp[]): Item | undefined =>
+  ops
+    .flatMap((op) => {
+      if (op.type === 'move_item') return [op.itemId];
+      const times =
+        op.type === 'update_item' && ('startTime' in op.patch || 'startDate' in op.patch);
+      return times ? [op.itemId] : [];
+    })
+    .map((id) => doc.items[id])
+    .find((item) => item?.flexibility === 'preferred');
 
 /** Whether the plan can still be changed freely around this stop. */
 export function stateOf(doc: TripDocument, itemId: string): string[] {

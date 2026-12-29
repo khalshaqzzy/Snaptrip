@@ -40,6 +40,11 @@ export default tseslint.config(
     },
   },
   {
+    // They read what two versions of the app answer, which have no types in common.
+    files: ['evals/**/*.ts'],
+    rules: { '@typescript-eslint/no-explicit-any': 'off' },
+  },
+  {
     files: ['apps/web/src/**/*.{ts,tsx}'],
     ignores: ['apps/web/src/lib/data/**'],
     rules: {

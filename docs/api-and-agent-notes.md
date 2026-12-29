@@ -100,7 +100,13 @@ A receipt is stored with the run. It must stay true when the plan changes again.
 - A run that was stopped says what is there: “Everything already added is saved” only when a stop was added.
 - `run.finished.version` is the version of the trip the answer is about. The page stops showing the headline above the plan once the
   trip has changed since.
-- `run.finished.suggestions` has at most two entries, and `ask_user.choices` two to four.
+- `run.finished.suggestions` has at most two entries. `questions` has one to three questions with two to four choices each. `ask_user` is only
+  read for runs from before; nothing sends it any more.
+- `answer.started` begins an answer with its headline and voids every `text.delta` before it in the run. With `headline: null` nothing follows for now: Koper went back to
+  work. `run.finished.message` has the last word on the headline (ADR 0015).
+- `commentary` is a whole piece of text, not a part of one. `references` comes before the text whose marks it explains.
+- `steering` is sent twice for a message: `queued` when it arrives, `read` when Koper gets it. `runs.steer` answers with the run it joined, or with a new
+  one when the old one had ended or waits for a yes.
 
 ### Stories, feed and copies
 
@@ -190,7 +196,10 @@ belongs in the agent's instructions and its tests.
   reason to lower an estimate: say how much the plan is over.
 - Cities up to about four hours apart by land or sea share a trip. The first one is `destinations[0]`, where the flights go. The mock still
   plans one place per trip and says so.
-- With more people or nights, recount only the agent's own estimates. Prices typed, quoted or paid stay.
+- With other people, nights or days, recount only the agent's own estimates. Prices typed, quoted or paid stay.
+- Never count people in a new place. `party.ts` knows who is there on a day (`peopleOn`, `payersOn`), who flies together (`flyersOf`), the rooms of a stay (`roomsOf`) and how
+  many times a price is paid (`unitsOf`). `travelers.partly` holds who joins later or leaves earlier, and `booking.per` what a price is for.
+- A tool result names what it removed or moved. Whatever a check did not look at is said in the same result (`CHECKED` in `toolbox.ts`).
 - Move a stop that no longer fits before putting it in Ideas, and never one that is paid or locked.
 - After a declined change, look for another way on the same day before giving up.
 

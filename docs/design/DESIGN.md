@@ -175,6 +175,8 @@ The suitcase (Indonesian: *koper*) is the brand mark and the face of the assista
   and budget” when every day has its stops. A draft that goes on never plans a stop twice, and a fact given in the
   meantime (“make it 5 days instead”) changes the draft and carries on with it. While days are left, planning them stays
   the first suggestion under every answer. Such a day is “Not planned”; “Free” is a day Koper left open on purpose.
+- The headline of an answer stands above the route as soon as the answer begins, and the text grows below it line by line. When Koper goes back to work, both go and the
+  step under way is shown again.
 - An answer is written out in whole words at a steady pace, however the network cuts it. What was there before the page
   opened is not written again.
 - “Left for you” lists what remains: confirm assumed dates, fill free days, book flights and stays. One line while
@@ -209,8 +211,14 @@ The suitcase (Indonesian: *koper*) is the brand mark and the face of the assista
 - A request Koper cannot do is answered with what it can do, never with a report nobody asked for.
 - A question comes with choices and can also be answered in words. A change that needs approval shows
   what would be different and why it asks.
-- Stop is always in reach. It is the send button, which turns into Stop during a run and widens to “Stop and send” when
-  there are words to send. Beside the composer input sits a quick attach button for booking files, and a scoped stop/day pill shows its day badge and object accent.
+- Stop is always in reach. It is the send button, which turns into Stop during a run. With words in the box it sends them into the
+  work, and “Stop and send” stands beside it as a quiet button.
+- What the traveler adds during a run stands under the first message, above everything Koper does. A small line says whether Koper has read it.
+- What Koper says while it works stands under the step. Afterwards it folds away with the lookups, in the order it was said.
+- An answer may have short paragraphs, bullets and bold words, never headings or tables. Stops in it are underlined and lead to the plan.
+  Travel times are bold, load in place, and name Google Maps in a line below. An older answer shows “show time” instead of asking by itself.
+- One question is answered with one press. Several stand in one card and are sent together; “You decide” is always there. Under a choice stands what it brings
+  and gives up, then its cost and the number of stops it changes, which the server worked out. Beside the composer input sits a quick attach button for booking files, and a scoped stop/day pill shows its day badge and object accent.
 - Before there is a plan, Koper's question is the page, with a photo for each place, and the panel stays away.
 - On a phone the strip under the trip has one height from the first frame to the answer: the step (or active tool / live reasoning heading on follow-up turns), and under it what is
   being looked up, tinted in `warn-wash` when an approval waits. The plan below never moves because of it.
@@ -222,6 +230,7 @@ The suitcase (Indonesian: *koper*) is the brand mark and the face of the assista
 - What a choice would break is repeated next to the button that makes it, and then a saving is not green.
 - The comparison opens on what is in the plan, ready to book. An offer that would break the plan says so in the
   list, before it is chosen.
+- When somebody is there on some days only, the group reads “3 people (1 from day 4)”.
 - A fare found for other dates or another number of people says so (“Fare for 2 travelers”) and offers
   “Check again”. Opening the comparison searches again by itself.
 - “Search on” names a booking site that opens with the trip filled in; “Open” one that does not, with

@@ -35,7 +35,7 @@ export function moneyOf({ doc, live, ledger }: Pick<Trip, 'doc' | 'live' | 'ledg
     open: sum('unbooked'),
     budget: doc.brief.targetBudgetIdr.value,
     people: ledger.travelers,
-    rides: ridesCost(doc, live, ledger.travelers),
+    rides: ridesCost(doc, live),
     noFlight: lacksFlight(doc),
     kinds: countedBookings(doc).reduce<NonNullable<Money['kinds']>>(
       (all, b) => ({ ...all, [b.category]: (all[b.category] ?? 0) + (b.amountIdr ?? 0) }),

@@ -1,3 +1,4 @@
+import { countTravelers } from './party.js';
 import { isBooked } from './schedule.js';
 import type { Booking, TripDocument } from './trip.js';
 
@@ -14,17 +15,6 @@ export interface Ledger {
   foreignBookingIds: string[];
   byCategory: Partial<Record<Booking['category'], number>>;
 }
-
-export function countTravelers(doc: TripDocument): number {
-  const { adults, children, infants } = doc.brief.travelers.value;
-  return adults + children + infants;
-}
-
-/** Rooms a group needs when two share one. */
-export const roomsFor = (doc: Pick<TripDocument, 'brief'>): number => {
-  const { adults, children } = doc.brief.travelers.value;
-  return Math.max(1, Math.ceil((adults + children) / 2));
-};
 
 /** What a kind of place costs for the whole stay. Rounded: an estimate should not look exact. */
 export const stayEstimateIdr = (

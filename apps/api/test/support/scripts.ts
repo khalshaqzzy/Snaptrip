@@ -30,6 +30,15 @@ export const contractAgent: ScriptedAgent['script'] = async (turn) => {
     });
     return { headline: 'One question first' };
   }
+  if (turn.prompt.includes('[listen]')) {
+    let said = await turn.takeJoined();
+    while (!said.length) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      said = await turn.takeJoined();
+    }
+    return { headline: `Heard: ${said[0]!.prompt}` };
+  }
+  if (turn.prompt.includes('[long]')) return longWork(turn);
   if (turn.prompt.includes('[retry]')) {
     await turn.emit({ type: 'retrying', data: { state: 'waiting', attempt: 2, of: 3 } });
     await turn.emit({ type: 'retrying', data: { state: 'over', attempt: 2, of: 3 } });
@@ -49,6 +58,48 @@ export const contractAgent: ScriptedAgent['script'] = async (turn) => {
   await turn.emit({ type: 'text.delta', data: { text: 'Two stops are in.' } });
   return { headline: 'Day 1 is drafted' };
 };
+
+/** Words in between, an answer with marks, and several questions at once. */
+async function longWork(turn: Turn) {
+  const { doc } = await turn.read();
+  const [from, to] = itemsInDay(doc, doc.days[0]!.id);
+  await turn.emit({ type: 'commentary', data: { text: 'First I look at the rides.' } });
+  await turn.wishes((now) => [
+    ...now,
+    { id: `${turn.id}-wish`, text: 'Less time in the car', turnId: turn.turnId },
+  ]);
+  await turn.emit(
+    {
+      type: 'references',
+      data: {
+        stops: [{ id: 's1', itemId: from!.id }],
+        times: [
+          {
+            id: 'r1',
+            rides: { of: 'ride', fromItemId: from!.id, toItemId: to!.id },
+            mode: null,
+            beforeRunId: null,
+          },
+        ],
+      },
+    },
+    { type: 'text.delta', data: { text: `From [[s1|${from!.label}]] it takes [[r1|]].` } },
+  );
+  const choice = (id: string, label: string) => ({ id, label, detail: null, effect: null });
+  const choices = [choice('a', 'A lighter day'), choice('b', 'Another stay')];
+  await turn.emit({
+    type: 'questions',
+    data: {
+      questionId: 'question-2',
+      intro: null,
+      questions: [
+        { id: 'q1', question: 'Which way?', multiple: false, choices, suggestedId: 'a' },
+        { id: 'q2', question: 'What may go?', multiple: true, choices },
+      ],
+    },
+  });
+  return { headline: 'Over to you' };
+}
 
 /** A flight comes first, one stop is another one, and all of them were looked at. */
 async function adaptCopy(turn: Turn) {

@@ -3,7 +3,8 @@ import { SnaptripError, type ModePreference, type TravelMode } from './common.js
 import { createTrip } from './document.js';
 import { applyOps } from './apply.js';
 import { airportForCity, airportLocation, airportZone, isIndonesianZone } from './geography.js';
-import { computeLedger, countTravelers, formatIdr } from './money.js';
+import { computeLedger, formatIdr } from './money.js';
+import { countTravelers } from './party.js';
 import type { TripOp } from './ops.js';
 import {
   bookingOf,

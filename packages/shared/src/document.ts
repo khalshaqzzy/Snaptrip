@@ -149,14 +149,14 @@ export function layoutDays(
   doc: TripDocument,
   range: DateRange | null,
   stamp: Stamp,
-  newId: () => string,
+  newId: (date: string) => string,
 ): void {
   const dates = range ? dateRange(range.startDate, range.endDate) : [];
   const old = doc.days;
   const byIndex = dates.length === old.length || !old.some((d) => dates.includes(d.date));
   const days = dates.map((date, i) => {
     const match = byIndex ? old[i] : old.find((d) => d.date === date);
-    return match ? { ...match, date } : newDay(newId(), date, stamp);
+    return match ? { ...match, date } : newDay(newId(date), date, stamp);
   });
   const previous = new Map(old.map((d) => [d.id, d]));
   const ends = [old[0], old.at(-1)] as const;

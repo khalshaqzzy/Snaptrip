@@ -91,7 +91,7 @@ function react(tripId: string, event: RunEvent): void {
     // Such as “Koper is already working on this trip”.
     if (wireOf(tripId).problem) setWire(tripId, { problem: null });
     refresh([...tripKey(tripId)], ['live', tripId], ['approvals', tripId], ['trips']);
-    refresh(['remix-diff', tripId]);
+    refresh(['remix-diff', tripId], ['wishes', tripId]);
     const turn = read(tripId)?.turns.find((t) => t.run.id === event.runId);
     if (turn && canUndo(turn)) {
       rememberEdit(tripId, turn.run.turnId, `Koper: ${turn.end?.message ?? 'its changes'}`, () =>
@@ -322,11 +322,12 @@ async function begin(tripId: string, prompt: string, start: () => Promise<Run>):
 /** Messages whose answer never came. The same words sent again keep their id, so they run once. */
 const unanswered = new Map<string, { key: string; id: string }>();
 
-/** Sends a message. With a run in progress, that one stops first. */
+/** Sends a message. A run in progress takes it in, or stops first when `stop` says so. */
 export async function sendMessage(
   tripId: string,
   prompt: string,
   scope: RunScope | null = null,
+  { stop = false } = {},
 ): Promise<boolean> {
   const last = read(tripId)?.turns.at(-1);
   const key = JSON.stringify([prompt, scope]);
@@ -336,7 +337,12 @@ export async function sendMessage(
     unanswered.set(tripId, { key, id: clientRequestId });
     return persist(() =>
       last && isWorking(last)
-        ? data().runs.stopAndSend({ runId: last.run.id, clientRequestId, prompt, scope })
+        ? data().runs[stop ? 'stopAndSend' : 'steer']({
+            runId: last.run.id,
+            clientRequestId,
+            prompt,
+            scope,
+          })
         : data().runs.start({ tripId, clientRequestId, prompt, scope }),
     );
   });

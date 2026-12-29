@@ -1,3 +1,4 @@
+import { countFlyers } from './party.js';
 import {
   assertNever,
   SnaptripError,
@@ -338,7 +339,9 @@ class Reducer {
     let booking = this.draft.bookings[op.bookingId];
     if (booking) {
       this.check('booking', booking.id, [
-        ...(priced || op.offerRef || patch.paymentStatus ? (['money'] as const) : []),
+        ...(priced || op.offerRef || patch.paymentStatus || patch.rooms || patch.per
+          ? (['money'] as const)
+          : []),
         ...(patch.title || patch.category || 'confirmationMasked' in patch || 'documentId' in patch
           ? (['text'] as const)
           : []),
@@ -477,9 +480,17 @@ class Reducer {
       else if (changed) field.provenance = 'assumed';
       if (!changed) continue;
       if (key === 'dates') {
-        layoutDays(this.draft, this.draft.brief.dates.value, this.stamp, this.ctx.newId);
+        layoutDays(
+          this.draft,
+          this.draft.brief.dates.value,
+          this.stamp,
+          (date) => op.dayIds?.[date] ?? this.ctx.newId(),
+        );
+        const ids = this.draft.days.map((day) => day.id);
+        if (new Set(ids).size < ids.length) fail('Two days cannot have the same id');
       }
-      if (key === 'dates' || key === 'origin' || key === 'destinations' || key === 'travelers') {
+      const flies = key === 'travelers' && countFlyers(this.draft) !== countFlyers(this.original);
+      if (key === 'dates' || key === 'origin' || key === 'destinations' || flies) {
         for (const offer of Object.values(this.draft.offers)) offer.outdated = true;
       }
     }

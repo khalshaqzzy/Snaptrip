@@ -1,5 +1,6 @@
 import {
   countTravelers,
+  type Travelers,
   daysBetween,
   MAX_SETUP_DAYS,
   parseIdr,
@@ -11,15 +12,18 @@ import {
   type TripDocument,
   type TripOp,
 } from '@snaptrip/shared';
-import { CopyIcon, PencilSimpleIcon } from '@phosphor-icons/react';
+import { CopyIcon, PencilSimpleIcon, XIcon } from '@phosphor-icons/react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
+import { data, errorText, persist } from '../../lib/data/client.js';
 import { addDays, dateSpan, formatIdr, plural, shortIdr, shortSpan } from '../../lib/format.js';
-import { Button } from '../../ui/button.js';
+import { Button, IconButton } from '../../ui/button.js';
 import { cx } from '../../ui/cx.js';
 import { Fit } from '../../ui/fit.js';
 import { CountField, Field, Input, Select } from '../../ui/fields.js';
 import { Notice } from '../../ui/feedback.js';
 import { Dialog } from '../../ui/overlay.js';
+import { toast } from '../../ui/toast.js';
 import { Segmented } from '../../ui/segmented.js';
 import { WhenField } from '../../ui/when.js';
 import { WhoField } from '../../ui/who.js';
@@ -35,14 +39,22 @@ export const PACES: Record<BriefValues['pace'], string> = {
   packed: 'Full days',
 };
 
+/** “1 from day 4”. Nothing is said about days that are not in the trip. */
+const partlyText = ({ people, fromDay, toDay }: NonNullable<Travelers['partly']>[number]) =>
+  `${people} ${fromDay > 1 ? `from day ${fromDay}` : ''}${fromDay > 1 && toDay ? ' ' : ''}${toDay ? `until day ${toDay}` : ''}`;
+
 export function travelersText(doc: TripDocument): string {
-  const { adults, children, infants } = doc.brief.travelers.value;
+  const { adults, children, infants, partly } = doc.brief.travelers.value;
   const total = countTravelers(doc);
-  if (!children && !infants) return plural(total, 'person', 'people');
+  const part = partly?.map(partlyText).join(', ');
+  if (!children && !infants) {
+    return `${plural(total, 'person', 'people')}${part ? ` (${part})` : ''}`;
+  }
   return [
     plural(adults, 'adult'),
     children ? plural(children, 'child', 'children') : null,
     infants ? plural(infants, 'infant') : null,
+    part,
   ]
     .filter(Boolean)
     .join(', ');
@@ -225,6 +237,49 @@ export function BriefDialog() {
 
 const FORM = 'trip-details';
 
+/** What Koper keeps in mind for this trip. It is not part of the form: removing one counts at once. */
+function Wishes() {
+  const { id } = useTrip();
+  const client = useQueryClient();
+  const key = ['wishes', id];
+  const { data: wishes = [] } = useQuery({
+    queryKey: key,
+    queryFn: () => data().trips.wishes({ tripId: id }),
+  });
+  const forget = useMutation({
+    mutationFn: (wishId: string) => persist(() => data().trips.forgetWish({ tripId: id, wishId })),
+    onSuccess: (left) => client.setQueryData(key, left),
+    onError: (error) => toast({ message: errorText(error), tone: 'problem' }),
+  });
+  if (!wishes.length) return null;
+  return (
+    <section aria-labelledby="wishes">
+      <h3 id="wishes" className="text-sm font-semibold">
+        Koper keeps in mind
+      </h3>
+      <ul className="mt-1.5 flex flex-col gap-1">
+        {wishes.map(({ id: wishId, text }) => (
+          <li
+            key={wishId}
+            className="flex min-h-9 items-center gap-2 rounded-md bg-mist py-1 pr-1.5 pl-3 text-sm"
+          >
+            <span className="min-w-0 flex-1">{text}</span>
+            <IconButton
+              size="sm"
+              label={`Forget: ${text}`}
+              title="Forget this"
+              disabled={forget.isPending}
+              onClick={() => forget.mutate(wishId)}
+            >
+              <XIcon weight="bold" />
+            </IconButton>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 function BriefFoot() {
   const photo = usePlacePhoto(useTrip().doc.brief.destinations.value[0]);
   return (
@@ -280,6 +335,8 @@ function BriefForm() {
     budget: form.budget.trim() && !budget.ok ? 'Write an amount such as 8,5 juta' : undefined,
   };
 
+  const { value: party } = brief.travelers;
+  const people = form.adults + form.children + form.infants;
   const length = form.startDate ? form.days : 0;
   const values: Partial<BriefValues> = {
     // "4 days in Bali" counts along, unless the traveler is writing a name.
@@ -292,7 +349,13 @@ function BriefForm() {
     dates: form.startDate
       ? { startDate: form.startDate, endDate: addDays(form.startDate, form.days - 1) }
       : null,
-    travelers: { adults: form.adults, children: form.children, infants: form.infants },
+    travelers: {
+      adults: form.adults,
+      children: form.children,
+      infants: form.infants,
+      // Who joins later was said for this group. Another number is said for the whole trip.
+      ...(party.partly && people === countTravelers(doc) && { partly: party.partly }),
+    },
     targetBudgetIdr: budget.ok ? budget.amountIdr : null,
     interests: list(form.interests),
     pace: form.pace,
@@ -440,6 +503,7 @@ function BriefForm() {
           )}
         </Field>
       </div>
+      <Wishes />
       {preview?.status === 'error' && <Notice tone="stop">{preview.error.message}</Notice>}
       {(parked || outdated || (changed.includes('travelers') && ledger.projectedIdr > 0)) && (
         <Notice title="What this changes">
