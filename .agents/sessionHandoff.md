@@ -1,7 +1,16 @@
 # Session Handoff — Snaptrip
 
-**Updated:** 30 December 2026 · **Branch:** `t3/polish-agent-turns-evals` ·
+**Updated:** 30 December 2026 · **Branch:** `feat/koper-stop-links` ·
 **Scope of session:** Long turns for Koper (ADR 0014) and server-side honesty, party/cost abstraction (`party.ts`), and streamed answers (ADR 0015). Measured against baseline `c7ff6e6` across 8 long conversations (3 trials each) with the real Vertex AI model in a synthetic world, plus two gap-closing passes.
+
+## Latest: stops in answers (30 December 2026, `feat/koper-stop-links`)
+
+- Report: an answer on production showed `[[s35|Citilink outbound flight]]` as text. The marks are intended (ADR 0014). The tab had been opened before the
+  deploy of `807dd96`, so an old page read answers of the new API. The parser of `c7ff6e6` gives exactly that text; the deployed one gives links.
+- Changed: stops are links with their object and day colour (`StopLink`), they wrap across lines, a bold name inside a mark no longer breaks it, times stay
+  on the line of their “at”, and an open tab offers to reload once there is a new version (`apps/web/src/app/version.ts`). Mock script `[stops]`.
+- The prompt is unchanged. `pnpm verify` passes (10 checks), integration 205 of 205, `pnpm test:e2e` 112 passed and 2 skipped. In source;
+  not checked with the live model or on iOS Safari.
 
 ## Result of the comparison
 

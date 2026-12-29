@@ -1,10 +1,14 @@
+import type { Item, TripDocument } from '@snaptrip/shared';
 import { queryOptions, useQueries, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { data } from '../../lib/data/client.js';
+import { cx, dayClass } from '../../ui/cx.js';
 import { Stream } from '../../ui/motion.js';
+import { Obj, objectFor } from '../../ui/objects.js';
 import { rideText } from './changes.js';
-import { showItem, useTrip } from './context.js';
+import { setDesk, showItem, useTrip } from './context.js';
 import type { Turn } from './turns.js';
+import { dayNumber } from './when.js';
 
 const rideTime = (runId: string, refId: string) =>
   queryOptions({
@@ -48,27 +52,56 @@ export function Answer({
         text={text}
         live={live}
         wait={wait}
+        // Room for the colour behind the stops.
+        className={stops.length ? 'leading-[1.6]' : 'leading-[1.45]'}
         {...(onShown && { onShown })}
         mark={({ id, label }) => {
           if (times.some((t) => t.id === id)) {
             return <Time runId={turn.run.id} refId={id} look={look} onAsk={() => setAsked(true)} />;
           }
-          const itemId = stops.find((s) => s.id === id)?.itemId;
-          return itemId && doc.items[itemId] ? (
-            <button
-              type="button"
-              onClick={() => showItem(doc, itemId)}
-              className="inline rounded-xs text-left font-medium text-ink underline decoration-edge decoration-1 underline-offset-3 transition-colors hover:decoration-ink"
-            >
-              {label}
-            </button>
-          ) : (
-            label
-          );
+          const item = doc.items[stops.find((s) => s.id === id)?.itemId ?? ''];
+          return item ? <StopLink doc={doc} item={item} label={label} /> : label;
         }}
       />
       {timed && look && <Source runId={turn.run.id} refIds={used.map((t) => t.id)} />}
     </div>
+  );
+}
+
+/**
+ * A stop in a sentence, with the object and the day's colour it has in the plan. It is a link and not
+ * a button, because only a link breaks across lines like the words around it.
+ */
+function StopLink({ doc, item, label }: { doc: TripDocument; item: Item; label: string }) {
+  const day = dayNumber(doc, item.dayId);
+  const [first, ...rest] = label.split(' ');
+  return (
+    <a
+      href={`#stop-${item.id}`}
+      title={[day ? `Day ${day}` : 'Ideas', item.startTime].filter(Boolean).join(', ')}
+      onClick={(e) => {
+        if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+        e.preventDefault();
+        setDesk({ hint: null });
+        showItem(doc, item.id);
+      }}
+      onPointerEnter={(e) => e.pointerType === 'mouse' && setDesk({ hint: item.id })}
+      onPointerLeave={() => setDesk({ hint: null })}
+      className={cx(
+        dayClass(day),
+        'rounded-xs bg-tint/45 box-decoration-clone px-1 font-medium text-ink transition-colors hover:bg-tint active:bg-tint',
+      )}
+    >
+      {/* The object never stands alone at the end of a line. */}
+      <span className="whitespace-nowrap">
+        <Obj
+          name={objectFor(item.label, item.type)}
+          className="mr-1 inline-block size-[1.1em] align-[-0.18em]"
+        />
+        {first}
+      </span>
+      {rest.length > 0 && ` ${rest.join(' ')}`}
+    </a>
   );
 }
 

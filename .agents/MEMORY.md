@@ -169,6 +169,8 @@ Do not reopen these without a reason from the user.
 - `answer.started` voids the text of the answer so far. Whoever adds up `text.delta` has to handle it (`turns.ts`, `history.ts`, `evals/run.ts`).
 - When the server takes work from Koper, its result has to say what is still open. After the automatic count of people Koper stopped looking at the days themselves.
 - Word limits in `prompt.ts` must explicitly apply to the written answer and not the tool exploration before it; tightening prose limits alone cut tool calls by a third and weakened ideas.
+- `[[s4|words]]` in an answer is intended: the server checks it, and `StopLink` in `trip/answer.tsx` draws it as a link. Seen as raw text, the tab runs an
+  older build than the API. `app/version.ts` compares the script of the page with the one that `/` names now and offers to reload.
 - Koper never writes minutes of a ride. It copies marks such as `[[r1]]` from `check_rides`, and the page asks for the time (`runs.rideTime`).
 - Short names (`s3`) mean the same stop for the life of a trip. A stop that is gone is still named from the earlier plans (`goneStop`).
 - Trials (`t1`) are kept as requests and run again when they are used, never as results.

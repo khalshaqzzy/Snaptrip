@@ -566,3 +566,25 @@ test('goes back from a sheet on a page that was opened from a link', async ({ pa
   await expect(fresh.getByRole('dialog')).toBeHidden();
   expect(new URL(fresh.url()).pathname).toBe('/new');
 });
+
+test('says that there is a new version, and stays until it is loaded', async ({ page }) => {
+  await openTrip(page);
+  await page.route(
+    (url) => url.pathname === '/',
+    (route) =>
+      route.fulfill({
+        contentType: 'text/html',
+        body: '<script type="module" src="/assets/index-another.js"></script>',
+      }),
+  );
+  await page.evaluate(() => dispatchEvent(new Event('online')));
+  await expect(page.getByText('Snaptrip has a new version')).toBeVisible();
+  // The message is there for the whole app, on other pages too.
+  await page.getByRole('link', { name: 'My trips' }).first().click();
+  await page.waitForURL(/\/trips$/);
+  await expect(page.getByText('Snaptrip has a new version')).toBeVisible();
+  const loaded = page.waitForEvent('load');
+  await button(page, 'Reload').click();
+  await loaded;
+  await expect(page.getByText('Snaptrip has a new version')).toHaveCount(0);
+});

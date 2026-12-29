@@ -178,7 +178,11 @@ export function parseStream(text: string): { blocks: StreamBlock[]; total: numbe
   // A mark that has come only halfway waits for its end.
   const whole = text
     .trim()
-    .replace(/\[\[?[^\]\n]*\]?$/, (cut) => (cut.startsWith('[[') ? '' : cut));
+    .replace(/\[\[?[^\]\n]*\]?$/, (cut) => (cut.startsWith('[[') ? '' : cut))
+    // Stars inside a mark would cut it in two, and a link stands out by itself.
+    .replace(/\[\[[^\]\n]*\]\]/g, (found) => found.replaceAll('*', ''))
+    // “at 10:45” stays on one line.
+    .replace(/(?<=\b(?:at|by|to|until|from|jam|pukul)) (?=\d{1,2}[:.]\d{2}\b)/gi, '\u00a0');
   for (const chunk of cleanBold(whole).split(/\n{2,}/)) {
     const groups: { kind: StreamBlock['kind']; lines: string[] }[] = [];
     for (const line of chunk.split('\n')) {
@@ -236,7 +240,7 @@ export function Stream({
   }, [shown, total, wait]);
   if (!shown) return null;
   return (
-    <div className={cx('space-y-2 leading-[1.45] text-ink/88', className)}>
+    <div className={cx('space-y-2 text-ink/88', className ?? 'leading-[1.45]')}>
       {blocks.map(({ kind, lines }, b) => {
         const said = lines.map((line) => line.filter((w) => w.index < shown));
         if (!said.some((line) => line.length)) return null;

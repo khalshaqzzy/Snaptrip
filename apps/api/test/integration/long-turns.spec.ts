@@ -438,7 +438,7 @@ describe('what it says', () => {
         expect(toolAnswers(a).join()).not.toMatch(/10 min|600/);
         const from = named(a, 'Stop a');
         return {
-          text: `From [[${from}]] it is close\n\n- **[[${from}]]** to ${named(a, 'Stop b')} takes [[r1]] and [[s99]] nothing.`,
+          text: `From [[${from}]] it is close\n\n- **[[${from}]]** to ${named(a, 'Stop b')} takes [[r1]] and [[s99]] nothing near [[${from}|**Stop a**]].`,
         };
       },
     );
@@ -447,7 +447,7 @@ describe('what it says', () => {
     expect(events.at(-1)).toMatchObject({ data: { message: 'From Stop a it is close' } });
     const { text } = of(events, 'text.delta')[0]!.data;
     expect(text).toMatch(
-      /^- \*\*\[\[s\d+\|Stop a\]\]\*\* to Stop b takes \[\[r1\|\]\] and nothing\.$/,
+      /^- \*\*\[\[s\d+\|Stop a\]\]\*\* to Stop b takes \[\[r1\|\]\] and nothing near \[\[s\d+\|Stop a\]\]\.$/,
     );
     const [refs] = of(events, 'references');
     expect(refs!.data.stops).toMatchObject([{ itemId: 'a' }]);
