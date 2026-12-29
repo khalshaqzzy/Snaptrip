@@ -5,6 +5,7 @@ coverage/
 .env
 .env.*
 !.env.example
+.secrets/
 *service-account*.json
 *credentials*.json
 *.pem

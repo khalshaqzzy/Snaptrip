@@ -1,0 +1,173 @@
+name: Deploy Production
+
+on:
+  workflow_run:
+    workflows: ['CI']
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      skip_smoke_check:
+        description: 'Skip external HTTPS smoke check (use only before DNS propagation)'
+        type: boolean
+        default: false
+
+concurrency:
+  group: production-deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Deploy to Production VM
+    runs-on: ubuntu-latest
+    environment: production
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main')
+    steps:
+      - name: Resolve target SHA
+        id: target
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_run" ]]; then
+            echo "sha=${{ github.event.workflow_run.head_sha }}" >> "${GITHUB_OUTPUT}"
+          else
+            echo "sha=${{ github.sha }}" >> "${GITHUB_OUTPUT}"
+          fi
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.target.outputs.sha }}
+          fetch-depth: 0
+
+      - name: Anti-stale SHA check
+        if: github.event_name == 'workflow_run'
+        run: |
+          LATEST_MAIN="$(git ls-remote origin refs/heads/main | awk '{print $1}')"
+          TARGET_SHA="${{ steps.target.outputs.sha }}"
+          if [[ "${LATEST_MAIN}" != "${TARGET_SHA}" ]]; then
+            echo "Skipping stale commit ${TARGET_SHA}; origin/main is now at ${LATEST_MAIN}" >&2
+            exit 1
+          fi
+          echo "Verified ${TARGET_SHA} is current origin/main HEAD."
+
+      - name: Render and validate runtime .env
+        env:
+          RELEASE_SHA: ${{ steps.target.outputs.sha }}
+          POSTGRES_USER: ${{ vars.POSTGRES_USER }}
+          POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
+          POSTGRES_DB: ${{ vars.POSTGRES_DB }}
+          SESSION_SECRET: ${{ secrets.SESSION_SECRET }}
+          APP_ORIGIN: ${{ vars.APP_ORIGIN }}
+          SITE_ADDRESS: ${{ vars.SITE_ADDRESS }}
+          WWW_SITE_ADDRESS: ${{ vars.WWW_SITE_ADDRESS }}
+          PRIMARY_HOST: ${{ vars.PRIMARY_HOST }}
+          OPERATOR_EMAILS: ${{ vars.OPERATOR_EMAILS }}
+          GOOGLE_CLOUD_PROJECT: ${{ vars.GOOGLE_CLOUD_PROJECT }}
+          GOOGLE_CLOUD_LOCATION: ${{ vars.GOOGLE_CLOUD_LOCATION }}
+          VERTEX_MODEL: ${{ vars.VERTEX_MODEL }}
+          VERTEX_THINKING_LEVEL: ${{ vars.VERTEX_THINKING_LEVEL }}
+          GOOGLE_MAPS_SERVER_API_KEY: ${{ secrets.GOOGLE_MAPS_SERVER_API_KEY }}
+          VITE_GOOGLE_MAPS_BROWSER_API_KEY: ${{ secrets.VITE_GOOGLE_MAPS_BROWSER_API_KEY }}
+          VITE_GOOGLE_MAPS_MAP_ID: ${{ vars.VITE_GOOGLE_MAPS_MAP_ID }}
+          GOOGLE_OAUTH_CLIENT_ID: ${{ secrets.GOOGLE_OAUTH_CLIENT_ID }}
+          GOOGLE_OAUTH_CLIENT_SECRET: ${{ secrets.GOOGLE_OAUTH_CLIENT_SECRET }}
+          GOOGLE_OAUTH_REDIRECT_URI: ${{ vars.GOOGLE_OAUTH_REDIRECT_URI }}
+          OTA_PREFILLED_LINKS: ${{ vars.OTA_PREFILLED_LINKS }}
+          AI_DAILY_LIMIT_USD: ${{ vars.AI_DAILY_LIMIT_USD }}
+          RUNS_PER_HOUR: ${{ vars.RUNS_PER_HOUR }}
+        run: |
+          umask 077
+          cat > /tmp/snaptrip-prod.env <<EOF
+          RELEASE_SHA=${RELEASE_SHA}
+          POSTGRES_USER=${POSTGRES_USER}
+          POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
+          POSTGRES_DB=${POSTGRES_DB}
+          DATABASE_URL=postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+          SESSION_SECRET=${SESSION_SECRET}
+          APP_ORIGIN=${APP_ORIGIN}
+          SITE_ADDRESS=${SITE_ADDRESS}
+          WWW_SITE_ADDRESS=${WWW_SITE_ADDRESS}
+          PRIMARY_HOST=${PRIMARY_HOST}
+          OPERATOR_EMAILS=${OPERATOR_EMAILS}
+          GOOGLE_CLOUD_PROJECT=${GOOGLE_CLOUD_PROJECT}
+          GOOGLE_CLOUD_LOCATION=${GOOGLE_CLOUD_LOCATION}
+          VERTEX_MODEL=${VERTEX_MODEL}
+          VERTEX_THINKING_LEVEL=${VERTEX_THINKING_LEVEL}
+          GOOGLE_MAPS_SERVER_API_KEY=${GOOGLE_MAPS_SERVER_API_KEY}
+          VITE_GOOGLE_MAPS_BROWSER_API_KEY=${VITE_GOOGLE_MAPS_BROWSER_API_KEY}
+          VITE_GOOGLE_MAPS_MAP_ID=${VITE_GOOGLE_MAPS_MAP_ID}
+          GOOGLE_OAUTH_CLIENT_ID=${GOOGLE_OAUTH_CLIENT_ID}
+          GOOGLE_OAUTH_CLIENT_SECRET=${GOOGLE_OAUTH_CLIENT_SECRET}
+          GOOGLE_OAUTH_REDIRECT_URI=${GOOGLE_OAUTH_REDIRECT_URI}
+          OTA_PREFILLED_LINKS=${OTA_PREFILLED_LINKS}
+          AI_DAILY_LIMIT_USD=${AI_DAILY_LIMIT_USD}
+          RUNS_PER_HOUR=${RUNS_PER_HOUR}
+          EOF
+          chmod 0600 /tmp/snaptrip-prod.env
+          bash deploy/scripts/validate-env.sh /tmp/snaptrip-prod.env
+
+      - name: Package exact commit archive
+        run: |
+          SHA="${{ steps.target.outputs.sha }}"
+          git archive --format=tar.gz -o "/tmp/snaptrip-${SHA}.tar.gz" "${SHA}"
+          (cd /tmp && sha256sum "snaptrip-${SHA}.tar.gz" > "snaptrip-${SHA}.tar.gz.sha256")
+
+      - name: Configure pinned SSH
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.VM_SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ vars.VM_SSH_KNOWN_HOSTS }}
+        run: |
+          umask 077
+          mkdir -p ~/.ssh
+          chmod 0700 ~/.ssh
+          printf '%s\n' "${SSH_PRIVATE_KEY}" > ~/.ssh/deploy_key
+          chmod 0600 ~/.ssh/deploy_key
+          printf '%s\n' "${SSH_KNOWN_HOSTS}" > ~/.ssh/known_hosts
+          chmod 0600 ~/.ssh/known_hosts
+
+      - name: Ship release and run remote deploy
+        env:
+          VM_HOST: ${{ vars.VM_HOST }}
+          VM_USER: ${{ vars.VM_USER }}
+          SHA: ${{ steps.target.outputs.sha }}
+        run: |
+          SSH_OPTS=(-i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes -o UserKnownHostsFile=~/.ssh/known_hosts -o BatchMode=yes -o ConnectTimeout=15)
+          REMOTE="${VM_USER}@${VM_HOST}"
+          INCOMING="/opt/snaptrip/production/incoming"
+
+          scp "${SSH_OPTS[@]}" \
+            "/tmp/snaptrip-${SHA}.tar.gz" \
+            "/tmp/snaptrip-${SHA}.tar.gz.sha256" \
+            "/tmp/snaptrip-prod.env" \
+            "deploy/scripts/remote-deploy.sh" \
+            "deploy/scripts/remote-rollback.sh" \
+            "${REMOTE}:${INCOMING}/"
+
+          ssh "${SSH_OPTS[@]}" "${REMOTE}" \
+            "chmod 0700 ${INCOMING}/remote-deploy.sh ${INCOMING}/remote-rollback.sh && \
+             install -m 0700 ${INCOMING}/remote-rollback.sh /opt/snaptrip/production/shared/remote-rollback.sh && \
+             ${INCOMING}/remote-deploy.sh '${SHA}' '${INCOMING}/snaptrip-${SHA}.tar.gz' '${INCOMING}/snaptrip-${SHA}.tar.gz.sha256' '${INCOMING}/snaptrip-prod.env'"
+
+      - name: External HTTPS smoke check
+        if: inputs.skip_smoke_check != true
+        env:
+          PRIMARY_HOST: ${{ vars.PRIMARY_HOST }}
+          SHA: ${{ steps.target.outputs.sha }}
+        run: |
+          for attempt in 1 2 3 4 5; do
+            if bash deploy/scripts/smoke-check.sh "${PRIMARY_HOST}" "${SHA}"; then
+              exit 0
+            fi
+            echo "Smoke check attempt ${attempt} failed; retrying in 10s..."
+            sleep 10
+          done
+          exit 1
+
+      - name: Shred runner secrets
+        if: always()
+        run: |
+          shred -u /tmp/snaptrip-prod.env ~/.ssh/deploy_key 2>/dev/null || rm -f /tmp/snaptrip-prod.env ~/.ssh/deploy_key
+          rm -f /tmp/snaptrip-*.tar.gz /tmp/snaptrip-*.sha256

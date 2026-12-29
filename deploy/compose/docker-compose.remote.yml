@@ -1,0 +1,159 @@
+name: snaptrip-prod
+
+networks:
+  edge:
+    driver: bridge
+  data:
+    driver: bridge
+    internal: true
+
+volumes:
+  postgres_data:
+  uploads_public:
+  uploads_private:
+  caddy_data:
+  caddy_config:
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    networks:
+      - data
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-snaptrip}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      POSTGRES_DB: ${POSTGRES_DB:-snaptrip}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test:
+        ['CMD-SHELL', 'pg_isready -U "$${POSTGRES_USER:-snaptrip}" -d "$${POSTGRES_DB:-snaptrip}"']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  migrate:
+    profiles: ['operations']
+    image: snaptrip-api:${RELEASE_SHA:-local}
+    build:
+      context: ../..
+      dockerfile: deploy/docker/api/Dockerfile
+    restart: 'no'
+    networks:
+      - data
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
+    command: ['sh', '-c', 'NODE_PATH=/app/apps/api/node_modules node scripts/db.mjs migrate']
+
+  seed:
+    profiles: ['operations']
+    image: snaptrip-api:${RELEASE_SHA:-local}
+    build:
+      context: ../..
+      dockerfile: deploy/docker/api/Dockerfile
+    restart: 'no'
+    networks:
+      - data
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
+      SESSION_SECRET: ${SESSION_SECRET:?SESSION_SECRET is required}
+      APP_ORIGIN: ${APP_ORIGIN:?APP_ORIGIN is required}
+      UPLOADS_PUBLIC_DIR: /data/uploads_public
+      UPLOADS_PRIVATE_DIR: /data/uploads_private
+    volumes:
+      - uploads_public:/data/uploads_public
+    command: ['node', 'apps/api/dist/seed-import.js']
+
+  api:
+    image: snaptrip-api:${RELEASE_SHA:-local}
+    build:
+      context: ../..
+      dockerfile: deploy/docker/api/Dockerfile
+    restart: unless-stopped
+    init: true
+    networks:
+      - edge
+      - data
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: 3000
+      RELEASE_SHA: ${RELEASE_SHA:-local}
+      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
+      SESSION_SECRET: ${SESSION_SECRET:?SESSION_SECRET is required}
+      APP_ORIGIN: ${APP_ORIGIN:?APP_ORIGIN is required}
+      OPERATOR_EMAILS: ${OPERATOR_EMAILS:-}
+      UPLOADS_PRIVATE_DIR: /data/uploads_private
+      UPLOADS_PUBLIC_DIR: /data/uploads_public
+      GOOGLE_OAUTH_CLIENT_ID: ${GOOGLE_OAUTH_CLIENT_ID:-}
+      GOOGLE_OAUTH_CLIENT_SECRET: ${GOOGLE_OAUTH_CLIENT_SECRET:-}
+      GOOGLE_OAUTH_REDIRECT_URI: ${GOOGLE_OAUTH_REDIRECT_URI:-}
+      GOOGLE_CLOUD_PROJECT: ${GOOGLE_CLOUD_PROJECT:-}
+      GOOGLE_CLOUD_LOCATION: ${GOOGLE_CLOUD_LOCATION:-global}
+      VERTEX_MODEL: ${VERTEX_MODEL:-gemini-3.8-flash}
+      VERTEX_THINKING_LEVEL: ${VERTEX_THINKING_LEVEL:-medium}
+      GOOGLE_MAPS_SERVER_API_KEY: ${GOOGLE_MAPS_SERVER_API_KEY:-}
+      OTA_PREFILLED_LINKS: ${OTA_PREFILLED_LINKS:-false}
+      AI_DAILY_LIMIT_USD: ${AI_DAILY_LIMIT_USD:-3}
+      RUNS_PER_HOUR: ${RUNS_PER_HOUR:-40}
+    volumes:
+      - uploads_public:/data/uploads_public
+      - uploads_private:/data/uploads_private
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:3000/api/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+
+  edge:
+    image: snaptrip-edge:${RELEASE_SHA:-local}
+    build:
+      context: ../..
+      dockerfile: deploy/docker/edge/Dockerfile
+      args:
+        VITE_GOOGLE_MAPS_BROWSER_API_KEY: ${VITE_GOOGLE_MAPS_BROWSER_API_KEY:-}
+        VITE_GOOGLE_MAPS_MAP_ID: ${VITE_GOOGLE_MAPS_MAP_ID:-}
+    restart: unless-stopped
+    networks:
+      - edge
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - '${HTTP_BIND:-0.0.0.0:80}:80'
+      - '${HTTPS_BIND:-0.0.0.0:443}:443'
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-snaptrip.site}
+      WWW_SITE_ADDRESS: ${WWW_SITE_ADDRESS:-www.snaptrip.site}
+      PRIMARY_HOST: ${PRIMARY_HOST:-snaptrip.site}
+      CADDY_AUTO_HTTPS: ${CADDY_AUTO_HTTPS:-}
+      HSTS_HEADER: ${HSTS_HEADER:-max-age=31536000; includeSubDomains}
+    volumes:
+      - uploads_public:/var/www/uploads:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    healthcheck:
+      test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:8080/healthz']
+      interval: 5s
+      timeout: 3s
+      retries: 15
+      start_period: 5s

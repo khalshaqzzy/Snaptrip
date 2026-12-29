@@ -1,7 +1,7 @@
 # Session Handoff — Snaptrip
 
-**Updated:** 29 December 2026 · **Branch:** `feat/migrate-gemini-3-8-flash`, from `feat/connect-web-and-api` (pull requests 1 to 3 are merged) ·
-**Scope of session:** Migrated all AI workloads from DeepSeek to Vertex AI `gemini-3.8-flash` (`medium`) with streamed reasoning summaries UI/UX and Google Search grounding (ADR 0012)
+**Updated:** 29 December 2026 · **Branch:** `t3/plan-phase-8-9-deployment` ·
+**Scope of session:** Completed Phase 8 containerization & local production parity (`verify-local-stack.sh`), provisioned & bootstrapped GCP production VM (`e2-standard-2`, 8 GB RAM, 80 GB SSD, `asia-southeast2-a`, static IP, attached Vertex AI SA), created restricted production Maps API keys, configured GitHub Actions CI/CD (`ci.yml` + `deploy.yml`) and GitHub Environment `production` secrets/variables, and documented keys/permissions & deployment architecture (ADR 0002, ADR 0013).
 
 ## State
 
@@ -24,8 +24,10 @@
 | 5.4 Booking files and draft photos | yes | integration and unit tests with a replaced reader | yes, with the samples |
 | 6 Explore, copies, publishing, contract suite over HTTP | yes | integration tests with replaced providers | yes |
 | 7 Web app on the API, suggested choice, visible retry | yes | contract suite on both providers, journeys in a browser on both | yes, see `docs/integration.md` |
+| 8 Containers, Caddy 2 edge, local production parity | yes | `verify-local-stack.sh` 13/13 checks pass | — |
+| 9.1–9.2 GCP VM, prod API keys, GitHub Actions CI/CD | yes | CI/CD configured, VM bootstrapped, GH secrets/vars set | pending DNS (`snaptrip.site`) + OAuth Production + merge to `main` |
 
-Nothing is deployed and there is no CI workflow.
+Deployment pipeline is ready; awaiting DNS A records (`snaptrip.site` & `www`) and Google OAuth Console update before live HTTPS smoke check.
 
 ## Verification (29 December 2026, `feat/migrate-gemini-3-8-flash`)
 
