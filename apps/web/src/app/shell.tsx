@@ -31,8 +31,10 @@ import { useSlider } from '../ui/slider.js';
 import { Toaster, toast } from '../ui/toast.js';
 import { askToSignIn, IntentResume, SignInDialog, useSession, useSessionEnded } from './session.js';
 import { unsavedTrips } from './unsaved.js';
+import { useNewVersion } from './version.js';
 
 export function Root() {
+  useNewVersion();
   return (
     <>
       <a

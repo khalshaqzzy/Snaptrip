@@ -11,6 +11,7 @@ import { EmptyState } from '../ui/feedback.js';
 import { Koper } from '../ui/koper.js';
 import { lookFor, TripSkeleton, tripInPath } from '../features/trip/opening.js';
 import { BrowseLayout, Root } from './shell.js';
+import { isOutdated } from './version.js';
 
 const page = <T,>(load: () => Promise<{ default: React.ComponentType<T> }>) => ({
   lazy: async () => ({ Component: (await load()).default as React.ComponentType }),
@@ -127,6 +128,8 @@ function NotReached() {
   const navigate = useNavigate();
   useEffect(() => {
     const again = () => location.reload();
+    // A release replaces the parts of the app. What is missing here is in the new one.
+    void isOutdated().then((outdated) => outdated && again());
     addEventListener('online', again);
     return () => removeEventListener('online', again);
   }, []);

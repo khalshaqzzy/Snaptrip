@@ -215,7 +215,9 @@ The suitcase (Indonesian: *koper*) is the brand mark and the face of the assista
   work, and “Stop and send” stands beside it as a quiet button.
 - What the traveler adds during a run stands under the first message, above everything Koper does. A small line says whether Koper has read it.
 - What Koper says while it works stands under the step. Afterwards it folds away with the lookups, in the order it was said.
-- An answer may have short paragraphs, bullets and bold words, never headings or tables. Stops in it are underlined and lead to the plan.
+- An answer may have short paragraphs, bullets and bold words, never headings or tables. A stop in it is a link to the plan: its object and
+  its name on a light tint of its day, so it reads as the same thing in both places. It breaks across lines like the words around it, and
+  pointing at it marks the stop in the plan. Coming back on a phone, the conversation is where it was left. A stop that is gone is plain words.
   Travel times are bold, load in place, and name Google Maps in a line below. An older answer shows “show time” instead of asking by itself.
 - One question is answered with one press. Several stand in one card and are sent together; “You decide” is always there. Under a choice stands what it brings
   and gives up, then its cost and the number of stops it changes, which the server worked out. Beside the composer input sits a quick attach button for booking files, and a scoped stop/day pill shows its day badge and object accent.
@@ -414,7 +416,7 @@ button. Anything that can be taken back offers Undo instead of asking first.
 - Stops without a day live under “Ideas”, the last entry of the day strip. They cost nothing until they have
   a day, and the budget lists them apart.
 - A day without stops is a white panel with a dashed edge in its colour, so a free day never looks planned.
-- Messages about an action appear at the bottom, beside Koper and never over it.
+- Messages about an action appear at the bottom, beside Koper and never over it. Only “Snaptrip has a new version” stays until it is answered.
 - A stop that is opened scrolls until all of it is in view, while it opens.
 - Travel times are asked for as soon as the trip is known. “Finding the route” appears only when that takes a moment.
 - Before a trip has a day, the page is one question or one invitation. It has no view switch, strip or

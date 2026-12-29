@@ -1235,7 +1235,7 @@ export class Toolbox {
     const { doc } = await this.turn.current();
     const stops = new Map<string, string>();
     const times = new Map<string, References['times'][number]>();
-    const label = (text: string) => text.replace(/[[\]|]/g, ' ').trim();
+    const label = (text: string) => text.replace(/[[\]|*]/g, ' ').trim();
     const text = written
       .replace(/\[\[\s*([a-z]\d{1,3})\s*(?:\|([^\]]*))?\]\]/gi, (_, given: string, own = '') => {
         const name = given.toLowerCase();

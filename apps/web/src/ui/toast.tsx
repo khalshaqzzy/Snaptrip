@@ -11,6 +11,8 @@ export interface ToastInput {
   action?: { label: string; run: () => void };
   /** Keeps one toast per key, so repeated edits replace the last message. */
   key?: string;
+  /** It is about the whole app, so it waits on every page until it is answered. */
+  stays?: boolean;
 }
 type Toast = ToastInput & { id: number; at: number; leaving?: boolean };
 
@@ -36,20 +38,25 @@ export const dropToast = (key: string) =>
  */
 export const passToasts = () =>
   useToasts.setState((s) => ({
-    toasts: s.toasts.filter((t) => t.tone === 'problem' || Date.now() - t.at < 400),
+    toasts: s.toasts.filter((t) => t.stays || t.tone === 'problem' || Date.now() - t.at < 400),
   }));
+/** What stays is not pushed out by newer messages. */
+const lastTwo = (all: Toast[]) => {
+  const passing = all.filter((t) => !t.stays).slice(-2);
+  return all.filter((t) => t.stays || passing.includes(t));
+};
 export function toast(input: ToastInput | string): void {
   const value: ToastInput = typeof input === 'string' ? { message: input } : input;
   const item: Toast = { ...value, id: ++next, at: Date.now() };
   useToasts.setState((s) => ({
-    toasts: [...s.toasts.filter((t) => !value.key || t.key !== value.key), item].slice(-2),
+    toasts: lastTwo([...s.toasts.filter((t) => !value.key || t.key !== value.key), item]),
   }));
 }
 
 function ToastRow({ toast: t }: { toast: Toast }) {
   const [held, setHeld] = useState(false);
   useEffect(() => {
-    if (held || t.leaving) return;
+    if (held || t.leaving || t.stays) return;
     const timer = setTimeout(() => dismissToast(t.id), t.action ? 8000 : 5000);
     return () => clearTimeout(timer);
   }, [t, held]);
@@ -105,7 +112,9 @@ export function Toaster() {
   const { pathname } = useLocation();
   // A message about the last page would be a riddle on this one. One that came with the move stays.
   useEffect(() => {
-    useToasts.setState((s) => ({ toasts: s.toasts.filter((t) => Date.now() - t.at < 1000) }));
+    useToasts.setState((s) => ({
+      toasts: s.toasts.filter((t) => t.stays || Date.now() - t.at < 1000),
+    }));
   }, [pathname]);
   // Next to the dialogs, not under them. Over an open one it stays clear of the buttons at its foot.
   return createPortal(

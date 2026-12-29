@@ -3602,6 +3602,29 @@ const longWork: Scenario = async (api) => {
   return done('Two ways to a calmer trip');
 };
 
+/** An answer that names a stop in almost every line, as after a change of the whole trip. */
+const manyStops: Scenario = async (api) => {
+  const doc = api.read();
+  const stops: { id: string; itemId: string }[] = [];
+  const mark = (item: Item) => {
+    const id = `s${stops.length + 1}`;
+    stops.push({ id, itemId: item.id });
+    return `[[${id}|${item.label}]]`;
+  };
+  const days = doc.days.flatMap((day, i) => {
+    const [first, second, third] = itemsInDay(doc, day.id).filter((s) => s.type !== 'note');
+    if (!first || !second) return [];
+    const last = third ? `, then ${mark(third)} before the evening` : '';
+    return [
+      `- **Day ${i + 1}**: Start at ${mark(first)} and go on to ${mark(second)} at ${second.startTime ?? 'noon'}${last}.`,
+    ];
+  });
+  const text = `Every day now starts later and ends close to your stay.\n\nTo match your flights:\n${days.join('\n')}\n\nThe plan stays within your budget, before local rides.`;
+  api.emit('references', { stops, times: [] });
+  api.emit('text.delta', { text });
+  return done('The days fit your flights now');
+};
+
 const research: Scenario = async (api) => {
   api.emit('thought.delta', {
     fresh: true,
@@ -3834,6 +3857,7 @@ const TAG_MAP: [string, ScenarioKey][] = [
   ['[ask]', 'ask'],
   ['[listen]', 'listen'],
   ['[long]', 'long'],
+  ['[stops]', 'stops'],
   ['[research]', 'research'],
   ['[remix]', 'remix'],
   ['[adapt]', 'adapt'],
@@ -3851,6 +3875,7 @@ const SCENARIOS: Record<ScenarioKey, Scenario> = {
   ask: askUser,
   listen,
   long: longWork,
+  stops: manyStops,
   research,
   remix,
   adapt,

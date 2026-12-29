@@ -11,6 +11,7 @@ import {
   rideText,
   valueText,
 } from '../src/features/trip/changes.js';
+import { entryOf } from '../src/app/version.js';
 import { parseStream } from '../src/ui/motion.js';
 import {
   advance,
@@ -275,6 +276,17 @@ describe('a turn with Koper', () => {
       .blocks[0]!.lines[0]!.map((w) => w.word)
       .join('');
     expect(half).not.toContain('[[');
+    // A bold name inside a mark is still one link.
+    const bold = parseStream('Lunch at [[s4|**Mak Beng**]] at 12:30').blocks[0]!.lines[0]!;
+    expect(bold.find((w) => w.mark)?.mark).toEqual({ id: 's4', label: 'Mak Beng' });
+    expect(bold.map((w) => w.word).join('')).toBe('Lunch at Mak Beng at\u00a012:30');
+  });
+
+  it('knows the script of a page, whatever version it has', () => {
+    const page = (name: string) => `<script type="module" src="/assets/${name}.js"></script>`;
+    expect(entryOf(page('index-D_sMtMzq'))).toBe('/assets/index-D_sMtMzq.js');
+    expect(entryOf(page('index-BM-pLts4'))).not.toBe(entryOf(page('index-D_sMtMzq')));
+    expect(entryOf('<script type="module" src="/src/main.tsx"></script>')).toBeNull();
   });
 
   it('says that it tries again until anything else is heard', () => {

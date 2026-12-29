@@ -4,6 +4,7 @@ import {
   button,
   closeKoper,
   expect,
+  isPhone,
   koper,
   noOverflow,
   signIn,
@@ -49,11 +50,33 @@ test('goes to the stop that an answer names', async ({ page }) => {
   await openTrip(page);
   await tell(page, '[long] Make it calmer');
   const answer = koper(page).locator('p', { hasText: 'The ride from' }).last();
-  const link = answer.getByRole('button').first();
+  const link = answer.getByRole('link').first();
   await expect(link).toBeVisible();
-  const name = (await link.textContent())!;
+  const name = (await link.textContent())!.trim();
   await link.click();
   await expect(page.getByRole('article', { name }).first()).toBeInViewport();
+});
+
+test('names many stops in one answer, and keeps the place while one is looked at', async ({
+  page,
+}) => {
+  await openTrip(page);
+  await tell(page, '[stops] Fit the days to my flights');
+  const panel = koper(page);
+  await expect(panel.getByText('before local rides')).toBeVisible();
+  await expect(panel.getByRole('listitem').getByRole('link')).toHaveCount(9);
+  await expect(panel.getByText('[[')).toHaveCount(0);
+  await noOverflow(page);
+  await accessible(page);
+  if (!isPhone(page)) return;
+  // On a small phone the panel covers the plan, so looking at a stop closes it.
+  await page.setViewportSize({ width: 360, height: 420 });
+  await noOverflow(page);
+  const link = panel.getByRole('link', { name: 'Tirta Empul spring temple' });
+  await link.click();
+  await expect(page.getByRole('article', { name: 'Tirta Empul spring temple' })).toBeInViewport();
+  await button(page, /Koper$/).click();
+  await expect(link).toBeInViewport();
 });
 
 test('takes a message into the work, or stops for it', async ({ page }) => {

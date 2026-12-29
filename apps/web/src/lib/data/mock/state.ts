@@ -32,6 +32,7 @@ export type ScenarioKey =
   | 'ask'
   | 'listen'
   | 'long'
+  | 'stops'
   | 'research'
   | 'remix'
   | 'adapt';
